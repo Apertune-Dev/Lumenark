@@ -288,6 +288,24 @@ because of its perceptual hash without a decision of the user.
   that stays, or to keep both
 - **THEN** both SHALL be kept without a decision
 
+#### Scenario: Go through similar photos of the library
+- **WHEN** the user decides about a photo of a group
+- **THEN** the next photo without a decision SHALL be shown, and then the next group
+- **THEN** a photo that the user calls better SHALL stay instead of the previous one, and the user
+  SHALL be asked about the previous one again
+- **THEN** removing or keeping the rest of a group SHALL NOT change earlier decisions
+- **THEN** the user SHALL be able to take back each decision until the decisions are applied
+- **THEN** no photo SHALL be removed or replaced before the user confirmed it
+
+#### Scenario: Sharpest similar photos of the library
+- **WHEN** a photo of a group in the library is clearly less sharp than others
+- **THEN** the sharpest photos SHALL be marked during the review
+- **THEN** one of them SHALL be the one that stays when the user gets to the group, unless the
+  sharpness is not known until then or the user decided about the group already
+- **THEN** the photo that stays SHALL NOT change by itself while the group is shown
+- **THEN** the system SHALL NOT remove a photo because of its sharpness
+- **THEN** comparing the sharpness SHALL NOT delay the search noticeably or block the review
+
 #### Scenario: Remember photos to keep
 - **WHEN** the user decided to keep similar photos next to each other
 - **THEN** later searches SHALL NOT present them together again, unless the user
@@ -406,10 +424,48 @@ SHALL contain the settings and presets of the application.
 - **WHEN** a user tries to restore a file that is damaged or not a catalog
 - **THEN** the current catalog SHALL NOT change
 
-#### Scenario: Damaged catalog
-- **WHEN** the catalog cannot be opened at the start
-- **THEN** the available backups SHALL be shown
-- **THEN** the damaged file SHALL be kept when a backup is restored
+### Requirement: Damaged Catalog
+
+The system SHALL find out whether the catalog, which is the database with the library and all edits, is damaged. It SHALL
+offer to repair it, then to restore the latest backup that is intact, and then to start with an empty library. It SHALL
+NOT replace the catalog without the consent of the user to repair, restore, or reset it, and SHALL keep the damaged file.
+
+#### Scenario: Catalog cannot be opened
+- **WHEN** the catalog cannot be opened at the start because it is damaged
+- **THEN** the application SHALL ask whether to try to repair it, show the backups, or close
+
+#### Scenario: Damage that opening does not find
+- **WHEN** the catalog was opened, but reading all of it in the background finds damage
+- **THEN** the application SHALL ask the same, and the user SHALL be able to continue without repairing it
+
+#### Scenario: Other reasons
+- **WHEN** the catalog cannot be opened because something else uses it, it cannot be accessed, or it is from a newer version
+- **THEN** the application SHALL show the reason, and SHALL NOT offer to repair or reset it
+
+#### Scenario: Repair without loss
+- **WHEN** the user agrees to a repair, and no loss is found
+- **THEN** the repaired catalog SHALL be used, and the application SHALL say where the damaged one is
+
+#### Scenario: Repair with loss
+- **WHEN** a part of the catalog cannot be read
+- **THEN** the application SHALL show how many photos, edits, and other entries are lost at least, the known files of lost
+  photos, and the time and the number of photos of the latest intact backup
+- **THEN** the user SHALL choose between the repaired catalog and the backup, and nothing SHALL change before
+- **THEN** projects that are shared through a Hub SHALL be disconnected in the repaired catalog, so that lost photos are not
+  removed for others
+- **THEN** existing sidecars SHALL NOT be replaced without asking, because they can contain what is lost
+
+#### Scenario: Repair fails
+- **WHEN** no photo can be saved from a catalog that has some, or its structure cannot be read
+- **THEN** the application SHALL offer the latest intact backup, and skip damaged ones
+
+#### Scenario: No usable backup
+- **WHEN** the catalog cannot be repaired, and no backup in the folder is intact
+- **THEN** the application SHALL offer an empty library, and ask again before it creates one
+
+#### Scenario: New tables
+- **WHEN** a new version of the catalog format adds a table that repairing does not know
+- **THEN** an automatic test SHALL fail
 
 ### Requirement: Grid, Loupe, and Compare Views
 
@@ -974,6 +1030,35 @@ restore catalog rows whose files are no longer present.
 - **WHEN** a user successfully moves photos to the OS trash
 - **THEN** Lumenark SHALL NOT offer to undo that filesystem action
 - **THEN** older undo/redo steps SHALL NOT restore the removed catalog entries
+
+### Requirement: Undo Imports
+
+The system SHALL let users undo and redo an import as one step, through the same shortcuts and
+controls as other changes in the library, until the application closes. It SHALL ask before it
+undoes an import. Undoing SHALL remove the photos that the import added from the library, and the
+folders and keywords that it created and that are empty then. It SHALL NOT change, move, or delete
+any file.
+
+#### Scenario: Asked first
+- **WHEN** a user chooses undo and the last step is an import
+- **THEN** the system SHALL say how many photos would be removed, that their files stay on disk, and how long they can be brought back
+- **THEN** nothing SHALL change unless the user confirms it, and closing the question SHALL keep the photos
+
+#### Scenario: Redo
+- **WHEN** a user undoes an import and redoes it before another change in the library
+- **THEN** the photos SHALL be in the library again with their folders, keywords, ratings, and edits, including those made after the import
+
+#### Scenario: Photos that the library had before
+- **WHEN** an import also found photos that the library had already, or gave them another file or a JPEG
+- **THEN** undoing SHALL leave these photos as they are
+
+#### Scenario: Continued import
+- **WHEN** an import was stopped and continued
+- **THEN** each part SHALL be a step of its own, and parts from before the application was started SHALL NOT be steps
+
+#### Scenario: Virtual copies
+- **WHEN** a virtual copy of an imported photo was created before the import is undone
+- **THEN** it SHALL be removed and brought back together with the photo
 
 ### Requirement: Undo Changes of Folders and Keywords
 

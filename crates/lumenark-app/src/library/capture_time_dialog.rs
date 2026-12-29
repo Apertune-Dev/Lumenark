@@ -417,65 +417,59 @@ fn name_of(library: &Library, id: ImageId) -> String {
         .unwrap_or_default()
 }
 
-/// The app-owned provenance words of a capture-time description.
-struct ProvenanceText {
-    estimated: String,
-    edited: String,
-    legacy: String,
+/// The stable select key of a capture-time provenance for the description
+/// message. This is a stable identifier, not display text.
+fn provenance_kind_key(provenance: CaptureTimeProvenance) -> &'static str {
+    match provenance {
+        CaptureTimeProvenance::Exif => "exif",
+        CaptureTimeProvenance::Xmp => "xmp",
+        CaptureTimeProvenance::FileModified => "estimated",
+        CaptureTimeProvenance::User => "edited",
+        CaptureTimeProvenance::Legacy => "legacy",
+    }
 }
 
-/// Legacy English description. Temporary wrapper for the Develop call site
-/// outside this increment; removed once it uses the localized variant.
-pub(crate) fn capture_time_description(image: &ImageRef) -> Option<String> {
-    let words = ProvenanceText {
-        estimated: "estimated from file modification".to_string(),
-        edited: "edited".to_string(),
-        legacy: "legacy".to_string(),
-    };
-    capture_time_description_with(image, &words)
-}
-
+/// Format the capture-time description as one complete catalog message. The
+/// timestamp, UTC offset, and zone name are raw values and stay verbatim;
+/// `suffix-kind` and `provenance-kind` are stable select keys computed from
+/// the actual optional values, so the catalog controls all wording,
+/// punctuation, separators, and order. No localized fragment is assembled or
+/// joined in Rust.
 pub(crate) fn capture_time_description_localized(
     image: &ImageRef,
     localization: &Localizer,
 ) -> Option<String> {
-    let words = ProvenanceText {
-        estimated: localization.text(MessageId::LibraryProvenanceEstimated),
-        edited: localization.text(MessageId::LibraryProvenanceEdited),
-        legacy: localization.text(MessageId::LibraryProvenanceLegacy),
-    };
-    capture_time_description_with(image, &words)
-}
-
-fn capture_time_description_with(image: &ImageRef, words: &ProvenanceText) -> Option<String> {
     let local = image.captured_at?;
-    let mut text = local.format(FORMAT).to_string();
-    let mut suffix = Vec::new();
-    if let Some(details) = &image.capture_time_details {
-        if let Some(offset) = details.offset_seconds.and_then(format_utc_offset) {
-            suffix.push(offset);
-        }
-        if let Some(zone) = &details.zone_name {
-            suffix.push(zone.clone());
-        }
-        // EXIF and XMP are technical tokens; the other provenances are
-        // app-owned words. The suffixes are a list, joined only at render.
-        let provenance = match details.provenance {
-            CaptureTimeProvenance::Exif => Some("EXIF".to_string()),
-            CaptureTimeProvenance::Xmp => Some("XMP".to_string()),
-            CaptureTimeProvenance::FileModified => Some(words.estimated.clone()),
-            CaptureTimeProvenance::User => Some(words.edited.clone()),
-            CaptureTimeProvenance::Legacy => Some(words.legacy.clone()),
-        };
-        suffix.extend(provenance);
-    } else if !image.has_capture_time {
-        suffix.push(words.estimated.clone());
-    }
-    if !suffix.is_empty() {
-        text.push_str(" — ");
-        text.push_str(&suffix.join(", "));
-    }
-    Some(text)
+    let time = local.format(FORMAT).to_string();
+    let details = image.capture_time_details.as_ref();
+    let offset = details
+        .and_then(|details| details.offset_seconds)
+        .and_then(format_utc_offset);
+    let zone = details.and_then(|details| details.zone_name.as_deref());
+    // EXIF and XMP are raw technical tokens; the other provenances are
+    // app-owned words that the catalog selects by their stable key.
+    let provenance_kind = match details {
+        Some(details) => Some(provenance_kind_key(details.provenance)),
+        None if !image.has_capture_time => Some("estimated"),
+        None => None,
+    };
+    let suffix_kind = match (offset.is_some(), zone.is_some(), provenance_kind.is_some()) {
+        (false, false, false) => "none",
+        (true, false, false) => "offset",
+        (false, true, false) => "zone",
+        (true, true, false) => "offset-zone",
+        (false, false, true) => "provenance",
+        (true, false, true) => "offset-provenance",
+        (false, true, true) => "zone-provenance",
+        (true, true, true) => "offset-zone-provenance",
+    };
+    let args = MessageArgs::new()
+        .with("time", time.as_str())
+        .with("offset", offset.as_deref().unwrap_or(""))
+        .with("zone", zone.unwrap_or(""))
+        .with("suffix-kind", suffix_kind)
+        .with("provenance-kind", provenance_kind.unwrap_or("none"));
+    Some(localization.format(MessageId::LibraryCaptureTimeDescription, &args))
 }
 
 fn format_time(time: NaiveDateTime) -> String {
@@ -555,8 +549,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_capture_time_description_includes_zone_and_provenance() {
+    /// Build an image with a fixed capture time and optional details, and
+    /// format its description in the given catalog.
+    fn description(
+        localization: &Localizer,
+        has_capture_time: bool,
+        details: Option<(Option<i32>, Option<&str>, CaptureTimeProvenance)>,
+    ) -> Option<String> {
         let mut image = ImageRef::new(
             "photo.jpg".into(),
             6,
@@ -565,26 +564,119 @@ mod tests {
             String::new(),
         );
         image.captured_at = parse_time("2025-05-01 10:00:00");
-        image.has_capture_time = true;
-        image.capture_time_details = Some(lumenark_core::CaptureTimeDetails::from_source(
-            image.captured_at.unwrap(),
-            true,
-            Some(7_200),
-            Some("Europe/Helsinki".into()),
-            CaptureTimeProvenance::Exif,
-            "raw".into(),
-        ));
+        image.has_capture_time = has_capture_time;
+        image.capture_time_details = details.map(|(offset, zone, provenance)| {
+            lumenark_core::CaptureTimeDetails::from_source(
+                image.captured_at.unwrap(),
+                has_capture_time,
+                offset,
+                zone.map(str::to_string),
+                provenance,
+                "raw".into(),
+            )
+        });
+        capture_time_description_localized(&image, localization)
+    }
+
+    #[test]
+    fn test_capture_time_description_exact_english_matrix() {
         let localization = Localizer::bootstrap();
+        let time = "2025-05-01 10:00:00";
+        // No details and a real capture time: no suffix at all.
         assert_eq!(
-            capture_time_description_localized(&image, &localization).as_deref(),
-            Some("2025-05-01 10:00:00 — +02:00, Europe/Helsinki, EXIF")
+            description(&localization, true, None).as_deref(),
+            Some(time)
         );
-        image.capture_time_details = None;
-        image.has_capture_time = false;
-        assert!(
-            capture_time_description_localized(&image, &localization)
-                .unwrap()
-                .ends_with("estimated from file modification")
+        // No details and no capture time: the estimated provenance alone.
+        assert_eq!(
+            description(&localization, false, None).as_deref(),
+            Some("2025-05-01 10:00:00 — estimated from file modification")
+        );
+        // With details, every offset/zone presence combined with every
+        // provenance: 4 x 5 = 20 combinations, each byte-exact, plus the two
+        // no-details cases above: all 22 reachable combinations.
+        for (offset, zone, prefix) in [
+            (None, None, ""),
+            (Some(7_200), None, "+02:00, "),
+            (None, Some("Europe/Helsinki"), "Europe/Helsinki, "),
+            (
+                Some(7_200),
+                Some("Europe/Helsinki"),
+                "+02:00, Europe/Helsinki, ",
+            ),
+        ] {
+            for (provenance, word) in [
+                (CaptureTimeProvenance::Exif, "EXIF"),
+                (CaptureTimeProvenance::Xmp, "XMP"),
+                (
+                    CaptureTimeProvenance::FileModified,
+                    "estimated from file modification",
+                ),
+                (CaptureTimeProvenance::User, "edited"),
+                (CaptureTimeProvenance::Legacy, "legacy"),
+            ] {
+                let expected = format!("{time} — {prefix}{word}");
+                assert_eq!(
+                    description(&localization, true, Some((offset, zone, provenance))).as_deref(),
+                    Some(expected.as_str()),
+                    "offset={offset:?} zone={zone:?} provenance={provenance:?}"
+                );
+            }
+        }
+        // A negative offset keeps its raw formatted value verbatim.
+        assert_eq!(
+            description(
+                &localization,
+                true,
+                Some((Some(-19_800), None, CaptureTimeProvenance::Xmp))
+            )
+            .as_deref(),
+            Some("2025-05-01 10:00:00 — -05:30, XMP")
+        );
+        // No captured time at all: no description.
+        let image = ImageRef::new(
+            "photo.jpg".into(),
+            6,
+            4,
+            lumenark_core::ImageFormat::Jpeg,
+            String::new(),
+        );
+        assert_eq!(
+            capture_time_description_localized(&image, &localization),
+            None
+        );
+    }
+
+    #[test]
+    fn test_capture_time_description_uses_stable_keys_in_the_synthetic_catalog() {
+        // The shared synthetic fixture is token-only formatting data, not a
+        // translation; its capture-time entry was independently validated as a
+        // formatting token on 2026-12-28. The stable select keys, not the
+        // English text, choose the branch, and raw values stay verbatim.
+        let localization = crate::develop::edit_presets::tests_support::synthetic_localizer();
+        assert_eq!(localization.active_tag(), "de");
+        assert_eq!(
+            description(
+                &localization,
+                true,
+                Some((
+                    Some(7_200),
+                    Some("Europe/Helsinki"),
+                    CaptureTimeProvenance::Exif
+                ))
+            )
+            .as_deref(),
+            Some("CT3:2025-05-01 10:00:00|+02:00|Europe/Helsinki|E")
+        );
+        // Unlisted suffix kinds take the default branch, which keeps the raw
+        // stable keys visible.
+        assert_eq!(
+            description(&localization, false, None).as_deref(),
+            Some("CT?provenance:estimated")
+        );
+        assert_eq!(
+            description(&localization, true, None).as_deref(),
+            Some("CT0:2025-05-01 10:00:00")
         );
     }
 

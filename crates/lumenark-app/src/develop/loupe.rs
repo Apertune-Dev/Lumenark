@@ -11,6 +11,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::tabs::DevelopTab;
+use crate::localization::MessageId;
 use crate::theme;
 
 /// Height in points.
@@ -76,7 +77,7 @@ impl LumenarkApp {
 
         let space = vec2(ui.available_width(), HEIGHT);
         let (area, response) = ui.allocate_exact_size(space, Sense::drag());
-        let response = response.on_hover_text("Drag to see another part, or click the photo");
+        let response = response.on_hover_text(self.localization.text(MessageId::DevelopLoupeHint));
         if response.dragged() {
             self.loupe.move_by(-response.drag_delta() * scale, photo);
         }
@@ -109,10 +110,12 @@ impl LumenarkApp {
             painter.image(frame.texture, shown, whole, Color32::WHITE);
         }
         if let Err(e) = result {
-            self.show_error("Failed to update the 100% view", &*e);
+            self.show_task_error(MessageId::DevelopErrorLoupeUpdate, e.as_ref());
         }
         let corner = area.right_bottom() - vec2(6.0, 4.0);
         let font = FontId::monospace(11.0);
+        // The corner label is a pure numeric readout without wording and
+        // stays raw.
         let text = painter.layout_no_wrap("100%".into(), font, Color32::WHITE);
         let place = Align2::RIGHT_BOTTOM.anchor_size(corner, text.size());
         painter.rect_filled(place.expand(2.0), 3.0, Color32::from_black_alpha(150));
@@ -155,6 +158,7 @@ impl LumenarkApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::localization::{Localizer, MessageArgs, TECHNICAL_DETAILS};
 
     #[test]
     fn test_loupe_stays_inside_the_photo() {
@@ -172,5 +176,19 @@ mod tests {
         // The photo is as small as the loupe.
         loupe.size = [100.0, 80.0];
         assert_eq!(loupe.origin([100, 80]), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn exact_english_for_the_loupe_texts() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.text(MessageId::DevelopLoupeHint),
+            "Drag to see another part, or click the photo"
+        );
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::DevelopErrorLoupeUpdate, &args),
+            "Failed to update the 100% view: disk failure"
+        );
     }
 }

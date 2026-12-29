@@ -3,15 +3,17 @@
 use eframe::egui::{self, Color32};
 use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_core::{Adjustments, ImageRef, LayerId, LayerType};
-use lumenark_services::{Shown, missing_add_ons, read_edits};
+use lumenark_services::{ServiceError, Shown, missing_add_ons, read_edits};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::paint_arrow;
 use crate::develop::canvas::ImageCanvas;
+use crate::develop::color_tools::mixer_color_key;
 use crate::develop::filmstrip;
 use crate::develop::focus_mode::show_panel;
 use crate::develop::mask_tools::{CanvasTool, picked_position};
 use crate::develop::tabs::DevelopTab;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::pen::is_finger;
 use crate::screens::map::ScreenMap;
 use crate::settings::{Tab, default_dock};
@@ -39,9 +41,15 @@ impl TabViewer for AppTabViewer<'_> {
     }
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        // The titles are localized display text; the dock identity above uses
+        // the stable Tab enum, never these titles.
         match tab {
-            Tab::Tools => self.app.develop_tab().name().into(),
-            Tab::Layers => "Layers".into(),
+            Tab::Tools => self.app.develop_tab().label(&self.app.localization).into(),
+            Tab::Layers => self
+                .app
+                .localization
+                .text(MessageId::DevelopDockLayers)
+                .into(),
         }
     }
 
@@ -96,8 +104,9 @@ impl LumenarkApp {
         }
         let current_id = session.image_ref().id;
         let variants = self.variants.clone();
+        let localization = self.localization.clone();
 
-        let name = |image: &ImageRef| copy_name(image.variant);
+        let name = |image: &ImageRef| copy_name(&localization, image.variant);
         ui.horizontal(|ui| {
             if variants.len() > 1 {
                 let current = variants.iter().find(|variant| variant.id == current_id);
@@ -114,8 +123,9 @@ impl LumenarkApp {
                         }
                     });
             }
-            let hint = "Edit the same photo in another way. The file is not copied";
-            if ui.button("New virtual copy").on_hover_text(hint).clicked() {
+            let hint = localization.text(MessageId::DevelopVariantNewCopyHint);
+            let button = localization.text(MessageId::DevelopVariantNewCopy);
+            if ui.button(button).on_hover_text(hint).clicked() {
                 self.create_variant();
             }
         });
@@ -133,10 +143,18 @@ impl LumenarkApp {
 
         match catalog.create_variant(session.image_ref().id) {
             Ok(new_ref) => {
-                self.show_status(format!("Created virtual copy {}", new_ref.variant));
+                // The variant number is a raw value and stays verbatim.
+                let number = new_ref.variant.to_string();
+                let args = MessageArgs::new().with("number", number.as_str());
+                self.show_message(MessageId::DevelopStatusVariantCreated, &args);
                 self.switch_variant(new_ref.id);
             }
-            Err(e) => self.show_error("Failed to create a virtual copy", &e),
+            Err(e) => {
+                self.show_service_error(
+                    MessageId::DevelopErrorVariantCreate,
+                    &ServiceError::from(e),
+                );
+            }
         }
     }
 
@@ -153,30 +171,39 @@ impl LumenarkApp {
             Ok((image_ref, graph, history)) => {
                 let variant = image_ref.variant;
                 session.replace_graph(image_ref, graph, history);
-                // Develop statuses are migrated with that UI area.
-                self.show_status(format!("Shown: {}", copy_name(variant)));
+                // The status keeps only the stable kind and the raw variant
+                // number, never a preformatted name, so it rerenders in a new
+                // catalog after a language change.
+                let number = variant.to_string();
+                let args = MessageArgs::new()
+                    .with("kind", variant_kind_key(variant))
+                    .with("number", number.as_str());
+                self.show_message(MessageId::DevelopStatusVariantShown, &args);
                 // The photo is the same, so there is no need to load it again.
                 self.show_other_edits();
             }
-            Err(e) => self.show_error("Failed to open the copy", &e),
+            Err(e) => self.show_service_error(MessageId::DevelopErrorVariantOpen, &e),
         }
     }
 
     /// Render the histogram with a separator below.
     fn ui_histogram(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         if let Some(session) = &self.session
             && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
         {
-            self.show_error("Failed to calculate histogram", &*e);
+            self.show_task_error(MessageId::DevelopErrorHistogram, &*e);
         }
-        self.histogram.ui(ui, &mut self.settings.histogram_style);
+        self.histogram
+            .ui(ui, &localization, &mut self.settings.histogram_style);
         ui.add_space(4.0);
     }
 
     /// Render the settings of the selected layer, or of the background.
     fn ui_adjustments(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let Some(session) = &self.session else {
-            ui.weak("No photo is open");
+            ui.weak(localization.text(MessageId::DevelopNoPhotoOpen));
             return;
         };
         if self.selection.primary().is_some() {
@@ -193,8 +220,8 @@ impl LumenarkApp {
         let start = session.graph().start.adjustments();
         let repair_count = session.graph().repairs.len();
         let is_detail = self.develop_tab() == DevelopTab::Detail;
-        ui.strong("Background");
-        ui.weak("Changes the whole photo. Add a layer to change a part of it.");
+        ui.strong(localization.text(MessageId::DevelopBackgroundTitle));
+        ui.weak(localization.text(MessageId::DevelopBackgroundHint));
         if self.develop_tab() == DevelopTab::Mask {
             self.ui_background_mask(ui);
             return;
@@ -204,10 +231,14 @@ impl LumenarkApp {
             self.ui_denoise(ui);
         }
         let tool = &mut self.mask_tools.tool;
-        if self
-            .adjustment_tools
-            .ui(ui, None, kinds, (&mut adjustments, &start), tool)
-            && let Some(session) = &mut self.session
+        if self.adjustment_tools.ui_localized(
+            ui,
+            &localization,
+            None,
+            kinds,
+            (&mut adjustments, &start),
+            tool,
+        ) && let Some(session) = &mut self.session
         {
             session.set_adjustments(adjustments);
             self.mark_edits_dirty();
@@ -226,10 +257,11 @@ impl LumenarkApp {
         ui.add_space(8.0);
         self.ui_dust(ui);
         if repair_count > 0 {
-            ui.weak(format!(
-                "{repair_count} repair{}",
-                if repair_count == 1 { "" } else { "s" }
-            ));
+            let args = MessageArgs::new().with("count", repair_count);
+            let text = self
+                .localization
+                .format(MessageId::DevelopDustRepairCount, &args);
+            ui.weak(text);
         }
     }
 
@@ -280,7 +312,7 @@ impl LumenarkApp {
             ..shown
         };
         let Some(session) = &self.session else {
-            if ImageCanvas::ui_empty(ui) {
+            if ImageCanvas::ui_empty(ui, &self.localization) {
                 self.set_module(Module::Library);
             }
             return;
@@ -330,10 +362,10 @@ impl LumenarkApp {
             })
         };
         if let Err(e) = result {
-            self.show_error("Failed to update preview", &*e);
+            self.show_task_error(MessageId::DevelopErrorPreviewUpdate, &*e);
         }
         if let Err(e) = result_before {
-            self.show_error("Failed to update before preview", &*e);
+            self.show_task_error(MessageId::DevelopErrorPreviewBeforeUpdate, &*e);
         }
 
         let drawn = self.canvas.image_rect(area, image_size);
@@ -353,7 +385,8 @@ impl LumenarkApp {
         }
         self.ui_loupe_on_canvas(ui, area, drawn, clicked);
         self.ui_canvas_note(ui, area);
-        self.canvas.ui_zoom(ui, area, image_size);
+        self.canvas
+            .ui_zoom_localized(ui, &self.localization, area, image_size);
     }
 
     /// Render and use the tools for the selected layer's mask, or for picking a color.
@@ -404,7 +437,7 @@ impl LumenarkApp {
                         ui.ctx().request_repaint();
                     }
                 }
-                Err(e) => self.show_error("Failed to edit mask", &e),
+                Err(e) => self.show_service_error(MessageId::DevelopErrorMaskEdit, &e),
             }
         }
     }
@@ -415,17 +448,18 @@ impl LumenarkApp {
         let color = match session.mixer_color_at(position, self.selection.primary()) {
             Ok(Some(color)) => color,
             Ok(None) => {
-                self.show_status("There is no color to change. Click on something less gray");
+                self.show_message(MessageId::DevelopStatusNoMixerColor, &MessageArgs::new());
                 return;
             }
             Err(e) => {
-                self.show_error("Failed to pick a mixer color", &e);
+                self.show_service_error(MessageId::DevelopErrorMixerColorPick, &e);
                 return;
             }
         };
         self.adjustment_tools.color.mixer_color = color;
         self.mask_tools.tool = CanvasTool::None;
-        self.show_status(format!("{} chosen in the color mixer", color.name()));
+        let args = MessageArgs::new().with("color", mixer_color_key(color));
+        self.show_message(MessageId::DevelopStatusMixerColorChosen, &args);
     }
 
     /// Render the photo with the panels for editing it.
@@ -459,10 +493,12 @@ impl LumenarkApp {
                 self.ui_newer_edits(ui, session.image_ref().id);
                 let missing = missing_add_ons(session.graph());
                 if !missing.is_empty() {
-                    let text = format!(
-                        "This photo looks different where it was edited. Not on this computer: {}",
-                        missing.join(", ")
-                    );
+                    // The add-on names are raw values, joined only at render.
+                    let names = missing.join(", ");
+                    let args = MessageArgs::new().with("names", names.as_str());
+                    let text = self
+                        .localization
+                        .format(MessageId::DevelopMissingAddOnsWarning, &args);
                     ui.colored_label(ui.visuals().warn_fg_color, text);
                 }
             }
@@ -516,11 +552,12 @@ impl LumenarkApp {
             return;
         }
         if self.session.is_none() {
-            ui.weak("No photo is open");
+            ui.weak(self.localization.text(MessageId::DevelopNoPhotoOpen));
             return;
         }
         egui::ScrollArea::vertical()
-            .id_salt(tab.name())
+            // The scroll identity uses the stable key, never the translated label.
+            .id_salt(tab.key())
             .auto_shrink(false)
             .show(ui, |ui| match tab {
                 DevelopTab::Lens => self.ui_lens(ui),
@@ -621,10 +658,87 @@ fn toggle_panel(dock: &mut DockState<Tab>, tab: Tab) {
     }
 }
 
-/// What the user sees for a virtual copy.
-fn copy_name(variant: u32) -> String {
+/// What the user sees for a virtual copy. This is display-only text derived
+/// from the variant number; the number itself is a raw value and stays
+/// verbatim. Stored names are never localized.
+fn copy_name(localization: &Localizer, variant: u32) -> String {
     match variant {
-        0 => "Original".to_string(),
-        number => format!("Copy {number}"),
+        0 => localization.text(MessageId::DevelopVariantOriginal),
+        number => {
+            let number = number.to_string();
+            let args = MessageArgs::new().with("number", number.as_str());
+            localization.format(MessageId::DevelopVariantCopy, &args)
+        }
+    }
+}
+
+/// The stable select key of a virtual copy for the shown status: `original`
+/// for the first variant, `copy` for the others. This is a stable identifier,
+/// not display text.
+fn variant_kind_key(variant: u32) -> &'static str {
+    if variant == 0 { "original" } else { "copy" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::develop::edit_presets::tests_support::synthetic_localizer;
+    use crate::localization::StatusMessage;
+    use lumenark_core::MixerColor;
+
+    #[test]
+    fn exact_english_for_every_mixer_color_status() {
+        let localization = Localizer::bootstrap();
+        for color in MixerColor::ALL {
+            let args = MessageArgs::new().with("color", mixer_color_key(color));
+            let text = localization.format(MessageId::DevelopStatusMixerColorChosen, &args);
+            // Byte-identical to the previous `format!("{} chosen in the color
+            // mixer", color.name())` for all eight colors.
+            assert_eq!(
+                text,
+                format!("{} chosen in the color mixer", color.name()),
+                "{color:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_english_for_virtual_copy_names() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(copy_name(&localization, 0), "Original");
+        assert_eq!(copy_name(&localization, 1), "Copy 1");
+        assert_eq!(copy_name(&localization, 12), "Copy 12");
+    }
+
+    #[test]
+    fn the_shown_status_rerenders_after_a_language_change() {
+        // The shared synthetic fixture is token-only formatting data, not a
+        // translation; its variant-shown entry was independently validated as
+        // a formatting token on 2026-12-28.
+        let english = Localizer::bootstrap();
+        let synthetic = synthetic_localizer();
+        // The cached status keeps only the stable kind and the raw variant
+        // number, never a preformatted name.
+        let shown = |localization: &Localizer, variant: u32| {
+            let number = variant.to_string();
+            let args = MessageArgs::new()
+                .with("kind", variant_kind_key(variant))
+                .with("number", number.as_str());
+            StatusMessage::localized(
+                localization,
+                MessageId::DevelopStatusVariantShown,
+                &args,
+                false,
+            )
+        };
+        let mut copy = shown(&english, 2);
+        assert_eq!(copy.text(), "Shown: Copy 2");
+        copy.reload(&synthetic);
+        assert_eq!(copy.text(), "HV-copy:2");
+
+        let mut original = shown(&english, 0);
+        assert_eq!(original.text(), "Shown: Original");
+        original.reload(&synthetic);
+        assert_eq!(original.text(), "HV-original");
     }
 }

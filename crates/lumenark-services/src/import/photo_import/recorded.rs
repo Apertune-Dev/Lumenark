@@ -5,6 +5,7 @@
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 
+use lumenark_catalog::{NodesChange, TreeKind, TreeNode};
 use lumenark_core::ImportJobId;
 
 use super::camera::OpenCamera;
@@ -25,6 +26,56 @@ pub struct ImportJobRun {
 enum Source<'a> {
     Folder(&'a Path),
     Camera(OpenCamera<'a>),
+}
+
+/// What an import added to the library, for [`crate::Library::record_import`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AddedByImport {
+    pub(crate) photos: Vec<ImageId>,
+    /// Folders and keywords that it created for them.
+    pub(crate) nodes: Vec<NodesChange>,
+}
+
+/// What was there when an import started.
+struct LibraryBefore {
+    /// Files that earlier runs of the import added.
+    files: HashSet<PathBuf>,
+    nodes: [(TreeKind, Vec<TreeNode>); 2],
+}
+
+impl LibraryBefore {
+    fn read(import: &ImportJob) -> Result<Self, ServiceError> {
+        let photos = import.active()?.borrow().job().report().photos;
+        let nodes = |kind| Ok::<_, ServiceError>((kind, import.catalog.tree_nodes(kind)?));
+        Ok(Self {
+            files: new_files(&photos).cloned().collect(),
+            nodes: [nodes(TreeKind::Folders)?, nodes(TreeKind::Keywords)?],
+        })
+    }
+
+    fn compare(
+        &self,
+        catalog: &Catalog,
+        photos: &[ImportedPhoto],
+    ) -> Result<AddedByImport, ServiceError> {
+        let mut added = AddedByImport::default();
+        for path in new_files(photos).filter(|path| !self.files.contains(*path)) {
+            // The user could have removed it already.
+            added
+                .photos
+                .extend(catalog.find_by_path(path)?.map(|image| image.id));
+        }
+        for (kind, before) in &self.nodes {
+            let created = catalog.nodes_created_for(*kind, before, &added.photos)?;
+            added.nodes.extend(created);
+        }
+        Ok(added)
+    }
+}
+
+fn new_files(photos: &[ImportedPhoto]) -> impl Iterator<Item = &PathBuf> {
+    let new = photos.iter().filter(|photo| photo.is_new);
+    new.map(|photo| &photo.path)
 }
 
 /// A file that the library has now.
@@ -52,7 +103,17 @@ impl ImportJobRun {
     /// Import the files that are left. Returns the job with its result.
     ///
     /// Fails only if the job cannot be stored. It is interrupted then.
-    pub fn run(mut self, progress: &ImportProgress) -> Result<StoredImportJob, ServiceError> {
+    pub fn run(self, progress: &ImportProgress) -> Result<StoredImportJob, ServiceError> {
+        self.run_undoable(progress).map(|(job, _)| job)
+    }
+
+    /// Like [`Self::run`], but also returns what this run added to the library, without what earlier
+    /// runs of the job did.
+    pub fn run_undoable(
+        mut self,
+        progress: &ImportProgress,
+    ) -> Result<(StoredImportJob, AddedByImport), ServiceError> {
+        let before = LibraryBefore::read(&self.import)?;
         let result = self.import.import_recorded(progress);
         let active = self.import.active.take().ok_or(ServiceError::JobMissing)?;
         let active = active.into_inner();
@@ -85,7 +146,12 @@ impl ImportJobRun {
             return Err(e);
         }
         info!(id = %job.id, state = ?job.state, "Import ended");
-        Ok(job)
+        let added = before.compare(&self.import.catalog, &photos);
+        let added = added.unwrap_or_else(|e| {
+            warn!(error = %e, "This import cannot be undone");
+            AddedByImport::default()
+        });
+        Ok((job, added))
     }
 }
 

@@ -69,6 +69,59 @@ status-shared-photo-read-only = You may not edit this photo of a shared project.
 error-edits-read = Failed to read the edits: { $technical-details }
 error-soft-proof = Soft proof is off: { $technical-details }
 
+# A damaged library. Paths and raw diagnostics are values.
+recovery-checking = Checking the library…
+recovery-repairing = Repairing the library. This can take a few minutes…
+recovery-replacing = Opening the library…
+recovery-reason = Details: { $technical-details }
+recovery-damaged-title = Your library is damaged
+recovery-damaged-text = A part of the file with your library and edits cannot be read. Your photos are not affected. Lumenark can try to repair it, and keeps the damaged file.
+recovery-damaged-open = You can continue without repairing it, but photos can be missing, the damage can get worse, and what you change now can be lost.
+recovery-wait = To repair it, wait until imports, exports, and other tasks have ended.
+recovery-repair = Try to repair
+recovery-show-backups = Show backups…
+recovery-not-now = Not now
+recovery-close = Close Lumenark
+recovery-try-again = Try again
+recovery-incomplete-title = The library can only be repaired in part
+recovery-saved-photos = { $count ->
+    [one] { $count } photo can be saved.
+   *[other] { $count } photos can be saved.
+}
+recovery-lost-photos = { $count ->
+    [one] At least { $count } photo is lost from the library. Its file is not affected, and you can import it again.
+   *[other] At least { $count } photos are lost from the library. Their files are not affected, and you can import them again.
+}
+recovery-lost-edits = { $count ->
+    [one] { $count } photo goes back to earlier edits, or has none.
+   *[other] { $count } photos go back to earlier edits, or have none.
+}
+recovery-lost-others = { $count ->
+    [one] At least { $count } other entry is lost, such as a step of the history, a folder, or a keyword.
+   *[other] At least { $count } other entries are lost, such as steps of the history, folders, or keywords.
+}
+recovery-left-projects = Shared projects are disconnected, so that nothing is removed for the others. You can join them again.
+recovery-lost-files = Files of the lost photos
+recovery-copy-files = Copy list
+recovery-backup = The latest good backup is from { $time }, with { $count ->
+    [one] { $count } photo.
+   *[other] { $count } photos.
+}
+recovery-no-backup = There is no good backup in the backup folder.
+recovery-kept = The damaged file is kept, whatever you choose.
+recovery-use-repaired = Use the repaired library
+recovery-restore = Restore this backup
+recovery-failed-title = The library cannot be repaired
+recovery-empty = Start with an empty library…
+recovery-empty-title = Start with an empty library?
+recovery-empty-text = Photos stay where they are, and you can import them again. The new library does not have your edits, ratings, folders, and keywords. The damaged file is kept.
+recovery-empty-accept = Start empty
+recovery-status-repaired = The library is repaired, and no loss was found. It has { $count ->
+    [one] { $count } photo.
+   *[other] { $count } photos.
+} The damaged file is kept as { $path }
+recovery-status-replaced = The library is ready. The damaged file is kept as { $path }
+
 # Settings window, language selector, and literals owned by settings/window.rs.
 # Text inside child settings pages is migrated with those pages.
 settings-window-title = Settings
@@ -618,9 +671,50 @@ library-status-capture-time-reset = Capture time reset: { $count ->
     [one] { $count } photo
    *[other] { $count } photos
 }
-library-provenance-estimated = estimated from file modification
-library-provenance-edited = edited
-library-provenance-legacy = legacy
+
+# The capture-time description is one complete message: the catalog controls
+# the wording, punctuation, separators, and order. { $time }, { $offset }, and
+# { $zone } are raw formatted values and stay verbatim; { $suffix-kind } and
+# { $provenance-kind } are stable select keys computed from the actual optional
+# values, never display text. EXIF and XMP are raw technical tokens.
+library-capture-time-description = { $suffix-kind ->
+    [none] { $time }
+    [offset] { $time } — { $offset }
+    [zone] { $time } — { $zone }
+    [offset-zone] { $time } — { $offset }, { $zone }
+    [provenance] { $time } — { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+    [offset-provenance] { $time } — { $offset }, { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+    [zone-provenance] { $time } — { $zone }, { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+   *[offset-zone-provenance] { $time } — { $offset }, { $zone }, { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+}
 
 # Library comment thread. Author names and comment bodies are user content.
 library-comments = Comments
@@ -871,23 +965,24 @@ library-similar-choice-name = { $choice ->
 }
 library-similar-choice-description = { $choice ->
     [skip] Keep only the photo on the left
-    [replace] Use the file on the right, with the edits and rating of the left
-   *[keep-both] Both photos stay, and are not found together again
+    [replace] File of the right photo, edits of the left one
+   *[keep-both] Both stay, and are not found together again
 }
 library-similar-choice-key-hint = { $choice ->
     [skip] The photo on the right is removed from the library when you apply it.
     [replace] The left photo keeps everything but its file. The entry on the right is removed with its own edits. The previous file stays on disk.
    *[keep-both] Until one of them gets another file.
-} Key { $number }
+} Also key { $number }
 library-similar-choice-disabled-hint = A RAW file and another format cannot replace each other, and neither can photos that consist of a RAW and a JPEG file
 library-similar-kept-before = Kept before
 library-similar-undecided = Undecided
 library-similar-stays = Stays
 library-similar-similar = Similar
-library-similar-swap = Swap: keep the right photo
-library-similar-swap-hint = Compare the others of this group with the photo on the right instead. This resets the choices of the group
-library-similar-keep-others = Keep the others
-library-similar-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
+library-similar-better-hint = It stays instead of the photo on the left, and you decide about that one later
+library-similar-remove-rest = Remove the rest
+library-similar-remove-rest-hint = Remove all photos of this group that you did not decide about. Nothing happens before you apply your choices
+library-similar-measuring = Comparing the sharpness…
+library-similar-undecided-count = { $count } undecided
 library-similar-apply = Apply choices
 library-similar-apply-confirm = Apply choices…
 library-similar-apply-disabled-hint = There are no choices yet. Undecided photos stay
@@ -1010,6 +1105,7 @@ library-undo-hint = { $travel ->
     [creator-and-copyright] Creator and copyright
     [capture-time] Capture time
     [capture-time-offset] Capture time offset
+    [import] Import
    *[reset-capture-time] Reset capture time
 }
 library-nothing-to-undo = { $travel ->
@@ -1056,6 +1152,7 @@ library-status-travel = { $verb ->
     [creator-and-copyright] Creator and copyright
     [capture-time] Capture time
     [capture-time-offset] Capture time offset
+    [import] Import
    *[reset-capture-time] Reset capture time
 }{ $count-kind ->
     [nodes] { "" }
@@ -1068,6 +1165,17 @@ library-status-travel = { $verb ->
 
 # Library removal and trash. Paths and reasons are raw values. { $note-kind } is
 # "zero", "told", or "told-and-deleted".
+library-undo-import-question = Undo the import of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-undo-import-text = They are removed from the library, with everything that you changed since the import. Their files stay on disk, and photos that the library had before stay as they are. Redo brings everything back, until you change something else in the library or close Lumenark.{ $note-kind ->
+    [zero] { "" }
+    [told] { " " }Others with a shared project are told, and their files stay as well.
+   *[told-and-deleted] { " " }Others with the shared project are told, and the files that they received go to their trash.
+}
+library-undo-import-confirm = Undo import
+library-undo-import-decline = Keep the photos
 library-remove-question = Remove { $count ->
     [one] { $count } photo
    *[other] { $count } photos
@@ -1563,6 +1671,9 @@ status-importing-photos = Importing photos…
 status-import-stopping = Stopping…
 
 import-action-stop = Stop import
+import-stop-question = Stop this import?
+import-stop-text = { $done } of { $total } files are done. Photos that are imported already stay in the library, and you can continue with the others later. The import goes on until you decide.
+import-stop-decline = Keep importing
 
 import-progress = { $done } of { $total }
 
@@ -2130,3 +2241,1453 @@ import-group-sharpest = { $title } · Sharper
 import-sharpest-hint = Clearly sharper than other photos of this group. Check faces yourself, because a sharp background counts as well
 import-group-identical-hint = Only one of these files is imported unless you keep more
 import-groups-all-decided = You decided about all groups
+# Develop shell: the tool tabs beside the photo. Widget and scroll identities
+# use the stable DevelopTab key, never these labels.
+develop-tab-light = Light
+develop-tab-color = Color
+develop-tab-detail = Detail
+develop-tab-mask = Mask
+develop-tab-lens = Lens
+develop-tab-crop = Crop
+develop-tab-info = Info
+develop-tab-history = History
+develop-tab-light-help = Exposure, contrast, and curves
+develop-tab-color-help = White balance, saturation, black and white, single colors, and color grading
+develop-tab-detail-help = Sharpening, noise reduction, smooth skin, vignette, and grain
+develop-tab-mask-help = Opacity, blend mode, and area of the selected layer
+develop-tab-lens-help = Correct distortion, color fringes, and dark corners
+develop-tab-crop-help = Crop, straighten, correct perspective, turn, or flip the photo
+develop-tab-info-help = File and camera
+develop-tab-history-help = Snapshots and edit steps
+
+# Develop info tab. The values are raw data: filenames, camera and lens
+# metadata, coordinates, and dimensions stay verbatim.
+develop-info-file = File
+develop-info-format = Format
+develop-info-size = Size
+develop-info-cropped = Cropped
+develop-info-hdr = HDR
+# { $stops } is the raw number of stops, formatted by the app.
+develop-info-hdr-value = Highlights up to { $stops } stops above white
+develop-info-taken = Taken
+develop-info-camera = Camera
+develop-info-lens = Lens
+develop-info-focal-length = Focal length
+develop-info-aperture = Aperture
+develop-info-iso = ISO
+develop-info-shutter = Shutter
+develop-info-location = Location
+develop-info-focus-area = Focus area
+develop-info-focus-distance = Focus distance
+
+# Develop history panel chrome.
+develop-history-snapshot-name-hint = Snapshot name
+develop-history-new-snapshot = New snapshot
+develop-history-rename-snapshot = Rename snapshot
+develop-history-snapshots-section = Snapshots
+develop-history-steps-section = Steps
+
+# Develop history step descriptors. Services deliver presentation-neutral
+# descriptors, and these complete messages format them. Snapshot names, author
+# names, look names, and layer names are raw values and stay verbatim in their
+# arguments. Summaries take each part as a complete message in a named
+# argument, so translations can reorder them.
+develop-history-unedited = Unedited
+develop-history-first-edits = First edits
+develop-history-back = Back to an earlier step
+develop-history-one-part = { $part }
+develop-history-two-parts = { $first }, { $second }
+develop-history-count = { $count ->
+    [one] { $count } change
+   *[other] { $count } changes
+}
+develop-history-author = { $author }: { $step }
+develop-history-part-camera-profile = Camera profile
+develop-history-part-ai-noise-removal = AI noise removal
+develop-history-part-repair = Repair
+develop-history-part-lens-correction = Lens correction
+develop-history-part-crop = Crop
+# { $kind } is a stable select key of the adjustment group, not display text.
+# Shared with the adjustments panels through the same stable mapping.
+develop-adjustment-name = { $kind ->
+    [noise-reduction] Noise reduction
+    [skin] Skin
+    [white-balance] White balance
+    [light] Light
+    [curves] Curves
+    [mixer] Color mixer
+    [black-white] Black & white
+    [color] Color
+    [grading] Color grading
+    [sharpening] Sharpening
+    [vignette] Vignette
+   *[grain] Grain
+}
+# { $slider } is a stable select key of the light slider, not display text.
+develop-light-slider-name = { $slider ->
+    [exposure] Exposure
+    [brightness] Brightness
+    [contrast] Contrast
+    [highlights] Highlights
+    [shadows] Shadows
+    [whites] Whites
+   *[blacks] Blacks
+}
+# { $name } is the raw look name.
+develop-history-part-look = Look “{ $name }”
+develop-history-part-no-look = No look
+# { $name } is the raw layer name.
+develop-history-part-layer-added-one = Add “{ $name }”
+develop-history-part-layer-added-count = { $count ->
+    [one] Add { $count } layer
+   *[other] Add { $count } layers
+}
+develop-history-part-layer-removed-one = Delete “{ $name }”
+develop-history-part-layer-removed-count = { $count ->
+    [one] Delete { $count } layer
+   *[other] Delete { $count } layers
+}
+develop-history-part-layers-changed = Layers
+develop-history-part-layer-one = Layer “{ $name }”
+develop-history-part-layer-order = Order of layers
+
+# Develop editor shell: dock titles, the variant selector, and statuses.
+# Variant numbers, missing add-on names, and diagnostics are raw values and
+# stay verbatim in their arguments. Mixer colors use stable select keys.
+develop-dock-layers = Layers
+develop-variant-original = Original
+develop-variant-copy = Copy { $number }
+develop-variant-new-copy = New virtual copy
+develop-variant-new-copy-hint = Edit the same photo in another way. The file is not copied
+develop-status-variant-created = Created virtual copy { $number }
+develop-error-variant-create = Failed to create a virtual copy: { $technical-details }
+# { $kind } is a stable select key, not display text; { $number } is the raw
+# variant number, supplied for both branches. The status keeps only these
+# stable values, so it rerenders after a language change.
+develop-status-variant-shown = { $kind ->
+    [original] Shown: Original
+   *[copy] Shown: Copy { $number }
+}
+develop-error-variant-open = Failed to open the copy: { $technical-details }
+develop-error-histogram = Failed to calculate histogram: { $technical-details }
+develop-no-photo-open = No photo is open
+develop-background-title = Background
+develop-background-hint = Changes the whole photo. Add a layer to change a part of it.
+develop-dust-repair-count = { $count ->
+    [one] { $count } repair
+   *[other] { $count } repairs
+}
+develop-error-preview-update = Failed to update preview: { $technical-details }
+develop-error-preview-before-update = Failed to update before preview: { $technical-details }
+develop-error-mask-edit = Failed to edit mask: { $technical-details }
+develop-status-no-mixer-color = There is no color to change. Click on something less gray
+develop-error-mixer-color-pick = Failed to pick a mixer color: { $technical-details }
+# { $color } is a stable select key of the mixer color, not display text, so
+# the whole status is localized.
+develop-status-mixer-color-chosen = { $color ->
+    [red] Red chosen in the color mixer
+    [orange] Orange chosen in the color mixer
+    [yellow] Yellow chosen in the color mixer
+    [green] Green chosen in the color mixer
+    [aqua] Aqua chosen in the color mixer
+    [blue] Blue chosen in the color mixer
+    [purple] Purple chosen in the color mixer
+   *[magenta] Magenta chosen in the color mixer
+}
+# { $names } are the raw missing add-on names, joined only at render.
+develop-missing-add-ons-warning = This photo looks different where it was edited. Not on this computer: { $names }
+
+# Adjustments panel. Section titles reuse develop-adjustment-name and the seven
+# light sliders reuse develop-light-slider-name. Kelvin values, pixel and degree
+# units, and the numeric curve readout are raw values and stay verbatim.
+develop-wb-pick-gray = Pick gray
+develop-wb-pick-gray-hint = Click on something in the photo that should be gray
+develop-wb-kelvin = Kelvin
+develop-wb-presets = Presets:
+# { $preset } is a stable select key of a white-balance preset, not display
+# text. { $name } is the raw preset name, shown verbatim by the `other` branch
+# so an unknown future preset is never mislabeled as a known one.
+develop-wb-preset-name = { $preset ->
+    [daylight] Daylight
+    [cloudy] Cloudy
+    [shade] Shade
+    [tungsten] Tungsten
+    [fluorescent] Fluorescent
+    [flash] Flash
+   *[other] { $name }
+}
+develop-wb-temperature = Temperature
+develop-wb-tint = Tint
+# { $channel } is a stable select key of a curve channel. RGB is a technical
+# token and stays unchanged in every catalog.
+develop-channel-name = { $channel ->
+    [rgb] RGB
+    [red] Red
+    [green] Green
+   *[blue] Blue
+}
+# { $name } is a complete channel-name message.
+develop-channel-edited = { $name } •
+develop-curve-remove-point = Remove point
+develop-curve-remove-point-hint = Click the curve to add or select a point
+develop-mixer-not-used-bw = Not used in black and white
+develop-sharpening-amount = Amount
+develop-sharpening-radius = Radius
+develop-sharpening-threshold = Threshold
+develop-sharpening-hint = Radius: size of the details. Threshold: leaves out noise and smooth areas.
+develop-noise-luminance = Luminance
+develop-noise-keep-detail = Keep detail
+develop-noise-color = Color
+develop-skin-smoothness = Smoothness
+develop-skin-even-color = Even color
+develop-skin-keep-pores = Keep pores
+develop-skin-size = Size
+develop-skin-hint = For a layer that selects skin. Even color: weakens red areas. Size: of the largest unevenness in the photo, about the width of a pimple.
+develop-vignette-amount = Amount
+develop-vignette-midpoint = Midpoint
+develop-vignette-roundness = Roundness
+develop-vignette-feather = Feather
+develop-vignette-hint = Midpoint: distance from the center. Roundness: left is a rectangle, right a circle. Feather: how soft the edge is.
+develop-grain-amount = Amount
+develop-grain-size = Size
+develop-grain-roughness = Roughness
+develop-grain-hint = Zoom to 100% to judge it. Small pictures show less of it.
+develop-color-vibrance = Vibrance
+develop-color-saturation = Saturation
+develop-slider-reset-hint = Double-click to reset
+
+# Color tools: the color mixer, color grading, and black and white.
+# { $color } is a stable select key of a mixer color, not display text.
+develop-mixer-color-name = { $color ->
+    [red] Red
+    [orange] Orange
+    [yellow] Yellow
+    [green] Green
+    [aqua] Aqua
+    [blue] Blue
+    [purple] Purple
+   *[magenta] Magenta
+}
+develop-pick-from-photo = Pick from photo
+develop-mixer-pick-hint = Click on a color in the photo to choose it here
+develop-mixer-hue = Hue
+# { $before } and { $after } are stable select keys of the neighboring mixer
+# colors. English lowercases the color names here, unlike the standalone labels.
+develop-mixer-hue-hint = Left: more { $before ->
+    [red] red
+    [orange] orange
+    [yellow] yellow
+    [green] green
+    [aqua] aqua
+    [blue] blue
+    [purple] purple
+   *[magenta] magenta
+}. Right: more { $after ->
+    [red] red
+    [orange] orange
+    [yellow] yellow
+    [green] green
+    [aqua] aqua
+    [blue] blue
+    [purple] purple
+   *[magenta] magenta
+}.
+develop-mixer-saturation = Saturation
+develop-mixer-luminance = Luminance
+# { $tone } is a stable select key of a grading tone, not display text.
+develop-tone-name = { $tone ->
+    [shadows] Shadows
+    [midtones] Midtones
+   *[highlights] Highlights
+}
+develop-grading-wheel-hint = Drag in the wheel to add a color. Double-click removes it
+develop-grading-hue = Hue
+develop-grading-saturation = Saturation
+develop-grading-luminance = Luminance
+develop-grading-blending = Blending
+develop-grading-balance = Balance
+develop-grading-hint = Blending: how far the tones overlap. Balance: left counts more tones as shadows, right as highlights.
+develop-bw-remove-color = Remove color
+develop-bw-remove-color-hint = Color grading still works, for example for sepia
+develop-bw-filter = Filter
+# { $filter } is a stable select key of a black-and-white filter, not display
+# text. { $name } is the raw filter name, shown verbatim by the `other` branch
+# so an unknown value is never mislabeled as a known filter.
+develop-bw-filter-name = { $filter ->
+    [none] None
+    [yellow] Yellow
+    [orange] Orange
+    [red] Red
+    [green] Green
+    [blue] Blue
+   *[other] { $name }
+}
+develop-bw-filter-custom = Custom
+develop-bw-filter-hint = Like a colored filter in front of the lens
+
+# Hue-range wheel for masks. The degree unit and the color readout are raw.
+develop-hue-pick-hint = Click on a color in the photo to move the range there
+develop-hue-wheel-hint = Drag the range to other colors, its sides to make it wider, and its curves to choose how saturated the colors are.{ "\u000A" }Gray is in the middle. Click outside to move the range there
+develop-hue-hue = Hue
+develop-hue-width = Width
+develop-hue-least-saturated = Least saturated
+develop-hue-most-saturated = Most saturated
+develop-hue-smoothness = Smoothness
+develop-error-hue-pick = Failed to pick a color: { $technical-details }
+develop-status-hue-gray = This is gray. Click on something with a color
+
+# Grey picker for the white balance. The RGB percent readout is a raw technical
+# value and stays verbatim.
+develop-error-grey-pick = Failed to pick white balance: { $technical-details }
+develop-status-grey-too-dark = Too dark to see a color there. Click on a brighter gray
+develop-status-grey-too-bright = Too bright there, so its color is lost. Click on a darker gray
+develop-status-grey-out-of-range = This color is too strong to become gray. The white balance is at its limit
+develop-status-grey-set = White balance set
+develop-grey-hint-too-dark = Too dark
+develop-grey-hint-too-bright = Too bright
+develop-grey-hint-gray = Gray already
+develop-grey-hint-colorful = Too colorful
+develop-grey-hint-click = Click to make gray
+
+# Histogram. The style choices reuse histogram-brightness and the raw RGB token.
+develop-histogram-hint = Click to switch between colors and brightness
+# { $stops } is the raw number of stops above white.
+develop-histogram-hint-hdr = Click to switch between colors and brightness{ "\u000A" }Right of the bright line: highlights brighter than white, up to { $stops ->
+    [one] { $stops } stop
+   *[other] { $stops } stops
+}
+# { $kind } is a stable select key (shadows/highlights); { $percent } is the raw
+# formatted percentage or dash.
+develop-histogram-clipping = { $kind ->
+    [shadows] Shadows
+   *[highlights] Highlights
+} { $percent }
+develop-histogram-clipping-shadows-hint = Shadows: part of the photo with lost detail in at least one color channel
+develop-histogram-clipping-highlights-hint = Highlights: part of the photo with lost detail in at least one color channel
+develop-histogram-clipping-highlights-hdr-hint = Highlights: part of the photo that is brighter than this screen can show
+
+# AI noise removal. The raw fallback problem text goes only through
+# technical-details in the localized wrapper.
+develop-denoise-toggle = AI noise removal
+develop-denoise-toggle-hint = For photos taken with little light. A neural network on this computer removes the noise and keeps the details. The photo is not sent anywhere
+develop-denoise-amount = Amount
+# { $percent } is the raw formatted progress percentage.
+develop-denoise-progress = Removing noise… { $percent }%
+develop-error-denoise = Failed to remove the noise: { $technical-details }
+develop-status-denoise-fallback = Removed noise without the graphics card, which is slower ({ $technical-details })
+
+# Dodge and burn choices. The stored layer names are raw persisted values and
+# are never localized; only the choice labels are.
+develop-dodge-burn-title = Dodge and burn
+# { $change } is a stable select key (dodge/burn), not display text.
+develop-dodge-burn-change = { $change ->
+    [dodge] Dodge
+   *[burn] Burn
+}
+develop-dodge-burn-dodge-hint = Make parts of the photo lighter
+develop-dodge-burn-burn-hint = Make parts of the photo darker
+develop-dodge-burn-change-label = Change
+# { $tones } is a stable select key of the reacting brightness range.
+develop-dodge-burn-tones = { $tones ->
+    [all] All tones
+    [shadows] Shadows
+    [midtones] Midtones
+   *[highlights] Highlights
+}
+develop-dodge-burn-tones-hint = Which parts react, by their brightness in the unedited photo
+develop-dodge-burn-hint = Paint over a place again to make it stronger. Alt removes some of it.
+
+# Color chart camera profiles. The editable default profile name and the made
+# profile's name are raw persisted values and stay verbatim. Unknown chart
+# diagnostics appear only as technical details.
+develop-chart-new-profile = New profile from a color chart…
+develop-chart-new-profile-hint = Make a profile for your camera from a photo of a color chart with 24 patches, such as the Calibrite ColorChecker Passport Photo 2
+develop-chart-not-found = No color chart was found. Move the corners to its patches
+develop-error-chart-search = Failed to look for a color chart: { $technical-details }
+develop-chart-title = Profile from a color chart
+develop-chart-searching = Looking for the chart…
+# { $before } and { $after } are the raw formatted average color differences.
+develop-chart-difference = Average color difference in this photo: { $before } without and { $after } with the profile
+develop-chart-difference-hint = Measured on the 24 patches with the white balance corrected (CIEDE2000). About 1 is hardly visible
+# { $best } is the raw formatted achievable difference.
+develop-chart-cast-warning = ⚠ The white balance of the camera does not fit to this light. If you set it in the camera and take the photos again, the difference can be { $best }
+# { $kind } is a stable select key of the chart problem, not display text. The
+# four domain branches keep the exact warning messages; `other` is for
+# unstructured errors and shows the raw diagnostic as technical details.
+develop-chart-problem = { $kind ->
+    [not-found] ⚠ The chart is not in this place. Move the corners to those of the 24 color patches
+    [too-bright] ⚠ The white patch is too bright to be measured. Take the photo with less exposure
+    [too-dark] ⚠ The chart is too dark. Take the photo with more exposure
+    [unusable] ⚠ No profile fits to these colors. Take the photo in even light without reflections
+   *[other] ⚠ { $technical-details }
+}
+develop-chart-move-corners = Move the corners to those of the 24 color patches
+develop-chart-name = Name
+develop-chart-set-wb = Set the white balance
+develop-chart-set-wb-hint = Makes the gray patches gray in this photo
+develop-chart-set-exposure = Set the exposure
+develop-chart-set-exposure-hint = Gives the gray patches the light that they reflect, 18% for middle gray
+develop-chart-make-profile = Make profile
+develop-chart-find-again = Find again
+# { $name } is the raw made-profile name.
+develop-chart-profile-made = Made the profile “{ $name }”. You can copy it to the other photos in this light
+# { $kind } is a stable select key of the chart problem, not display text. The
+# four domain branches keep "Failed to make the profile: <problem>" exactly;
+# `other` shows the raw diagnostic as technical details. This is the status-bar
+# operation error, distinct from the canvas warning develop-chart-problem.
+develop-error-chart-profile = { $kind ->
+    [not-found] Failed to make the profile: The chart is not in this place. Move the corners to those of the 24 color patches
+    [too-bright] Failed to make the profile: The white patch is too bright to be measured. Take the photo with less exposure
+    [too-dark] Failed to make the profile: The chart is too dark. Take the photo with more exposure
+    [unusable] Failed to make the profile: No profile fits to these colors. Take the photo in even light without reflections
+   *[other] Failed to make the profile: { $technical-details }
+}
+# Raw fallback when a non-chart ServiceError has no shared structured mapping.
+develop-error-chart-profile-fallback = Failed to make the profile: { $technical-details }
+
+# Develop presets, layer templates, and shared camera-profile text. Preset,
+# template, and profile names, camera names, paths, and diagnostics are raw
+# values and stay verbatim. The *-kind arguments are stable select keys
+# ("zero"/"nonzero"), so each status is one complete message whose clauses a
+# translation can reorder; no preformatted count or translated clause is
+# embedded in a cached status.
+
+# Shared camera-profile presentation (develop/profile_text.rs). { $profile } is
+# a stable select key; { $name } is the raw stored name, shown verbatim by the
+# file branch so an imported profile is never mislabeled as a built-in one.
+develop-profile-name = { $profile ->
+    [standard] Standard
+    [neutral] Neutral
+    [flat] Flat
+    [linear] Linear
+    [embedded] From the photo
+   *[file] { $name }
+}
+develop-profile-hint = { $profile ->
+    [standard] The colors and contrast that fit to the camera
+    [neutral] Less contrast, with more details in dark and bright areas
+    [flat] Little contrast, as a start for your own edits
+    [linear] The light as it was measured, which looks dark
+    [embedded] The profile that the camera or another application stored
+   *[file] An imported profile
+}
+# { $camera-kind } is "known" with the raw camera name in { $camera }, or "any".
+develop-profile-imported-hint = { $camera-kind ->
+    [known] An imported profile for { $camera }
+   *[any] An imported profile for any camera
+}
+
+# Copy, paste, reset, and profile choice in the Develop toolbar and the Library
+# edits menu. RAW is a technical token.
+develop-copy-edits = Copy edits
+develop-copy-edits-hint = Copy the adjustments, the look, and the camera profile of this photo. Not its layers, crop, lens correction, and repairs
+develop-paste-edits = Paste edits
+develop-paste-edits-hint = Use the copied adjustments for this photo
+develop-paste-edits-disabled-hint = Copy the edits of another photo first
+develop-paste-edits-hint-selection = Use the copied edits for all selected photos
+develop-paste-edits-disabled-hint-selection = Copy the edits of a photo first
+develop-paste-repairs = Paste repairs
+develop-use-preset-menu = Use preset
+develop-reset-edits = Reset edits…
+develop-camera-profile-menu = Camera profile
+develop-camera-profile-disabled-hint = Only RAW photos have a camera profile
+# { $count } is the numeric number of copied settings.
+develop-status-copied-settings = Copied { $count ->
+    [one] { $count } setting
+   *[other] { $count } settings
+}
+develop-status-nothing-to-copy = This photo has no adjustments to copy
+develop-error-copy-edits = Failed to copy the adjustments: { $technical-details }
+develop-status-nothing-to-paste = Nothing to paste. Copy the edits of a photo first
+develop-error-change-edits = Failed to change the edits: { $technical-details }
+# { $count } is the numeric number of photos being checked.
+develop-status-checking-profile = Checking the camera profile for { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}…
+develop-error-check-profile = Failed to check the camera profile: { $technical-details }
+
+# The result of a change of edits, mapped from the owned PendingOperation
+# descriptor in edit_presets.rs. { $changed }, { $unfit }, and { $failed } are
+# numeric arguments with their own plurals; { $unfit-kind } and { $failed-kind }
+# are stable select keys ("zero"/"nonzero") that include or omit the complete
+# clauses. { $settings } is the numeric number of pasted settings; { $name } is
+# the raw camera-profile or preset name.
+develop-status-pasted = Pasted { $settings ->
+    [one] { $settings } setting
+   *[other] { $settings } settings
+} into { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+develop-status-profile-used = Used the camera profile “{ $name }” for { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+develop-status-preset-used = Used “{ $name }” for { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+develop-status-reset = Reset { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+# When nothing changed, the operation does not appear. { $unfit-kind } chooses
+# between the two bases; the failed clause follows either.
+develop-status-nothing-changed = { $unfit-kind ->
+    [zero] Nothing changed. The photos already look like that
+   *[nonzero] Nothing changed. { $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+
+# The reset confirmation, with complete title, text, and accept messages.
+# { $count } is the numeric number of photos to reset.
+develop-reset-question = Reset the edits of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+develop-reset-text = Adjustments, layers, crop, and repairs are removed. The history of each photo in Develop keeps the earlier edits.
+develop-reset-accept = Reset edits
+
+# The presets panel and its save and manage dialogs. DialogCancel is shared;
+# the action labels are scoped to the Develop dialogs.
+develop-presets-title = Presets
+develop-save-as-preset = Save as preset…
+develop-save-as-preset-hint = Save the adjustments and the look for other photos
+develop-save-as-preset-disabled-hint = This photo has no adjustments to save
+develop-rename-or-delete = Rename or delete…
+develop-no-presets = No saved presets
+develop-save-preset-title = Save as preset
+develop-preset-name-hint = Name
+develop-preset-replace-warning = This replaces the preset with the same name
+develop-action-save = Save
+develop-action-replace = Replace
+develop-action-rename = Rename
+develop-action-delete = Delete
+develop-action-close = Close
+develop-action-import = Import…
+develop-action-export = Export…
+develop-action-export-all = Export all…
+# { $name } is the raw preset name.
+develop-status-preset-saved = Saved the preset “{ $name }”
+# { $name } is the raw new preset name.
+develop-status-preset-renamed = Renamed the preset to “{ $name }”
+develop-status-preset-name-taken = There already is a preset with this name
+develop-error-preset-rename = Failed to rename the preset: { $technical-details }
+# { $name } is the raw deleted preset name.
+develop-status-preset-deleted = Deleted the preset “{ $name }”
+develop-error-import-presets-save = Failed to save the import presets: { $technical-details }
+develop-error-presets-save = Failed to save the presets: { $technical-details }
+# A standalone count label beside a preset name in the manage list, formatted
+# immediately for that widget, never embedded in a status sentence.
+develop-setting-count = { $count ->
+    [one] { $count } setting
+   *[other] { $count } settings
+}
+
+# The shared manage list of preset_dialog.rs.
+develop-manage-empty = Nothing is saved
+develop-rename-disabled-hint = Enter a name that is not used yet
+
+# Layer templates: the toolbar menu, the dialogs, the reports, and the
+# mask-doubt signs. Template names and paths are raw values; raw name lists are
+# joined only as raw list values when the status is rendered.
+develop-add-layer-template-menu = Add layer template
+develop-templates-menu = Templates
+develop-templates-menu-hint = Use the same layers in several photos
+develop-no-templates = No templates yet
+develop-save-as-template = Save as template…
+develop-save-as-template-hint = Save the layers with their masks to use them in other photos
+develop-save-as-template-disabled-hint = This photo has no layers
+develop-manage-templates = Manage templates…
+# { $count } is the numeric number of layers the template adds.
+develop-template-add-hint = Add { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# A standalone count label beside a template name in the manage list, formatted
+# immediately for that widget, never embedded in a status sentence.
+develop-layer-count = { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# { $doubt } is a stable select key of the mask doubt; the click instruction is
+# part of the complete hint message, after the line break.
+develop-mask-doubt-hint = { $doubt ->
+    [painted] This mask was painted for another photo. Check whether it fits
+    [found-subject] This was searched for again in this photo. Check whether it is the right area
+   *[missing-subject] Nothing suitable was found in this photo, so the layer is hidden. Choose its area, then show the layer
+}.{ "\u000A" }Click to remove this sign.
+# { $added } and { $missing } are numeric; { $missing-kind } and { $check-kind }
+# are stable select keys ("zero"/"nonzero") for the complete clauses.
+develop-status-layers-added = Added { $added ->
+    [one] { $added } layer
+   *[other] { $added } layers
+}{ $missing-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $missing ->
+        [one] { $missing } layer without a matching area is hidden
+       *[other] { $missing } layers without a matching area are hidden
+    }
+}{ $check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Check the masks marked with ⚠
+}
+develop-layer-templates-title = Layer templates
+# { $name } is the raw template name.
+develop-status-template-saved = Saved the template “{ $name }”
+# { $name } is the raw new template name.
+develop-status-template-renamed = Renamed the template to “{ $name }”
+# { $name } is the raw deleted template name.
+develop-status-template-deleted = Deleted the template “{ $name }”
+develop-status-no-layers-to-save = There are no layers to save
+develop-error-template-save = Failed to save the template: { $technical-details }
+develop-error-templates-save = Failed to save the templates: { $technical-details }
+develop-error-templates-import = Failed to import layer templates: { $technical-details }
+# { $count } is the numeric number of imported templates; { $path } is the raw
+# path; { $renamed-kind } and { $mask-check-kind } are stable select keys;
+# { $names } are the raw final template names, joined only at render.
+develop-status-templates-imported = Imported { $count ->
+    [one] { $count } template
+   *[other] { $count } templates
+} from { $path }{ $renamed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Conflicts renamed; final names: { $names }
+}{ $mask-check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Check masks marked ⚠ after applying them
+}
+develop-status-template-gone = A template is not saved any more
+# { $count } is the numeric number of exported templates; { $path } is raw.
+develop-status-templates-exported = Exported { $count ->
+    [one] { $count } template
+   *[other] { $count } templates
+} to { $path }
+develop-error-templates-export = Failed to export layer templates: { $technical-details }
+# { $name } is the raw template name.
+develop-status-adding-template = Adding “{ $name }”…
+# { $name } is the raw template name; { $count } is the numeric photo count.
+develop-status-adding-template-to = Adding “{ $name }” to { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}…
+develop-error-add-layers = Failed to add the layers: { $technical-details }
+# { $changed }, { $check }, and { $failed } are numeric; { $check-kind } and
+# { $failed-kind } are stable select keys ("zero"/"nonzero").
+develop-status-templates-added = Added layers to { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Check the masks of { $check ->
+        [one] { $check } photo
+       *[other] { $check } photos
+    } in Develop, marked with ⚠
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+# The app-supplied filter name of the native template file dialogs. The default
+# filename payloads stay unchanged raw values.
+develop-template-file-filter = Layer templates
+develop-save-template-title = Save layers as a template
+develop-template-name-hint = Name, like Portrait
+# { $count } is the raw numeric number of selected layers.
+develop-template-only-selected = Only the selected ones ({ $count })
+# { $count } is the raw numeric number of all layers.
+develop-template-whole-stack = The whole stack ({ $count })
+develop-template-masks-note = Masks are saved as well. Subjects, people, and the sky are searched for again in every photo.
+develop-template-replace-warning = This replaces the template with the same name
+
+# The lens panel. Lens names, camera names, and diagnostics are raw values and
+# stay verbatim. Unit suffixes (" mm", "f/…") and the numeric slider formats
+# stay raw, like the other Develop units. The *-kind arguments are stable
+# select keys, so each text is one complete message whose branches a
+# translation can reword.
+develop-lens-correct = Correct the lens
+develop-lens-correct-hint = Turn off to compare. The settings are kept.
+develop-lens-profile-title = Profile
+develop-lens-manual-title = Manual
+develop-lens-reset = Reset
+develop-lens-fringes-title = Fringes at bright edges
+develop-lens-zoom-hint = Zoom to 100% to judge it.
+develop-lens-applies-hint = Applies to the whole photo, before all layers.
+# Slider labels shared by the manual group and the profile amounts.
+develop-lens-distortion = Distortion
+develop-lens-corners = Corners
+develop-lens-red-cyan = Red / Cyan
+develop-lens-blue-yellow = Blue / Yellow
+develop-lens-purple = Purple
+develop-lens-green = Green
+develop-lens-use-profile = Use lens profile
+develop-lens-use-profile-hint = From Lensfun, an imported XML profile, or the photo itself
+develop-lens-choose = Choose lens…
+# The hover text of the Import… button (develop-action-import).
+develop-lens-import-hint = Import Lensfun XML or XML.GZ lens profiles
+develop-lens-source-database = Database
+develop-lens-source-database-hint = From Lensfun, or from a profile that you imported
+develop-lens-source-embedded = From the photo
+# Also the weak text below an embedded profile; same words, one message.
+develop-lens-source-embedded-hint = Stored in the photo by the camera
+# { $name } is the raw detected lens name.
+develop-lens-found = Found: { $name }
+develop-lens-photo-contains-profile = The photo contains a profile.
+# { $stored-kind } is "known" with the raw stored lens name in { $lens }, or
+# "unknown" without one.
+develop-lens-not-found = { $stored-kind ->
+    [known] Not found for sure: { $lens }
+   *[unknown] The photo does not contain the name of the lens.
+}
+develop-lens-finished-photo-hint = Many cameras correct finished photos already. Check straight lines first.
+develop-lens-search-hint = Search, for example: 24-70 2.8
+# { $source } is a stable select key ("imported"/"lensfun"); { $name } is the
+# raw lens name, shown verbatim by both branches.
+develop-lens-choice-name = { $source ->
+    [imported] { $name } (imported)
+   *[lensfun] { $name }
+}
+# { $found-kind } is a stable select key ("none"/"some"/"capped"); { $count }
+# and { $shown } are numeric.
+develop-lens-search-count = { $found-kind ->
+    [none] No lens found
+    [some] { $count } found
+   *[capped] { $shown } of { $count } shown
+}
+develop-lens-focal-length-hint = Focal length
+develop-lens-aperture-hint = Aperture. Needed to correct dark corners
+# { $profile-kind } is a stable select key ("embedded"/"database").
+develop-lens-amount-missing-hint = { $profile-kind ->
+    [embedded] The photo does not contain this, or not in a known form
+   *[database] Not measured for this lens
+}
+develop-lens-remove-fringes = Remove color fringes
+develop-error-lens-correction = This lens correction cannot be used: { $technical-details }
+develop-status-lens-profile-unusable = This lens profile cannot be used for this photo
+develop-error-lens-profiles-import = Failed to import lens profiles: { $technical-details }
+# The app-supplied filter name of the native lens-profile file dialog.
+develop-lens-file-filter = Lensfun XML profiles
+develop-status-lens-profile-already-imported = This lens profile file is already imported
+# The structured import report. { $added } and { $more } are numeric;
+# { $renamed-shape } is a stable select key ("none"/"one"/"two"/"three"/
+# "more") that selects how many raw old/new name pairs the message shows, so
+# no renamed list is flattened into an English string. The string literals
+# keep the exact spaces and punctuation of the previous status.
+develop-status-lens-profiles-imported = Imported { $added ->
+    [one] { $added } lens profile entry
+   *[other] { $added } lens profile entries
+}{ $renamed-shape ->
+    [none] { "" }
+    [one] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”
+    [two] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”, “{ $old-2 }” → “{ $new-2 }”
+    [three] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”, “{ $old-2 }” → “{ $new-2 }”, “{ $old-3 }” → “{ $new-3 }”
+   *[more] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”, “{ $old-2 }” → “{ $new-2 }”, “{ $old-3 }” → “{ $new-3 }”, and { $more } more
+}
+
+# The look panel. Look and profile names, camera names, and diagnostics are
+# raw values and stay verbatim. Camera-profile presentation reuses the shared
+# develop-profile-* messages through develop::profile_text.
+develop-look-profile-label = Camera profile
+develop-look-profile-label-hint = How the light that the camera measured becomes colors
+# The raw file diagnostic is identified as technical details.
+develop-look-profile-not-used = ⚠ The profile is not used: { $technical-details }
+# { $camera } is the raw camera name.
+develop-look-default-for-camera = Use for new photos from { $camera }
+# { $group } is a stable select key ("color"/"film"/"cinema"/"black-white"/
+# "imported") of the look group, never the translated label.
+develop-look-group = { $group ->
+    [color] Color
+    [film] Film
+    [cinema] Cinema
+    [black-white] B&W
+   *[imported] Imported
+}
+develop-look-empty-hint = Import color tables (.cube) to use them here.
+# The hover text of the Import… button (develop-action-import).
+develop-look-import-button-hint = Color tables (.cube) and camera profiles (.dcp)
+# { $name } is the raw look name; the raw file diagnostic is identified as
+# technical details.
+develop-look-not-used = ⚠ “{ $name }” is not used: { $technical-details }
+develop-look-amount = Amount
+# The display name of the tile that stands for the photo without a look. The
+# functional name of that synthetic look stays unchanged.
+develop-look-none = None
+# { $look-kind } is "none" or "some" with the raw look name in { $name }.
+develop-look-section-title = { $look-kind ->
+    [none] Looks
+   *[some] Looks: { $name }
+}
+develop-look-remove-from-list = Remove from list
+# { $name } is the raw shown name of the imported file. This text came from a
+# Rust line-continuation literal; the whitespace is byte-identical.
+develop-look-remove-hint = Remove “{ $name }” from the list. Photos that use it stay as they are, and you can import it again
+develop-error-look-previews = Failed to show the looks: { $technical-details }
+develop-error-look-list-store = Failed to store the list of looks: { $technical-details }
+develop-error-look-import = Failed to import the look: { $technical-details }
+# The structured import status. { $kind } is a stable select key
+# ("look"/"profile-camera"/"profile"); { $name } and { $camera } are raw
+# values shown verbatim by the branches that use them.
+develop-status-look-imported = { $kind ->
+    [look] Imported the look “{ $name }”
+    [profile-camera] Imported the profile “{ $name }” for { $camera }
+   *[profile] Imported the profile “{ $name }”
+}
+# The app-supplied filter name of the native look file dialog.
+develop-look-file-filter = Looks and camera profiles
+
+# The Layers panel, the area tools, the people tool, and the node view.
+# Layer, group, and default names, retouch and effect names, look names, and
+# diagnostics are raw values and stay verbatim. shape_name and parts_name
+# keep their raw functional names for stored layer names; the display
+# mappings here are presentation only. Unit-like readouts (exposure, opacity
+# percent) and icons stay raw. The select arguments are stable keys, never
+# display text.
+
+# The layer stack, its toolbar, and the layer menu. Rename and Delete reuse
+# develop-action-rename and develop-action-delete; "No photo is open" reuses
+# develop-no-photo-open; "Background" reuses develop-background-title.
+develop-layers-add-menu = + Layer
+develop-layers-add-question = Which area should it change?
+develop-layers-whole-photo = Whole photo
+develop-layers-add-menu-hint = Add a layer with all adjustments, for the whole photo or a part of it
+develop-layers-action-group = Group
+develop-layers-action-duplicate = Duplicate
+develop-layers-action-ungroup = Ungroup
+develop-layers-save-as-template = Save as template…
+# The toolbar button hints, combined with their shortcut by shortcut-hint.
+develop-layers-group-hint = Group the selected layers
+develop-layers-duplicate-hint = Duplicate the selected layers
+develop-layers-delete-hint = Delete the selected layers
+develop-layers-select-first-hint = Select a layer first
+develop-layers-nodes-toggle = Nodes
+develop-layers-nodes-toggle-hint = Show the layers and masks as connected nodes, to move masks between layers
+# Also the hover text of the background node in the node view.
+develop-layers-background-hint = Adjust the whole photo
+# Also the plain hover text of the eye button in the node view.
+develop-layers-show-hide = Show or hide
+# { $collapsed-kind } is a stable select key ("collapsed"/"expanded").
+develop-layers-group-visibility-hint = { $collapsed-kind ->
+    [collapsed] Show the layers in this group
+   *[expanded] Hide the layers in this group
+}
+develop-layers-color-tag-hint = Change color
+develop-layers-move-down-hint = Move down
+develop-layers-move-up-hint = Move up
+# { $modifiers } is the raw formatted command modifier of the platform. The
+# newline is byte-identical to the previous literal.
+develop-layers-name-hint = Double-click to rename, right-click for more.{ "\u000A" }{ $modifiers }+click and Shift+click select several layers.
+develop-layers-opacity = Opacity
+develop-layers-blend-mode = Blend mode
+# { $count } is the numeric number of layers in the group.
+develop-layers-group-count = Group with { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+develop-layers-add-for = Add a layer for
+
+# The mask section, the mask shape settings, and the brush settings.
+develop-layers-add-area-menu = + Area
+develop-layers-add-area-hint = Add an area to the mask of this layer
+develop-layers-show-mask = Show mask
+develop-layers-show-mask-hint = Color the masked area red. Layers without any changes always show it
+develop-layers-whole-photo-mask-note = The layer changes the whole photo.
+develop-layers-edit-mask-hint = Edit this mask
+develop-layers-remove-hint = Remove
+develop-layers-feather = Feather
+develop-layers-edge-smoothness = Edge smoothness
+develop-layers-edge-smoothness-hint = Ignore noise and fine texture in brightness and color ranges
+develop-layers-density = Density
+develop-layers-invert = Invert
+develop-layers-linear-gradient-note = Drag the handles on the photo. Full effect starts at green.
+develop-layers-radial-gradient-note = Drag the handles on the photo: green moves, red resizes, blue rotates.
+develop-layers-brush-paint = Paint
+develop-layers-brush-paint-hint = Add to the mask
+develop-layers-brush-erase = Erase
+develop-layers-brush-erase-hint = Remove from the mask (or hold Alt while painting)
+develop-layers-brush-clear = Clear
+develop-layers-darkest = Darkest
+develop-layers-brightest = Brightest
+# Also the smoothness slider of the color range in the area tools.
+develop-layers-smoothness = Smoothness
+# Also the pick label of the color range in the area tools.
+develop-layers-pick-from-photo = Pick from photo
+develop-layers-pick-luminance-hint = Click on the photo to select its brightness there
+# This text came from a Rust line-continuation literal; the whitespace is
+# byte-identical to the previous text.
+develop-layers-subject-note = Selected by color. If something is missing, draw another box with the Subject tool, or paint with the brush.
+# Also the weak note of the people mask in the people tool.
+develop-layers-sky-note = If something is missing or too much, add a brush.
+develop-layers-brush-size = Size
+develop-layers-brush-hardness = Hardness
+develop-layers-brush-strength = Strength
+develop-layers-pen-pressure = Pen pressure
+develop-layers-brush-note = Drag on the photo to paint. [ and ] change the size.
+
+# The area tools: the color range and the canvas note of the active tool.
+develop-areas-remove-color-hint = Click to remove
+develop-areas-pick-color-hint = Click on a color in the photo. Shift+click adds another color
+develop-areas-tolerance = Tolerance
+# { $note } is a stable select key of the canvas note.
+develop-canvas-note = { $note ->
+    [camera-jpeg] JPEG of the camera
+    [before] Before
+    [guides] Draw lines along edges that should be vertical or horizontal
+    [repair] Click on a spot or a red eye, or paint over it
+    [brush-dodge] Paint to make it lighter. Alt takes it back
+    [brush-burn] Paint to make it darker. Alt takes it back
+    [brush] Paint. Alt erases
+    [linear] Drag from the full effect to where it ends
+    [radial] Drag from the center to the edge
+    [luminance] Click on the brightness to select
+    [range-color] Click on the color to select. Shift+click adds another color
+    [hue] Click on a color, or choose it in the color wheel
+    [subject] Drag a box around the whole subject
+    [mixer-color] Click on the color to change
+    [grey] Click on something that should be gray
+   *[color-chart] Move the corners to those of the 24 color patches
+}
+
+# The people tool and the retouch menu. The part and retouch names that are
+# stored as layer names stay raw through parts_name and Retouch::name; these
+# selects are the display mapping with stable keys.
+# { $part } is a stable select key of a person part.
+develop-person-part-name = { $part ->
+    [person] Whole person
+    [head] Head
+    [hair] Hair
+    [clothes] Clothes
+    [face-skin] Face skin
+    [body-skin] Body skin
+    [eyes] Eyes
+    [irises] Irises
+    [eyebrows] Eyebrows
+    [lips] Lips
+   *[teeth] Teeth
+}
+# { $part } is a stable select key of a person part.
+develop-person-part-hint = { $part ->
+    [person] With clothes and what they hold
+    [head] Hair, face, hats, and glasses, without the neck
+    [hair] Also beards, if they are long
+    [clothes] Everything they wear
+    [face-skin] Without eyes, eyebrows, and the mouth, for example to smooth it
+    [body-skin] Neck, arms, hands, and legs
+    [eyes] Everything between the eyelids of both eyes
+    [irises] The colored part of both eyes, with the pupils
+    [eyebrows] Both eyebrows
+    [lips] Without the inside of the mouth
+   *[teeth] The inside of an open mouth
+}
+# Also the "People" menu button of the layers panel.
+develop-people-name = People
+develop-people-retouch-label = Retouch
+develop-people-remove-blemishes = Remove blemishes
+develop-people-remove-blemishes-hint = Repair pimples and small spots on faces. Then you can change each repair
+develop-people-remove-red-eyes = Remove red eyes
+develop-people-remove-red-eyes-hint = Make pupils dark that are red from a flash
+# { $retouch } is a stable select key. The English branches are
+# byte-identical to Retouch::name, which stays the stored layer name.
+develop-retouch-name = { $retouch ->
+    [smooth-skin] Smooth skin
+    [brighten-eyes] Brighten eyes
+   *[whiten-teeth] Whiten teeth
+}
+# { $retouch } is a stable select key, shared with develop-retouch-name. The
+# smooth-skin text came from a Rust line-continuation literal; the whitespace
+# is byte-identical.
+develop-retouch-hint = { $retouch ->
+    [smooth-skin] Add a layer that makes skin more even and keeps its pores. Change it in the Detail tab
+    [brighten-eyes] Add a layer that makes all eyes brighter and clearer
+   *[whiten-teeth] Add a layer that makes teeth brighter and less yellow
+}
+develop-people-choose = Choose people…
+develop-people-choose-hint = Find the people in this photo again, to select only some of them
+develop-people-everyone = Everyone
+develop-people-everyone-hint = Select these parts of all people
+develop-people-person-hint = Select only this person. Click on others to add them
+# { $number } is the numeric 1-based index of the portrait.
+develop-people-person-number = Person { $number }
+
+# The node view. The window title is display-only; the window keeps the
+# stable identity salt "Nodes" in node_view.rs.
+develop-nodes-title = Nodes
+develop-nodes-photo = Photo
+develop-nodes-look = Look
+develop-nodes-result = Result
+develop-nodes-mask = Mask
+develop-nodes-drag-layer-hint = Drag it onto another layer to change the order
+develop-nodes-drag-mask-hint = Drag it onto another layer to use it there. If that has a mask, they are exchanged
+# The node summary wrappers take each part as a complete message or raw value
+# in a named argument, so translations reorder the parts instead of
+# assembling fragments; a single part needs no wrapper.
+develop-nodes-summary-two = { $first } · { $second }
+develop-nodes-summary-three = { $first } · { $second } · { $third }
+# { $count } is the numeric number of layers in the group.
+develop-nodes-layer-count = { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+develop-nodes-mask-empty = Empty
+# { $shape } is the display name of the first mask component, formatted as a
+# complete message; { $count } is the numeric number of the other ones.
+develop-nodes-mask-summary = { $shape } + { $count }
+
+# Shared selects of the layers and mask UI. The English branches are
+# byte-identical to the previous Debug and literal texts.
+# { $mode } is a stable select key of a blend mode.
+develop-blend-mode-name = { $mode ->
+    [normal] Normal
+    [multiply] Multiply
+    [screen] Screen
+    [overlay] Overlay
+    [soft-light] SoftLight
+    [hard-light] HardLight
+    [color] Color
+    [luminosity] Luminosity
+    [hue] Hue
+    [saturation] Saturation
+    [difference] Difference
+    [lighter-color] LighterColor
+   *[darker-color] DarkerColor
+}
+# { $combine } is a stable select key of a mask combine mode.
+develop-mask-combine-name = { $combine ->
+    [add] Add
+    [subtract] Subtract
+   *[intersect] Intersect
+}
+# { $shape } is a stable select key of a mask shape or area tool; { $parts }
+# is the display name of the people parts, formatted as a complete message
+# and used only by the people branch. The English branches are byte-identical
+# to shape_name, which stays the stored functional name.
+develop-mask-shape-name = { $shape ->
+    [linear-gradient] Linear gradient
+    [radial-gradient] Radial gradient
+    [brightness-range] Brightness range
+    [color-range] Color range
+    [color-wheel] Color wheel
+    [brush] Brush
+    [subject] Subject
+    [people] { $parts }
+    [sky] Sky
+    [ai-subject] AI Subject
+   *[ai-sky] AI Sky
+}
+
+# Statuses of the layers, areas, people, and nodes. Counts are numeric
+# arguments with plurals or stable select keys; names are raw values.
+# { $count } is the numeric number of deleted layers.
+develop-status-layers-deleted = Deleted { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# { $count } is the numeric number of duplicated layers.
+develop-status-layers-duplicated = Duplicated { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# { $count } is the numeric number of grouped layers.
+develop-status-layers-grouped = Grouped { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+develop-status-group-dissolved = Group dissolved
+# { $name } is the raw name of the added layer.
+develop-status-layer-added = Added layer: { $name }
+develop-status-looking-for-subject = Looking for the subject…
+develop-status-subject-selected = Subject selected. Improve it with more boxes or the brush
+develop-status-looking-for-sky = Looking for the sky…
+develop-status-sky-selected = Sky selected. Improve it with the brush
+# Also the label while the people mask searches in the people tool.
+develop-status-looking-for-people = Looking for people…
+# { $found-kind } is a stable select key ("none"/"one"/"many"); { $count } is
+# the numeric number of faces and is used only by the many branch.
+develop-status-faces-found = { $found-kind ->
+    [none] No faces found
+    [one] One face found
+   *[many] { $count } faces found
+}
+develop-status-no-face-found = No face was found. Check whether the right things are selected
+# { $name } is the raw stored name of the selected parts.
+develop-status-parts-selected = Selected: { $name }. Choose more parts on the right
+# { $moved-kind } is a stable select key ("exchanged"/"moved").
+develop-status-mask-moved = { $moved-kind ->
+    [exchanged] Exchanged the masks of both layers
+   *[moved] Moved the mask to the other layer
+}
+
+# Errors of the layers, areas, people, and nodes. Structured service and task
+# errors map at the app boundary; unmapped diagnostics stay raw technical
+# details after the colon, byte-identical to the old contexts.
+develop-error-layers-delete = Failed to delete layers: { $technical-details }
+develop-error-layers-duplicate = Failed to duplicate layers: { $technical-details }
+develop-error-layers-toggle = Failed to toggle layers: { $technical-details }
+develop-error-layers-group = Failed to group layers: { $technical-details }
+develop-error-layers-ungroup = Failed to ungroup: { $technical-details }
+# Shared by the layers panel and the node view.
+develop-error-layer-toggle = Failed to toggle layer: { $technical-details }
+# Shared by the layers panel and the node view.
+develop-error-layer-move = Failed to move layer: { $technical-details }
+develop-error-layer-color-tag = Failed to set color tag: { $technical-details }
+develop-error-layer-thumbnail = Failed to render layer thumbnail: { $technical-details }
+develop-error-layer-rename = Failed to rename layer: { $technical-details }
+develop-error-layer-opacity = Failed to set opacity: { $technical-details }
+develop-error-layer-blend-mode = Failed to set blend mode: { $technical-details }
+develop-error-layer-adjustments = Failed to change adjustments: { $technical-details }
+develop-error-mask-combine = Failed to set combine mode: { $technical-details }
+develop-error-mask-remove = Failed to remove mask: { $technical-details }
+develop-error-mask-feather = Failed to set feather: { $technical-details }
+develop-error-mask-edge-smoothness = Failed to set edge smoothness: { $technical-details }
+develop-error-mask-density = Failed to set density: { $technical-details }
+develop-error-mask-invert = Failed to invert mask: { $technical-details }
+# Shared by the layers panel, the area tools, and the people tool.
+develop-error-mask-change = Failed to change mask: { $technical-details }
+develop-error-mask-clear-strokes = Failed to clear strokes: { $technical-details }
+develop-error-mask-add = Failed to add mask: { $technical-details }
+develop-error-layer-add = Failed to add layer: { $technical-details }
+develop-error-range-color-pick = Failed to pick a range color: { $technical-details }
+# Shared by the area tools and the people tool.
+develop-error-nothing-selected = Nothing selected: { $technical-details }
+develop-error-nothing-changed = Nothing changed: { $technical-details }
+develop-error-mask-move = Failed to move the mask: { $technical-details }
+
+# The crop tool. Fixed ratio names are raw numeric readouts in Rust
+# ("{long} : {short}"), so only the worded ones are catalog messages.
+develop-crop-ratio-label = Ratio
+develop-crop-ratio-free = Free
+develop-crop-ratio-original = Original
+develop-crop-swap = Swap
+develop-crop-swap-hint = Swap width and height
+develop-crop-straighten = Straighten
+develop-crop-perspective-vertical = Vertical
+develop-crop-perspective-horizontal = Horizontal
+# The turn buttons keep their icons in the catalog message, so Rust does not
+# assemble the icon and the word from fragments.
+develop-crop-turn-left = ⟲ Left
+develop-crop-turn-left-hint = Turn by 90° counterclockwise
+develop-crop-turn-right = ⟳ Right
+develop-crop-turn-right-hint = Turn by 90° clockwise
+develop-crop-flip = Flip
+develop-crop-flip-hint = Swap left and right
+develop-crop-reset = Reset
+develop-crop-reset-hint = Show the whole photo as it was taken
+# Shared by the crop and the repair tool.
+develop-done = Done
+develop-crop-done-hint = Close the crop tool (Enter)
+develop-crop-straighten-by-lines = Straighten by lines
+# { $upright } is a stable select key ("level"/"vertical"/"full"). The hints
+# are complete messages: the previous ", by lines that are found in it" suffix
+# is part of each branch, not assembled in Rust.
+develop-crop-upright-name = { $upright ->
+    [level] Level
+    [vertical] Vertical
+   *[full] Full
+}
+develop-crop-upright-hint = { $upright ->
+    [level] Only rotate the photo, by lines that are found in it
+    [vertical] Make walls and other vertical lines parallel, by lines that are found in it
+   *[full] Make vertical and horizontal lines parallel, by lines that are found in it
+}
+develop-crop-draw-lines = Draw lines
+# The previous Rust line-continuation literal is byte-identical here.
+develop-crop-draw-lines-hint = Draw along edges that should be vertical or horizontal. One line rotates the photo. Two of a kind also correct the perspective
+develop-crop-remove-lines = Remove lines
+develop-crop-remove-lines-hint = The photo stays as it is
+develop-status-crop-line-too-strong = This line would need a correction that is too strong
+develop-status-looking-for-lines = Looking for lines…
+develop-status-photo-straightened = Photo straightened
+
+# The repair tool.
+develop-error-repairs-place = Failed to place repairs: { $technical-details }
+develop-error-repair-move = Failed to move repair: { $technical-details }
+develop-error-repair-source-move = Failed to move source: { $technical-details }
+develop-error-nothing-repaired = Nothing repaired: { $technical-details }
+develop-error-repair-delete = Failed to delete repair: { $technical-details }
+develop-status-repair-deleted = Deleted repair
+develop-error-repair-change = Failed to change repair: { $technical-details }
+# { $number } is the raw 1-based index of the selected repair, { $count } the
+# raw total number of repairs.
+develop-repair-selected = Repair { $number } of { $count }
+develop-repair-new = New repairs
+# { $kind } is a stable select key ("heal"/"clone"/"red-eye").
+develop-repair-kind-name = { $kind ->
+    [heal] Heal
+    [clone] Clone
+   *[red-eye] Red eye
+}
+develop-repair-kind-hint = { $kind ->
+    [heal] Use the structure of another part, with the color and brightness around the spot
+    [clone] Copy another part as it is
+   *[red-eye] Make a red pupil dark. Everything else in the circle stays
+}
+develop-repair-size = Size
+develop-repair-softness = Softness
+develop-repair-other-source = Other source
+develop-repair-other-source-hint = Use another part of the photo. You can also drag the white circle
+# Combined with its shortcut by shortcut-hint, like the toolbar hints.
+develop-repair-delete-hint = Delete this repair
+develop-repair-delete-all = Delete all
+develop-error-repairs-delete = Failed to delete repairs: { $technical-details }
+# { $count } is the raw number of deleted repairs. The previous English used
+# the plural for every count, also for one; that output stays byte-identical.
+develop-status-repairs-deleted = Deleted { $count } repairs
+develop-repair-note = Repairs change the photo below all layers and adjustments.
+
+# The repair search.
+develop-repair-search-dust = Dust
+develop-repair-search-sensitivity = Sensitivity
+develop-repair-search-dust-hint = Repair small dark spots on smooth areas, for example in the sky
+develop-repair-search-find-dust = Find dust
+develop-repair-search-skin = Skin
+# The previous Rust line-continuation literal is byte-identical here.
+develop-repair-search-blemishes-hint = Repair pimples and small spots on faces. Dark moles stay. Click on a circle to change or delete a repair
+develop-repair-search-find-blemishes = Find blemishes
+develop-repair-search-eyes = Eyes
+develop-repair-search-red-eyes-hint = Make pupils dark that are red from a flash. To correct one by hand, choose Red eye above and click on it
+develop-repair-search-find-red-eyes = Find red eyes
+develop-repair-search-all = All repairs
+develop-repair-search-copy = Copy
+develop-repair-search-copy-hint = For other photos with the same dust. To paste into several photos, select them in the Library and right-click one of them
+develop-repair-search-paste = Paste
+develop-repair-search-paste-hint = Repair the same places of the camera sensor in this photo
+develop-status-looking-for-dust = Looking for dust…
+develop-status-looking-for-blemishes = Looking for blemishes…
+develop-status-looking-for-red-eyes = Looking for red eyes…
+develop-status-pasting-repairs = Pasting repairs…
+develop-status-no-repairs-to-copy = Nothing to copy. Red eyes are at another place in other photos
+# { $count } is the raw number of copied repairs.
+develop-status-repairs-copied = { $count ->
+    [one] Copied { $count } repair
+   *[other] Copied { $count } repairs
+}
+develop-error-repairs-find = Failed to find repairs: { $technical-details }
+# The search results are complete messages with raw numeric arguments, so a
+# cached status renders again in another catalog. { $outside } is the raw
+# number of found repairs without a source; the previous English used no noun
+# for it, and that stays byte-identical.
+develop-status-no-red-eyes-found = No red eyes found
+develop-status-no-red-eyes-found-with-outside = No red eyes found. { $outside } did not fit into this photo
+develop-status-nothing-new-to-repair = Nothing new to repair
+develop-status-nothing-new-to-repair-with-outside = Nothing new to repair. { $outside } did not fit into this photo
+develop-status-repairs-added = { $count ->
+    [one] Added { $count } repair
+   *[other] Added { $count } repairs
+}
+develop-status-repairs-added-with-outside = { $count ->
+    [one] Added { $count } repair. { $outside } did not fit into this photo
+   *[other] Added { $count } repairs. { $outside } did not fit into this photo
+}
+# { $count } is the raw number of photos to repair.
+develop-status-repairing-photos = { $count ->
+    [one] Repairing { $count } photo…
+   *[other] Repairing { $count } photos…
+}
+# Shared by pasting into the open photo and into library photos.
+develop-error-repairs-paste = Failed to paste repairs: { $technical-details }
+# The copy report for library photos. { $changed } is the raw number of
+# changed photos, { $outside } of repairs without a source, { $failed } of
+# failed photos. Each combination is a complete message; the previous English
+# assembled them from fragments.
+develop-status-repairs-pasted = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}
+develop-status-repairs-pasted-with-outside = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}. { $outside ->
+    [one] { $outside } repair
+   *[other] { $outside } repairs
+} did not fit
+develop-status-repairs-pasted-with-failed = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}. { $failed ->
+    [one] { $failed } photo
+   *[other] { $failed } photos
+} failed
+develop-status-repairs-pasted-with-outside-and-failed = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}. { $outside ->
+    [one] { $outside } repair
+   *[other] { $outside } repairs
+} did not fit. { $failed ->
+    [one] { $failed } photo
+   *[other] { $failed } photos
+} failed
+
+# The canvas and its zoom. { $kind } is a stable select key ("fit"/"scale");
+# { $percent } is the raw numeric readout, formatted in Rust ("{:.0}") so it
+# stays byte-identical; the catalog supplies the wording around it.
+develop-canvas-zoom = { $kind ->
+    [fit] Fit { $percent }%
+   *[scale] { $percent }%
+}
+develop-canvas-zoom-in-hint = Zoom in (scroll wheel)
+develop-canvas-fit-hint = Fit to window (double-click the photo)
+develop-canvas-zoom-out-hint = Zoom out (scroll wheel)
+# The empty canvas reuses develop-no-photo-open for its label.
+develop-canvas-choose-in-library = Choose one in the library
+
+# The focus mode. { $name } is the raw stored filename of the shown photo.
+# The separator and wording come from the catalog, not from Rust fragments.
+develop-focus-opening = { $name }  ·  Opening…
+# { $zoom } is the complete zoom message, formatted as a named argument.
+develop-focus-zoom = { $name }  ·  { $zoom }
+develop-focus-before = Before
+develop-focus-before-hint = Show the photo without edits
+develop-focus-compare-hint = Unedited left, edited right
+# Combined with its shortcut by shortcut-hint, like the toolbar hints.
+develop-focus-show-panels = Show the panels again
+# { $hint } is the complete shortcut hint, formatted as a named argument; the
+# previous Rust concatenation appended " or Esc" to it.
+develop-focus-exit = Exit
+develop-focus-exit-hint = { $hint } or Esc
+
+# The focus points.
+develop-focus-points-name = Focus points
+develop-focus-points-hint = Show where the camera focused
+develop-focus-points-unavailable = The camera stored no focus points in this photo
+
+# The camera JPEG.
+develop-camera-jpeg-name = Camera JPEG
+develop-camera-jpeg-hint = Show the JPEG that the camera made, without your edits
+develop-camera-jpeg-opening = Opening the JPEG…
+develop-error-camera-jpeg-cannot-show = The JPEG cannot be shown: { $technical-details }
+develop-error-camera-jpeg-show = Failed to show the JPEG: { $technical-details }
+
+# The loupe. The "100%" corner label is a pure numeric readout and stays raw.
+develop-loupe-hint = Drag to see another part, or click the photo
+develop-error-loupe-update = Failed to update the 100% view: { $technical-details }
+
+# The filmstrip. All counts and dimensions are raw numbers.
+develop-filmstrip-empty = The library shows no photos
+# { $position } is the raw 1-based position, { $count } the raw number of photos.
+develop-filmstrip-position = { $position } of { $count }
+# { $name } is the raw filename, { $variant } the raw copy number.
+develop-filmstrip-variant = { $name }, copy { $variant }
+# { $cropped } is a stable select key ("cropped"/"neutral"); { $width } and
+# { $height } are the raw pixel dimensions.
+develop-filmstrip-size = { $cropped ->
+    [cropped] { $width } × { $height }, cropped
+   *[neutral] { $width } × { $height }
+}
+
+# The Develop tool bar. { $tool } is a stable select key of the button name.
+# Names with their own messages reuse them: People (develop-people-name),
+# Before (develop-focus-before), Compare (library-compare), Undo and Redo
+# (library-undo, library-redo).
+develop-tool-name = { $tool ->
+    [cursor] Cursor
+    [repair] Repair
+    [gray] Gray
+    [brush] Brush
+    [linear] Linear
+    [radial] Radial
+    [brightness] Brightness
+    [color] Color
+    [wheel] Wheel
+    [subject] Subject
+    [dodge] Dodge
+    [sky] Sky
+   *[filmstrip] Filmstrip
+}
+# Plain help messages, combined with their shortcut by shortcut-hint.
+develop-tool-cursor-help = Select layers and drag mask handles
+develop-tool-repair-help = Remove dust, blemishes, and thin lines
+develop-tool-grey-help = Click on something that should be neutral gray to set the white balance
+develop-tool-dodge-help = Dodge and burn: paint parts of the photo lighter or darker, little by little
+develop-tool-compare-hint = Split view: unedited left, edited right. Drag the divider
+develop-tool-filmstrip-hint = Show the photos of the library below
+develop-tool-export-hint = Add the open photo to the export queue
+develop-tool-export-name = Export
+develop-tool-mask-name = Mask
+develop-tool-people-select-label = Select
+# Help messages with the mask suffix. { $command } is the raw formatted COMMAND
+# modifier; { $shortcut } is the raw formatted key of the action. The bound and
+# unbound variants are separate complete messages, so no prelocalized fragment
+# is passed into another sentence. The line break after the first line is part
+# of the message, byte-identical to the previous Rust "\n".
+develop-tool-brush-help = Paint the area that a layer changes ({ $shortcut }).
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-brush-help-no-shortcut = Paint the area that a layer changes.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-linear-help = Drag on the photo for a gradient from one side to another.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-radial-help = Drag on the photo for a round gradient.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-brightness-help = Click on the photo to select everything with that brightness.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-color-help = Click on the photo to select everything with that color.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-wheel-help = Select a range of colors in a color wheel.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-subject-help = Draw a box around something to select it.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-sky-help = Select the sky, without its reflections.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-people-help = Retouch people, or select their hair, skin, eyes, or other parts.
+    Selecting adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-mask-help = Color the mask of the selected layer red ({ $shortcut }).
+    Layers without any changes always show it.
+develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
+    Layers without any changes always show it.

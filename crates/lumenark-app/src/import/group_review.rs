@@ -388,11 +388,8 @@ fn ui_top(
 }
 
 /// What a button does, and its key.
-fn with_key(action: MessageId, key: &str, localization: &Localizer) -> String {
-    let action = localization.text(action);
-    let args = MessageArgs::new()
-        .with("action", action.as_str())
-        .with("key", key);
+pub(crate) fn with_key(action: &str, key: &str, localization: &Localizer) -> String {
+    let args = MessageArgs::new().with("action", action).with("key", key);
     localization.format(MessageId::ImportGroupWithKey, &args)
 }
 
@@ -434,7 +431,10 @@ fn ui_decisions(
             ),
         ] {
             let is_chosen = choice.is_some() && chosen == choice;
-            let texts = [with_key(name, key, localization), localization.text(text)];
+            let texts = [
+                with_key(&localization.text(name), key, localization),
+                localization.text(text),
+            ];
             let response = ui_choice(ui, width, texts, is_chosen, true);
             if response.on_hover_text(localization.text(hint)).clicked() {
                 actions.decision = Some(decision);
@@ -457,7 +457,7 @@ fn ui_decisions(
                 "A",
             ),
         ] {
-            let button = egui::Button::new(with_key(text, key, localization));
+            let button = egui::Button::new(with_key(&localization.text(text), key, localization));
             let button = ui.add_enabled(has_undecided, button);
             if button.on_hover_text(localization.text(hint)).clicked() {
                 actions.decision = Some(decision);

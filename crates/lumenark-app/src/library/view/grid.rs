@@ -320,7 +320,7 @@ impl LibraryView {
                 }
                 self.ui_merge_action(ui, &ids, localization, action);
                 let edits = localization.text(MessageId::LibraryEditsMenu);
-                ui.menu_button(edits, |ui| self.ui_edit_actions(ui, action));
+                ui.menu_button(edits, |ui| self.ui_edit_actions(ui, localization, action));
             }
             let folders = localization.text(MessageId::LibraryFoldersMenu);
             ui.menu_button(folders, |ui| {

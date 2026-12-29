@@ -72,6 +72,9 @@ pub use session::{ImageSession, LensChoice, Shown, SubjectSearch};
 pub use sky::SkySearch;
 pub use starting_detail::use_starting_detail;
 pub use starting_lens::use_starting_lens;
-pub use step_name::step_names;
+pub use step_name::{
+    HistoryChangeDescriptor, HistoryPartDescriptor, HistoryStepDescriptor, LayerChangeDescriptor,
+    LightSliderKind, MAX_PARTS, step_descriptors,
+};
 pub use upright::UprightSearch;
 pub use validation::validate_develop_preset;

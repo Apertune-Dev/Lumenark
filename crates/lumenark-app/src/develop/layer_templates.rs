@@ -1,7 +1,7 @@
 //! Saving layers as templates, and using them in other photos.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use eframe::egui;
 use lumenark_core::{ImageId, LayerId};
@@ -11,8 +11,10 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, layer_templates_path};
+use crate::develop::edit_presets::presence;
 use crate::develop::preset_dialog::{PresetChange, ui_manage_presets};
-use crate::library::view::{LibraryView, PhotoAction, photo_count};
+use crate::library::view::{LibraryView, PhotoAction};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 
 pub(crate) struct LayerTemplates {
@@ -70,93 +72,89 @@ impl LayerTemplates {
     }
 }
 
-fn layer_count(count: usize) -> String {
-    format!("{count} layer{}", if count == 1 { "" } else { "s" })
-}
-
-fn doubt_text(doubt: MaskDoubt) -> &'static str {
+/// The stable select key of a mask doubt for the app messages. This is a
+/// stable identifier, not display text.
+fn doubt_key(doubt: MaskDoubt) -> &'static str {
     match doubt {
-        MaskDoubt::Painted => "This mask was painted for another photo. Check whether it fits",
-        MaskDoubt::FoundSubject => {
-            "This was searched for again in this photo. Check whether it is the right area"
-        }
-        MaskDoubt::MissingSubject => {
-            "Nothing suitable was found in this photo, so the layer is hidden. Choose its area, \
-             then show the layer"
-        }
+        MaskDoubt::Painted => "painted",
+        MaskDoubt::FoundSubject => "found-subject",
+        MaskDoubt::MissingSubject => "missing-subject",
     }
-}
-
-/// How many masks need a look. Empty if there are none.
-fn doubt_note(doubts: &[(LayerId, MaskDoubt)]) -> String {
-    let is_missing = |(_, doubt): &&(LayerId, MaskDoubt)| *doubt == MaskDoubt::MissingSubject;
-    let missing = doubts.iter().filter(is_missing).count();
-    let mut note = String::new();
-    if missing > 0 {
-        note += &format!(
-            ". {} without a matching area {} hidden",
-            layer_count(missing),
-            if missing == 1 { "is" } else { "are" }
-        );
-    }
-    if doubts.len() > missing {
-        note += ". Check the masks marked with ⚠";
-    }
-    note
 }
 
 impl LibraryView {
     /// Menu to add a template to the selected photos.
-    pub(crate) fn ui_template_choice(&self, ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
+    pub(crate) fn ui_template_choice(
+        &self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        action: &mut Option<PhotoAction>,
+    ) {
         if self.layer_templates.is_empty() {
             return;
         }
-        ui.menu_button("Add layer template", |ui| {
-            for name in &self.layer_templates {
-                if ui.button(name).clicked() {
-                    *action = Some(PhotoAction::ApplyTemplate(name.clone()));
+        ui.menu_button(
+            localization.text(MessageId::DevelopAddLayerTemplateMenu),
+            |ui| {
+                for name in &self.layer_templates {
+                    if ui.button(name).clicked() {
+                        *action = Some(PhotoAction::ApplyTemplate(name.clone()));
+                    }
                 }
-            }
-        });
+            },
+        );
     }
 }
 
 impl LumenarkApp {
     /// Render the menu in the toolbar of the Layers panel.
     pub(crate) fn ui_template_menu(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let has_layers = self
             .session
             .as_ref()
             .is_some_and(|session| !session.graph().layers.is_empty());
         let mut file_choice = None;
-        let menu = ui.menu_button("Templates", |ui| {
+        let menu = ui.menu_button(localization.text(MessageId::DevelopTemplatesMenu), |ui| {
             let mut chosen = None;
             for template in self.layer_templates.store.presets() {
+                let args = MessageArgs::new().with("count", template.layer_count());
                 let button = ui
                     .button(&template.name)
-                    .on_hover_text(format!("Add {}", layer_count(template.layer_count())));
+                    .on_hover_text(localization.format(MessageId::DevelopTemplateAddHint, &args));
                 if button.clicked() {
                     chosen = Some(template.name.clone());
                 }
             }
             let is_empty = self.layer_templates.store.presets().is_empty();
             if is_empty {
-                ui.weak("No templates yet");
+                ui.weak(localization.text(MessageId::DevelopNoTemplates));
             }
             ui.separator();
             let save = ui
-                .add_enabled(has_layers, egui::Button::new("Save as template…"))
-                .on_hover_text("Save the layers with their masks to use them in other photos")
-                .on_disabled_hover_text("This photo has no layers");
+                .add_enabled(
+                    has_layers,
+                    egui::Button::new(localization.text(MessageId::DevelopSaveAsTemplate)),
+                )
+                .on_hover_text(localization.text(MessageId::DevelopSaveAsTemplateHint))
+                .on_disabled_hover_text(
+                    localization.text(MessageId::DevelopSaveAsTemplateDisabledHint),
+                );
             if save.clicked() {
                 // The last layer is nearly always selected, which says nothing.
                 let has_several = self.outermost_selected().len() > 1;
                 self.ask_to_save_template(has_several);
             }
-            if ui.button("Import…").clicked() {
+            if ui
+                .button(localization.text(MessageId::DevelopActionImport))
+                .clicked()
+            {
                 file_choice = Some(FileChoice::Import);
             }
-            let export_all = ui.add_enabled(!is_empty, egui::Button::new("Export all…"));
+            let export_all = ui.add_enabled(
+                !is_empty,
+                egui::Button::new(localization.text(MessageId::DevelopActionExportAll)),
+            );
             if export_all.clicked() {
                 let names = self
                     .layer_templates
@@ -167,7 +165,7 @@ impl LumenarkApp {
                     .collect();
                 file_choice = Some(FileChoice::Export(names));
             }
-            let manage = egui::Button::new("Manage templates…");
+            let manage = egui::Button::new(localization.text(MessageId::DevelopManageTemplates));
             if ui.add_enabled(!is_empty, manage).clicked() {
                 self.layer_templates.dialog = Some(Dialog::Manage { renamed: None });
             }
@@ -176,7 +174,7 @@ impl LumenarkApp {
             }
         });
         menu.response
-            .on_hover_text("Use the same layers in several photos");
+            .on_hover_text(localization.text(MessageId::DevelopTemplatesMenuHint));
         match file_choice {
             Some(FileChoice::Import) => self.import_template_files(),
             Some(FileChoice::Export(names)) => self.export_template_files(&names),
@@ -197,13 +195,12 @@ impl LumenarkApp {
         let Some(doubt) = self.layer_templates.doubts.get(&layer) else {
             return;
         };
+        let localization = self.localization.clone();
         let sign = egui::RichText::new("⚠").color(ui.visuals().warn_fg_color);
+        let args = MessageArgs::new().with("doubt", doubt_key(*doubt));
         let button = ui
             .add(egui::Button::new(sign).frame(false))
-            .on_hover_text(format!(
-                "{}.\nClick to remove this sign.",
-                doubt_text(*doubt)
-            ));
+            .on_hover_text(localization.format(MessageId::DevelopMaskDoubtHint, &args));
         if button.clicked() {
             self.layer_templates.doubts.remove(&layer);
             self.select_layers(vec![layer]);
@@ -219,6 +216,7 @@ impl LumenarkApp {
         let Some(dialog) = &mut self.layer_templates.dialog else {
             return;
         };
+        let localization = self.localization.clone();
         let store = &self.layer_templates.store;
         let mut choice = None;
         let mut is_done = false;
@@ -231,14 +229,20 @@ impl LumenarkApp {
                     has_focus,
                 } => {
                     let is_first = !std::mem::replace(has_focus, true);
-                    (choice, is_done) =
-                        ui_save(ui, store, (name, only_selected), (selected, all), is_first);
+                    (choice, is_done) = ui_save(
+                        ui,
+                        &localization,
+                        store,
+                        (name, only_selected),
+                        (selected, all),
+                        is_first,
+                    );
                 }
                 Dialog::Manage { renamed } => {
-                    ui.heading("Layer templates");
+                    ui.heading(localization.text(MessageId::DevelopLayerTemplatesTitle));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.menu_button("Export…", |ui| {
+                        ui.menu_button(localization.text(MessageId::DevelopActionExport), |ui| {
                             for template in store.presets() {
                                 if ui.button(&template.name).clicked() {
                                     choice = Some(Choice::File(FileChoice::Export(vec![
@@ -248,7 +252,10 @@ impl LumenarkApp {
                                 }
                             }
                         });
-                        if ui.button("Export all…").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::DevelopActionExportAll))
+                            .clicked()
+                        {
                             let names = store
                                 .presets()
                                 .iter()
@@ -257,20 +264,28 @@ impl LumenarkApp {
                             choice = Some(Choice::File(FileChoice::Export(names)));
                             is_done = true;
                         }
-                        if ui.button("Import…").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::DevelopActionImport))
+                            .clicked()
+                        {
                             choice = Some(Choice::File(FileChoice::Import));
                             is_done = true;
                         }
                     });
                     ui.add_space(8.0);
-                    let change = ui_manage_presets(ui, store, renamed, |template| {
-                        layer_count(template.layer_count())
+                    let change = ui_manage_presets(ui, &localization, store, renamed, |template| {
+                        // A standalone count label beside the name, formatted for
+                        // this widget; it is never embedded in a status sentence.
+                        let args = MessageArgs::new().with("count", template.layer_count());
+                        localization.format(MessageId::DevelopLayerCount, &args)
                     });
                     if change.is_some() {
                         choice = change.map(Choice::Change);
                     }
                     ui.add_space(8.0);
-                    is_done |= ui.button("Close").clicked();
+                    is_done |= ui
+                        .button(localization.text(MessageId::DevelopActionClose))
+                        .clicked();
                 }
             }
         });
@@ -284,12 +299,14 @@ impl LumenarkApp {
             }) => self.save_template(name, only_selected),
             Some(Choice::Change(PresetChange::Rename { from, to })) => {
                 if self.layer_templates.store.rename(&from, &to) {
-                    self.save_templates(format!("Renamed the template to “{to}”"));
+                    let args = MessageArgs::new().with("name", to.as_str());
+                    self.save_templates(MessageId::DevelopStatusTemplateRenamed, &args);
                 }
             }
             Some(Choice::Change(PresetChange::Delete(name))) => {
                 self.layer_templates.store.remove(&name);
-                self.save_templates(format!("Deleted the template “{name}”"));
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.save_templates(MessageId::DevelopStatusTemplateDeleted, &args);
             }
             Some(Choice::File(FileChoice::Import)) => self.import_template_files(),
             Some(Choice::File(FileChoice::Export(names))) => {
@@ -308,30 +325,37 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         match LayerTemplate::from_session(name, session, &ids) {
             Ok(Some(template)) => {
-                let message = format!("Saved the template “{}”", template.name);
+                // The raw template name is an owned argument, so the saved
+                // status renders again after a language change.
+                let args = MessageArgs::new()
+                    .with("name", template.name.as_str())
+                    .to_owned();
                 self.layer_templates.store.upsert(template);
-                self.save_templates(message);
+                self.save_templates(MessageId::DevelopStatusTemplateSaved, &args.as_args());
             }
-            Ok(None) => self.show_status("There are no layers to save"),
-            Err(e) => self.show_error("Failed to save the template", &e),
+            Ok(None) => {
+                self.show_message(MessageId::DevelopStatusNoLayersToSave, &MessageArgs::new());
+            }
+            Err(e) => self.show_service_error(MessageId::DevelopErrorTemplateSave, &e),
         }
     }
 
-    fn save_templates(&mut self, message: String) {
+    fn save_templates(&mut self, id: MessageId, args: &MessageArgs) {
         self.library.layer_templates = self.layer_templates.names();
         match self.layer_templates.store.save() {
-            Ok(()) => self.show_status(message),
-            Err(e) => self.show_error("Failed to save the templates", &e),
+            Ok(()) => self.show_message(id, args),
+            Err(e) => self.show_message_error(MessageId::DevelopErrorTemplatesSave, &e),
         }
     }
 
     fn import_template_files(&mut self) {
-        let Some(path) = choose_template_file() else {
+        let localization = self.localization.clone();
+        let Some(path) = choose_template_file(&localization) else {
             return;
         };
         let report = match import_templates(&path, &self.layer_templates.store) {
             Ok(report) => report,
-            Err(e) => return self.show_error("Failed to import layer templates", &e),
+            Err(e) => return self.show_service_error(MessageId::DevelopErrorTemplatesImport, &e),
         };
         let names: Vec<String> = report
             .templates
@@ -343,8 +367,17 @@ impl LumenarkApp {
         for template in report.templates {
             self.layer_templates.store.upsert(template);
         }
-        let message = import_message(&names, renamed, needs_mask_check, &path);
-        self.save_templates(message);
+        // The raw path and the raw final names are joined only as raw list
+        // values here; no translated fragment is embedded in the status.
+        let path_text = path.display().to_string();
+        let names_text = names.join(", ");
+        let args = MessageArgs::new()
+            .with("count", names.len())
+            .with("path", path_text.as_str())
+            .with("renamed-kind", presence(renamed))
+            .with("names", names_text.as_str())
+            .with("mask-check-kind", presence(usize::from(needs_mask_check)));
+        self.save_templates(MessageId::DevelopStatusTemplatesImported, &args);
     }
 
     fn export_template_files(&mut self, names: &[String]) {
@@ -353,23 +386,26 @@ impl LumenarkApp {
             .filter_map(|name| self.layer_templates.store.find(name).cloned())
             .collect();
         if templates.len() != names.len() {
-            return self.show_status("A template is not saved any more");
+            return self.show_message(MessageId::DevelopStatusTemplateGone, &MessageArgs::new());
         }
         let default_name = if names.len() == 1 {
             names[0].as_str()
         } else {
             "layer-templates"
         };
-        let Some(path) = choose_new_template_file(default_name) else {
+        let localization = self.localization.clone();
+        let Some(path) = choose_new_template_file(&localization, default_name) else {
             return;
         };
         match export_templates(&path, &templates) {
-            Ok(()) => self.show_status(format!(
-                "Exported {} to {}",
-                template_count(templates.len()),
-                path.display()
-            )),
-            Err(e) => self.show_error("Failed to export layer templates", &e),
+            Ok(()) => {
+                let path_text = path.display().to_string();
+                let args = MessageArgs::new()
+                    .with("count", templates.len())
+                    .with("path", path_text.as_str());
+                self.show_message(MessageId::DevelopStatusTemplatesExported, &args);
+            }
+            Err(e) => self.show_service_error(MessageId::DevelopErrorTemplatesExport, &e),
         }
     }
 
@@ -382,14 +418,15 @@ impl LumenarkApp {
         let id = session.image_ref().id;
         match session.template_search(template) {
             Ok(search) => {
-                self.show_status(format!("Adding “{name}”…"));
+                let args = MessageArgs::new().with("name", name);
+                self.show_message(MessageId::DevelopStatusAddingTemplate, &args);
                 self.tasks.run(
                     ctx,
                     move || search.run(),
                     move |result| TaskResult::TemplatePlaced { id, result },
                 );
             }
-            Err(e) => self.show_error("Failed to add the layers", &e),
+            Err(e) => self.show_service_error(MessageId::DevelopErrorAddLayers, &e),
         }
     }
 
@@ -404,13 +441,23 @@ impl LumenarkApp {
         }
         match result {
             Ok(placed) => {
-                let note = doubt_note(&placed.doubts);
+                let missing = placed
+                    .doubts
+                    .iter()
+                    .filter(|(_, doubt)| *doubt == MaskDoubt::MissingSubject)
+                    .count();
+                let check = placed.doubts.len() > missing;
                 if let Some(added) = self.add_template_layers(placed) {
-                    self.show_status(format!("Added {}{note}", layer_count(added.len())));
+                    let args = MessageArgs::new()
+                        .with("added", added.len())
+                        .with("missing-kind", presence(missing))
+                        .with("missing", missing)
+                        .with("check-kind", presence(usize::from(check)));
+                    self.show_message(MessageId::DevelopStatusLayersAdded, &args);
                     self.select_layers(added);
                 }
             }
-            Err(e) => self.show_error("Failed to add the layers", e.as_ref()),
+            Err(e) => self.show_task_error(MessageId::DevelopErrorAddLayers, e.as_ref()),
         }
     }
 
@@ -435,11 +482,14 @@ impl LumenarkApp {
         };
         match TemplateJob::new(catalog, template, ids) {
             Ok(job) => {
-                self.show_status(format!("Adding “{name}” to {}…", photo_count(ids.len())));
+                let args = MessageArgs::new()
+                    .with("name", name)
+                    .with("count", ids.len());
+                self.show_message(MessageId::DevelopStatusAddingTemplateTo, &args);
                 self.tasks
                     .run(ctx, move || Ok(job.run()), TaskResult::TemplatesPlaced);
             }
-            Err(e) => self.show_error("Failed to add the layers", &e),
+            Err(e) => self.show_service_error(MessageId::DevelopErrorAddLayers, &e),
         }
     }
 
@@ -447,10 +497,10 @@ impl LumenarkApp {
     pub(crate) fn finish_placing_templates(&mut self, result: Result<TemplateReport, TaskError>) {
         let report = match result {
             Ok(report) => report,
-            Err(e) => return self.show_error("Failed to add the layers", e.as_ref()),
+            Err(e) => return self.show_task_error(MessageId::DevelopErrorAddLayers, e.as_ref()),
         };
         let mut failed = report.failed;
-        let mut changed = 0;
+        let mut changed = 0_usize;
         let mut to_check = 0;
         for (id, placed) in report.photos {
             to_check += usize::from(!placed.doubts.is_empty());
@@ -470,37 +520,14 @@ impl LumenarkApp {
             }
             changed += 1;
         }
-        let mut message = format!("Added layers to {}", photo_count(changed));
-        if to_check > 0 {
-            message += &format!(
-                ". Check the masks of {} in Develop, marked with ⚠",
-                photo_count(to_check)
-            );
-        }
-        if failed > 0 {
-            message += &format!(". {} failed", photo_count(failed));
-        }
-        self.show_status(message);
+        let args = MessageArgs::new()
+            .with("changed", changed)
+            .with("check-kind", presence(to_check))
+            .with("check", to_check)
+            .with("failed-kind", presence(failed))
+            .with("failed", failed);
+        self.show_message(MessageId::DevelopStatusTemplatesAdded, &args);
     }
-}
-
-fn template_count(count: usize) -> String {
-    format!("{count} template{}", if count == 1 { "" } else { "s" })
-}
-
-fn import_message(names: &[String], renamed: usize, needs_mask_check: bool, path: &Path) -> String {
-    let mut message = format!(
-        "Imported {} from {}",
-        template_count(names.len()),
-        path.display()
-    );
-    if renamed > 0 {
-        message += &format!(". Conflicts renamed; final names: {}", names.join(", "));
-    }
-    if needs_mask_check {
-        message += ". Check masks marked ⚠ after applying them";
-    }
-    message
 }
 
 fn safe_template_filename(name: &str) -> String {
@@ -516,16 +543,22 @@ fn safe_template_filename(name: &str) -> String {
     }
 }
 
-fn choose_template_file() -> Option<PathBuf> {
+fn choose_template_file(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("Layer templates", &[LAYER_TEMPLATE_EXTENSION])
+        .add_filter(
+            localization.text(MessageId::DevelopTemplateFileFilter),
+            &[LAYER_TEMPLATE_EXTENSION],
+        )
         .pick_file()
 }
 
-fn choose_new_template_file(name: &str) -> Option<PathBuf> {
+fn choose_new_template_file(localization: &Localizer, name: &str) -> Option<PathBuf> {
     let name = safe_template_filename(name);
     rfd::FileDialog::new()
-        .add_filter("Layer templates", &[LAYER_TEMPLATE_EXTENSION])
+        .add_filter(
+            localization.text(MessageId::DevelopTemplateFileFilter),
+            &[LAYER_TEMPLATE_EXTENSION],
+        )
         .set_file_name(format!("{name}.{LAYER_TEMPLATE_EXTENSION}"))
         .save_file()
 }
@@ -533,14 +566,16 @@ fn choose_new_template_file(name: &str) -> Option<PathBuf> {
 /// Returns what to save, and whether the dialog is done.
 fn ui_save(
     ui: &mut egui::Ui,
+    localization: &Localizer,
     store: &PresetStore<LayerTemplate>,
     (name, only_selected): (&mut String, &mut bool),
     (selected, all): (usize, usize),
     is_first: bool,
 ) -> (Option<Choice>, bool) {
-    ui.heading("Save layers as a template");
+    ui.heading(localization.text(MessageId::DevelopSaveTemplateTitle));
     ui.add_space(8.0);
-    let field = egui::TextEdit::singleline(name).hint_text("Name, like Portrait");
+    let field = egui::TextEdit::singleline(name)
+        .hint_text(localization.text(MessageId::DevelopTemplateNameHint));
     let field = ui.add(field.desired_width(f32::INFINITY));
     if is_first {
         field.request_focus();
@@ -548,27 +583,38 @@ fn ui_save(
     let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     ui.add_space(4.0);
     if selected > 0 {
-        let label = format!("Only the selected ones ({selected})");
+        let args = MessageArgs::new().with("count", selected);
+        let label = localization.format(MessageId::DevelopTemplateOnlySelected, &args);
         ui.radio_value(only_selected, true, label);
-        ui.radio_value(only_selected, false, format!("The whole stack ({all})"));
+        let args = MessageArgs::new().with("count", all);
+        let label = localization.format(MessageId::DevelopTemplateWholeStack, &args);
+        ui.radio_value(only_selected, false, label);
         ui.add_space(4.0);
     }
-    ui.weak("Masks are saved as well. Subjects, people, and the sky are searched for again in every photo.");
+    ui.weak(localization.text(MessageId::DevelopTemplateMasksNote));
     let trimmed = name.trim();
     let is_known = store.find(trimmed).is_some();
     if is_known {
         ui.colored_label(
             ui.visuals().warn_fg_color,
-            "This replaces the template with the same name",
+            localization.text(MessageId::DevelopTemplateReplaceWarning),
         );
     }
     ui.add_space(8.0);
-    let label = if is_known { "Replace" } else { "Save" };
+    let label = if is_known {
+        localization.text(MessageId::DevelopActionReplace)
+    } else {
+        localization.text(MessageId::DevelopActionSave)
+    };
     let can_save = !trimmed.is_empty();
     let (is_saved, is_cancelled) = ui
         .horizontal(|ui| {
             let save = ui.add_enabled(can_save, egui::Button::new(label));
-            (save.clicked(), ui.button("Cancel").clicked())
+            (
+                save.clicked(),
+                ui.button(localization.text(MessageId::DialogCancel))
+                    .clicked(),
+            )
         })
         .inner;
     let choice = (can_save && (is_saved || is_entered)).then(|| Choice::Save {
@@ -582,6 +628,46 @@ fn ui_save(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::develop::edit_presets::tests_support::synthetic_localizer;
+
+    fn imported(
+        count: usize,
+        renamed: usize,
+        names: &[&str],
+        mask_check: bool,
+        path: &str,
+    ) -> String {
+        let localization = Localizer::bootstrap();
+        let names_text = names.join(", ");
+        let args = MessageArgs::new()
+            .with("count", count)
+            .with("path", path)
+            .with("renamed-kind", presence(renamed))
+            .with("names", names_text.as_str())
+            .with("mask-check-kind", presence(usize::from(mask_check)));
+        localization.format(MessageId::DevelopStatusTemplatesImported, &args)
+    }
+
+    fn layers_added(added: usize, missing: usize, check: bool) -> String {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new()
+            .with("added", added)
+            .with("missing-kind", presence(missing))
+            .with("missing", missing)
+            .with("check-kind", presence(usize::from(check)));
+        localization.format(MessageId::DevelopStatusLayersAdded, &args)
+    }
+
+    fn templates_added(changed: usize, check: usize, failed: usize) -> String {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new()
+            .with("changed", changed)
+            .with("check-kind", presence(check))
+            .with("check", check)
+            .with("failed-kind", presence(failed))
+            .with("failed", failed);
+        localization.format(MessageId::DevelopStatusTemplatesAdded, &args)
+    }
 
     #[test]
     fn template_filenames_are_safe_and_nonempty() {
@@ -592,16 +678,216 @@ mod tests {
     }
 
     #[test]
-    fn import_status_reports_renames_and_mask_review() {
-        let names = vec!["Test 2".to_string(), "Second".to_string()];
-        let message = import_message(&names, 1, true, Path::new("/tmp/templates.lumtemplate"));
-        assert!(message.contains("Imported 2 templates"), "{message}");
-        assert!(message.contains("final names: Test 2, Second"), "{message}");
-        assert!(message.contains("Check masks marked ⚠"), "{message}");
+    fn exact_english_import_report() {
+        assert_eq!(
+            imported(
+                2,
+                1,
+                &["Test 2", "Second"],
+                true,
+                "/tmp/templates.lumtemplate"
+            ),
+            "Imported 2 templates from /tmp/templates.lumtemplate. Conflicts renamed; final names: Test 2, Second. Check masks marked ⚠ after applying them"
+        );
+        assert_eq!(
+            imported(
+                2,
+                1,
+                &["Test 2", "Second"],
+                false,
+                "/tmp/templates.lumtemplate"
+            ),
+            "Imported 2 templates from /tmp/templates.lumtemplate. Conflicts renamed; final names: Test 2, Second"
+        );
+        assert_eq!(
+            imported(
+                2,
+                0,
+                &["Test 2", "Second"],
+                true,
+                "/tmp/templates.lumtemplate"
+            ),
+            "Imported 2 templates from /tmp/templates.lumtemplate. Check masks marked ⚠ after applying them"
+        );
+        assert_eq!(
+            imported(1, 0, &["One"], false, "one.lumtemplate"),
+            "Imported 1 template from one.lumtemplate"
+        );
+    }
 
-        let plain = import_message(&["One".to_string()], 0, false, Path::new("one.lumtemplate"));
-        assert!(plain.contains("Imported 1 template"), "{plain}");
-        assert!(!plain.contains("Conflicts renamed"), "{plain}");
-        assert!(!plain.contains("Check masks"), "{plain}");
+    #[test]
+    fn exact_english_layers_added_report() {
+        assert_eq!(layers_added(3, 0, false), "Added 3 layers");
+        assert_eq!(layers_added(1, 0, false), "Added 1 layer");
+        assert_eq!(
+            layers_added(3, 1, false),
+            "Added 3 layers. 1 layer without a matching area is hidden"
+        );
+        assert_eq!(
+            layers_added(3, 2, false),
+            "Added 3 layers. 2 layers without a matching area are hidden"
+        );
+        assert_eq!(
+            layers_added(3, 0, true),
+            "Added 3 layers. Check the masks marked with ⚠"
+        );
+        assert_eq!(
+            layers_added(3, 1, true),
+            "Added 3 layers. 1 layer without a matching area is hidden. Check the masks marked with ⚠"
+        );
+    }
+
+    #[test]
+    fn exact_english_templates_added_report() {
+        assert_eq!(templates_added(3, 0, 0), "Added layers to 3 photos");
+        assert_eq!(templates_added(1, 0, 0), "Added layers to 1 photo");
+        assert_eq!(
+            templates_added(0, 0, 1),
+            "Added layers to 0 photos. 1 photo failed"
+        );
+        assert_eq!(
+            templates_added(3, 2, 0),
+            "Added layers to 3 photos. Check the masks of 2 photos in Develop, marked with ⚠"
+        );
+        assert_eq!(
+            templates_added(3, 1, 0),
+            "Added layers to 3 photos. Check the masks of 1 photo in Develop, marked with ⚠"
+        );
+        assert_eq!(
+            templates_added(3, 0, 2),
+            "Added layers to 3 photos. 2 photos failed"
+        );
+        assert_eq!(
+            templates_added(3, 2, 1),
+            "Added layers to 3 photos. Check the masks of 2 photos in Develop, marked with ⚠. 1 photo failed"
+        );
+    }
+
+    #[test]
+    fn exact_english_mask_doubt_hints_include_the_click_instruction() {
+        let localization = Localizer::bootstrap();
+        for (doubt, expected) in [
+            (
+                MaskDoubt::Painted,
+                "This mask was painted for another photo. Check whether it fits.\nClick to remove this sign.",
+            ),
+            (
+                MaskDoubt::FoundSubject,
+                "This was searched for again in this photo. Check whether it is the right area.\nClick to remove this sign.",
+            ),
+            (
+                MaskDoubt::MissingSubject,
+                "Nothing suitable was found in this photo, so the layer is hidden. Choose its area, then show the layer.\nClick to remove this sign.",
+            ),
+        ] {
+            let args = MessageArgs::new().with("doubt", doubt_key(doubt));
+            assert_eq!(
+                localization.format(MessageId::DevelopMaskDoubtHint, &args),
+                expected,
+                "{doubt:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_english_template_counts_and_hints() {
+        let localization = Localizer::bootstrap();
+        let one = MessageArgs::new().with("count", 1_usize);
+        let many = MessageArgs::new().with("count", 3_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopLayerCount, &one),
+            "1 layer"
+        );
+        assert_eq!(
+            localization.format(MessageId::DevelopLayerCount, &many),
+            "3 layers"
+        );
+        assert_eq!(
+            localization.format(MessageId::DevelopTemplateAddHint, &one),
+            "Add 1 layer"
+        );
+        assert_eq!(
+            localization.format(MessageId::DevelopTemplateAddHint, &many),
+            "Add 3 layers"
+        );
+        assert_eq!(
+            localization.format(MessageId::DevelopTemplateOnlySelected, &many),
+            "Only the selected ones (3)"
+        );
+        assert_eq!(
+            localization.format(MessageId::DevelopTemplateWholeStack, &many),
+            "The whole stack (3)"
+        );
+        let name = MessageArgs::new().with("name", "Portrait");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusAddingTemplate, &name),
+            "Adding “Portrait”…"
+        );
+        let args = MessageArgs::new()
+            .with("name", "Portrait")
+            .with("count", 2_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusAddingTemplateTo, &args),
+            "Adding “Portrait” to 2 photos…"
+        );
+        let args = MessageArgs::new()
+            .with("count", 2_usize)
+            .with("path", "/tmp/out.lumtemplate");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusTemplatesExported, &args),
+            "Exported 2 templates to /tmp/out.lumtemplate"
+        );
+    }
+
+    #[test]
+    fn reports_rerender_after_a_language_change_with_raw_values_verbatim() {
+        let synthetic = synthetic_localizer();
+        // The joined raw names and the raw path stay verbatim; the complete
+        // message rerenders around them.
+        let names_text = "Test 2, Second".to_string();
+        let args = MessageArgs::new()
+            .with("count", 2_usize)
+            .with("path", "/tmp/templates.lumtemplate")
+            .with("renamed-kind", "nonzero")
+            .with("names", names_text.as_str())
+            .with("mask-check-kind", "nonzero");
+        assert_eq!(
+            synthetic.format(MessageId::DevelopStatusTemplatesImported, &args),
+            "import:2:/tmp/templates.lumtemplate. R=Test 2, Second. M"
+        );
+        // The mask-doubt hint rerenders with the click instruction included.
+        let args = MessageArgs::new().with("doubt", "painted");
+        assert_eq!(
+            synthetic.format(MessageId::DevelopMaskDoubtHint, &args),
+            "D-painted.\nD-click"
+        );
+        // Missing messages fall back to the exact English source.
+        let args = MessageArgs::new()
+            .with("added", 2_usize)
+            .with("missing-kind", "zero")
+            .with("missing", 0_usize)
+            .with("check-kind", "zero");
+        assert_eq!(
+            synthetic.format(MessageId::DevelopStatusLayersAdded, &args),
+            "Added 2 layers"
+        );
+    }
+
+    #[test]
+    fn the_saved_template_status_keeps_its_source_for_a_language_change() {
+        let english = Localizer::bootstrap();
+        let synthetic = synthetic_localizer();
+        let args = MessageArgs::new().with("name", "Portrait");
+        let mut status = crate::localization::StatusMessage::localized(
+            &english,
+            MessageId::DevelopStatusTemplateSaved,
+            &args,
+            false,
+        );
+        assert_eq!(status.text(), "Saved the template “Portrait”");
+        status.reload(&synthetic);
+        assert_eq!(status.text(), "template:Portrait");
+        // The raw name stays verbatim in both catalogs.
+        assert!(status.text().contains("Portrait"));
     }
 }

@@ -10,8 +10,9 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::develop::adjustments_panel::slider;
+use crate::develop::adjustments_panel::slider_localized;
 use crate::develop::mask_tools::{CanvasTool, draw_line_with_shadow};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 
@@ -207,7 +208,7 @@ impl LumenarkApp {
         let places = match session.repair_places() {
             Ok(places) => places,
             Err(e) => {
-                self.show_error("Failed to place repairs", &e);
+                self.show_service_error(MessageId::DevelopErrorRepairsPlace, &e);
                 return;
             }
         };
@@ -219,12 +220,12 @@ impl LumenarkApp {
             Action::Select(index) => self.repair_tool.select(Some(index)),
             Action::Move(index, target) => {
                 self.repair_tool.select(Some(index));
-                self.edit("Failed to move repair", |session| {
+                self.edit_localized(MessageId::DevelopErrorRepairMove, |session| {
                     move_repair(session, index, map.to_photo(target))
                 });
             }
             Action::MoveSource(index, target) => {
-                self.edit("Failed to move source", |session| {
+                self.edit_localized(MessageId::DevelopErrorRepairSourceMove, |session| {
                     move_repair_source(session, index, map.to_photo(target))
                 });
             }
@@ -235,9 +236,10 @@ impl LumenarkApp {
                     return;
                 }
                 let settings = self.repair_tool.settings;
-                let added = self.edit("Nothing repaired", |session| {
-                    add_repair(session, &path, settings)
-                });
+                let added = self
+                    .edit_localized(MessageId::DevelopErrorNothingRepaired, |session| {
+                        add_repair(session, &path, settings)
+                    });
                 if added.is_some() {
                     self.repair_tool.select(added);
                 }
@@ -258,11 +260,11 @@ impl LumenarkApp {
         let Some((index, _)) = self.selected_repair() else {
             return;
         };
-        self.edit("Failed to delete repair", |session| {
+        self.edit_localized(MessageId::DevelopErrorRepairDelete, |session| {
             remove_repair(session, index)
         });
         self.repair_tool.select(None);
-        self.show_status("Deleted repair");
+        self.show_message(MessageId::DevelopStatusRepairDeleted, &MessageArgs::new());
     }
 
     /// The settings of the selected repair, or those of new ones.
@@ -302,7 +304,7 @@ impl LumenarkApp {
     fn set_repair_settings(&mut self, settings: RepairSettings) {
         self.repair_tool.settings = settings;
         if let Some((index, _)) = self.selected_repair() {
-            self.edit("Failed to change repair", |session| {
+            self.edit_localized(MessageId::DevelopErrorRepairChange, |session| {
                 set_repair_settings(session, index, settings)
             });
         }
@@ -311,16 +313,23 @@ impl LumenarkApp {
     /// Render the settings beside the photo while the tool is used.
     pub(crate) fn ui_repair_settings(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
+        let localization = self.localization.clone();
         let count = session.graph().repairs.len();
         let current = self.current_repair_settings();
         let selected = self.selected_repair().map(|(index, _)| index);
 
         ui.strong(match selected {
-            Some(index) => format!("Repair {} of {count}", index + 1),
-            None => "New repairs".to_string(),
+            Some(index) => {
+                // The raw 1-based index and total stay verbatim in their arguments.
+                let args = MessageArgs::new()
+                    .with("number", index + 1)
+                    .with("count", count);
+                localization.format(MessageId::DevelopRepairSelected, &args)
+            }
+            None => localization.text(MessageId::DevelopRepairNew),
         });
         ui.add_space(4.0);
-        let settings = ui_settings(ui, current);
+        let settings = ui_settings(ui, &localization, current);
         if settings != current {
             self.set_repair_settings(settings);
         }
@@ -329,60 +338,77 @@ impl LumenarkApp {
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(selected.is_some(), |ui| {
                 let has_source = current.kind.has_source();
-                let find = ui.add_enabled(has_source, egui::Button::new("Other source"));
-                let find = find.on_hover_text(
-                    "Use another part of the photo. You can also drag the white circle",
+                let find = ui.add_enabled(
+                    has_source,
+                    egui::Button::new(localization.text(MessageId::DevelopRepairOtherSource)),
                 );
+                let find =
+                    find.on_hover_text(localization.text(MessageId::DevelopRepairOtherSourceHint));
                 if let (true, Some(index)) = (find.clicked(), selected) {
-                    self.edit("Nothing changed", |session| {
+                    self.edit_localized(MessageId::DevelopErrorNothingChanged, |session| {
                         find_other_source(session, index)
                     });
                 }
                 let shortcuts = &self.settings.shortcuts;
-                let hint = shortcuts.hint("Delete this repair", ShortcutAction::Delete);
-                let delete = ui.button("Delete").on_hover_text(hint);
+                let hint = shortcuts.localized_hint(
+                    &localization,
+                    MessageId::DevelopRepairDeleteHint,
+                    ShortcutAction::Delete,
+                );
+                let delete = ui
+                    .button(localization.text(MessageId::DevelopActionDelete))
+                    .on_hover_text(hint);
                 if delete.clicked() {
                     self.remove_selected_repair();
                 }
             });
         });
         ui.horizontal_wrapped(|ui| {
-            let clear = ui.add_enabled(count > 0, egui::Button::new("Delete all"));
+            let clear = ui.add_enabled(
+                count > 0,
+                egui::Button::new(localization.text(MessageId::DevelopRepairDeleteAll)),
+            );
             if clear.clicked() {
-                self.edit("Failed to delete repairs", |session| {
+                self.edit_localized(MessageId::DevelopErrorRepairsDelete, |session| {
                     clear_repairs(session);
                     Ok(())
                 });
                 self.repair_tool.select(None);
-                self.show_status(format!("Deleted {count} repairs"));
+                let args = MessageArgs::new().with("count", count);
+                self.show_message(MessageId::DevelopStatusRepairsDeleted, &args);
             }
-            if ui.button("Done").clicked() {
+            if ui
+                .button(localization.text(MessageId::DevelopDone))
+                .clicked()
+            {
                 self.choose_tool(CanvasTool::None);
             }
         });
         ui.add_space(8.0);
         self.ui_repair_search(ui);
         ui.add_space(8.0);
-        ui.weak("Repairs change the photo below all layers and adjustments.");
+        ui.weak(localization.text(MessageId::DevelopRepairNote));
     }
 }
 
+/// The repair kinds with their stable select keys for the catalog.
+const KINDS: [(RepairKind, &str); 3] = [
+    (RepairKind::Heal, "heal"),
+    (RepairKind::Clone, "clone"),
+    (RepairKind::RedEye, "red-eye"),
+];
+
 /// Render the settings of a repair. Returns the new ones.
-fn ui_settings(ui: &mut egui::Ui, mut settings: RepairSettings) -> RepairSettings {
+fn ui_settings(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    mut settings: RepairSettings,
+) -> RepairSettings {
     ui.horizontal(|ui| {
-        for (kind, name, help) in [
-            (
-                RepairKind::Heal,
-                "Heal",
-                "Use the structure of another part, with the color and brightness around the spot",
-            ),
-            (RepairKind::Clone, "Clone", "Copy another part as it is"),
-            (
-                RepairKind::RedEye,
-                "Red eye",
-                "Make a red pupil dark. Everything else in the circle stays",
-            ),
-        ] {
+        for (kind, key) in KINDS {
+            let args = MessageArgs::new().with("kind", key);
+            let name = localization.format(MessageId::DevelopRepairKindName, &args);
+            let help = localization.format(MessageId::DevelopRepairKindHint, &args);
             ui.selectable_value(&mut settings.kind, kind, name)
                 .on_hover_text(help);
         }
@@ -392,15 +418,26 @@ fn ui_settings(ui: &mut egui::Ui, mut settings: RepairSettings) -> RepairSetting
     let range = Repair::RADIUS_RANGE;
     let sizes = range.start() * 2.0..=range.end() * 2.0;
     let default = Repair::DEFAULT_RADIUS * 2.0;
-    if slider(ui, "Size", &mut size, (sizes, default), 0.001, percent) {
+    if slider_localized(
+        ui,
+        localization,
+        MessageId::DevelopRepairSize,
+        &MessageArgs::new(),
+        &mut size,
+        (sizes, default),
+        0.001,
+        percent,
+    ) {
         settings.radius = size / 2.0;
     }
     let mut softness = settings.softness * 100.0;
     let default = Repair::DEFAULT_SOFTNESS * 100.0;
     let whole = |value: f64| format!("{value:.0}");
-    if slider(
+    if slider_localized(
         ui,
-        "Softness",
+        localization,
+        MessageId::DevelopRepairSoftness,
+        &MessageArgs::new(),
         &mut softness,
         (0.0..=100.0, default),
         1.0,
@@ -498,5 +535,179 @@ mod tests {
         let expected = 2.0 * 40.0 + std::f32::consts::TAU * 10.0;
         assert!((length - expected).abs() < 5.0, "{length}, {expected}");
         assert!(outline(&[], 10.0).is_empty());
+    }
+
+    #[test]
+    fn kind_select_keys_match_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        for ((kind, key), (name, hint)) in KINDS.into_iter().zip([
+            (
+                "Heal",
+                "Use the structure of another part, with the color and brightness around the spot",
+            ),
+            ("Clone", "Copy another part as it is"),
+            (
+                "Red eye",
+                "Make a red pupil dark. Everything else in the circle stays",
+            ),
+        ]) {
+            let args = MessageArgs::new().with("kind", key);
+            assert_eq!(
+                localization.format(MessageId::DevelopRepairKindName, &args),
+                name,
+                "{kind:?}"
+            );
+            assert_eq!(
+                localization.format(MessageId::DevelopRepairKindHint, &args),
+                hint,
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_english_for_the_repair_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopRepairNew, "New repairs"),
+            (MessageId::DevelopRepairSize, "Size"),
+            (MessageId::DevelopRepairSoftness, "Softness"),
+            (MessageId::DevelopRepairOtherSource, "Other source"),
+            (
+                MessageId::DevelopRepairOtherSourceHint,
+                "Use another part of the photo. You can also drag the white circle",
+            ),
+            // Combined with its shortcut by shortcut-hint.
+            (MessageId::DevelopRepairDeleteHint, "Delete this repair"),
+            (MessageId::DevelopRepairDeleteAll, "Delete all"),
+            (MessageId::DevelopStatusRepairDeleted, "Deleted repair"),
+            (
+                MessageId::DevelopRepairNote,
+                "Repairs change the photo below all layers and adjustments.",
+            ),
+            // Reused shared messages keep their previous text.
+            (MessageId::DevelopActionDelete, "Delete"),
+            (MessageId::DevelopDone, "Done"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        // The header keeps the raw 1-based index and total as named arguments.
+        let args = MessageArgs::new()
+            .with("number", 2_usize)
+            .with("count", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopRepairSelected, &args),
+            "Repair 2 of 5"
+        );
+    }
+
+    #[test]
+    fn exact_english_for_the_repair_errors() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with(crate::localization::TECHNICAL_DETAILS, "disk failure");
+        for (id, expected) in [
+            (
+                MessageId::DevelopErrorRepairsPlace,
+                "Failed to place repairs: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorRepairMove,
+                "Failed to move repair: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorRepairSourceMove,
+                "Failed to move source: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorNothingRepaired,
+                "Nothing repaired: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorRepairDelete,
+                "Failed to delete repair: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorRepairChange,
+                "Failed to change repair: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorRepairsDelete,
+                "Failed to delete repairs: disk failure",
+            ),
+            // Reused shared wrapper.
+            (
+                MessageId::DevelopErrorNothingChanged,
+                "Nothing changed: disk failure",
+            ),
+        ] {
+            assert_eq!(localization.format(id, &args), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn deleted_repairs_status_keeps_the_previous_plural() {
+        let localization = Localizer::bootstrap();
+        // The previous English used the plural for every count, also for one.
+        for (count, expected) in [
+            (1_usize, "Deleted 1 repairs"),
+            (3_usize, "Deleted 3 repairs"),
+        ] {
+            let args = MessageArgs::new().with("count", count);
+            assert_eq!(
+                localization.format(MessageId::DevelopStatusRepairsDeleted, &args),
+                expected,
+                "{count}"
+            );
+        }
+    }
+
+    #[test]
+    fn structured_errors_map_and_keep_their_fallback() {
+        use crate::app::service_error_message;
+        use lumenark_services::ServiceError;
+
+        // Unmapped repair errors keep the operation's registered wrapper with
+        // the raw diagnostic as technical details, byte-identical to the
+        // previous "{context}: {error}" text.
+        for (error, wrapper, expected) in [
+            (
+                ServiceError::NoRepairSource,
+                MessageId::DevelopErrorNothingRepaired,
+                "Nothing repaired: There is no other part of the photo that is large enough. Use a smaller size",
+            ),
+            (
+                ServiceError::RepairNotFound,
+                MessageId::DevelopErrorRepairChange,
+                "Failed to change repair: The repair does not exist anymore",
+            ),
+        ] {
+            let (id, args) = service_error_message(wrapper, &error);
+            assert_eq!(id, wrapper);
+            let localization = Localizer::bootstrap();
+            assert_eq!(localization.format(id, &args.as_args()), expected);
+        }
+        // A mapped structured error keeps its shared mapping.
+        let (id, _) = service_error_message(
+            MessageId::DevelopErrorNothingRepaired,
+            &ServiceError::PhotoMissing,
+        );
+        assert_eq!(id, MessageId::ErrorPhotoMissing);
+    }
+
+    #[test]
+    fn the_repair_status_rerenders_from_its_source() {
+        use crate::localization::StatusMessage;
+
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with("count", 3_usize);
+        let mut status = StatusMessage::localized(
+            &localization,
+            MessageId::DevelopStatusRepairsDeleted,
+            &args,
+            false,
+        );
+        assert_eq!(status.text(), "Deleted 3 repairs");
+        status.reload(&localization);
+        assert_eq!(status.text(), "Deleted 3 repairs");
     }
 }

@@ -8,6 +8,7 @@ use lumenark_core::{ColorLabel, Flag, ImageId};
 use crate::app::LumenarkApp;
 use crate::library::filter::{ui_label_button, ui_stars};
 use crate::library::view::LibraryView;
+use crate::localization::{MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -57,6 +58,7 @@ impl LumenarkApp {
     /// Render information about the photo, and the photos to choose from.
     pub(crate) fn ui_filmstrip(&mut self, ui: &mut egui::Ui) {
         self.reload_library();
+        let localization = self.localization.clone();
         let position = self.filmstrip_position();
         self.ui_photo_line(ui, position);
 
@@ -64,7 +66,9 @@ impl LumenarkApp {
         let count = self.library.photos.len();
         if count == 0 {
             ui.allocate_ui(vec2(ui.available_width(), cell.y), |ui| {
-                ui.centered_and_justified(|ui| ui.weak("The library shows no photos"));
+                ui.centered_and_justified(|ui| {
+                    ui.weak(localization.text(MessageId::DevelopFilmstripEmpty))
+                });
             });
             return;
         }
@@ -115,24 +119,41 @@ impl LumenarkApp {
 
     /// Render the name and rating of the photo, and buttons to go to the next one.
     fn ui_photo_line(&mut self, ui: &mut egui::Ui, position: Option<usize>) {
+        let localization = self.localization.clone();
+        let shortcuts = self.settings.shortcuts.clone();
         let count = self.library.photos.len();
         ui.horizontal(|ui| {
             for (name, help, action, distance) in [
-                ("⏴", "Previous photo", ShortcutAction::PreviousPhoto, -1),
-                ("⏵", "Next photo", ShortcutAction::NextPhoto, 1),
+                (
+                    "⏴",
+                    MessageId::LibraryPreviousPhotoHint,
+                    ShortcutAction::PreviousPhoto,
+                    -1,
+                ),
+                (
+                    "⏵",
+                    MessageId::LibraryNextPhotoHint,
+                    ShortcutAction::NextPhoto,
+                    1,
+                ),
             ] {
                 let next = position.map_or(Some(0), |at| at.checked_add_signed(distance));
                 let is_enabled = next.is_some_and(|next| next < count);
+                let hint = shortcuts.localized_hint(&localization, help, action);
                 if ui
                     .add_enabled(is_enabled, egui::Button::new(name))
-                    .on_hover_text(self.settings.shortcuts.hint(help, action))
+                    .on_hover_text(hint)
                     .clicked()
                 {
                     self.open_neighbor(ui.ctx(), distance);
                 }
             }
             if let Some(position) = position {
-                ui.weak(format!("{} of {count}", position + 1));
+                // The raw 1-based position and total stay verbatim in their arguments.
+                let args = MessageArgs::new()
+                    .with("position", position + 1)
+                    .with("count", count);
+                ui.weak(localization.format(MessageId::DevelopFilmstripPosition, &args));
             }
 
             let current = self.current_photo();
@@ -141,18 +162,27 @@ impl LumenarkApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.ui_photo_marks(ui, &image);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let mut text = image.filename.clone();
-                    if image.variant > 0 {
-                        text += &format!(", copy {}", image.variant);
-                    }
+                    // The filename is a raw stored value and stays verbatim.
+                    let text = if image.variant > 0 {
+                        let args = MessageArgs::new()
+                            .with("name", image.filename.as_str())
+                            .with("variant", u64::from(image.variant));
+                        localization.format(MessageId::DevelopFilmstripVariant, &args)
+                    } else {
+                        image.filename.clone()
+                    };
                     ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate());
                     if self.opening.is_none()
                         && let Some(session) = &self.session
                     {
                         let [width, height] = session.size();
                         let is_cropped = !session.graph().geometry.is_neutral();
-                        let note = if is_cropped { ", cropped" } else { "" };
-                        let text = format!("{width} × {height}{note}");
+                        // The raw pixel dimensions stay verbatim in their arguments.
+                        let args = MessageArgs::new()
+                            .with("cropped", if is_cropped { "cropped" } else { "neutral" })
+                            .with("width", u64::from(width))
+                            .with("height", u64::from(height));
+                        let text = localization.format(MessageId::DevelopFilmstripSize, &args);
                         ui.add(egui::Label::new(egui::RichText::new(text).weak()).truncate());
                     }
                 });
@@ -162,16 +192,27 @@ impl LumenarkApp {
 
     /// Render flag, color label, and rating, from right to left.
     pub(crate) fn ui_photo_marks(&mut self, ui: &mut egui::Ui, image: &lumenark_core::ImageRef) {
+        let localization = self.localization.clone();
         let ids = [image.id];
         let shortcuts = self.settings.shortcuts.clone();
         for (flag, name, action) in [
-            (Flag::Reject, "Reject", ShortcutAction::FlagReject),
-            (Flag::Pick, "Pick", ShortcutAction::FlagPick),
+            (
+                Flag::Reject,
+                MessageId::LibraryFlagReject,
+                ShortcutAction::FlagReject,
+            ),
+            (
+                Flag::Pick,
+                MessageId::LibraryFlagPick,
+                ShortcutAction::FlagPick,
+            ),
         ] {
             let is_on = image.flag == flag;
+            let label = localization.text(name);
+            let hint = shortcuts.localized_hint(&localization, name, action);
             if ui
-                .selectable_label(is_on, name)
-                .on_hover_text(shortcuts.hint(name, action))
+                .selectable_label(is_on, label)
+                .on_hover_text(hint)
                 .clicked()
             {
                 let flag = if is_on { Flag::None } else { flag };
@@ -247,5 +288,65 @@ impl LibraryView {
             painter.rect_stroke(rect, 3.0, stroke, StrokeKind::Inside);
         }
         response.on_hover_text(&image.filename).clicked()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::Localizer;
+
+    #[test]
+    fn exact_english_for_the_filmstrip_texts() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.text(MessageId::DevelopFilmstripEmpty),
+            "The library shows no photos"
+        );
+        // The raw position and count stay verbatim in their arguments.
+        let args = MessageArgs::new()
+            .with("position", 3_usize)
+            .with("count", 12_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopFilmstripPosition, &args),
+            "3 of 12"
+        );
+        // Large counts keep their previous ungrouped formatting.
+        let args = MessageArgs::new()
+            .with("position", 45000_usize)
+            .with("count", 123456_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopFilmstripPosition, &args),
+            "45000 of 123456"
+        );
+        // The raw filename stays verbatim; the copy number is a raw argument.
+        let args = MessageArgs::new()
+            .with("name", "photo.jpg")
+            .with("variant", 2_u64);
+        assert_eq!(
+            localization.format(MessageId::DevelopFilmstripVariant, &args),
+            "photo.jpg, copy 2"
+        );
+        // The pixel dimensions keep their previous formatting, with and
+        // without the cropped note.
+        let size = |cropped: &str, width: u64, height: u64| {
+            let args = MessageArgs::new()
+                .with("cropped", cropped)
+                .with("width", width)
+                .with("height", height);
+            localization.format(MessageId::DevelopFilmstripSize, &args)
+        };
+        assert_eq!(size("neutral", 6000, 4000), "6000 × 4000");
+        assert_eq!(size("cropped", 6000, 4000), "6000 × 4000, cropped");
+        assert_eq!(size("neutral", 45000, 30000), "45000 × 30000");
+        // Reused hint and flag messages keep their previous text.
+        for (id, expected) in [
+            (MessageId::LibraryPreviousPhotoHint, "Previous photo"),
+            (MessageId::LibraryNextPhotoHint, "Next photo"),
+            (MessageId::LibraryFlagPick, "Pick"),
+            (MessageId::LibraryFlagReject, "Reject"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
     }
 }

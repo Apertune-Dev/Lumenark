@@ -108,6 +108,9 @@ architectural decision record, or roadmap entry.
    commit directly to `main`.
 3. **Implement.** Follow the existing architecture and ADRs. Keep original photo
    files unchanged, protect user privacy, and identify any third-party material.
+   If you change the structure of the database, follow
+   [Changing the database](../docs/architecture.md#changing-the-database), because
+   repairing a damaged catalog depends on it.
 4. **Verify.** Run the applicable checks and any useful hand testing. Repository
    changes are expected to pass:
 
