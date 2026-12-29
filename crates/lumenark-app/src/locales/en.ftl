@@ -441,7 +441,52 @@ error-camera-reported = The camera reported an error: { $technical-details }
 error-job-store = The progress of the import could not be stored: { $technical-details }
 error-job-damaged = The file of this import is damaged: { $technical-details }
 error-network = The AI network failed: { $technical-details }
-error-template-file = The template file cannot be used: { $technical-details }
+# Layer-template file problems. problem-kind selects the branch; problem-index,
+# problem-name-debug (Rust {:?} format), problem-version, problem-expected,
+# mask-kind, mask-width, and mask-height are raw payloads; technical-details is
+# the raw wrapped diagnostic. The wrapper prefix "The template file cannot be
+# used: " matches the previous ServiceError Display. The problem() prefix
+# "template {index} {name:?}: " is baked into each applicable branch,
+# byte-identical to the previous flattened strings.
+error-template-file = The template file cannot be used: { $problem-kind ->
+    [no-templates-to-export] there are no templates to export
+    [export-serialization] { $technical-details }
+    [import-json-parse] { $technical-details }
+    [import-deserialization] { $technical-details }
+    [not-json-object] the file is not a JSON object
+    [no-valid-format] the file has no valid format
+    [wrong-file-kind] it is another kind of file
+    [no-valid-version] the file has no valid version
+    [unsupported-version] unsupported layer-template file version { $problem-version }; expected { $problem-expected }
+    [no-template-array] the file has no template array
+    [no-templates] the file contains no templates
+    [template-not-object] template { $problem-index } is not a JSON object
+    [template-unknown-fields] template { $problem-index } has unknown or missing fields
+    [name-empty-or-whitespace] template { $problem-index } { $problem-name-debug }: the name is empty or has surrounding whitespace
+    [source-size-invalid] template { $problem-index } { $problem-name-debug }: the source size must be finite and positive
+    [mask-image] template { $problem-index } { $problem-name-debug }: { $mask-kind ->
+        [no-image] a subject mask has no image
+        [not-an-object] a subject mask image is not an object
+        [no-valid-width] a subject mask has no valid width
+        [no-valid-height] a subject mask has no valid height
+        [invalid-dimensions] invalid subject mask dimensions { $mask-width }×{ $mask-height }
+        [no-valid-runs] a subject mask has no valid runs
+        [incomplete-run] a subject mask has an incomplete run
+        [invalid-value] a subject mask has an invalid value
+        [invalid-run-length] a subject mask has an invalid run length
+        [too-large] a subject mask is too large
+        [runs-dont-match-dimensions] a subject mask's runs do not match its dimensions
+        [expanded-masks-too-large] the expanded masks are too large
+        [expanded-masks-exceed-limit] the expanded subject masks exceed 64 MiB
+       *[mask-image-raw] { $technical-details }
+    }
+    [edit-graph-parse] template { $problem-index } { $problem-name-debug }: { $technical-details }
+    [settings-outside-layers] template { $problem-index } { $problem-name-debug }: the edit graph contains settings outside the layer stack
+    [no-layers] template { $problem-index } { $problem-name-debug }: the template contains no layers
+    [layer-count-mismatch] template { $problem-index } { $problem-name-debug }: the layer count does not match its edit graph
+    [edit-graph-validation] template { $problem-index } { $problem-name-debug }: { $technical-details }
+   *[template-file-raw] { $technical-details }
+}
 error-look-file = “{ $name }” cannot be used: { $technical-details }
 error-lens-profile-file = “{ $name }” cannot be used as a lens profile: { $technical-details }
 error-invalid-parameter = Invalid parameter: { $technical-details }

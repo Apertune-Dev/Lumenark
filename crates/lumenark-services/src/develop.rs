@@ -43,9 +43,9 @@ pub use edit_copy::{
 };
 pub use history::{History, read_edits};
 pub use layer_template::{
-    LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
-    TemplateJob, TemplateReport, TemplateSearch, add_placed_layers, export_templates,
-    finish_template, import_templates,
+    LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, MaskImageProblem, PlacedLayers,
+    TemplateFileKind, TemplateImportReport, TemplateJob, TemplateReport, TemplateSearch,
+    add_placed_layers, export_templates, finish_template, import_templates,
 };
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,

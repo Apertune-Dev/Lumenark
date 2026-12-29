@@ -234,7 +234,7 @@ pub enum ServiceError {
     Template(lumenark_core::CoreError),
 
     #[error("The template file cannot be used: {0}")]
-    TemplateFile(String),
+    TemplateFile(crate::develop::TemplateFileKind),
 
     #[error("The settings profile cannot be used: {0}")]
     Profile(String),
