@@ -2531,6 +2531,156 @@ define_messages! {
     PublishingContinuesIn => "publishing-continues-in" ["seconds"],
     PublishingPublishing => "publishing-publishing" [],
     PublishingHideMessage => "publishing-hide-message" [],
+
+    // Shared shell controls and Settings child pages in this increment.
+    ActionReset => "action-reset" [],
+    ActionExport => "action-export" [],
+    ActionImport => "action-import" [],
+    /// `name` is the freshly rendered section title, not a cached fragment.
+    SectionResetHint => "section-reset-hint" ["name"],
+    SettingsNameLabel => "settings-name-label" [],
+
+    // Appearance and theme settings. Theme names, paths, and file values are raw.
+    ThemeTitle => "theme-title" [],
+    ThemeSaveAs => "theme-save-as" [],
+    ThemeSaveAsHint => "theme-save-as-hint" [],
+    /// `name` is the raw built-in or user theme name.
+    ThemeResetHint => "theme-reset-hint" ["name"],
+    ThemeUpdate => "theme-update" [],
+    /// `name` is the raw built-in or user theme name.
+    ThemeUpdateHint => "theme-update-hint" ["name"],
+    ThemeRename => "theme-rename" [],
+    ThemeDeleteHint => "theme-delete-hint" [],
+    ThemeExportHint => "theme-export-hint" [],
+    ThemeImportHint => "theme-import-hint" [],
+    ThemeNameHint => "theme-name-hint" [],
+    ThemeSaveAnyway => "theme-save-anyway" [],
+    ThemeNameDisabledHint => "theme-name-disabled-hint" [],
+    ThemeFaintWarning => "theme-faint-warning" [],
+    /// `name` is the raw built-in or user theme name.
+    StatusThemeSaved => "status-theme-saved" ["name"],
+    /// `name` is the raw new theme name.
+    StatusThemeRenamed => "status-theme-renamed" ["name"],
+    /// `name` is the raw deleted theme name.
+    StatusThemeDeleted => "status-theme-deleted" ["name"],
+    ErrorThemesSave => "error-themes-save" [TECHNICAL_DETAILS],
+    /// `path` is the raw export destination.
+    StatusThemeExported => "status-theme-exported" ["path"],
+    ErrorThemeExport => "error-theme-export" [TECHNICAL_DETAILS],
+    ErrorThemeImport => "error-theme-import" [TECHNICAL_DETAILS],
+    /// `name` is the raw imported theme name.
+    StatusThemeImported => "status-theme-imported" ["name"],
+    ThemeFileFilter => "theme-file-filter" [],
+    ThemeAccentColor => "theme-accent-color" [],
+    ThemeChooseColorHint => "theme-choose-color-hint" [],
+    ThemeOtherColor => "theme-other-color" [],
+    ThemeAroundPhoto => "theme-around-photo" [],
+    ThemeAroundPhotoHint => "theme-around-photo-hint" [],
+    ThemeSpacing => "theme-spacing" [],
+    /// `density` is a stable select key, not display text.
+    ThemeDensity => "theme-density" ["density"],
+    ThemeTextSize => "theme-text-size" [],
+    /// `size` is the raw base-10 percentage, without locale-specific grouping.
+    ThemeTextSizeValue => "theme-text-size-value" ["size"],
+    /// `key` is the technical platform modifier token.
+    ThemeTextSizeShortcut => "theme-text-size-shortcut" ["key"],
+    ThemeLegibility => "theme-legibility" [],
+    /// `ratio` is pre-rounded by the app to preserve the legacy display exactly.
+    ThemeContrastRatio => "theme-contrast-ratio" ["ratio"],
+    ThemeContrastGood => "theme-contrast-good" [],
+    ThemeContrastTooFaint => "theme-contrast-too-faint" [],
+    ThemeContrastMinimum => "theme-contrast-minimum" [],
+    /// `accent` is a stable service descriptor key, not display text.
+    ThemeAccentName => "theme-accent-name" ["accent"],
+    /// `gray` is a stable app descriptor key, not display text.
+    ThemeGrayName => "theme-gray-name" ["gray"],
+    /// `contrast` is a stable service descriptor key, not display text.
+    ThemeContrastName => "theme-contrast-name" ["contrast"],
+
+    // Custom metadata fields and templates. Names, namespaces, and values are raw.
+    CustomFieldsDescription => "custom-fields-description" [],
+    CustomFieldsLibraryUnavailable => "custom-fields-library-unavailable" [],
+    CustomFieldNewNameHint => "custom-field-new-name-hint" [],
+    CustomFieldDeleteHint => "custom-field-delete-hint" [],
+    CustomFieldDeleteDisabledHint => "custom-field-delete-disabled-hint" [],
+    CustomFieldNotUsed => "custom-field-not-used" [],
+    /// `source` is the raw field namespace.
+    CustomFieldNotUsedFromSource => "custom-field-not-used-from-source" ["source"],
+    /// `count` is numeric and `source` is the raw field namespace.
+    CustomFieldUsedFromSource => "custom-field-used-from-source" ["count", "source"],
+    /// `id` is the raw stable custom-field identifier in a diagnostic.
+    ErrorCustomFieldNotFound => "error-custom-field-not-found" ["id"],
+    /// `id` is the raw stable custom-field identifier in a diagnostic.
+    ErrorCustomFieldInUse => "error-custom-field-in-use" ["id"],
+    /// `id` is the raw stable custom-template identifier in a diagnostic.
+    ErrorCustomTemplateNotFound => "error-custom-template-not-found" ["id"],
+    /// `name` is the raw conflicting custom-metadata name.
+    ErrorCustomMetadataNameExists => "error-custom-metadata-name-exists" ["name"],
+    /// Raw inner diagnostic from the structured invalid-metadata variant.
+    ErrorCustomMetadataInvalid => "error-custom-metadata-invalid" [TECHNICAL_DETAILS],
+    /// Compatibility for an unstructured error; the complete value is raw details.
+    ErrorCustomMetadataRaw => "error-custom-metadata-raw" [TECHNICAL_DETAILS],
+    CustomTemplatesDescription => "custom-templates-description" [],
+    CustomTemplatesAddFieldFirst => "custom-templates-add-field-first" [],
+    CustomTemplateNameHint => "custom-template-name-hint" [],
+    CustomTemplateValueHint => "custom-template-value-hint" [],
+    CustomTemplateSave => "custom-template-save" [],
+    CustomTemplateSaveDisabledHint => "custom-template-save-disabled-hint" [],
+    CustomTemplateEdit => "custom-template-edit" [],
+    CustomTemplateEditHint => "custom-template-edit-hint" [],
+    CustomTemplateDeleteHint => "custom-template-delete-hint" [],
+    CustomTemplateNew => "custom-template-new" [],
+
+    // Collaboration name editing. The persisted fallback attribution stays raw.
+    CollaborationNameDescription => "collaboration-name-description" [],
+    CollaborationNameTitle => "collaboration-name-title" [],
+    CollaborationSaveName => "collaboration-save-name" [],
+    CollaborationResetOsName => "collaboration-reset-os-name" [],
+    CollaborationResetOsNameHint => "collaboration-reset-os-name-hint" [],
+    StatusCollaborationNameOs => "status-collaboration-name-os" [],
+    StatusCollaborationNameSaved => "status-collaboration-name-saved" [],
+    CollaborationNameErrorEmpty => "collaboration-name-error-empty" [],
+    /// `max` is the raw Unicode-scalar limit from the core validation rule.
+    CollaborationNameErrorTooLong => "collaboration-name-error-too-long" ["max"],
+    CollaborationNameErrorControl => "collaboration-name-error-control" [],
+
+    // Shortcut settings. Action/category/context arguments are stable select keys.
+    /// `action` is a stable ShortcutAction key, never a translated label.
+    ShortcutActionName => "shortcut-action-name" ["action"],
+    /// `category` is a stable ShortcutCategory key, never a translated label.
+    ShortcutCategoryName => "shortcut-category-name" ["category"],
+    /// `context` is a stable shortcut-context key.
+    ShortcutContext => "shortcut-context" ["context"],
+    ShortcutSearch => "shortcut-search" [],
+    ShortcutResetAll => "shortcut-reset-all" [],
+    ShortcutExportHint => "shortcut-export-hint" [],
+    ShortcutSameKeyHint => "shortcut-same-key-hint" [],
+    ShortcutNothingFound => "shortcut-nothing-found" [],
+    ShortcutPressKey => "shortcut-press-key" [],
+    ShortcutNoKey => "shortcut-no-key" [],
+    ShortcutNoBinding => "shortcut-no-binding" [],
+    ShortcutChooseKeyHint => "shortcut-choose-key-hint" [],
+    /// `names` is rendered on demand from neutral actions by complete list messages.
+    ShortcutConflictAlsoUsed => "shortcut-conflict-also-used" ["names"],
+    /// `binding` is a technical key token; `names` is a freshly rendered list.
+    ShortcutConflictDescription => "shortcut-conflict-description" ["binding", "names"],
+    /// `names` is rendered on demand from neutral actions by complete list messages.
+    ShortcutConflictTakeHint => "shortcut-conflict-take-hint" ["names"],
+    /// `action` is the freshly rendered action label.
+    ShortcutConflictTake => "shortcut-conflict-take" ["action"],
+    ShortcutChooseAnotherKey => "shortcut-choose-another-key" [],
+    /// One quoted action name; `name` is freshly rendered, not cached.
+    ShortcutListOne => "shortcut-list-one" ["name"],
+    /// Two quoted action names; both values are freshly rendered, not cached.
+    ShortcutListTwo => "shortcut-list-two" ["first", "second"],
+    /// A complete recursive list message; `rest` is rendered on demand, not cached.
+    ShortcutListMany => "shortcut-list-many" ["first", "rest"],
+    ShortcutFileFilter => "shortcut-file-filter" [],
+    /// `path` is the raw export destination.
+    StatusShortcutsExported => "status-shortcuts-exported" ["path"],
+    ErrorShortcutsExport => "error-shortcuts-export" [TECHNICAL_DETAILS],
+    StatusShortcutsImported => "status-shortcuts-imported" [],
+    ErrorShortcutsImport => "error-shortcuts-import" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.
@@ -3459,5 +3609,337 @@ mod tests {
             localization.format(MessageId::PublishingContinuesIn, &args),
             "Continues in 30 s"
         );
+    }
+
+    #[test]
+    fn shell_settings_static_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let cases = [
+            (MessageId::ActionReset, "Reset"),
+            (MessageId::ActionExport, "Export…"),
+            (MessageId::ActionImport, "Import…"),
+            (MessageId::SettingsNameLabel, "Name"),
+            (MessageId::ThemeTitle, "Theme"),
+            (MessageId::ThemeSaveAs, "Save as…"),
+            (
+                MessageId::ThemeSaveAsHint,
+                "Save the current look under a name",
+            ),
+            (MessageId::ThemeUpdate, "Update"),
+            (MessageId::ThemeRename, "Rename…"),
+            (MessageId::ThemeDeleteHint, "The current look stays"),
+            (
+                MessageId::ThemeExportHint,
+                "Save the current look as a file for another computer",
+            ),
+            (
+                MessageId::ThemeImportHint,
+                "Add a theme from a file, and use it",
+            ),
+            (MessageId::ThemeNameHint, "Name"),
+            (MessageId::ThemeSaveAnyway, "Save anyway"),
+            (
+                MessageId::ThemeNameDisabledHint,
+                "Choose a name that no other theme has",
+            ),
+            (
+                MessageId::ThemeFaintWarning,
+                "⚠ Some text is too faint to read easily. See the list below.",
+            ),
+            (MessageId::ThemeFileFilter, "Themes"),
+            (MessageId::ThemeAccentColor, "Accent color"),
+            (MessageId::ThemeChooseColorHint, "Choose any color"),
+            (MessageId::ThemeOtherColor, "Other"),
+            (MessageId::ThemeAroundPhoto, "Around the photo"),
+            (
+                MessageId::ThemeAroundPhotoHint,
+                "Only gray, because a tint would change how you see the colors",
+            ),
+            (MessageId::ThemeSpacing, "Spacing"),
+            (MessageId::ThemeTextSize, "Text size"),
+            (MessageId::ThemeLegibility, "Legibility"),
+            (MessageId::ThemeContrastGood, "Good"),
+            (MessageId::ThemeContrastTooFaint, "⚠ Too faint"),
+            (
+                MessageId::ThemeContrastMinimum,
+                "The contrast should be at least 4.5 to 1.",
+            ),
+            (
+                MessageId::CustomFieldsDescription,
+                "Fields for information that has no other place, such as a client or a job number. Fill them in next to the photos in the Library. They are also part of XMP sidecars, and of exports with all metadata.",
+            ),
+            (
+                MessageId::CustomFieldsLibraryUnavailable,
+                "The library is not available.",
+            ),
+            (MessageId::CustomFieldNewNameHint, "Name of a new field"),
+            (MessageId::CustomFieldDeleteHint, "Delete this field"),
+            (
+                MessageId::CustomFieldDeleteDisabledHint,
+                "Photos or templates use this field, or did once. You can only rename it.",
+            ),
+            (MessageId::CustomFieldNotUsed, "Not used"),
+            (
+                MessageId::CustomTemplatesDescription,
+                "Texts that are often the same, such as those for one client. Use a template next to the photos in the Library, or when you import photos. It never replaces a value.",
+            ),
+            (
+                MessageId::CustomTemplatesAddFieldFirst,
+                "Add a custom field first.",
+            ),
+            (MessageId::CustomTemplateNameHint, "Client X"),
+            (MessageId::CustomTemplateValueHint, "Not filled in"),
+            (MessageId::CustomTemplateSave, "Save template"),
+            (
+                MessageId::CustomTemplateSaveDisabledHint,
+                "Enter a name, and a text for at least one field",
+            ),
+            (MessageId::CustomTemplateEdit, "Edit…"),
+            (
+                MessageId::CustomTemplateEditHint,
+                "Change this template. Photos keep their values",
+            ),
+            (
+                MessageId::CustomTemplateDeleteHint,
+                "Delete this template. Photos keep their values",
+            ),
+            (MessageId::CustomTemplateNew, "New template…"),
+            (
+                MessageId::CollaborationNameDescription,
+                "The display name that new comments are signed with. Changing it does not change existing comments. The name is local to this user and computer; settings profiles and exported profile files do not contain it. If you connect a Lumenark Hub, others see this name there.",
+            ),
+            (MessageId::CollaborationNameTitle, "Name for new comments"),
+            (MessageId::CollaborationSaveName, "Save name"),
+            (MessageId::CollaborationResetOsName, "Reset to OS name"),
+            (
+                MessageId::CollaborationResetOsNameHint,
+                "Use the name of this computer's user account again",
+            ),
+            (
+                MessageId::StatusCollaborationNameOs,
+                "The name is the OS account name again",
+            ),
+            (
+                MessageId::StatusCollaborationNameSaved,
+                "The collaboration name is saved",
+            ),
+            (
+                MessageId::CollaborationNameErrorEmpty,
+                "Invalid comment: a comment author cannot be empty",
+            ),
+            (
+                MessageId::CollaborationNameErrorControl,
+                "Invalid comment: a comment author contains an unsupported control character",
+            ),
+            (MessageId::ShortcutSearch, "Search"),
+            (MessageId::ShortcutResetAll, "Reset all"),
+            (
+                MessageId::ShortcutExportHint,
+                "Save the shortcuts as a file for another computer",
+            ),
+            (
+                MessageId::ShortcutSameKeyHint,
+                "The same key can do different things in Library and in Develop.",
+            ),
+            (MessageId::ShortcutNothingFound, "Nothing found"),
+            (MessageId::ShortcutPressKey, "Press a key…"),
+            (MessageId::ShortcutNoKey, "No key"),
+            (MessageId::ShortcutNoBinding, "None"),
+            (
+                MessageId::ShortcutChooseKeyHint,
+                "Click to choose another key",
+            ),
+            (MessageId::ShortcutChooseAnotherKey, "Choose another key"),
+            (MessageId::ShortcutFileFilter, "Keyboard shortcuts"),
+            (MessageId::StatusShortcutsImported, "Imported the shortcuts"),
+        ];
+        for (id, expected) in cases {
+            assert_eq!(localization.text(id), expected, "{}", id.as_str());
+        }
+    }
+
+    #[test]
+    fn shell_settings_theme_metadata_dynamic_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(MessageId::SectionResetHint, "name", "Title"),
+            "Undo the changes in Title"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeResetHint, "name", "Studio Pro"),
+            "Go back to “Studio Pro”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeUpdateHint, "name", "Mine"),
+            "Save the current look in “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeSaved, "name", "Mine"),
+            "Saved the theme “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeRenamed, "name", "Mine"),
+            "Renamed the theme to “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeDeleted, "name", "Mine"),
+            "Deleted the theme “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeImported, "name", "Mine"),
+            "Imported the theme “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeExported, "path", "/tmp/Mine.lumtheme"),
+            "Exported to /tmp/Mine.lumtheme"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorThemesSave,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to save the themes: disk failure"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorThemeExport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to export the theme: disk failure"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorThemeImport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to import the theme: disk failure"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeTextSizeValue, "size", "100"),
+            "100 %"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeTextSizeShortcut, "key", "Ctrl"),
+            "Or press Ctrl with +, −, or 0"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeContrastRatio, "ratio", "4.5"),
+            "4.5 to 1"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::CustomFieldNotUsedFromSource,
+                "source",
+                "com.example"
+            ),
+            "Not used, from com.example"
+        );
+        assert_eq!(
+            text_arg(MessageId::CollaborationNameErrorTooLong, "max", "128"),
+            "Invalid comment: a comment author cannot exceed 128 characters"
+        );
+    }
+
+    #[test]
+    fn shell_settings_shortcut_dynamic_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(MessageId::ShortcutContext, "context", "everywhere"),
+            ""
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutContext, "context", "library"),
+            "in Library"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutContext, "context", "develop"),
+            "in Develop"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutConflictAlsoUsed, "names", "“Crop tool”"),
+            "Also used for “Crop tool”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutConflictTakeHint, "names", "“Crop tool”"),
+            "Then there is no key for “Crop tool”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutConflictTake, "action", "Grid"),
+            "Use it for “Grid”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutListOne, "name", "Crop tool"),
+            "“Crop tool”"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::StatusShortcutsExported,
+                "path",
+                "/tmp/shortcuts.json"
+            ),
+            "Exported to /tmp/shortcuts.json"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorShortcutsExport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to export the shortcuts: disk failure"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorShortcutsImport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to import the shortcuts: disk failure"
+        );
+
+        let args = MessageArgs::new()
+            .with("binding", "C")
+            .with("names", "“Crop tool” and “Compare two photos”");
+        assert_eq!(
+            localization.format(MessageId::ShortcutConflictDescription, &args),
+            "C is already used for “Crop tool” and “Compare two photos”."
+        );
+        let args = MessageArgs::new()
+            .with("first", "Crop tool")
+            .with("second", "Compare two photos");
+        assert_eq!(
+            localization.format(MessageId::ShortcutListTwo, &args),
+            "“Crop tool” and “Compare two photos”"
+        );
+        let args = MessageArgs::new()
+            .with("first", "Crop tool")
+            .with("rest", "“Compare two photos” and “Undo”");
+        assert_eq!(
+            localization.format(MessageId::ShortcutListMany, &args),
+            "“Crop tool” and “Compare two photos” and “Undo”"
+        );
+        for (count, expected) in [
+            (1_usize, "1 photo, from com.example"),
+            (2_usize, "2 photos, from com.example"),
+            (1000_usize, "1000 photos, from com.example"),
+        ] {
+            let args = MessageArgs::new()
+                .with("count", count)
+                .with("source", "com.example");
+            assert_eq!(
+                localization.format(MessageId::CustomFieldUsedFromSource, &args),
+                expected
+            );
+        }
     }
 }

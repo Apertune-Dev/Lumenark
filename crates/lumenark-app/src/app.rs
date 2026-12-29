@@ -196,6 +196,52 @@ pub(crate) fn service_error_message(
     }
 }
 
+/// Map the structured custom-metadata errors at the app boundary. Reason
+/// payloads that are only strings remain raw technical details; no English
+/// error text is matched to infer a problem kind.
+pub(crate) fn custom_metadata_error_message(error: &ServiceError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        ServiceError::Catalog(CatalogError::CustomFieldNotFound(id)) => (
+            MessageId::ErrorCustomFieldNotFound,
+            owned_text_argument("id", id),
+        ),
+        ServiceError::Catalog(CatalogError::CustomFieldInUse(id)) => (
+            MessageId::ErrorCustomFieldInUse,
+            owned_text_argument("id", id),
+        ),
+        ServiceError::Catalog(CatalogError::CustomTemplateNotFound(id)) => (
+            MessageId::ErrorCustomTemplateNotFound,
+            owned_text_argument("id", id),
+        ),
+        ServiceError::Catalog(CatalogError::CustomMetadataNameExists(name)) => (
+            MessageId::ErrorCustomMetadataNameExists,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::Catalog(CatalogError::InvalidCustomMetadata(details)) => (
+            MessageId::ErrorCustomMetadataInvalid,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        _ => {
+            // Compatibility for an unstructured diagnostic. The raw-only
+            // English message preserves the previous inline output exactly.
+            let details = error.to_string();
+            (
+                MessageId::ErrorCustomMetadataRaw,
+                owned_text_argument(TECHNICAL_DETAILS, &details),
+            )
+        }
+    }
+}
+
+/// Build an inline editor problem without flattening its stable source.
+pub(crate) fn custom_metadata_error_status(
+    localization: &Localizer,
+    error: &ServiceError,
+) -> StatusMessage {
+    let (id, args) = custom_metadata_error_message(error);
+    StatusMessage::localized(localization, id, &args.as_args(), true)
+}
+
 /// Map a background task error without flattening a structured service error.
 /// Unknown error types retain their raw text as technical details.
 pub(crate) fn task_error_message(
@@ -1053,6 +1099,15 @@ impl LumenarkApp {
         self.import.reload_report(&localization);
         self.print_state.reload_status(&localization);
         self.galleries.reload_localization(&localization);
+        // Only this increment's cached editor problems need explicit reloads.
+        // Drafts, rows, shortcut listening/conflict state, and Collaboration's
+        // render-time problem descriptor are deliberately left untouched.
+        self.library
+            .custom_field_editor
+            .reload_localization(&localization);
+        self.library
+            .custom_template_editor
+            .reload_localization(&localization);
         self.localization = localization;
         ctx.request_repaint();
     }
@@ -1475,6 +1530,50 @@ mod tests {
         ];
         for (error, expected_id, expected) in cases {
             let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id);
+            assert_eq!(localization.format(id, &args.as_args()), expected);
+        }
+    }
+
+    #[test]
+    fn custom_metadata_errors_use_structure_and_keep_raw_fallbacks() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (
+                ServiceError::Catalog(CatalogError::CustomFieldNotFound("field-id".into())),
+                MessageId::ErrorCustomFieldNotFound,
+                "Custom field not found in catalog: field-id",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::CustomFieldInUse("field-id".into())),
+                MessageId::ErrorCustomFieldInUse,
+                "Custom field is still used by values or templates: field-id",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::CustomTemplateNotFound("template-id".into())),
+                MessageId::ErrorCustomTemplateNotFound,
+                "Custom metadata template not found in catalog: template-id",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::CustomMetadataNameExists("Client".into())),
+                MessageId::ErrorCustomMetadataNameExists,
+                "The custom metadata name Client is already used here",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::InvalidCustomMetadata(
+                    "a custom name cannot exceed 128 characters".into(),
+                )),
+                MessageId::ErrorCustomMetadataInvalid,
+                "Invalid custom metadata: a custom name cannot exceed 128 characters",
+            ),
+            (
+                ServiceError::StillShared,
+                MessageId::ErrorCustomMetadataRaw,
+                "The project is still shared",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = custom_metadata_error_message(&error);
             assert_eq!(id, expected_id);
             assert_eq!(localization.format(id, &args.as_args()), expected);
         }

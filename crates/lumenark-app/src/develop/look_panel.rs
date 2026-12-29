@@ -13,7 +13,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::controls::section;
+use crate::controls::section_localized;
 use crate::develop::adjustments_panel::slider_localized;
 use crate::develop::profile_text::{profile_hint, profile_name};
 use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs, TECHNICAL_DETAILS};
@@ -433,17 +433,25 @@ impl LumenarkApp {
                 graph.look.as_ref().map_or("", |look| look.name.as_str()),
             );
         let title = localization.format(MessageId::DevelopLookSectionTitle, &args);
-        let section = section(ui, "looks_section", title, false, false, |ui| {
-            let session = self.session.as_ref()?;
-            let profile = self.look_panel.ui_profile(ui, session, &localization);
-            self.ui_color_chart(ui);
-            let graph = self.session.as_ref()?.graph();
-            let panel = &mut self.look_panel;
-            let look = panel.ui_looks(ui, graph, &localization);
-            let files = panel.ui_files(ui, graph, &localization);
-            ui.add_space(4.0);
-            profile.or(look).or(files)
-        });
+        let section = section_localized(
+            ui,
+            &localization,
+            "looks_section",
+            title,
+            false,
+            false,
+            |ui| {
+                let session = self.session.as_ref()?;
+                let profile = self.look_panel.ui_profile(ui, session, &localization);
+                self.ui_color_chart(ui);
+                let graph = self.session.as_ref()?.graph();
+                let panel = &mut self.look_panel;
+                let look = panel.ui_looks(ui, graph, &localization);
+                let files = panel.ui_files(ui, graph, &localization);
+                ui.add_space(4.0);
+                profile.or(look).or(files)
+            },
+        );
         if section.is_fully_open {
             self.render_looks(ui.ctx());
         }

@@ -10,7 +10,7 @@ use lumenark_core::{
 };
 use lumenark_services::LightSliderKind;
 
-use crate::controls::{rail, section};
+use crate::controls::{rail, section_localized};
 use crate::develop::color_tools::{ColorTools, black_white};
 use crate::develop::history_format::adjustment_key;
 use crate::develop::mask_tools::CanvasTool;
@@ -115,7 +115,7 @@ impl AdjustmentTools {
                 MessageId::DevelopAdjustmentName,
                 &MessageArgs::new().with("kind", adjustment_key(kind)),
             );
-            let output = section(ui, kind, title, true, is_edited, |ui| {
+            let output = section_localized(ui, localization, kind, title, true, is_edited, |ui| {
                 changed |= match kind {
                     AdjustmentKind::NoiseReduction => noise_reduction(
                         ui,

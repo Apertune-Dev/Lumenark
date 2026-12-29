@@ -10,7 +10,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::controls::section;
+use crate::controls::section_localized;
 use crate::develop::preset_dialog::{PresetChange, ui_manage_presets};
 use crate::develop::profile_text::{imported_profile_hint, profile_hint, profile_name};
 use crate::develop::tool_bar::{Icon, tool_button};
@@ -346,8 +346,9 @@ impl LumenarkApp {
         let id = session.image_ref().id;
         let can_save = CopiedAdjustments::from_graph(session.graph()).is_some();
         let localization = self.localization.clone();
-        section(
+        section_localized(
             ui,
+            &localization,
             "presets_section",
             localization.text(MessageId::DevelopPresetsTitle),
             false,

@@ -129,6 +129,14 @@ impl StatusMessage {
         self.is_error
     }
 
+    /// Change only the presentation kind, retaining the stable source and
+    /// owned arguments. This is needed by a legacy page-exit path that used to
+    /// flatten an inline problem into a non-error status.
+    pub fn with_error_kind(mut self, is_error: bool) -> Self {
+        self.is_error = is_error;
+        self
+    }
+
     /// Invalidate the rendered cache after the active catalog changes.
     pub fn reload(&mut self, localization: &Localizer) {
         self.rebuild(localization);
@@ -318,6 +326,21 @@ status-photo-loaded-foreign-edits = Geladen: { $filename } ({ $width }x{ $height
         let plain = LoadedPhotoStatus::new("photo.jpg".to_string(), 100, 200, Vec::new());
         let status = StatusMessage::loaded_photo(&english, plain);
         assert_eq!(status.text(), "Loaded: photo.jpg (100x200)");
+    }
+
+    #[test]
+    fn changing_presentation_kind_preserves_the_localized_source() {
+        let english = localizer("en");
+        let german = localizer("de");
+        let status =
+            StatusMessage::localized(&english, MessageId::StatusReady, &MessageArgs::new(), true);
+        let mut status = status.with_error_kind(false);
+        assert!(!status.is_error());
+        assert_eq!(status.text(), "Ready");
+
+        status.reload(&german);
+        assert_eq!(status.text(), "Bereit");
+        assert!(!status.is_error());
     }
 
     #[test]

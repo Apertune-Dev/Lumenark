@@ -9,6 +9,7 @@ use eframe::egui::{
     TextStyle, TextWrapMode, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::theme;
 
 /// Settings in a wide window are not further away from their names.
@@ -139,9 +140,66 @@ pub struct SectionOutput<R> {
 }
 
 /// A title over the whole width that hides or shows `content` with a click. With `can_reset`,
-/// there is a mark and a button to reset it.
+/// there is a mark and a button to reset it. This legacy wrapper keeps the raw
+/// English reset presentation for owners that have not migrated yet.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn section<R>(
     ui: &mut egui::Ui,
+    id_salt: impl Hash + std::fmt::Debug,
+    title: impl Into<WidgetText>,
+    is_open_at_first: bool,
+    can_reset: bool,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> SectionOutput<R> {
+    section_impl(
+        ui,
+        None,
+        id_salt,
+        title,
+        is_open_at_first,
+        can_reset,
+        content,
+    )
+}
+
+/// Localized variant of [`section`]. The id salt and title identity are
+/// unchanged; only the shared Reset button and its complete hint are formatted.
+pub fn section_localized<R>(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    id_salt: impl Hash + std::fmt::Debug,
+    title: impl Into<WidgetText>,
+    is_open_at_first: bool,
+    can_reset: bool,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> SectionOutput<R> {
+    section_impl(
+        ui,
+        Some(localization),
+        id_salt,
+        title,
+        is_open_at_first,
+        can_reset,
+        content,
+    )
+}
+
+fn section_reset_presentation(localization: Option<&Localizer>, name: &str) -> (String, String) {
+    match localization {
+        Some(localization) => {
+            let args = MessageArgs::new().with("name", name);
+            (
+                localization.text(MessageId::ActionReset),
+                localization.format(MessageId::SectionResetHint, &args),
+            )
+        }
+        None => ("Reset".to_string(), format!("Undo the changes in {name}")),
+    }
+}
+
+fn section_impl<R>(
+    ui: &mut egui::Ui,
+    localization: Option<&Localizer>,
     id_salt: impl Hash + std::fmt::Debug,
     title: impl Into<WidgetText>,
     is_open_at_first: bool,
@@ -192,13 +250,13 @@ pub fn section<R>(
     let mut end = rect.right() - 2.0;
     let mut is_reset = false;
     if can_reset {
-        let button = egui::Button::new("Reset")
+        let (reset_text, hint) = section_reset_presentation(localization, &name);
+        let button = egui::Button::new(reset_text)
             .small()
             .wrap_mode(TextWrapMode::Extend)
             .frame_when_inactive(false);
         let size = vec2(50.0, height - 8.0);
         let place = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), size);
-        let hint = format!("Undo the changes in {name}");
         // On top of the title, so that nothing below moves when it appears.
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
         let button = child.add_sized(size, button);
@@ -402,5 +460,18 @@ mod tests {
             ]);
         }
         assert!(show(Vec::new()).1);
+    }
+
+    #[test]
+    fn section_reset_text_has_localized_and_legacy_compatibility_paths() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            section_reset_presentation(Some(&localization), "Title"),
+            ("Reset".to_string(), "Undo the changes in Title".to_string())
+        );
+        assert_eq!(
+            section_reset_presentation(None, "Title"),
+            ("Reset".to_string(), "Undo the changes in Title".to_string())
+        );
     }
 }

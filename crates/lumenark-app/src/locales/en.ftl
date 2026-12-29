@@ -4083,3 +4083,246 @@ publishing-progress = { $done } of { $total }
 publishing-continues-in = Continues in { $seconds } s
 publishing-publishing = Publishing
 publishing-hide-message = Hide this message
+
+# Shared shell controls and Settings child pages in this increment.
+action-reset = Reset
+action-export = Export…
+action-import = Import…
+# { $name } is the freshly rendered section title, not a cached fragment.
+section-reset-hint = Undo the changes in { $name }
+settings-name-label = Name
+
+# Appearance and theme settings. Theme names, paths, and file values are raw data.
+theme-title = Theme
+theme-save-as = Save as…
+theme-save-as-hint = Save the current look under a name
+# { $name } is the raw built-in or user theme name.
+theme-reset-hint = Go back to “{ $name }”
+theme-update = Update
+# { $name } is the raw built-in or user theme name.
+theme-update-hint = Save the current look in “{ $name }”
+theme-rename = Rename…
+theme-delete-hint = The current look stays
+theme-export-hint = Save the current look as a file for another computer
+theme-import-hint = Add a theme from a file, and use it
+theme-name-hint = Name
+theme-save-anyway = Save anyway
+theme-name-disabled-hint = Choose a name that no other theme has
+theme-faint-warning = ⚠ Some text is too faint to read easily. See the list below.
+# { $name } is the raw built-in or user theme name.
+status-theme-saved = Saved the theme “{ $name }”
+# { $name } is the raw new theme name.
+status-theme-renamed = Renamed the theme to “{ $name }”
+# { $name } is the raw deleted theme name.
+status-theme-deleted = Deleted the theme “{ $name }”
+error-themes-save = Failed to save the themes: { $technical-details }
+# { $path } is the raw export destination.
+status-theme-exported = Exported to { $path }
+error-theme-export = Failed to export the theme: { $technical-details }
+error-theme-import = Failed to import the theme: { $technical-details }
+# { $name } is the raw imported theme name.
+status-theme-imported = Imported the theme “{ $name }”
+theme-file-filter = Themes
+theme-accent-color = Accent color
+theme-choose-color-hint = Choose any color
+theme-other-color = Other
+theme-around-photo = Around the photo
+theme-around-photo-hint = Only gray, because a tint would change how you see the colors
+theme-spacing = Spacing
+# { $density } is a stable select key, not display text.
+theme-density = { $density ->
+    [comfortable] Comfortable
+   *[compact] Compact
+}
+theme-text-size = Text size
+# { $size } is the raw base-10 percentage, without locale-specific grouping.
+theme-text-size-value = { $size } %
+# { $key } is the technical platform modifier token.
+theme-text-size-shortcut = Or press { $key } with +, −, or 0
+theme-legibility = Legibility
+# { $ratio } is pre-rounded by the app to preserve the legacy display exactly.
+theme-contrast-ratio = { $ratio } to 1
+theme-contrast-good = Good
+theme-contrast-too-faint = ⚠ Too faint
+theme-contrast-minimum = The contrast should be at least 4.5 to 1.
+# { $accent } is a stable service descriptor key, not display text.
+theme-accent-name = { $accent ->
+    [orange] Orange
+    [yellow] Yellow
+    [green] Green
+    [teal] Teal
+    [blue] Blue
+    [violet] Violet
+   *[pink] Pink
+}
+# { $gray } is a stable app descriptor key, not display text.
+theme-gray-name = { $gray ->
+    [black] Black
+    [near-black] Near black
+    [dark-gray] Dark gray
+    [middle-gray] Middle gray
+    [light-gray] Light gray
+   *[white] White
+}
+# { $contrast } is a stable service descriptor key, not display text.
+theme-contrast-name = { $contrast ->
+    [text-on-panels] Text on panels
+    [secondary-text-on-panels] Secondary text on panels
+    [accent-on-panels] Accent color on panels
+   *[text-on-accent] Text on the accent color
+}
+
+# Custom metadata fields and templates. Names, namespaces, and values are raw data.
+custom-fields-description = Fields for information that has no other place, such as a client or a job number. Fill them in next to the photos in the Library. They are also part of XMP sidecars, and of exports with all metadata.
+custom-fields-library-unavailable = The library is not available.
+custom-field-new-name-hint = Name of a new field
+custom-field-delete-hint = Delete this field
+custom-field-delete-disabled-hint = Photos or templates use this field, or did once. You can only rename it.
+custom-field-not-used = Not used
+# { $source } is the raw field namespace.
+custom-field-not-used-from-source = Not used, from { $source }
+# { $count } is numeric and { $source } is the raw field namespace.
+custom-field-used-from-source = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}, from { $source }
+# { $id } is the raw stable custom-field identifier in a diagnostic.
+error-custom-field-not-found = Custom field not found in catalog: { $id }
+# { $id } is the raw stable custom-field identifier in a diagnostic.
+error-custom-field-in-use = Custom field is still used by values or templates: { $id }
+# { $id } is the raw stable custom-template identifier in a diagnostic.
+error-custom-template-not-found = Custom metadata template not found in catalog: { $id }
+# { $name } is the raw conflicting custom-metadata name.
+error-custom-metadata-name-exists = The custom metadata name { $name } is already used here
+# Raw inner diagnostic from the structured invalid-metadata variant.
+error-custom-metadata-invalid = Invalid custom metadata: { $technical-details }
+# Compatibility for an unstructured error; the complete value is raw details.
+error-custom-metadata-raw = { $technical-details }
+custom-templates-description = Texts that are often the same, such as those for one client. Use a template next to the photos in the Library, or when you import photos. It never replaces a value.
+custom-templates-add-field-first = Add a custom field first.
+custom-template-name-hint = Client X
+custom-template-value-hint = Not filled in
+custom-template-save = Save template
+custom-template-save-disabled-hint = Enter a name, and a text for at least one field
+custom-template-edit = Edit…
+custom-template-edit-hint = Change this template. Photos keep their values
+custom-template-delete-hint = Delete this template. Photos keep their values
+custom-template-new = New template…
+
+# Collaboration name editing. The persisted fallback attribution stays raw.
+collaboration-name-description = The display name that new comments are signed with. Changing it does not change existing comments. The name is local to this user and computer; settings profiles and exported profile files do not contain it. If you connect a Lumenark Hub, others see this name there.
+collaboration-name-title = Name for new comments
+collaboration-save-name = Save name
+collaboration-reset-os-name = Reset to OS name
+collaboration-reset-os-name-hint = Use the name of this computer's user account again
+status-collaboration-name-os = The name is the OS account name again
+status-collaboration-name-saved = The collaboration name is saved
+collaboration-name-error-empty = Invalid comment: a comment author cannot be empty
+# { $max } is the raw Unicode-scalar limit from the core validation rule.
+collaboration-name-error-too-long = Invalid comment: a comment author cannot exceed { $max } characters
+collaboration-name-error-control = Invalid comment: a comment author contains an unsupported control character
+
+# Shortcut settings. Action/category/context arguments are stable select keys.
+# { $action } is a stable ShortcutAction key, never a translated label.
+shortcut-action-name = { $action ->
+    [undo] Undo
+    [redo] Redo
+    [copy-adjustments] Copy adjustments
+    [paste-adjustments] Paste adjustments
+    [new-layer] New layer
+    [group-layers] Group layers
+    [ungroup-layers] Ungroup layers
+    [duplicate-layer] Duplicate layer
+    [toggle-layer] Show or hide layer
+    [brush-size-down] Brush size down
+    [brush-size-up] Brush size up
+    [previous-photo] Previous photo
+    [next-photo] Next photo
+    [show-before] Show before
+    [toggle-compare] Compare before and after
+    [toggle-filmstrip] Filmstrip
+    [toggle-mask-overlay] Mask overlay
+    [toggle-focus-points] Focus points
+    [show-camera-jpeg] Camera JPEG
+    [toggle-focus-mode] Focus mode
+    [toggle-second-window] Second window
+    [tool-cursor] Cursor tool
+    [tool-crop] Crop tool
+    [tool-brush] Brush tool
+    [tool-dodge-burn] Dodge and burn
+    [tool-repair] Repair tool
+    [tool-grey] Pick neutral gray
+    [show-grid] Grid
+    [show-loupe] Loupe
+    [compare-photos] Compare two photos
+    [select-all] Select all photos
+    [open-photo] Open photo
+    [rating-0] Rating: no stars
+    [rating-1] Rating: 1 star
+    [rating-2] Rating: 2 stars
+    [rating-3] Rating: 3 stars
+    [rating-4] Rating: 4 stars
+    [rating-5] Rating: 5 stars
+    [flag-pick] Flag: pick
+    [flag-reject] Flag: reject
+    [flag-none] Flag: none
+    [label-red] Label: red
+    [label-orange] Label: orange
+    [label-yellow] Label: yellow
+    [label-green] Label: green
+    [label-blue] Label: blue
+    [label-purple] Label: purple
+    [label-magenta] Label: magenta
+    [capture] Take a photo with the camera
+    [delete] Delete (layer, repair, or photo)
+    [cancel] Cancel or close
+    [import] Import photos
+    [export] Export photos
+   *[settings] Settings
+}
+# { $category } is a stable ShortcutCategory key, never a translated label.
+shortcut-category-name = { $category ->
+    [general] General
+    [library] Library
+    [rating-flags-labels] Rating, flags, and labels
+    [edit] Edit
+    [tools] Tools
+    [layers] Layers
+   *[view] View
+}
+# { $context } is a stable shortcut-context key.
+shortcut-context = { $context ->
+    [library] in Library
+    [develop] in Develop
+   *[everywhere] { "" }
+}
+shortcut-search = Search
+shortcut-reset-all = Reset all
+shortcut-export-hint = Save the shortcuts as a file for another computer
+shortcut-same-key-hint = The same key can do different things in Library and in Develop.
+shortcut-nothing-found = Nothing found
+shortcut-press-key = Press a key…
+shortcut-no-key = No key
+shortcut-no-binding = None
+shortcut-choose-key-hint = Click to choose another key
+# { $names } is rendered on demand from neutral actions by complete list messages.
+shortcut-conflict-also-used = Also used for { $names }
+# { $binding } is a technical key token; { $names } is a freshly rendered list.
+shortcut-conflict-description = { $binding } is already used for { $names }.
+# { $names } is rendered on demand from neutral actions by complete list messages.
+shortcut-conflict-take-hint = Then there is no key for { $names }
+# { $action } is the freshly rendered action label.
+shortcut-conflict-take = Use it for “{ $action }”
+shortcut-choose-another-key = Choose another key
+# One quoted action name; { $name } is freshly rendered, not cached.
+shortcut-list-one = “{ $name }”
+# Two quoted action names; both values are freshly rendered, not cached.
+shortcut-list-two = “{ $first }” and “{ $second }”
+# A complete recursive list message; { $rest } is rendered on demand, not cached.
+shortcut-list-many = “{ $first }” and { $rest }
+shortcut-file-filter = Keyboard shortcuts
+# { $path } is the raw export destination.
+status-shortcuts-exported = Exported to { $path }
+error-shortcuts-export = Failed to export the shortcuts: { $technical-details }
+status-shortcuts-imported = Imported the shortcuts
+error-shortcuts-import = Failed to import the shortcuts: { $technical-details }

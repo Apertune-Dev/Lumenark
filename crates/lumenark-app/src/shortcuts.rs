@@ -91,6 +91,73 @@ impl Context {
     fn overlaps(self, other: Self) -> bool {
         self == other || self == Self::Everywhere || other == Self::Everywhere
     }
+
+    /// Stable select key for the localized context label.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Everywhere => "everywhere",
+            Self::Library => "library",
+            Self::Develop => "develop",
+        }
+    }
+}
+
+/// Stable grouping identity for the shortcut settings page.
+///
+/// The legacy English name remains separate for search compatibility and for
+/// the existing egui grid salt. Display text comes only from the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ShortcutCategory {
+    General,
+    Library,
+    RatingFlagsLabels,
+    Edit,
+    Tools,
+    Layers,
+    View,
+}
+
+impl ShortcutCategory {
+    pub const ALL: [Self; 7] = [
+        Self::General,
+        Self::Library,
+        Self::RatingFlagsLabels,
+        Self::Edit,
+        Self::Tools,
+        Self::Layers,
+        Self::View,
+    ];
+
+    /// The exact legacy English value used by the old grid identity and search.
+    pub fn legacy_name(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Library => "Library",
+            Self::RatingFlagsLabels => "Rating, flags, and labels",
+            Self::Edit => "Edit",
+            Self::Tools => "Tools",
+            Self::Layers => "Layers",
+            Self::View => "View",
+        }
+    }
+
+    /// Stable catalog select key; this is not display text or serde data.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Library => "library",
+            Self::RatingFlagsLabels => "rating-flags-labels",
+            Self::Edit => "edit",
+            Self::Tools => "tools",
+            Self::Layers => "layers",
+            Self::View => "view",
+        }
+    }
+
+    pub fn label(self, localization: &Localizer) -> String {
+        let args = MessageArgs::new().with("category", self.key());
+        localization.format(MessageId::ShortcutCategoryName, &args)
+    }
 }
 
 impl ShortcutAction {
@@ -214,15 +281,83 @@ impl ShortcutAction {
         }
     }
 
-    /// Category for grouping in the settings UI.
-    pub fn category(self) -> &'static str {
+    /// Stable catalog select key. This does not change the serde variant name.
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Undo | Self::Redo | Self::CopyAdjustments | Self::PasteAdjustments => "Edit",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::CopyAdjustments => "copy-adjustments",
+            Self::PasteAdjustments => "paste-adjustments",
+            Self::NewLayer => "new-layer",
+            Self::GroupLayers => "group-layers",
+            Self::UngroupLayers => "ungroup-layers",
+            Self::DuplicateLayer => "duplicate-layer",
+            Self::ToggleLayer => "toggle-layer",
+            Self::BrushSizeDown => "brush-size-down",
+            Self::BrushSizeUp => "brush-size-up",
+            Self::PreviousPhoto => "previous-photo",
+            Self::NextPhoto => "next-photo",
+            Self::ShowBefore => "show-before",
+            Self::ToggleCompare => "toggle-compare",
+            Self::ToggleFilmstrip => "toggle-filmstrip",
+            Self::ToggleMaskOverlay => "toggle-mask-overlay",
+            Self::ToggleFocusPoints => "toggle-focus-points",
+            Self::ShowCameraJpeg => "show-camera-jpeg",
+            Self::ToggleFocusMode => "toggle-focus-mode",
+            Self::ToggleSecondWindow => "toggle-second-window",
+            Self::ToolCursor => "tool-cursor",
+            Self::ToolCrop => "tool-crop",
+            Self::ToolBrush => "tool-brush",
+            Self::ToolDodgeBurn => "tool-dodge-burn",
+            Self::ToolRepair => "tool-repair",
+            Self::ToolGrey => "tool-grey",
+            Self::ShowGrid => "show-grid",
+            Self::ShowLoupe => "show-loupe",
+            Self::ComparePhotos => "compare-photos",
+            Self::SelectAll => "select-all",
+            Self::OpenPhoto => "open-photo",
+            Self::Rating0 => "rating-0",
+            Self::Rating1 => "rating-1",
+            Self::Rating2 => "rating-2",
+            Self::Rating3 => "rating-3",
+            Self::Rating4 => "rating-4",
+            Self::Rating5 => "rating-5",
+            Self::FlagPick => "flag-pick",
+            Self::FlagReject => "flag-reject",
+            Self::FlagNone => "flag-none",
+            Self::LabelRed => "label-red",
+            Self::LabelOrange => "label-orange",
+            Self::LabelYellow => "label-yellow",
+            Self::LabelGreen => "label-green",
+            Self::LabelBlue => "label-blue",
+            Self::LabelPurple => "label-purple",
+            Self::LabelMagenta => "label-magenta",
+            Self::Capture => "capture",
+            Self::Delete => "delete",
+            Self::Cancel => "cancel",
+            Self::Import => "import",
+            Self::Export => "export",
+            Self::Settings => "settings",
+        }
+    }
+
+    /// Localized display name; [`Self::name`] remains the legacy English value.
+    pub fn label(self, localization: &Localizer) -> String {
+        let args = MessageArgs::new().with("action", self.key());
+        localization.format(MessageId::ShortcutActionName, &args)
+    }
+
+    /// Stable category identity for grouping and localized display.
+    pub(crate) fn category_id(self) -> ShortcutCategory {
+        match self {
+            Self::Undo | Self::Redo | Self::CopyAdjustments | Self::PasteAdjustments => {
+                ShortcutCategory::Edit
+            }
             Self::NewLayer
             | Self::GroupLayers
             | Self::UngroupLayers
             | Self::DuplicateLayer
-            | Self::ToggleLayer => "Layers",
+            | Self::ToggleLayer => ShortcutCategory::Layers,
             Self::BrushSizeDown
             | Self::BrushSizeUp
             | Self::ToolCursor
@@ -230,7 +365,7 @@ impl ShortcutAction {
             | Self::ToolBrush
             | Self::ToolDodgeBurn
             | Self::ToolRepair
-            | Self::ToolGrey => "Tools",
+            | Self::ToolGrey => ShortcutCategory::Tools,
             Self::ShowBefore
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
@@ -238,12 +373,12 @@ impl ShortcutAction {
             | Self::ToggleFocusPoints
             | Self::ShowCameraJpeg
             | Self::ToggleFocusMode
-            | Self::ToggleSecondWindow => "View",
+            | Self::ToggleSecondWindow => ShortcutCategory::View,
             Self::ShowGrid
             | Self::ShowLoupe
             | Self::ComparePhotos
             | Self::SelectAll
-            | Self::Capture => "Library",
+            | Self::Capture => ShortcutCategory::Library,
             Self::Rating0
             | Self::Rating1
             | Self::Rating2
@@ -259,7 +394,7 @@ impl ShortcutAction {
             | Self::LabelGreen
             | Self::LabelBlue
             | Self::LabelPurple
-            | Self::LabelMagenta => "Rating, flags, and labels",
+            | Self::LabelMagenta => ShortcutCategory::RatingFlagsLabels,
             Self::PreviousPhoto
             | Self::NextPhoto
             | Self::OpenPhoto
@@ -267,11 +402,23 @@ impl ShortcutAction {
             | Self::Cancel
             | Self::Import
             | Self::Export
-            | Self::Settings => "General",
+            | Self::Settings => ShortcutCategory::General,
         }
     }
 
-    /// All categories, in the order in which they are shown.
+    /// Localized category display text.
+    pub(crate) fn category_label(self, localization: &Localizer) -> String {
+        self.category_id().label(localization)
+    }
+
+    /// Legacy English category for compatibility and English search.
+    pub fn category(self) -> &'static str {
+        self.category_id().legacy_name()
+    }
+
+    /// All legacy category identities, in the order in which they are shown.
+    /// New rendering uses [`ShortcutCategory::ALL`] and keeps these values only
+    /// for compatibility and the original egui grid salts.
     pub const CATEGORIES: [&str; 7] = [
         "General",
         "Library",
@@ -761,5 +908,90 @@ mod tests {
         let restored: Shortcuts = serde_json::from_str(&json).unwrap();
         assert_eq!(restored.get(ShortcutAction::ToolCrop), None);
         assert!(restored.is_customized(ShortcutAction::Undo));
+    }
+
+    #[test]
+    fn all_action_and_category_identities_have_exact_english_labels() {
+        use std::collections::HashSet;
+
+        // Include Capture explicitly so the catalog matrix is identical on
+        // Windows, where it is intentionally absent from ShortcutAction::ALL.
+        let actions: [ShortcutAction; 54] = [
+            ShortcutAction::Undo,
+            ShortcutAction::Redo,
+            ShortcutAction::CopyAdjustments,
+            ShortcutAction::PasteAdjustments,
+            ShortcutAction::NewLayer,
+            ShortcutAction::GroupLayers,
+            ShortcutAction::UngroupLayers,
+            ShortcutAction::DuplicateLayer,
+            ShortcutAction::ToggleLayer,
+            ShortcutAction::BrushSizeDown,
+            ShortcutAction::BrushSizeUp,
+            ShortcutAction::PreviousPhoto,
+            ShortcutAction::NextPhoto,
+            ShortcutAction::ShowBefore,
+            ShortcutAction::ToggleCompare,
+            ShortcutAction::ToggleFilmstrip,
+            ShortcutAction::ToggleMaskOverlay,
+            ShortcutAction::ToggleFocusPoints,
+            ShortcutAction::ShowCameraJpeg,
+            ShortcutAction::ToggleFocusMode,
+            ShortcutAction::ToggleSecondWindow,
+            ShortcutAction::ToolCursor,
+            ShortcutAction::ToolCrop,
+            ShortcutAction::ToolBrush,
+            ShortcutAction::ToolDodgeBurn,
+            ShortcutAction::ToolRepair,
+            ShortcutAction::ToolGrey,
+            ShortcutAction::ShowGrid,
+            ShortcutAction::ShowLoupe,
+            ShortcutAction::ComparePhotos,
+            ShortcutAction::SelectAll,
+            ShortcutAction::OpenPhoto,
+            ShortcutAction::Rating0,
+            ShortcutAction::Rating1,
+            ShortcutAction::Rating2,
+            ShortcutAction::Rating3,
+            ShortcutAction::Rating4,
+            ShortcutAction::Rating5,
+            ShortcutAction::FlagPick,
+            ShortcutAction::FlagReject,
+            ShortcutAction::FlagNone,
+            ShortcutAction::LabelRed,
+            ShortcutAction::LabelOrange,
+            ShortcutAction::LabelYellow,
+            ShortcutAction::LabelGreen,
+            ShortcutAction::LabelBlue,
+            ShortcutAction::LabelPurple,
+            ShortcutAction::LabelMagenta,
+            ShortcutAction::Capture,
+            ShortcutAction::Delete,
+            ShortcutAction::Cancel,
+            ShortcutAction::Import,
+            ShortcutAction::Export,
+            ShortcutAction::Settings,
+        ];
+        let localization = Localizer::bootstrap();
+        let mut keys = HashSet::new();
+        for action in actions {
+            assert!(keys.insert(action.key()), "duplicate key {}", action.key());
+            assert_eq!(action.label(&localization), action.name(), "{action:?}");
+            assert_eq!(action.category(), action.category_id().legacy_name());
+            // Serde unit variants remain the exact Rust variant identities.
+            let json = serde_json::to_string(&action).unwrap();
+            assert_eq!(json, format!("\"{action:?}\""));
+            let restored: ShortcutAction = serde_json::from_str(&json).unwrap();
+            assert_eq!(restored, action);
+        }
+        assert_eq!(keys.len(), 54);
+
+        let mut category_keys = HashSet::new();
+        for category in ShortcutCategory::ALL {
+            assert!(category_keys.insert(category.key()));
+            assert_eq!(category.label(&localization), category.legacy_name());
+            assert!(ShortcutAction::CATEGORIES.contains(&category.legacy_name()));
+        }
+        assert_eq!(category_keys.len(), 7);
     }
 }
