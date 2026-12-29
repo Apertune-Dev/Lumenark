@@ -63,7 +63,7 @@ pub use similar_photos::{
 };
 pub use steps::{LibraryStepKind, UndoneStep};
 pub(crate) use trash::move_units_to_trash;
-pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
+pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashProblem, TrashReport};
 
 /// Everything in the catalog except for edits, kept in memory to show it quickly.
 ///

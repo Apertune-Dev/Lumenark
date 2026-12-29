@@ -1,5 +1,6 @@
 use super::removing::{remove_from_grid, trash_args, trash_failure_text};
 use super::*;
+use crate::localization::TECHNICAL_DETAILS;
 
 #[test]
 fn test_counting_photos_and_videos() {
@@ -110,7 +111,7 @@ fn trash_status_distinguishes_partial_success() {
     let localization = Localizer::bootstrap();
     let text = |removed, failed, files| {
         let args = trash_args(removed, failed, files, None);
-        localization.format(MessageId::StatusTrash, &args)
+        localization.format(MessageId::StatusTrash, &args.as_args())
     };
     assert_eq!(text(2, 0, 4), "Moved 2 photos to the trash (4 files)");
     assert_eq!(text(1, 2, 3), "Moved 1 photo to the trash; 2 photos failed");
@@ -118,9 +119,10 @@ fn trash_status_distinguishes_partial_success() {
         text(0, 1, 0),
         "No photos removed from the library; 1 photo failed"
     );
-    let args = trash_args(1, 1, 2, Some("permission denied"));
+    let problem = TrashProblem::Raw("permission denied".to_string());
+    let args = trash_args(1, 1, 2, Some(&problem));
     assert_eq!(
-        localization.format(MessageId::StatusTrash, &args),
+        localization.format(MessageId::StatusTrash, &args.as_args()),
         "Moved 1 photo to the trash; 1 photo failed: permission denied"
     );
 }
@@ -131,7 +133,7 @@ fn trash_report_includes_files_already_moved() {
     let failure = TrashFailure {
         ids: Vec::new(),
         path: "/photos/a.jpg".into(),
-        reason: "permission denied".into(),
+        reason: TrashProblem::Raw("permission denied".to_string()),
         moved: vec!["/photos/a.jpg.xmp".into()],
     };
     let text = trash_failure_text(&failure, &localization);
@@ -146,5 +148,233 @@ fn trash_report_includes_files_already_moved() {
     assert_eq!(
         trash_failure_text(&failure, &localization),
         "/photos/a.jpg\nTechnical details: permission denied"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn trash_problem_messages_are_byte_identical_to_previous_english() {
+    let localization = Localizer::bootstrap();
+    let path = std::path::PathBuf::from("/photos/a.jpg");
+    let other = std::path::PathBuf::from("/photos/b.jpg");
+    let sidecar = std::path::PathBuf::from("/photos/a.jpg.xmp");
+
+    let format_problem = |problem: &TrashProblem| {
+        let problem_args = crate::app::trash_problem_args(problem);
+        let args = MessageArgs::new()
+            .with("problem-kind", problem_args.key)
+            .with("problem-path", problem_args.path.as_str())
+            .with("problem-other", problem_args.other.as_str())
+            .with("problem-catalog-id", problem_args.catalog_id.as_str())
+            .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+        localization.format(MessageId::TrashProblemText, &args)
+    };
+
+    let cases: Vec<(TrashProblem, &str)> = vec![
+        (
+            TrashProblem::RefreshFailed {
+                error: "db locked".into(),
+            },
+            "Files were moved, but refreshing the library failed: db locked",
+        ),
+        (
+            TrashProblem::RecheckPhotoFailed {
+                error: "db locked".into(),
+            },
+            "Could not recheck the photo before processing: db locked",
+        ),
+        (
+            TrashProblem::ChangedBeforeProcessing,
+            "The catalog or files changed before processing. Its entries were kept; retry the trash action",
+        ),
+        (
+            TrashProblem::CatalogChangedDuringMove,
+            "The catalog changed while files were being moved. Its entries were kept; no further files were moved",
+        ),
+        (
+            TrashProblem::RecheckCatalogFailed {
+                error: "db locked".into(),
+            },
+            "Could not recheck the catalog while files were being moved: db locked. Its entries were kept; no further files were moved",
+        ),
+        (
+            TrashProblem::MoveFailed {
+                path: path.clone(),
+                error: "permission denied".into(),
+            },
+            "Could not move /photos/a.jpg to the trash: permission denied",
+        ),
+        (
+            TrashProblem::CatalogChangedRetry,
+            "The catalog changed while files were being moved. Its entries were kept; retry the trash action",
+        ),
+        (
+            TrashProblem::CatalogRemoveFailed {
+                error: "db locked".into(),
+            },
+            "Files were moved to the trash, but removing the catalog entries failed: db locked",
+        ),
+        (
+            TrashProblem::SameFileAsCompanion,
+            "The original and its companion are the same file",
+        ),
+        (
+            TrashProblem::CompareCompanionFailed {
+                error: "io error".into(),
+            },
+            "Could not compare the original and its companion: io error",
+        ),
+        (
+            TrashProblem::InspectSidecarsFailed {
+                path: path.clone(),
+                error: "io error".into(),
+            },
+            "Could not inspect sidecars for /photos/a.jpg: io error",
+        ),
+        (
+            TrashProblem::SidecarCatalogedAsPhoto {
+                sidecar: sidecar.clone(),
+                photo: other.clone(),
+            },
+            "Sidecar /photos/a.jpg.xmp is also cataloged as photo /photos/b.jpg",
+        ),
+        (
+            TrashProblem::CheckSidecarCatalogedFailed {
+                sidecar: sidecar.clone(),
+                error: "io error".into(),
+            },
+            "Could not check whether sidecar /photos/a.jpg.xmp is cataloged: io error",
+        ),
+        (
+            TrashProblem::CheckSidecarOwnershipFailed {
+                path: path.clone(),
+                error: "io error".into(),
+            },
+            "Could not check sidecar ownership for /photos/a.jpg: io error",
+        ),
+        (
+            TrashProblem::SidecarShared {
+                sidecar: sidecar.clone(),
+                other: other.clone(),
+            },
+            "Sidecar /photos/a.jpg.xmp is also used by /photos/b.jpg; select every photo that shares it",
+        ),
+        (
+            TrashProblem::FileShared {
+                path: path.clone(),
+                other: other.clone(),
+                catalog_id: "42".into(),
+            },
+            "/photos/a.jpg is also used by /photos/b.jpg (catalog ID 42). Select every virtual copy and reference before moving it to trash",
+        ),
+        (
+            TrashProblem::NotRegularFile { path: path.clone() },
+            "/photos/a.jpg is not a regular file",
+        ),
+        (
+            TrashProblem::FileMissing { path: path.clone() },
+            "/photos/a.jpg is missing",
+        ),
+        (
+            TrashProblem::FileInaccessible {
+                path: path.clone(),
+                error: "permission denied".into(),
+            },
+            "/photos/a.jpg cannot be accessed: permission denied",
+        ),
+        (
+            TrashProblem::CheckSharedFailed {
+                path: path.clone(),
+                error: "io error".into(),
+            },
+            "Could not check whether /photos/a.jpg is shared: io error",
+        ),
+        (
+            TrashProblem::DuplicatePathInPlan { path: path.clone() },
+            "/photos/a.jpg has more than one path in the delete plan; no file was moved for the affected units",
+        ),
+        (
+            TrashProblem::SameFileCheckFailed {
+                first: path.clone(),
+                second: other.clone(),
+                error: "io error".into(),
+            },
+            "Could not check whether /photos/a.jpg and /photos/b.jpg are the same file: io error; no file was moved for the affected units",
+        ),
+        (TrashProblem::Raw("raw diagnostic".into()), "raw diagnostic"),
+    ];
+
+    for (problem, expected) in cases {
+        // TrashProblemText includes the "Technical details: " prefix that the
+        // previous TechnicalDetails wrapper added at the refresh-error display.
+        let prefixed = format!("Technical details: {expected}");
+        assert_eq!(format_problem(&problem), prefixed, "key: {}", problem.key());
+        // The Display impl must also be byte-identical.
+        assert_eq!(
+            problem.to_string(),
+            expected,
+            "Display key: {}",
+            problem.key()
+        );
+    }
+}
+
+#[test]
+fn trash_wrapper_messages_are_byte_identical_for_structured_variants() {
+    let localization = Localizer::bootstrap();
+
+    // A structured variant with path and error payloads.
+    let problem = TrashProblem::MoveFailed {
+        path: "/photos/a.jpg".into(),
+        error: "permission denied".into(),
+    };
+    let expected_reason = "Could not move /photos/a.jpg to the trash: permission denied";
+    assert_eq!(problem.to_string(), expected_reason);
+
+    // StatusTrash with the problem as details.
+    let args = trash_args(1, 1, 2, Some(&problem));
+    assert_eq!(
+        localization.format(MessageId::StatusTrash, &args.as_args()),
+        format!("Moved 1 photo to the trash; 1 photo failed: {expected_reason}")
+    );
+
+    // LibraryTrashFailure with the problem as the reason.
+    let failure = TrashFailure {
+        ids: Vec::new(),
+        path: "/photos/a.jpg".into(),
+        reason: problem.clone(),
+        moved: vec!["/photos/a.jpg.xmp".into()],
+    };
+    assert_eq!(
+        trash_failure_text(&failure, &localization),
+        format!(
+            "/photos/a.jpg\nTechnical details: {expected_reason}\nAlready moved to trash:\n• /photos/a.jpg.xmp"
+        )
+    );
+
+    // LibrarySignTrashProblem with the problem.
+    let problem_args = crate::app::trash_problem_args(&problem);
+    let args = MessageArgs::new()
+        .with("problem-kind", problem_args.key)
+        .with("problem-path", problem_args.path.as_str())
+        .with("problem-other", problem_args.other.as_str())
+        .with("problem-catalog-id", problem_args.catalog_id.as_str())
+        .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+    assert_eq!(
+        localization.format(MessageId::LibrarySignTrashProblem, &args),
+        format!("Somebody removed photos for everyone, but {expected_reason}")
+    );
+
+    // ErrorReceivedNotDeleted with the problem.
+    let args = MessageArgs::new()
+        .with("count", 1usize)
+        .with("problem-kind", problem_args.key)
+        .with("problem-path", problem_args.path.as_str())
+        .with("problem-other", problem_args.other.as_str())
+        .with("problem-catalog-id", problem_args.catalog_id.as_str())
+        .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+    assert_eq!(
+        localization.format(MessageId::ErrorReceivedNotDeleted, &args),
+        format!("1 photo could not be deleted and stay in the library: {expected_reason}")
     );
 }

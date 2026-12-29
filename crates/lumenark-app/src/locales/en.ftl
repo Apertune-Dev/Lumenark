@@ -1625,15 +1625,92 @@ library-status-trash = { $removed-kind ->
     } failed
 }{ $details-kind ->
     [zero] { "" }
-   *[nonzero] { ": " }{ $technical-details }
+   *[nonzero] { ": " }{ $problem-kind ->
+        [refresh-failed] Files were moved, but refreshing the library failed: { $technical-details }
+        [recheck-photo-failed] Could not recheck the photo before processing: { $technical-details }
+        [changed-before-processing] The catalog or files changed before processing. Its entries were kept; retry the trash action
+        [catalog-changed-during-move] The catalog changed while files were being moved. Its entries were kept; no further files were moved
+        [recheck-catalog-failed] Could not recheck the catalog while files were being moved: { $technical-details }. Its entries were kept; no further files were moved
+        [move-failed] Could not move { $problem-path } to the trash: { $technical-details }
+        [catalog-changed-retry] The catalog changed while files were being moved. Its entries were kept; retry the trash action
+        [catalog-remove-failed] Files were moved to the trash, but removing the catalog entries failed: { $technical-details }
+        [same-file-as-companion] The original and its companion are the same file
+        [compare-companion-failed] Could not compare the original and its companion: { $technical-details }
+        [inspect-sidecars-failed] Could not inspect sidecars for { $problem-path }: { $technical-details }
+        [sidecar-cataloged-as-photo] Sidecar { $problem-path } is also cataloged as photo { $problem-other }
+        [check-sidecar-cataloged-failed] Could not check whether sidecar { $problem-path } is cataloged: { $technical-details }
+        [check-sidecar-ownership-failed] Could not check sidecar ownership for { $problem-path }: { $technical-details }
+        [sidecar-shared] Sidecar { $problem-path } is also used by { $problem-other }; select every photo that shares it
+        [file-shared] { $problem-path } is also used by { $problem-other } (catalog ID { $problem-catalog-id }). Select every virtual copy and reference before moving it to trash
+        [not-regular-file] { $problem-path } is not a regular file
+        [file-missing] { $problem-path } is missing
+        [file-inaccessible] { $problem-path } cannot be accessed: { $technical-details }
+        [check-shared-failed] Could not check whether { $problem-path } is shared: { $technical-details }
+        [duplicate-path-in-plan] { $problem-path } has more than one path in the delete plan; no file was moved for the affected units
+        [same-file-check-failed] Could not check whether { $problem-path } and { $problem-other } are the same file: { $technical-details }; no file was moved for the affected units
+       *[raw] { $technical-details }
+    }
 }
 library-trash-report-title = ⚠ Trash action needs attention
 library-trash-report-text = Failed photos remain in the library. Already-moved files are in the OS trash and cannot be rolled back by Lumenark
-library-trash-failure = { $path }{ "\u000A" }Technical details: { $technical-details }{ $moved-kind ->
+library-trash-failure = { $path }{ "\u000A" }Technical details: { $problem-kind ->
+    [refresh-failed] Files were moved, but refreshing the library failed: { $technical-details }
+    [recheck-photo-failed] Could not recheck the photo before processing: { $technical-details }
+    [changed-before-processing] The catalog or files changed before processing. Its entries were kept; retry the trash action
+    [catalog-changed-during-move] The catalog changed while files were being moved. Its entries were kept; no further files were moved
+    [recheck-catalog-failed] Could not recheck the catalog while files were being moved: { $technical-details }. Its entries were kept; no further files were moved
+    [move-failed] Could not move { $problem-path } to the trash: { $technical-details }
+    [catalog-changed-retry] The catalog changed while files were being moved. Its entries were kept; retry the trash action
+    [catalog-remove-failed] Files were moved to the trash, but removing the catalog entries failed: { $technical-details }
+    [same-file-as-companion] The original and its companion are the same file
+    [compare-companion-failed] Could not compare the original and its companion: { $technical-details }
+    [inspect-sidecars-failed] Could not inspect sidecars for { $problem-path }: { $technical-details }
+    [sidecar-cataloged-as-photo] Sidecar { $problem-path } is also cataloged as photo { $problem-other }
+    [check-sidecar-cataloged-failed] Could not check whether sidecar { $problem-path } is cataloged: { $technical-details }
+    [check-sidecar-ownership-failed] Could not check sidecar ownership for { $problem-path }: { $technical-details }
+    [sidecar-shared] Sidecar { $problem-path } is also used by { $problem-other }; select every photo that shares it
+    [file-shared] { $problem-path } is also used by { $problem-other } (catalog ID { $problem-catalog-id }). Select every virtual copy and reference before moving it to trash
+    [not-regular-file] { $problem-path } is not a regular file
+    [file-missing] { $problem-path } is missing
+    [file-inaccessible] { $problem-path } cannot be accessed: { $technical-details }
+    [check-shared-failed] Could not check whether { $problem-path } is shared: { $technical-details }
+    [duplicate-path-in-plan] { $problem-path } has more than one path in the delete plan; no file was moved for the affected units
+    [same-file-check-failed] Could not check whether { $problem-path } and { $problem-other } are the same file: { $technical-details }; no file was moved for the affected units
+   *[raw] { $technical-details }
+}{ $moved-kind ->
     [zero] { "" }
    *[nonzero] { "\u000A" }Already moved to trash:{ $moved }
 }
 library-trash-see-report = See the report
+# problem-kind is a stable TrashProblem key; problem-path, problem-other, and
+# problem-catalog-id are raw payloads; technical-details is the raw OS or
+# service diagnostic. The "Technical details: " prefix matches the previous
+# TechnicalDetails wrapper used at the refresh-error display site.
+trash-problem-text = Technical details: { $problem-kind ->
+    [refresh-failed] Files were moved, but refreshing the library failed: { $technical-details }
+    [recheck-photo-failed] Could not recheck the photo before processing: { $technical-details }
+    [changed-before-processing] The catalog or files changed before processing. Its entries were kept; retry the trash action
+    [catalog-changed-during-move] The catalog changed while files were being moved. Its entries were kept; no further files were moved
+    [recheck-catalog-failed] Could not recheck the catalog while files were being moved: { $technical-details }. Its entries were kept; no further files were moved
+    [move-failed] Could not move { $problem-path } to the trash: { $technical-details }
+    [catalog-changed-retry] The catalog changed while files were being moved. Its entries were kept; retry the trash action
+    [catalog-remove-failed] Files were moved to the trash, but removing the catalog entries failed: { $technical-details }
+    [same-file-as-companion] The original and its companion are the same file
+    [compare-companion-failed] Could not compare the original and its companion: { $technical-details }
+    [inspect-sidecars-failed] Could not inspect sidecars for { $problem-path }: { $technical-details }
+    [sidecar-cataloged-as-photo] Sidecar { $problem-path } is also cataloged as photo { $problem-other }
+    [check-sidecar-cataloged-failed] Could not check whether sidecar { $problem-path } is cataloged: { $technical-details }
+    [check-sidecar-ownership-failed] Could not check sidecar ownership for { $problem-path }: { $technical-details }
+    [sidecar-shared] Sidecar { $problem-path } is also used by { $problem-other }; select every photo that shares it
+    [file-shared] { $problem-path } is also used by { $problem-other } (catalog ID { $problem-catalog-id }). Select every virtual copy and reference before moving it to trash
+    [not-regular-file] { $problem-path } is not a regular file
+    [file-missing] { $problem-path } is missing
+    [file-inaccessible] { $problem-path } cannot be accessed: { $technical-details }
+    [check-shared-failed] Could not check whether { $problem-path } is shared: { $technical-details }
+    [duplicate-path-in-plan] { $problem-path } has more than one path in the delete plan; no file was moved for the affected units
+    [same-file-check-failed] Could not check whether { $problem-path } and { $problem-other } are the same file: { $technical-details }; no file was moved for the affected units
+   *[raw] { $technical-details }
+}
 
 # Library sidecar writing and re-import. Paths, property names, values, and
 # reasons are raw. The *-kind arguments are "zero" or "nonzero".
@@ -1824,7 +1901,31 @@ library-sign-problem = { $problem }{ $waiting-kind ->
     [one] { ". One photo or folder waits for being sent" }
    *[many] { ". " }{ $waiting } photos or folders wait for being sent
 }
-library-sign-trash-problem = Somebody removed photos for everyone, but { $problem }
+library-sign-trash-problem = Somebody removed photos for everyone, but { $problem-kind ->
+    [refresh-failed] Files were moved, but refreshing the library failed: { $technical-details }
+    [recheck-photo-failed] Could not recheck the photo before processing: { $technical-details }
+    [changed-before-processing] The catalog or files changed before processing. Its entries were kept; retry the trash action
+    [catalog-changed-during-move] The catalog changed while files were being moved. Its entries were kept; no further files were moved
+    [recheck-catalog-failed] Could not recheck the catalog while files were being moved: { $technical-details }. Its entries were kept; no further files were moved
+    [move-failed] Could not move { $problem-path } to the trash: { $technical-details }
+    [catalog-changed-retry] The catalog changed while files were being moved. Its entries were kept; retry the trash action
+    [catalog-remove-failed] Files were moved to the trash, but removing the catalog entries failed: { $technical-details }
+    [same-file-as-companion] The original and its companion are the same file
+    [compare-companion-failed] Could not compare the original and its companion: { $technical-details }
+    [inspect-sidecars-failed] Could not inspect sidecars for { $problem-path }: { $technical-details }
+    [sidecar-cataloged-as-photo] Sidecar { $problem-path } is also cataloged as photo { $problem-other }
+    [check-sidecar-cataloged-failed] Could not check whether sidecar { $problem-path } is cataloged: { $technical-details }
+    [check-sidecar-ownership-failed] Could not check sidecar ownership for { $problem-path }: { $technical-details }
+    [sidecar-shared] Sidecar { $problem-path } is also used by { $problem-other }; select every photo that shares it
+    [file-shared] { $problem-path } is also used by { $problem-other } (catalog ID { $problem-catalog-id }). Select every virtual copy and reference before moving it to trash
+    [not-regular-file] { $problem-path } is not a regular file
+    [file-missing] { $problem-path } is missing
+    [file-inaccessible] { $problem-path } cannot be accessed: { $technical-details }
+    [check-shared-failed] Could not check whether { $problem-path } is shared: { $technical-details }
+    [duplicate-path-in-plan] { $problem-path } has more than one path in the delete plan; no file was moved for the affected units
+    [same-file-check-failed] Could not check whether { $problem-path } and { $problem-other } are the same file: { $technical-details }; no file was moved for the affected units
+   *[raw] { $technical-details }
+}
 library-sign-waiting-files = Shared. Waiting for the files of { $count ->
     [one] { $count } photo
    *[other] { $count } photos
@@ -1929,7 +2030,31 @@ library-error-delete-received-files = Failed to delete the received files: { $te
 library-error-received-not-deleted = { $count ->
     [one] { $count } photo
    *[other] { $count } photos
-} could not be deleted and stay in the library: { $technical-details }
+} could not be deleted and stay in the library: { $problem-kind ->
+    [refresh-failed] Files were moved, but refreshing the library failed: { $technical-details }
+    [recheck-photo-failed] Could not recheck the photo before processing: { $technical-details }
+    [changed-before-processing] The catalog or files changed before processing. Its entries were kept; retry the trash action
+    [catalog-changed-during-move] The catalog changed while files were being moved. Its entries were kept; no further files were moved
+    [recheck-catalog-failed] Could not recheck the catalog while files were being moved: { $technical-details }. Its entries were kept; no further files were moved
+    [move-failed] Could not move { $problem-path } to the trash: { $technical-details }
+    [catalog-changed-retry] The catalog changed while files were being moved. Its entries were kept; retry the trash action
+    [catalog-remove-failed] Files were moved to the trash, but removing the catalog entries failed: { $technical-details }
+    [same-file-as-companion] The original and its companion are the same file
+    [compare-companion-failed] Could not compare the original and its companion: { $technical-details }
+    [inspect-sidecars-failed] Could not inspect sidecars for { $problem-path }: { $technical-details }
+    [sidecar-cataloged-as-photo] Sidecar { $problem-path } is also cataloged as photo { $problem-other }
+    [check-sidecar-cataloged-failed] Could not check whether sidecar { $problem-path } is cataloged: { $technical-details }
+    [check-sidecar-ownership-failed] Could not check sidecar ownership for { $problem-path }: { $technical-details }
+    [sidecar-shared] Sidecar { $problem-path } is also used by { $problem-other }; select every photo that shares it
+    [file-shared] { $problem-path } is also used by { $problem-other } (catalog ID { $problem-catalog-id }). Select every virtual copy and reference before moving it to trash
+    [not-regular-file] { $problem-path } is not a regular file
+    [file-missing] { $problem-path } is missing
+    [file-inaccessible] { $problem-path } cannot be accessed: { $technical-details }
+    [check-shared-failed] Could not check whether { $problem-path } is shared: { $technical-details }
+    [duplicate-path-in-plan] { $problem-path } has more than one path in the delete plan; no file was moved for the affected units
+    [same-file-check-failed] Could not check whether { $problem-path } and { $problem-other } are the same file: { $technical-details }; no file was moved for the affected units
+   *[raw] { $technical-details }
+}
 library-status-removed-others = Removed { $count ->
     [one] { $count } photo
    *[other] { $count } photos

@@ -438,6 +438,63 @@ These are `format!`/literal strings generated in `lumenark-services` that flow t
 
 **Classification:** `R` — raw generated English. These are app-owned prose produced in services, not structured domain types. Converting them to structured descriptors requires changing the producing code in services to emit stable kinds instead of formatted strings. **Deferred** — this is a services-side change requiring its own increment.
 
+### 2.1.1 Trash descriptor conversion (2026-12-29 trash-descriptors increment)
+
+**Phase 0 persistence/contract check — CLEAR.** Verified by reading actual code:
+
+| Check | Evidence | Result |
+|---|---|---|
+| Catalog DB persistence | `grep -rn "trash_problems\|TrashFailure\|refresh_error\|DeletedPhotos\|trash_failures" crates/lumenark-catalog/src/` → no matches. Only "trash" reference is a comment at `schema.rs:766` about the `deletes_files` boolean column (not a string). | CLEAR |
+| Hub sync payloads | `grep -rn "WatchStatus\|trash_problem\|TrashFailure\|DeletedPhotos" crates/lumenark-services/src/hub/sync.rs crates/lumenark-hub/src/` → no matches. | CLEAR |
+| Serde/serialization | No `serde`/`Serialize`/`Deserialize` in `trash.rs`, `received_files.rs`, `project_watch.rs`. | CLEAR |
+| MCP server | `grep -rn "trash\|Trash" crates/lumenark-mcp/src/` → no matches. MCP tools directory has no trash tool. | CLEAR |
+| Settings storage | No matches in settings files. | CLEAR |
+| `WatchStatus` lifetime | Lives in `Mutex` inside `Shared` struct (`project_watch.rs:128-134`), never serialized. Only used in `sign.rs` (app display) and `shared_projects.rs` (app state). | CLEAR |
+| Git history | `git log --all -S "trash_problems"` shows only feature commits (e82334e, d5e45db), no migrations. `git log --all -S "TrashFailure" -- crates/lumenark-catalog/` → empty. | CLEAR |
+| `hub_outbox.problem` / `hub_galleries.problem` | These columns are for sync/publishing problems, not trash failure reasons. No data flow from `TrashFailure.reason` to these columns. | CLEAR |
+
+**Conversion implemented:** The 22 generated-English strings are replaced by a `TrashProblem` enum (23 variants including `Raw` for unstructured `ServiceError` fallback) in `crates/lumenark-services/src/library/trash.rs`. Each variant has a stable `key()`, raw payload accessors (`path()`, `other()`, `catalog_id()`, `error()`, `raw_text()`), and a byte-identical `Display` impl. The type changes flow through:
+
+- `TrashFailure.reason: String` → `TrashProblem` (`trash.rs`)
+- `TrashReport.refresh_error: Option<String>` → `Option<TrashProblem>` (`trash.rs`)
+- `Unit.problem: Option<String>` → `Option<TrashProblem>` (`trash.rs`)
+- `DeletedPhotos.problem: Option<String>` → `Option<TrashProblem>` (`received_files.rs:27`)
+- `WatchStatus.trash_problems: HashMap<Uuid, String>` → `HashMap<Uuid, TrashProblem>` (`project_watch.rs:98`)
+
+**App-boundary mapping:** The app maps `TrashProblem` descriptors to Fluent messages via `trash_problem_args()` (`app.rs`) which extracts the stable `problem-kind` key and raw payload arguments. The existing messages `StatusTrash`, `LibraryTrashFailure`, `LibrarySignTrashProblem`, and `ErrorReceivedNotDeleted` are extended with `problem-kind`/`problem-path`/`problem-other`/`problem-catalog-id` arguments and `{ $problem-kind -> ... }` select branches. A new `TrashProblemText` message provides the standalone reason text for the `refresh_error` display in the trash report dialog.
+
+**Included variants (all 23, each with verified UI display path):**
+
+| Variant | Key | App UI display path (file:line) |
+|---|---|---|
+| `RefreshFailed { error }` | `refresh-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:184-190` (TrashProblemText in report dialog) |
+| `RecheckPhotoFailed { error }` | `recheck-photo-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `ChangedBeforeProcessing` | `changed-before-processing` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `CatalogChangedDuringMove` | `catalog-changed-during-move` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `RecheckCatalogFailed { error }` | `recheck-catalog-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `MoveFailed { path, error }` | `move-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure), `sign.rs:102-112` (LibrarySignTrashProblem), `window.rs:406-420` (ErrorReceivedNotDeleted) |
+| `CatalogChangedRetry` | `catalog-changed-retry` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `CatalogRemoveFailed { error }` | `catalog-remove-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `SameFileAsCompanion` | `same-file-as-companion` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `CompareCompanionFailed { error }` | `compare-companion-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `InspectSidecarsFailed { path, error }` | `inspect-sidecars-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `SidecarCatalogedAsPhoto { sidecar, photo }` | `sidecar-cataloged-as-photo` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `CheckSidecarCatalogedFailed { sidecar, error }` | `check-sidecar-cataloged-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `CheckSidecarOwnershipFailed { path, error }` | `check-sidecar-ownership-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `SidecarShared { sidecar, other }` | `sidecar-shared` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `FileShared { path, other, catalog_id }` | `file-shared` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `NotRegularFile { path }` | `not-regular-file` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `FileMissing { path }` | `file-missing` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `FileInaccessible { path, error }` | `file-inaccessible` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `CheckSharedFailed { path, error }` | `check-shared-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `DuplicatePathInPlan { path }` | `duplicate-path-in-plan` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `SameFileCheckFailed { first, second, error }` | `same-file-check-failed` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure) |
+| `Raw(String)` | `raw` | `removing.rs:154-167` (StatusTrash), `removing.rs:259-278` (LibraryTrashFailure), `sign.rs:102-112` (LibrarySignTrashProblem), `window.rs:406-420` (ErrorReceivedNotDeleted) — used for the `ServiceError` fallback in `project_watch.rs:697` |
+
+**Excluded:** none — all 22 generated-English string sites have verified UI display paths and are converted. The `Raw` variant handles the `ServiceError` fallback in `project_watch.rs:697` which is not a generated-English string but a structured error's Display output; it stays raw as `technical-details`.
+
+**Tests:** `trash_problem_display_is_byte_identical_to_previous_english` in `trash.rs` (services) proves Display byte-identity for all 23 variants. `trash_problem_messages_are_byte_identical_to_previous_english` in `library/view/tests.rs` (app) proves Fluent output byte-identity for all 23 variants through `TrashProblemText` (which includes the "Technical details: " prefix matching the previous `TechnicalDetails` wrapper at the refresh-error display site), and also verifies Display byte-identity. `trash_wrapper_messages_are_byte_identical_for_structured_variants` verifies byte-identical output through all four wrapper messages (`StatusTrash`, `LibraryTrashFailure`, `LibrarySignTrashProblem`, `ErrorReceivedNotDeleted`) for a structured variant with path and error payloads.
+
 ### 2.2 `hub/received_files.rs`
 
 No `format!` calls and no newly generated user-facing English error strings. `DeletedPhotos.problem: Option<String>` (line 26) receives propagated trash text or a flattened `ServiceError` from `hub/project_watch.rs:697`.
@@ -536,7 +593,6 @@ Extensive lists in the svc-errors agent report. Categories include:
 | `app.rs:1534` placeholder | `app.rs:1534` | — | Empty string placeholder; not an error display |
 | Catalog error displays in feedback.rs | `feedback.rs:230,278,302,322,373` | M | Bare `CatalogError` (not wrapped in ServiceError); needs catalog error mapper |
 | `FailedFile.reason` displays | `import.rs:320`, `library/view/removing.rs:266`, `library/missing_files.rs:232`, `library/pairs.rs:159`, `library/sidecar_writer.rs:251,286,464` | P/R | Persisted raw strings; correct as technical details; structural fix requires services-side descriptor change |
-| `TrashFailure.reason` displays | `library/view/removing.rs:158,266` | R | Generated English in services; structural fix requires services-side descriptor change |
 | 4 wrapper-excluded ServiceError variants (`Io`, `Xmp`, `Print`, `Chart`; `ServiceError::Image`, `ServiceError::Merge`, `ServiceError::Catalog`, `ServiceError::Template`, and `ServiceError::People` are partially or fully mapped — see sections 1.2.1, 1.2.2, 1.6.1, and 1.9.1) | Various | T/M | Re-verified with exact file:line evidence in section 1.7.2 (2026-12-29 people-error increment): raw fallback already correct for `Io`; flattened/log-only before display for `Xmp`; legacy raw/fixed-ID display paths for `Print`; existing separate mapper for `Chart`; not claimed as mapped |
 | 14 UI-only-excluded ServiceError variants (`NoPlayer`, `Profile`, `Theme`, `PrintPdf`, `CommentNotFound`, `CommentConflict`, `Plugin`, `CameraNotRecorded`, `CameraPhotosMissing`, `NothingToReplace`, `UnreadSidecar`, `TooLargeToEnlarge`, `CannotExportDngFromNonRaw`, `PreviewTooLarge`) | Various | S/M | No mapper-routed UI display path (fixed-ID wrappers, legacy raw rendering, report-string flattening, log-only, or own separate mapper); raw Display/log preserved; documented in section 1.7 |
 | ~20 unmapped CatalogError variants | Various | S/M | Need new MessageId entries; separate increment |
@@ -601,7 +657,7 @@ The full row (tasks.md line 145) is too large for one coherent PR. Recommended s
 4. **Done (PR #317):** Add `image_error_message` mapper for 7 UI-displayed ImageError variants under the **UI-only filter** and wire the `ServiceError::Image` delegation arm — only variants with a verified mapper-routed UI display path (exact app file:line recorded in 1.2.1); mixed variants keep raw payloads as identified technical details; 14 variants without a mapper-routed UI path explicitly excluded with raw Display/log preserved; Raw mapped in the mapper for the follow-up Merge PR but kept on raw fallback through ServiceError::Image
 5. **Done (this PR):** Add `merge_error_message` mapper for 11 UI-displayed MergeError variants under the **UI-only filter** and wire the `ServiceError::Merge` delegation arm — every MergeError variant except `Cancelled` is mapper-routed at `library/merge_window.rs:213` (exact app file:line recorded in 1.2.2); file-name payloads pass the file name only (`merge.rs:101-103`) to stay byte-identical; `MergeError::Image` delegates to `image_error_message` so Raw and Io render localized through the verified Merge first-phase path; `Cancelled` explicitly excluded (the app guard at `merge_window.rs:210-212` shows `StatusMergingStopped` instead) with raw Display/log preserved
 6. **Next:** Add app-boundary mappers for any remaining CatalogError variants and re-examine XmpError/PrintError only if a mapper-routed UI display path is ever found (both re-verified as excluded in section 1.7.2: XmpError flattened/log-only before display, PrintError legacy raw/fixed-ID only); the remaining wrapper exclusions (`Io`, `Xmp`, `Print`, `Chart`) are documented in section 1.7.2
-7. **Next:** Services-side descriptor conversion for trash.rs generated strings (22 sites) — requires services crate changes
+7. **Done (this PR):** Services-side descriptor conversion for trash.rs generated strings (22 sites + 1 Raw fallback) — `TrashProblem` enum with stable keys, byte-identical Display, app-boundary Fluent mapping via `problem-kind` selects; Phase 0 persistence check CLEAR (section 2.1.1)
 8. **Next:** Services-side descriptor conversion for import/job FailedFile.reason — requires append-only persistence migration
 9. **Next:** Services-side descriptor conversion for develop/validation.rs, layer_template.rs, and other generated English producers
 10. **Final:** All-area literal/cache audit (tasks.md line 146) — separate row

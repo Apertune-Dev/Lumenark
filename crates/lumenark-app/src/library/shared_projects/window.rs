@@ -405,10 +405,15 @@ impl LumenarkApp {
         };
         self.forget_deleted_photos(&deleted.photos);
         if let Some(problem) = deleted.problem {
+            let problem_args = crate::app::trash_problem_args(&problem);
             let args = MessageArgs::new()
                 .with("count", deleted.failed)
-                .with(TECHNICAL_DETAILS, problem.as_str());
-            let error = std::io::Error::other(problem.clone());
+                .with("problem-kind", problem_args.key)
+                .with("problem-path", problem_args.path.as_str())
+                .with("problem-other", problem_args.other.as_str())
+                .with("problem-catalog-id", problem_args.catalog_id.as_str())
+                .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+            let error = std::io::Error::other(problem.to_string());
             return self.show_message_error_with_args(
                 MessageId::ErrorReceivedNotDeleted,
                 &args,

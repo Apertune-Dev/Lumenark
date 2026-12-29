@@ -4,6 +4,7 @@
 //! catalog-only removal workflow remains separate and undoable.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use lumenark_catalog::{Catalog, CatalogError};
@@ -12,6 +13,354 @@ use lumenark_core::{ImageId, ImageRef};
 use crate::error::ServiceError;
 use crate::library::Library;
 use crate::metadata::sidecar;
+
+/// Why a trash unit could not be completely processed. The app maps the
+/// stable [`TrashProblem::key`] to a catalog message at its boundary; raw
+/// values (paths, OS diagnostics, catalog IDs) stay raw and are never matched
+/// as English display text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrashProblem {
+    /// Files were moved, but refreshing the library failed. Carries the raw error.
+    RefreshFailed {
+        /// The raw refresh error diagnostic.
+        error: String,
+    },
+    /// Could not recheck the photo before processing. Carries the raw error.
+    RecheckPhotoFailed {
+        /// The raw recheck error diagnostic.
+        error: String,
+    },
+    /// The catalog or files changed before processing.
+    ChangedBeforeProcessing,
+    /// The catalog changed while files were being moved; no further files were moved.
+    CatalogChangedDuringMove,
+    /// Could not recheck the catalog while files were being moved. Carries the raw error.
+    RecheckCatalogFailed {
+        /// The raw recheck error diagnostic.
+        error: String,
+    },
+    /// Could not move a file to the trash. Carries the path and raw error.
+    MoveFailed {
+        /// The file that could not be moved.
+        path: PathBuf,
+        /// The raw OS error diagnostic.
+        error: String,
+    },
+    /// The catalog changed while files were being moved; retry the trash action.
+    CatalogChangedRetry,
+    /// Files were moved but removing the catalog entries failed. Carries the raw error.
+    CatalogRemoveFailed {
+        /// The raw catalog error diagnostic.
+        error: String,
+    },
+    /// The original and its companion are the same file.
+    SameFileAsCompanion,
+    /// Could not compare the original and its companion. Carries the raw error.
+    CompareCompanionFailed {
+        /// The raw comparison error diagnostic.
+        error: String,
+    },
+    /// Could not inspect sidecars for a photo. Carries the path and raw error.
+    InspectSidecarsFailed {
+        /// The photo whose sidecars could not be inspected.
+        path: PathBuf,
+        /// The raw inspection error diagnostic.
+        error: String,
+    },
+    /// A sidecar is also cataloged as a photo. Carries the sidecar and photo paths.
+    SidecarCatalogedAsPhoto {
+        /// The sidecar path.
+        sidecar: PathBuf,
+        /// The photo path that cataloged the sidecar.
+        photo: PathBuf,
+    },
+    /// Could not check whether a sidecar is cataloged. Carries the sidecar path and raw error.
+    CheckSidecarCatalogedFailed {
+        /// The sidecar path.
+        sidecar: PathBuf,
+        /// The raw check error diagnostic.
+        error: String,
+    },
+    /// Could not check sidecar ownership. Carries the photo path and raw error.
+    CheckSidecarOwnershipFailed {
+        /// The photo path.
+        path: PathBuf,
+        /// The raw check error diagnostic.
+        error: String,
+    },
+    /// A sidecar is also used by another photo. Carries the sidecar and other paths.
+    SidecarShared {
+        /// The sidecar path.
+        sidecar: PathBuf,
+        /// The other photo path that uses the sidecar.
+        other: PathBuf,
+    },
+    /// A file is also used by another catalog entry. Carries the path, other path, and catalog ID.
+    FileShared {
+        /// The file path.
+        path: PathBuf,
+        /// The other catalog entry's path.
+        other: PathBuf,
+        /// The other catalog entry's ID.
+        catalog_id: String,
+    },
+    /// A file is not a regular file. Carries the path.
+    NotRegularFile {
+        /// The file path.
+        path: PathBuf,
+    },
+    /// A file is missing. Carries the path.
+    FileMissing {
+        /// The file path.
+        path: PathBuf,
+    },
+    /// A file cannot be accessed. Carries the path and raw error.
+    FileInaccessible {
+        /// The file path.
+        path: PathBuf,
+        /// The raw OS error diagnostic.
+        error: String,
+    },
+    /// Could not check whether a file is shared. Carries the path and raw error.
+    CheckSharedFailed {
+        /// The file path.
+        path: PathBuf,
+        /// The raw check error diagnostic.
+        error: String,
+    },
+    /// A file has more than one path in the delete plan. Carries the path.
+    DuplicatePathInPlan {
+        /// The file path.
+        path: PathBuf,
+    },
+    /// Could not check whether two paths are the same file. Carries both paths and raw error.
+    SameFileCheckFailed {
+        /// The first path.
+        first: PathBuf,
+        /// The second path.
+        second: PathBuf,
+        /// The raw check error diagnostic.
+        error: String,
+    },
+    /// An unstructured diagnostic that is not classified above.
+    Raw(String),
+}
+
+impl TrashProblem {
+    /// Stable, language-neutral key for app-boundary display mapping.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::RefreshFailed { .. } => "refresh-failed",
+            Self::RecheckPhotoFailed { .. } => "recheck-photo-failed",
+            Self::ChangedBeforeProcessing => "changed-before-processing",
+            Self::CatalogChangedDuringMove => "catalog-changed-during-move",
+            Self::RecheckCatalogFailed { .. } => "recheck-catalog-failed",
+            Self::MoveFailed { .. } => "move-failed",
+            Self::CatalogChangedRetry => "catalog-changed-retry",
+            Self::CatalogRemoveFailed { .. } => "catalog-remove-failed",
+            Self::SameFileAsCompanion => "same-file-as-companion",
+            Self::CompareCompanionFailed { .. } => "compare-companion-failed",
+            Self::InspectSidecarsFailed { .. } => "inspect-sidecars-failed",
+            Self::SidecarCatalogedAsPhoto { .. } => "sidecar-cataloged-as-photo",
+            Self::CheckSidecarCatalogedFailed { .. } => "check-sidecar-cataloged-failed",
+            Self::CheckSidecarOwnershipFailed { .. } => "check-sidecar-ownership-failed",
+            Self::SidecarShared { .. } => "sidecar-shared",
+            Self::FileShared { .. } => "file-shared",
+            Self::NotRegularFile { .. } => "not-regular-file",
+            Self::FileMissing { .. } => "file-missing",
+            Self::FileInaccessible { .. } => "file-inaccessible",
+            Self::CheckSharedFailed { .. } => "check-shared-failed",
+            Self::DuplicatePathInPlan { .. } => "duplicate-path-in-plan",
+            Self::SameFileCheckFailed { .. } => "same-file-check-failed",
+            Self::Raw(_) => "raw",
+        }
+    }
+
+    /// The primary raw path payload, where the variant carries one.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::MoveFailed { path, .. }
+            | Self::InspectSidecarsFailed { path, .. }
+            | Self::CheckSidecarOwnershipFailed { path, .. }
+            | Self::FileShared { path, .. }
+            | Self::NotRegularFile { path }
+            | Self::FileMissing { path }
+            | Self::FileInaccessible { path, .. }
+            | Self::CheckSharedFailed { path, .. }
+            | Self::DuplicatePathInPlan { path } => Some(path),
+            Self::SidecarCatalogedAsPhoto { sidecar, .. }
+            | Self::CheckSidecarCatalogedFailed { sidecar, .. }
+            | Self::SidecarShared { sidecar, .. } => Some(sidecar),
+            Self::SameFileCheckFailed { first, .. } => Some(first),
+            _ => None,
+        }
+    }
+
+    /// The secondary raw path payload, where the variant carries one.
+    pub fn other(&self) -> Option<&Path> {
+        match self {
+            Self::SidecarCatalogedAsPhoto { photo, .. } => Some(photo),
+            Self::SidecarShared { other, .. } => Some(other),
+            Self::FileShared { other, .. } => Some(other),
+            Self::SameFileCheckFailed { second, .. } => Some(second),
+            _ => None,
+        }
+    }
+
+    /// The raw catalog ID payload, only for the `FileShared` case.
+    pub fn catalog_id(&self) -> Option<&str> {
+        match self {
+            Self::FileShared { catalog_id, .. } => Some(catalog_id),
+            _ => None,
+        }
+    }
+
+    /// The raw error diagnostic, where the variant carries one.
+    pub fn error(&self) -> Option<&str> {
+        match self {
+            Self::RefreshFailed { error }
+            | Self::RecheckPhotoFailed { error }
+            | Self::RecheckCatalogFailed { error }
+            | Self::MoveFailed { error, .. }
+            | Self::CatalogRemoveFailed { error }
+            | Self::CompareCompanionFailed { error }
+            | Self::InspectSidecarsFailed { error, .. }
+            | Self::CheckSidecarCatalogedFailed { error, .. }
+            | Self::CheckSidecarOwnershipFailed { error, .. }
+            | Self::FileInaccessible { error, .. }
+            | Self::CheckSharedFailed { error, .. }
+            | Self::SameFileCheckFailed { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+
+    /// The raw diagnostic text, only for the `Raw` case.
+    pub fn raw_text(&self) -> Option<&str> {
+        match self {
+            Self::Raw(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for TrashProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RefreshFailed { error } => write!(
+                f,
+                "Files were moved, but refreshing the library failed: {error}"
+            ),
+            Self::RecheckPhotoFailed { error } => {
+                write!(f, "Could not recheck the photo before processing: {error}")
+            }
+            Self::ChangedBeforeProcessing => write!(
+                f,
+                "The catalog or files changed before processing. Its entries were kept; retry \
+                 the trash action"
+            ),
+            Self::CatalogChangedDuringMove => write!(
+                f,
+                "The catalog changed while files were being moved. Its entries were kept; no \
+                 further files were moved"
+            ),
+            Self::RecheckCatalogFailed { error } => write!(
+                f,
+                "Could not recheck the catalog while files were being moved: {error}. Its \
+                 entries were kept; no further files were moved"
+            ),
+            Self::MoveFailed { path, error } => {
+                write!(f, "Could not move {} to the trash: {error}", path.display())
+            }
+            Self::CatalogChangedRetry => write!(
+                f,
+                "The catalog changed while files were being moved. Its entries were kept; retry \
+                 the trash action"
+            ),
+            Self::CatalogRemoveFailed { error } => write!(
+                f,
+                "Files were moved to the trash, but removing the catalog entries failed: {error}"
+            ),
+            Self::SameFileAsCompanion => {
+                write!(f, "The original and its companion are the same file")
+            }
+            Self::CompareCompanionFailed { error } => {
+                write!(
+                    f,
+                    "Could not compare the original and its companion: {error}"
+                )
+            }
+            Self::InspectSidecarsFailed { path, error } => write!(
+                f,
+                "Could not inspect sidecars for {}: {error}",
+                path.display()
+            ),
+            Self::SidecarCatalogedAsPhoto { sidecar, photo } => write!(
+                f,
+                "Sidecar {} is also cataloged as photo {}",
+                sidecar.display(),
+                photo.display()
+            ),
+            Self::CheckSidecarCatalogedFailed { sidecar, error } => write!(
+                f,
+                "Could not check whether sidecar {} is cataloged: {error}",
+                sidecar.display()
+            ),
+            Self::CheckSidecarOwnershipFailed { path, error } => write!(
+                f,
+                "Could not check sidecar ownership for {}: {error}",
+                path.display()
+            ),
+            Self::SidecarShared { sidecar, other } => write!(
+                f,
+                "Sidecar {} is also used by {}; select every photo that shares it",
+                sidecar.display(),
+                other.display()
+            ),
+            Self::FileShared {
+                path,
+                other,
+                catalog_id,
+            } => write!(
+                f,
+                "{} is also used by {} (catalog ID {}). Select every virtual copy and reference \
+                 before moving it to trash",
+                path.display(),
+                other.display(),
+                catalog_id
+            ),
+            Self::NotRegularFile { path } => {
+                write!(f, "{} is not a regular file", path.display())
+            }
+            Self::FileMissing { path } => write!(f, "{} is missing", path.display()),
+            Self::FileInaccessible { path, error } => {
+                write!(f, "{} cannot be accessed: {error}", path.display())
+            }
+            Self::CheckSharedFailed { path, error } => write!(
+                f,
+                "Could not check whether {} is shared: {error}",
+                path.display()
+            ),
+            Self::DuplicatePathInPlan { path } => write!(
+                f,
+                "{} has more than one path in the delete plan; no file was moved for the \
+                 affected units",
+                path.display()
+            ),
+            Self::SameFileCheckFailed {
+                first,
+                second,
+                error,
+            } => write!(
+                f,
+                "Could not check whether {} and {} are the same file: {error}; no file was moved \
+                 for the affected units",
+                first.display(),
+                second.display()
+            ),
+            Self::Raw(text) => write!(f, "{text}"),
+        }
+    }
+}
 
 /// The operating-system operation used by the trash workflow.
 ///
@@ -42,7 +391,7 @@ pub struct TrashReport {
     pub failed: Vec<TrashFailure>,
     /// A refresh failure after files moved. The report is still returned so the
     /// frontend can clean up and show every partial result.
-    pub refresh_error: Option<String>,
+    pub refresh_error: Option<TrashProblem>,
 }
 
 /// One photo/original that could not be completely processed.
@@ -52,8 +401,8 @@ pub struct TrashFailure {
     pub ids: Vec<ImageId>,
     /// The original path of the unit.
     pub path: PathBuf,
-    /// A human-readable reason, including the failing path where relevant.
-    pub reason: String,
+    /// Why the unit could not be completely processed.
+    pub reason: TrashProblem,
     /// Files already moved before the failure. These cannot be rolled back.
     pub moved: Vec<PathBuf>,
 }
@@ -65,11 +414,11 @@ struct Unit {
     companion: Option<PathBuf>,
     /// Existing files in move order. The original is always last.
     files: Vec<PathBuf>,
-    problem: Option<String>,
+    problem: Option<TrashProblem>,
 }
 
 impl Unit {
-    fn blocked(path: PathBuf, ids: Vec<ImageId>, reason: String) -> Self {
+    fn blocked(path: PathBuf, ids: Vec<ImageId>, reason: TrashProblem) -> Self {
         Self {
             ids,
             path,
@@ -79,7 +428,7 @@ impl Unit {
         }
     }
 
-    fn failure(&self, reason: String, moved: Vec<PathBuf>) -> TrashFailure {
+    fn failure(&self, reason: TrashProblem, moved: Vec<PathBuf>) -> TrashFailure {
         TrashFailure {
             ids: self.ids.clone(),
             path: self.path.clone(),
@@ -105,9 +454,9 @@ impl Library {
             // No older step may restore a catalog row whose file is now gone.
             self.clear_undo(catalog);
             if let Err(e) = self.reload(catalog) {
-                report.refresh_error = Some(format!(
-                    "Files were moved, but refreshing the library failed: {e}"
-                ));
+                report.refresh_error = Some(TrashProblem::RefreshFailed {
+                    error: e.to_string(),
+                });
             }
         }
         Ok(report)
@@ -137,7 +486,9 @@ pub(crate) fn move_units_to_trash(
         let (current, expected_references) = match plan(catalog, &unit.ids) {
             Ok(planned) => planned,
             Err(error) => {
-                let reason = format!("Could not recheck the photo before processing: {error}");
+                let reason = TrashProblem::RecheckPhotoFailed {
+                    error: error.to_string(),
+                };
                 report.failed.push(unit.failure(reason, Vec::new()));
                 continue;
             }
@@ -146,9 +497,7 @@ pub(crate) fn move_units_to_trash(
             let reason = current
                 .first()
                 .and_then(|current| current.problem.clone())
-                .unwrap_or_else(|| {
-                    "The catalog or files changed before processing. Its entries were kept; retry the trash action".to_string()
-                });
+                .unwrap_or(TrashProblem::ChangedBeforeProcessing);
             report.failed.push(unit.failure(reason, Vec::new()));
             continue;
         }
@@ -159,23 +508,21 @@ pub(crate) fn move_units_to_trash(
             match catalog.file_references_unchanged(&expected_references) {
                 Ok(true) => {}
                 Ok(false) => {
-                    problem = Some(
-                        "The catalog changed while files were being moved. Its entries were kept; no further files were moved".to_string(),
-                    );
+                    problem = Some(TrashProblem::CatalogChangedDuringMove);
                     break;
                 }
                 Err(error) => {
-                    problem = Some(format!(
-                        "Could not recheck the catalog while files were being moved: {error}. Its entries were kept; no further files were moved"
-                    ));
+                    problem = Some(TrashProblem::RecheckCatalogFailed {
+                        error: error.to_string(),
+                    });
                     break;
                 }
             }
             if let Err(e) = mover.move_to_trash(path) {
-                problem = Some(format!(
-                    "Could not move {} to the trash: {e}",
-                    path.display()
-                ));
+                problem = Some(TrashProblem::MoveFailed {
+                    path: path.clone(),
+                    error: e.to_string(),
+                });
                 break;
             }
             moved.push(path.clone());
@@ -193,13 +540,13 @@ pub(crate) fn move_units_to_trash(
         ) {
             Ok(true) => report.removed.extend(unit.ids.iter().copied()),
             Ok(false) => {
-                let reason = "The catalog changed while files were being moved. Its entries were kept; retry the trash action".to_string();
+                let reason = TrashProblem::CatalogChangedRetry;
                 report.failed.push(unit.failure(reason, moved));
             }
             Err(e) => {
-                let reason = format!(
-                    "Files were moved to the trash, but removing the catalog entries failed: {e}"
-                );
+                let reason = TrashProblem::CatalogRemoveFailed {
+                    error: e.to_string(),
+                };
                 report.failed.push(unit.failure(reason, moved));
             }
         }
@@ -259,10 +606,10 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
                 return Unit::blocked(
                     path,
                     ids,
-                    format!(
-                        "Could not check whether {} is shared: {error}",
-                        file.display()
-                    ),
+                    TrashProblem::CheckSharedFailed {
+                        path: file.clone(),
+                        error: error.to_string(),
+                    },
                 );
             }
         }
@@ -270,18 +617,16 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
     if let Some(other) = companion.as_deref() {
         match same_path(other, &path) {
             Ok(true) => {
-                return Unit::blocked(
-                    path,
-                    ids,
-                    "The original and its companion are the same file".to_string(),
-                );
+                return Unit::blocked(path, ids, TrashProblem::SameFileAsCompanion);
             }
             Ok(false) => {}
             Err(error) => {
                 return Unit::blocked(
                     path,
                     ids,
-                    format!("Could not compare the original and its companion: {error}"),
+                    TrashProblem::CompareCompanionFailed {
+                        error: error.to_string(),
+                    },
                 );
             }
         }
@@ -295,10 +640,10 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
                 return Unit::blocked(
                     path,
                     ids,
-                    format!(
-                        "Could not inspect sidecars for {}: {error}",
-                        photo.display()
-                    ),
+                    TrashProblem::InspectSidecarsFailed {
+                        path: photo.clone(),
+                        error: error.to_string(),
+                    },
                 );
             }
         };
@@ -309,11 +654,10 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
                         return Unit::blocked(
                             path,
                             ids,
-                            format!(
-                                "Sidecar {} is also cataloged as photo {}",
-                                sidecar_path.display(),
-                                other.path.display()
-                            ),
+                            TrashProblem::SidecarCatalogedAsPhoto {
+                                sidecar: sidecar_path.clone(),
+                                photo: other.path.clone(),
+                            },
                         );
                     }
                     Ok(false) => {}
@@ -321,10 +665,10 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
                         return Unit::blocked(
                             path,
                             ids,
-                            format!(
-                                "Could not check whether sidecar {} is cataloged: {error}",
-                                sidecar_path.display()
-                            ),
+                            TrashProblem::CheckSidecarCatalogedFailed {
+                                sidecar: sidecar_path.clone(),
+                                error: error.to_string(),
+                            },
                         );
                     }
                 }
@@ -335,10 +679,10 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
                     return Unit::blocked(
                         path,
                         ids,
-                        format!(
-                            "Could not check sidecar ownership for {}: {error}",
-                            photo.display()
-                        ),
+                        TrashProblem::CheckSidecarOwnershipFailed {
+                            path: photo.clone(),
+                            error: error.to_string(),
+                        },
                     );
                 }
             };
@@ -346,11 +690,10 @@ fn plan_unit(image: ImageRef, ids: Vec<ImageId>, all: &[ImageRef]) -> Unit {
                 return Unit::blocked(
                     path,
                     ids,
-                    format!(
-                        "Sidecar {} is also used by {}; select every photo that shares it",
-                        sidecar_path.display(),
-                        other.display()
-                    ),
+                    TrashProblem::SidecarShared {
+                        sidecar: sidecar_path.clone(),
+                        other,
+                    },
                 );
             }
             push_unique(&mut files, sidecar_path);
@@ -431,23 +774,27 @@ fn references(image: &ImageRef, path: &Path) -> std::io::Result<bool> {
     Ok(false)
 }
 
-fn shared_reason(path: &Path, other: &ImageRef) -> String {
-    format!(
-        "{} is also used by {} (catalog ID {}). Select every virtual copy and reference before moving it to trash",
-        path.display(),
-        other.path.display(),
-        other.id
-    )
+fn shared_reason(path: &Path, other: &ImageRef) -> TrashProblem {
+    TrashProblem::FileShared {
+        path: path.to_path_buf(),
+        other: other.path.clone(),
+        catalog_id: other.id.to_string(),
+    }
 }
 
-fn accessible_file(path: &Path) -> Result<(), String> {
+fn accessible_file(path: &Path) -> Result<(), TrashProblem> {
     match std::fs::metadata(path) {
         Ok(metadata) if metadata.is_file() => Ok(()),
-        Ok(_) => Err(format!("{} is not a regular file", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            Err(format!("{} is missing", path.display()))
-        }
-        Err(e) => Err(format!("{} cannot be accessed: {e}", path.display())),
+        Ok(_) => Err(TrashProblem::NotRegularFile {
+            path: path.to_path_buf(),
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(TrashProblem::FileMissing {
+            path: path.to_path_buf(),
+        }),
+        Err(e) => Err(TrashProblem::FileInaccessible {
+            path: path.to_path_buf(),
+            error: e.to_string(),
+        }),
     }
 }
 
@@ -485,21 +832,18 @@ fn block_shared_files(units: &mut [Unit]) {
                 let owner = *owner;
                 match same_path(claimed, &path) {
                     Ok(true) => {
-                        let reason = format!(
-                            "{} has more than one path in the delete plan; no file was moved for the affected units",
-                            path.display()
-                        );
+                        let reason = TrashProblem::DuplicatePathInPlan { path: path.clone() };
                         set_problem(&mut units[index], reason.clone());
                         set_problem(&mut units[owner], reason);
                         break 'paths;
                     }
                     Ok(false) => {}
                     Err(error) => {
-                        let reason = format!(
-                            "Could not check whether {} and {} are the same file: {error}; no file was moved for the affected units",
-                            claimed.display(),
-                            path.display()
-                        );
+                        let reason = TrashProblem::SameFileCheckFailed {
+                            first: claimed.clone(),
+                            second: path.clone(),
+                            error: error.to_string(),
+                        };
                         set_problem(&mut units[index], reason.clone());
                         set_problem(&mut units[owner], reason);
                         break 'paths;
@@ -511,7 +855,7 @@ fn block_shared_files(units: &mut [Unit]) {
     }
 }
 
-fn set_problem(unit: &mut Unit, reason: String) {
+fn set_problem(unit: &mut Unit, reason: TrashProblem) {
     if unit.problem.is_none() {
         unit.problem = Some(reason);
     }
@@ -701,7 +1045,7 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 0);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("Select every"));
+        assert!(report.failed[0].reason.to_string().contains("Select every"));
         assert!(image.path.exists());
         assert_eq!(setup.catalog.count().unwrap(), 2);
 
@@ -736,7 +1080,7 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 0);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("also used"));
+        assert!(report.failed[0].reason.to_string().contains("also used"));
         assert!(first.path.exists());
         assert!(second.path.exists());
         assert!(sidecar.exists());
@@ -755,7 +1099,7 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 0);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("Sidecar"));
+        assert!(report.failed[0].reason.to_string().contains("Sidecar"));
         assert!(image.path.exists());
         assert!(sidecar.exists());
         assert!(setup.catalog.image(image.id).is_ok());
@@ -776,7 +1120,12 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 0);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("more than one path"));
+        assert!(
+            report.failed[0]
+                .reason
+                .to_string()
+                .contains("more than one path")
+        );
         assert!(long.exists());
         assert!(short.exists());
         assert!(setup.catalog.image(image.id).is_ok());
@@ -833,7 +1182,12 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 0);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("Could not check"));
+        assert!(
+            report.failed[0]
+                .reason
+                .to_string()
+                .contains("Could not check")
+        );
         assert!(image.path.exists());
         assert_eq!(setup.catalog.count().unwrap(), 2);
     }
@@ -917,7 +1271,7 @@ mod tests {
         let report = setup.move_photos(&mut library, &[image.id]);
         assert_eq!(report.moved_files, 0);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("missing"));
+        assert!(report.failed[0].reason.to_string().contains("missing"));
         assert!(sidecar.exists());
         assert!(setup.catalog.image(image.id).is_ok());
     }
@@ -984,7 +1338,12 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 1);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("catalog changed"));
+        assert!(
+            report.failed[0]
+                .reason
+                .to_string()
+                .contains("catalog changed")
+        );
         assert!(setup.catalog.image(image.id).unwrap().companion.is_some());
         assert!(jpeg.exists());
     }
@@ -1016,7 +1375,12 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 1);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("catalog changed"));
+        assert!(
+            report.failed[0]
+                .reason
+                .to_string()
+                .contains("catalog changed")
+        );
         assert!(setup.catalog.image(image.id).is_ok());
         assert_eq!(
             setup.catalog.image(other.id).unwrap().companion,
@@ -1049,7 +1413,12 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 1);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("catalog changed"));
+        assert!(
+            report.failed[0]
+                .reason
+                .to_string()
+                .contains("catalog changed")
+        );
         assert!(setup.catalog.image(image.id).is_ok());
         assert!(setup.catalog.image(owner_id).is_ok());
     }
@@ -1071,7 +1440,7 @@ mod tests {
         assert!(report.removed.is_empty());
         assert_eq!(report.moved_files, 1);
         assert_eq!(report.failed.len(), 1);
-        assert!(report.failed[0].reason.contains("catalog"));
+        assert!(report.failed[0].reason.to_string().contains("catalog"));
         assert_eq!(
             report.failed[0].moved.as_slice(),
             std::slice::from_ref(&image.path)
@@ -1091,5 +1460,151 @@ mod tests {
         assert_eq!(report.removed, [image.id]);
         assert!(library.kind_of_undo().is_none());
         assert!(library.kind_of_redo().is_none());
+    }
+
+    #[test]
+    fn trash_problem_display_is_byte_identical_to_previous_english() {
+        let path = PathBuf::from("/photos/a.jpg");
+        let other = PathBuf::from("/photos/b.jpg");
+        let sidecar = PathBuf::from("/photos/a.jpg.xmp");
+        let cases: Vec<(TrashProblem, String)> = vec![
+            (
+                TrashProblem::RefreshFailed {
+                    error: "db locked".into(),
+                },
+                "Files were moved, but refreshing the library failed: db locked".into(),
+            ),
+            (
+                TrashProblem::RecheckPhotoFailed {
+                    error: "db locked".into(),
+                },
+                "Could not recheck the photo before processing: db locked".into(),
+            ),
+            (
+                TrashProblem::ChangedBeforeProcessing,
+                "The catalog or files changed before processing. Its entries were kept; retry the trash action".into(),
+            ),
+            (
+                TrashProblem::CatalogChangedDuringMove,
+                "The catalog changed while files were being moved. Its entries were kept; no further files were moved".into(),
+            ),
+            (
+                TrashProblem::RecheckCatalogFailed {
+                    error: "db locked".into(),
+                },
+                "Could not recheck the catalog while files were being moved: db locked. Its entries were kept; no further files were moved".into(),
+            ),
+            (
+                TrashProblem::MoveFailed {
+                    path: path.clone(),
+                    error: "permission denied".into(),
+                },
+                "Could not move /photos/a.jpg to the trash: permission denied".into(),
+            ),
+            (
+                TrashProblem::CatalogChangedRetry,
+                "The catalog changed while files were being moved. Its entries were kept; retry the trash action".into(),
+            ),
+            (
+                TrashProblem::CatalogRemoveFailed {
+                    error: "db locked".into(),
+                },
+                "Files were moved to the trash, but removing the catalog entries failed: db locked".into(),
+            ),
+            (
+                TrashProblem::SameFileAsCompanion,
+                "The original and its companion are the same file".into(),
+            ),
+            (
+                TrashProblem::CompareCompanionFailed {
+                    error: "io error".into(),
+                },
+                "Could not compare the original and its companion: io error".into(),
+            ),
+            (
+                TrashProblem::InspectSidecarsFailed {
+                    path: path.clone(),
+                    error: "io error".into(),
+                },
+                "Could not inspect sidecars for /photos/a.jpg: io error".into(),
+            ),
+            (
+                TrashProblem::SidecarCatalogedAsPhoto {
+                    sidecar: sidecar.clone(),
+                    photo: other.clone(),
+                },
+                "Sidecar /photos/a.jpg.xmp is also cataloged as photo /photos/b.jpg".into(),
+            ),
+            (
+                TrashProblem::CheckSidecarCatalogedFailed {
+                    sidecar: sidecar.clone(),
+                    error: "io error".into(),
+                },
+                "Could not check whether sidecar /photos/a.jpg.xmp is cataloged: io error".into(),
+            ),
+            (
+                TrashProblem::CheckSidecarOwnershipFailed {
+                    path: path.clone(),
+                    error: "io error".into(),
+                },
+                "Could not check sidecar ownership for /photos/a.jpg: io error".into(),
+            ),
+            (
+                TrashProblem::SidecarShared {
+                    sidecar: sidecar.clone(),
+                    other: other.clone(),
+                },
+                "Sidecar /photos/a.jpg.xmp is also used by /photos/b.jpg; select every photo that shares it".into(),
+            ),
+            (
+                TrashProblem::FileShared {
+                    path: path.clone(),
+                    other: other.clone(),
+                    catalog_id: "42".into(),
+                },
+                "/photos/a.jpg is also used by /photos/b.jpg (catalog ID 42). Select every virtual copy and reference before moving it to trash".into(),
+            ),
+            (
+                TrashProblem::NotRegularFile { path: path.clone() },
+                "/photos/a.jpg is not a regular file".into(),
+            ),
+            (
+                TrashProblem::FileMissing { path: path.clone() },
+                "/photos/a.jpg is missing".into(),
+            ),
+            (
+                TrashProblem::FileInaccessible {
+                    path: path.clone(),
+                    error: "permission denied".into(),
+                },
+                "/photos/a.jpg cannot be accessed: permission denied".into(),
+            ),
+            (
+                TrashProblem::CheckSharedFailed {
+                    path: path.clone(),
+                    error: "io error".into(),
+                },
+                "Could not check whether /photos/a.jpg is shared: io error".into(),
+            ),
+            (
+                TrashProblem::DuplicatePathInPlan { path: path.clone() },
+                "/photos/a.jpg has more than one path in the delete plan; no file was moved for the affected units".into(),
+            ),
+            (
+                TrashProblem::SameFileCheckFailed {
+                    first: path.clone(),
+                    second: other.clone(),
+                    error: "io error".into(),
+                },
+                "Could not check whether /photos/a.jpg and /photos/b.jpg are the same file: io error; no file was moved for the affected units".into(),
+            ),
+            (
+                TrashProblem::Raw("raw diagnostic".into()),
+                "raw diagnostic".into(),
+            ),
+        ];
+        for (problem, expected) in cases {
+            assert_eq!(problem.to_string(), expected, "key: {}", problem.key());
+        }
     }
 }

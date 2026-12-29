@@ -102,11 +102,12 @@ pub use library::{
     FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library, LibraryStepKind,
     NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, ProjectFolderCheck, ProjectPlace,
     SeparateReport, SimilarGroup, SimilarNewPhoto, SimilarPhoto, SystemTrash, TimeChange,
-    TrashFailure, TrashMover, TrashReport, UndoneStep, add_comment, calculate_perceptual_hashes,
-    can_use_file_of, check_project_folder, combine_pairs, comment_projection, delete_comment,
-    delete_comment_at_revision, edit_comment, edit_comment_at_revision, export_folders_inside,
-    find_missing_files, find_pairs, find_similar_photos, list_comments, missing_photos,
-    parse_library_query, prepare_new_files, separate_pairs, sharpest_photos,
+    TrashFailure, TrashMover, TrashProblem, TrashReport, UndoneStep, add_comment,
+    calculate_perceptual_hashes, can_use_file_of, check_project_folder, combine_pairs,
+    comment_projection, delete_comment, delete_comment_at_revision, edit_comment,
+    edit_comment_at_revision, export_folders_inside, find_missing_files, find_pairs,
+    find_similar_photos, list_comments, missing_photos, parse_library_query, prepare_new_files,
+    separate_pairs, sharpest_photos,
 };
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
