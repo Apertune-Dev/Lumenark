@@ -203,13 +203,19 @@ unwrap_used = "warn"
 too_many_lines = "warn"
 cognitive_complexity = "warn"
 
-# Too slow without optimization, also in tests.
+# Too slow without optimization, also in tests. Dependencies are compiled only once, and what most
+# tests wait for is their code, such as codecs and shader compilers.
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.dev.package]
 flashraw = { opt-level = 3 }
 flashraw-core = { opt-level = 3 }
 flashraw-codecs = { opt-level = 3 }
 flashraw-formats = { opt-level = 3 }
 lumenark-heif = { opt-level = 3 }
+# Its own code changes often, and a higher level takes longer to compile.
+lumenark-image = { opt-level = 1 }
 jxl-bitstream = { opt-level = 3 }
 jxl-coding = { opt-level = 3 }
 jxl-color = { opt-level = 3 }
