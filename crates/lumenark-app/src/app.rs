@@ -10,6 +10,9 @@
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
+use lumenark_ai::{
+    AiConfigError, AiError, AiKeychainError, AiOperationError, ProviderHealthDisplay,
+};
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
@@ -74,7 +77,7 @@ use crate::settings::theme_settings::ThemeSettings;
 use crate::settings::window::{SettingsPage, centered};
 use crate::settings::{LanguagePreference, Settings, SettingsFile};
 use crate::shortcuts::ShortcutAction;
-use crate::tasks::{TaskResult, Tasks};
+use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
@@ -151,6 +154,423 @@ fn localizer_for(language: &LanguagePreference) -> Localizer {
 
 fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
     MessageArgs::new().with(name, value).to_owned()
+}
+
+/// A presentation-neutral AI problem retained by settings and task caches.
+/// The origin is recorded when the error crosses into the app; raw payloads
+/// are never parsed as English to infer a failure kind.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AiProblem {
+    /// A structured error from the AI capability boundary.
+    Ai(AiError),
+    /// A sanitized keychain problem returned while saving a key.
+    Keychain(AiKeychainError),
+    /// A keychain diagnostic from removing a key, with the app-owned wrapper.
+    KeychainRemoval(AiKeychainError),
+    /// An unstructured task, provider, or operating-system diagnostic.
+    Task(String),
+    /// A task diagnostic from the key-removal operation.
+    TaskKeychainRemoval(String),
+}
+
+impl AiProblem {
+    pub(crate) fn from_task(error: &TaskError) -> Self {
+        error.downcast_ref::<AiError>().map_or_else(
+            || Self::Task(error.to_string()),
+            |error| Self::Ai(error.clone()),
+        )
+    }
+}
+
+fn ai_config_error_message(error: &AiConfigError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        AiConfigError::EnterAddress => {
+            (MessageId::AiConfigEnterAddress, OwnedMessageArgs::default())
+        }
+        AiConfigError::InvalidAddress => (
+            MessageId::AiConfigInvalidAddress,
+            OwnedMessageArgs::default(),
+        ),
+        AiConfigError::InvalidEndpoint(endpoint) => (
+            MessageId::AiConfigInvalidEndpoint,
+            owned_text_argument("endpoint", endpoint),
+        ),
+        AiConfigError::EnterModel => (MessageId::AiConfigEnterModel, OwnedMessageArgs::default()),
+        AiConfigError::InvalidModel => {
+            (MessageId::AiConfigInvalidModel, OwnedMessageArgs::default())
+        }
+        AiConfigError::EnterApiKey => (MessageId::AiConfigEnterApiKey, OwnedMessageArgs::default()),
+        AiConfigError::InsecureApiKeyAddress => (
+            MessageId::AiConfigInsecureApiKeyAddress,
+            OwnedMessageArgs::default(),
+        ),
+        AiConfigError::InvalidApiKeyCharacters => (
+            MessageId::AiConfigInvalidApiKeyCharacters,
+            OwnedMessageArgs::default(),
+        ),
+        AiConfigError::ProviderNotSetUp(provider) => (
+            MessageId::AiConfigProviderNotSetUp,
+            owned_text_argument("provider", provider),
+        ),
+    }
+}
+
+fn ai_keychain_error_message(error: &AiKeychainError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        AiKeychainError::Missing => (MessageId::AiKeychainMissing, OwnedMessageArgs::default()),
+        AiKeychainError::LockedOrUnavailable => {
+            (MessageId::AiKeychainLocked, OwnedMessageArgs::default())
+        }
+        AiKeychainError::NotWorking => {
+            (MessageId::AiKeychainNotWorking, OwnedMessageArgs::default())
+        }
+        AiKeychainError::Other(details) => (
+            MessageId::AiKeychainRaw,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+    }
+}
+
+fn ai_keychain_key(error: &AiKeychainError) -> &'static str {
+    match error {
+        AiKeychainError::Missing => "missing",
+        AiKeychainError::LockedOrUnavailable => "locked",
+        AiKeychainError::NotWorking => "not-working",
+        AiKeychainError::Other(_) => "raw",
+    }
+}
+
+fn ai_keychain_removal_message(kind: &str, details: &str) -> (MessageId, OwnedMessageArgs) {
+    (
+        MessageId::AiKeyRemoveFailed,
+        MessageArgs::new()
+            .with("kind", kind)
+            .with(TECHNICAL_DETAILS, details)
+            .to_owned(),
+    )
+}
+
+fn ai_health_message(
+    works: bool,
+    display: &ProviderHealthDisplay,
+) -> (MessageId, OwnedMessageArgs) {
+    let (kind, provider, model, installed_kind, installed, status, details) = match display {
+        ProviderHealthDisplay::Ready { model } => ("ready", "", model.as_str(), "none", "", "", ""),
+        ProviderHealthDisplay::ReachableButModelUnknown { provider, model } => (
+            "reachable-unknown",
+            provider.as_str(),
+            model.as_str(),
+            "none",
+            "",
+            "",
+            "",
+        ),
+        ProviderHealthDisplay::ModelMissing { provider, model } => (
+            "model-missing",
+            provider.as_str(),
+            model.as_str(),
+            "none",
+            "",
+            "",
+            "",
+        ),
+        ProviderHealthDisplay::ModelCannotSeePhotos { model } => {
+            ("model-cannot-see", "", model.as_str(), "none", "", "", "")
+        }
+        ProviderHealthDisplay::OllamaStatus { status } => {
+            ("ollama-status", "", "", "none", "", status.as_str(), "")
+        }
+        ProviderHealthDisplay::OllamaModelMissing { model, installed } => {
+            let installed_kind = if installed.is_some() {
+                "present"
+            } else {
+                "none"
+            };
+            (
+                "ollama-missing",
+                "",
+                model.as_str(),
+                installed_kind,
+                installed.as_deref().unwrap_or(""),
+                "",
+                "",
+            )
+        }
+        ProviderHealthDisplay::Raw(details) => ("raw", "", "", "none", "", "", details.as_str()),
+    };
+    let args = MessageArgs::new()
+        .with("works-kind", if works { "healthy" } else { "unavailable" })
+        .with("health-kind", kind)
+        .with("provider", provider)
+        .with("model", model)
+        .with("installed-kind", installed_kind)
+        .with("installed", installed)
+        .with("status", status)
+        .with(TECHNICAL_DETAILS, details);
+    (MessageId::AiCheckHealth, args.to_owned())
+}
+
+pub(crate) fn ai_health_text(
+    localization: &Localizer,
+    works: bool,
+    display: &ProviderHealthDisplay,
+) -> String {
+    let (id, args) = ai_health_message(works, display);
+    localization.format(id, &args.as_args())
+}
+
+fn ai_operation_detail(detail: &Option<String>) -> (&'static str, &str) {
+    if let Some(details) = detail.as_deref().filter(|details| !details.is_empty()) {
+        ("present", details)
+    } else {
+        ("none", "")
+    }
+}
+
+#[derive(Default)]
+struct AiOperationArgs<'a> {
+    kind: &'static str,
+    provider: &'a str,
+    server: &'a str,
+    endpoint: &'a str,
+    model: &'a str,
+    status: &'a str,
+    detail_kind: &'static str,
+    details: &'a str,
+}
+
+impl AiOperationArgs<'_> {
+    fn into_owned(self) -> OwnedMessageArgs {
+        MessageArgs::new()
+            .with("kind", self.kind)
+            .with("provider", self.provider)
+            .with("server", self.server)
+            .with("endpoint", self.endpoint)
+            .with("model", self.model)
+            .with("status", self.status)
+            .with("detail-kind", self.detail_kind)
+            .with(TECHNICAL_DETAILS, self.details)
+            .to_owned()
+    }
+}
+
+fn ai_operation_error_message(error: &AiOperationError) -> (MessageId, OwnedMessageArgs) {
+    let base = |kind| AiOperationArgs {
+        kind,
+        detail_kind: "none",
+        ..AiOperationArgs::default()
+    };
+    let args = match error {
+        AiOperationError::Timeout { server } => AiOperationArgs {
+            server: server.as_str(),
+            ..base("timeout")
+        },
+        AiOperationError::Unreachable { server } => AiOperationArgs {
+            server: server.as_str(),
+            ..base("unreachable")
+        },
+        AiOperationError::TooMuchData { server } => AiOperationArgs {
+            server: server.as_str(),
+            ..base("too-much-data")
+        },
+        AiOperationError::NoUsableAnswer { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("no-usable-answer")
+        },
+        AiOperationError::Declined { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("declined")
+        },
+        AiOperationError::KeyRequired { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("key-required")
+        },
+        AiOperationError::KeyRejected { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("key-rejected")
+        },
+        AiOperationError::NoCredit { provider, detail } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                detail_kind,
+                details,
+                ..base("no-credit")
+            }
+        }
+        AiOperationError::NotAllowed { provider, detail } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                detail_kind,
+                details,
+                ..base("not-allowed")
+            }
+        }
+        AiOperationError::ModelOrAddressWrong {
+            provider,
+            model,
+            detail,
+        } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                model: model.as_str(),
+                detail_kind,
+                details,
+                ..base("model-or-address-wrong")
+            }
+        }
+        AiOperationError::TooManyRequests { provider, detail } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                detail_kind,
+                details,
+                ..base("too-many-requests")
+            }
+        }
+        AiOperationError::Moved { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("moved")
+        },
+        AiOperationError::ServerProblem {
+            provider,
+            status,
+            detail,
+        } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                status: status.as_str(),
+                detail_kind,
+                details,
+                ..base("server-problem")
+            }
+        }
+        AiOperationError::RejectedPhoto {
+            provider,
+            status,
+            detail,
+        } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                status: status.as_str(),
+                detail_kind,
+                details,
+                ..base("rejected-photo")
+            }
+        }
+        AiOperationError::OllamaHealthUnreachable { endpoint } => AiOperationArgs {
+            endpoint: endpoint.as_str(),
+            ..base("ollama-health-unreachable")
+        },
+        AiOperationError::OllamaHealthInvalidResponse { details } => AiOperationArgs {
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-health-invalid-response")
+        },
+        AiOperationError::OllamaGenerateUnreachable { endpoint, details } => AiOperationArgs {
+            endpoint: endpoint.as_str(),
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-generate-unreachable")
+        },
+        AiOperationError::OllamaModelMissing { status, details } => AiOperationArgs {
+            status: status.as_str(),
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-model-missing")
+        },
+        AiOperationError::OllamaProviderStatus { status, details } => AiOperationArgs {
+            status: status.as_str(),
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-provider-status")
+        },
+        AiOperationError::OllamaInvalidJson { details } => AiOperationArgs {
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-invalid-json")
+        },
+    };
+    (MessageId::AiOperationError, args.into_owned())
+}
+
+/// Map an AI domain error without matching its display text. String payloads
+/// remain raw technical details; structured variants and capability keys are
+/// mapped to complete app messages.
+pub(crate) fn ai_error_message(error: &AiError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        AiError::NotConfigured(details) => (
+            MessageId::AiErrorNotConfigured,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::Configuration(error) => ai_config_error_message(error),
+        AiError::Keychain(error) => ai_keychain_error_message(error),
+        AiError::Operation(error) => ai_operation_error_message(error),
+        AiError::UnsupportedCapability(provider, capability) => (
+            MessageId::AiErrorUnsupportedCapability,
+            MessageArgs::new()
+                .with("provider", provider.as_str())
+                .with("capability", (*capability).display_key())
+                .to_owned(),
+        ),
+        AiError::Provider(details) => (
+            MessageId::AiErrorProvider,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::NoKeywords => (MessageId::AiErrorNoKeywords, OwnedMessageArgs::default()),
+        AiError::NoPhoto => (MessageId::AiErrorNoPhoto, OwnedMessageArgs::default()),
+        AiError::Unusable(details) => (
+            MessageId::AiErrorUnusable,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::Cancelled => (MessageId::AiErrorCancelled, OwnedMessageArgs::default()),
+        AiError::HealthCheck(details) => (
+            MessageId::AiErrorHealthCheck,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::NoProvider(capability) => (
+            MessageId::AiErrorNoProvider,
+            MessageArgs::new()
+                .with("capability", (*capability).display_key())
+                .to_owned(),
+        ),
+    }
+}
+
+/// Map a retained AI problem, preserving the origin of raw diagnostics.
+pub(crate) fn ai_problem_message(problem: &AiProblem) -> (MessageId, OwnedMessageArgs) {
+    match problem {
+        AiProblem::Ai(error) => ai_error_message(error),
+        AiProblem::Keychain(error) => ai_keychain_error_message(error),
+        AiProblem::KeychainRemoval(error) => {
+            let details = error.to_string();
+            ai_keychain_removal_message(ai_keychain_key(error), &details)
+        }
+        AiProblem::TaskKeychainRemoval(details) => ai_keychain_removal_message("raw", details),
+        AiProblem::Task(details) => (
+            MessageId::AiProblemRaw,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+    }
+}
+
+pub(crate) fn ai_error_text(localization: &Localizer, error: &AiError) -> String {
+    let (id, args) = ai_error_message(error);
+    localization.format(id, &args.as_args())
+}
+
+pub(crate) fn ai_problem_text(localization: &Localizer, problem: &AiProblem) -> String {
+    let (id, args) = ai_problem_message(problem);
+    localization.format(id, &args.as_args())
+}
+
+pub(crate) fn ai_problem_status(localization: &Localizer, problem: &AiProblem) -> StatusMessage {
+    let (id, args) = ai_problem_message(problem);
+    StatusMessage::localized(localization, id, &args.as_args(), true)
 }
 
 /// The registered message and owned arguments for a service error. Structured
@@ -1534,6 +1954,404 @@ mod tests {
             assert_eq!(id, expected_id);
             assert_eq!(localization.format(id, &args.as_args()), expected);
         }
+    }
+
+    #[test]
+    fn ai_capability_labels_and_errors_cover_every_variant() {
+        let localization = Localizer::bootstrap();
+        for capability in lumenark_ai::AiCapability::ALL {
+            let args = MessageArgs::new().with("capability", capability.display_key());
+            assert_eq!(
+                localization.format(MessageId::AiCapabilityName, &args),
+                capability.name()
+            );
+            let no_provider = AiError::NoProvider(capability);
+            assert_eq!(
+                ai_error_text(&localization, &no_provider),
+                no_provider.to_string()
+            );
+            let unsupported = AiError::UnsupportedCapability("provider-id".into(), capability);
+            assert_eq!(
+                ai_error_text(&localization, &unsupported),
+                unsupported.to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn ai_errors_and_problem_origins_keep_exact_english_and_raw_details() {
+        let localization = Localizer::bootstrap();
+        for (error, expected) in [
+            (AiError::NotConfigured("raw config".into()), "raw config"),
+            (
+                AiError::Configuration(AiConfigError::EnterAddress),
+                "Enter the address first",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidAddress),
+                "This is not an address",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidEndpoint("bad".into())),
+                "bad is not an address",
+            ),
+            (
+                AiError::Configuration(AiConfigError::EnterModel),
+                "Enter the name of a model that can see photos",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidModel),
+                "This is not the name of a model",
+            ),
+            (
+                AiError::Configuration(AiConfigError::EnterApiKey),
+                "Enter your API key first",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InsecureApiKeyAddress),
+                "The address must start with https://, because others could read the API key otherwise",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidApiKeyCharacters),
+                "The API key contains invalid characters",
+            ),
+            (
+                AiError::Configuration(AiConfigError::ProviderNotSetUp("p".into())),
+                "The provider p is not set up",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::Missing),
+                "The API key is not on this computer. Enter it again in the settings",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::LockedOrUnavailable),
+                "The keychain of this computer is locked or not available",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::NotWorking),
+                "The keychain of this computer does not work",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::Other("raw keychain".into())),
+                "raw keychain",
+            ),
+            (AiError::Provider("raw provider".into()), "raw provider"),
+            (AiError::NoKeywords, "The answer has no keywords"),
+            (AiError::NoPhoto, "There is no photo"),
+            (AiError::Unusable("raw unusable".into()), "raw unusable"),
+            (AiError::Cancelled, "operation cancelled"),
+            (AiError::HealthCheck("raw health".into()), "raw health"),
+        ] {
+            assert_eq!(ai_error_text(&localization, &error), expected, "{error:?}");
+            assert_eq!(ai_error_text(&localization, &error), error.to_string());
+        }
+
+        let locked = AiProblem::Keychain(AiKeychainError::LockedOrUnavailable);
+        assert_eq!(
+            ai_problem_text(&localization, &locked),
+            "The keychain of this computer is locked or not available"
+        );
+        let removal = AiProblem::KeychainRemoval(AiKeychainError::LockedOrUnavailable);
+        assert_eq!(
+            ai_problem_text(&localization, &removal),
+            "The API key could not be deleted from the keychain: The keychain of this computer is locked or not available"
+        );
+        let task_removal = AiProblem::TaskKeychainRemoval("raw OS".into());
+        assert_eq!(
+            ai_problem_text(&localization, &task_removal),
+            "The API key could not be deleted from the keychain: raw OS"
+        );
+        let task = AiProblem::Task("raw task".into());
+        assert_eq!(ai_problem_text(&localization, &task), "raw task");
+    }
+
+    fn assert_unique_complete_args(id: MessageId, args: &OwnedMessageArgs) {
+        let args = args.as_args();
+        let names: Vec<_> = args.names().collect();
+        let unique: std::collections::HashSet<_> = names.iter().copied().collect();
+        assert_eq!(
+            names.len(),
+            unique.len(),
+            "duplicate arguments for {id:?}: {names:?}"
+        );
+        let expected: std::collections::HashSet<_> = id.argument_names().iter().copied().collect();
+        assert_eq!(unique, expected, "argument mismatch for {id:?}");
+    }
+
+    #[test]
+    fn ai_health_descriptors_keep_exact_english_and_raw_fallbacks() {
+        let localization = Localizer::bootstrap();
+        for (works, display, expected) in [
+            (
+                true,
+                ProviderHealthDisplay::Ready {
+                    model: "model".into(),
+                },
+                "✔ Ready to use the model model",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::ReachableButModelUnknown {
+                    provider: "provider".into(),
+                    model: "model".into(),
+                },
+                "provider can be reached, but does not say if it has model",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::ModelMissing {
+                    provider: "provider".into(),
+                    model: "model".into(),
+                },
+                "provider does not have the model model",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::ModelCannotSeePhotos {
+                    model: "model".into(),
+                },
+                "The model model cannot see photos",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::OllamaStatus {
+                    status: "503".into(),
+                },
+                "Ollama returned status 503",
+            ),
+            (
+                true,
+                ProviderHealthDisplay::OllamaModelMissing {
+                    model: "model".into(),
+                    installed: None,
+                },
+                "✔ Ollama does not have the model model. Install it with: ollama pull model\nInstalled models: none",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::OllamaModelMissing {
+                    model: "model".into(),
+                    installed: Some("one, two".into()),
+                },
+                "Ollama does not have the model model. Install it with: ollama pull model\nInstalled models: one, two",
+            ),
+            (
+                true,
+                ProviderHealthDisplay::Raw("raw health".into()),
+                "✔ raw health",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::Raw("raw health".into()),
+                "raw health",
+            ),
+        ] {
+            let (id, args) = ai_health_message(works, &display);
+            assert_unique_complete_args(id, &args);
+            assert_eq!(ai_health_text(&localization, works, &display), expected);
+            let legacy = display.to_string();
+            let expected_legacy = if works {
+                format!("✔ {legacy}")
+            } else {
+                legacy
+            };
+            assert_eq!(
+                ai_health_text(&localization, works, &display),
+                expected_legacy
+            );
+        }
+    }
+
+    fn assert_ai_operation_cases(cases: impl IntoIterator<Item = (AiOperationError, bool)>) {
+        let localization = Localizer::bootstrap();
+        for (operation, affects_all) in cases {
+            let (id, args) = ai_operation_error_message(&operation);
+            assert_unique_complete_args(id, &args);
+            let error = AiError::Operation(operation);
+            assert_eq!(error.affects_all(), affects_all, "{error:?}");
+            assert_eq!(
+                ai_error_text(&localization, &error),
+                error.to_string(),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ai_hosted_operation_descriptors_keep_exact_english_details_and_cancellation() {
+        assert_ai_operation_cases([
+            (AiOperationError::Timeout { server: "s".into() }, true),
+            (AiOperationError::Unreachable { server: "s".into() }, true),
+            (AiOperationError::TooMuchData { server: "s".into() }, false),
+            (
+                AiOperationError::NoUsableAnswer {
+                    provider: "p".into(),
+                },
+                false,
+            ),
+            (
+                AiOperationError::Declined {
+                    provider: "p".into(),
+                },
+                false,
+            ),
+            (
+                AiOperationError::KeyRequired {
+                    provider: "p".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::KeyRejected {
+                    provider: "p".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::NoCredit {
+                    provider: "p".into(),
+                    detail: None,
+                },
+                true,
+            ),
+            (
+                AiOperationError::NoCredit {
+                    provider: "p".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::NotAllowed {
+                    provider: "p".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::ModelOrAddressWrong {
+                    provider: "p".into(),
+                    model: "m".into(),
+                    detail: None,
+                },
+                true,
+            ),
+            (
+                AiOperationError::ModelOrAddressWrong {
+                    provider: "p".into(),
+                    model: "m".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::TooManyRequests {
+                    provider: "p".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::Moved {
+                    provider: "p".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::ServerProblem {
+                    provider: "p".into(),
+                    status: "500".into(),
+                    detail: None,
+                },
+                true,
+            ),
+            (
+                AiOperationError::ServerProblem {
+                    provider: "p".into(),
+                    status: "500".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::RejectedPhoto {
+                    provider: "p".into(),
+                    status: "400".into(),
+                    detail: Some("raw detail".into()),
+                },
+                false,
+            ),
+        ]);
+        let localization = Localizer::bootstrap();
+        let error = AiError::Operation(AiOperationError::NoCredit {
+            provider: "p".into(),
+            detail: Some("raw detail".into()),
+        });
+        assert_eq!(
+            ai_error_text(&localization, &error),
+            "Your account at p has no credit: raw detail"
+        );
+
+        let problem = AiProblem::Ai(error);
+        let (id, args) = ai_problem_message(&problem);
+        assert_unique_complete_args(id, &args);
+        let inner = ai_problem_status(&localization, &problem);
+        let mut outer = StatusMessage::localized_with_problem(
+            &localization,
+            MessageId::AiKeywordsProviderError,
+            &MessageArgs::new(),
+            Some(inner),
+            false,
+        );
+        let expected = "Keywords cannot be suggested: Your account at p has no credit: raw detail";
+        assert_eq!(outer.text(), expected);
+        outer.reload(&localization);
+        assert_eq!(outer.text(), expected);
+    }
+
+    #[test]
+    fn ai_ollama_operation_descriptors_keep_exact_english_and_cancellation() {
+        assert_ai_operation_cases([
+            (
+                AiOperationError::OllamaHealthUnreachable {
+                    endpoint: "e".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaHealthInvalidResponse {
+                    details: "raw".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaGenerateUnreachable {
+                    endpoint: "e".into(),
+                    details: "raw".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaModelMissing {
+                    status: "404".into(),
+                    details: "raw".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaProviderStatus {
+                    status: "500".into(),
+                    details: "raw".into(),
+                },
+                false,
+            ),
+            (
+                AiOperationError::OllamaInvalidJson {
+                    details: "raw".into(),
+                },
+                false,
+            ),
+        ]);
     }
 
     #[test]

@@ -5,20 +5,24 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_ai::{
-    AiCapability, AiProvider, DEFAULT_ENDPOINT, DEFAULT_MODEL, HostedKind, HostedProvider,
-    OllamaProvider, ProviderConfig,
+    AiCapability, AiError, AiKeychainError, AiProvider, DEFAULT_ENDPOINT, DEFAULT_MODEL,
+    HostedKind, HostedProvider, OllamaProvider, ProviderConfig, ProviderHealthDisplay,
 };
 use lumenark_core::ApiKey;
 use lumenark_services::{ApiKeyStore, SavedKey};
 use serde::{Deserialize, Serialize};
 
-use crate::app::LumenarkApp;
+use crate::app::{AiProblem, LumenarkApp, ai_error_text, ai_health_text, ai_problem_text};
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
 use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
 
-/// The capabilities that the app uses, and what the settings call them.
-const FEATURES: [(AiCapability, &str); 1] = [(AiCapability::AutoTagging, "Suggest keywords")];
+/// The capabilities that the app uses, and their registered feature labels.
+const FEATURES: [(AiCapability, MessageId); 1] = [(
+    AiCapability::AutoTagging,
+    MessageId::AiFeatureSuggestKeywords,
+)];
 const OLLAMA: &str = "ollama-local";
 const FIELD_WIDTH: f32 = 240.0;
 
@@ -60,20 +64,21 @@ impl AiSettings {
         }
     }
 
-    /// The provider with this ID, or why it cannot be used with these settings.
+    /// The provider with this ID, or the neutral reason it cannot be used with
+    /// these settings. Display text is mapped only at the app boundary.
     pub fn provider(
         &self,
         id: &str,
         keys: &Arc<ApiKeyStore>,
-    ) -> Result<Arc<dyn AiProvider>, String> {
+    ) -> Result<Arc<dyn AiProvider>, AiError> {
         let config = self.config(id);
         let Some(kind) = HostedKind::from_id(id) else {
             let mut ollama = OllamaProvider::new();
-            ollama.configure(&config).map_err(|e| e.to_string())?;
+            ollama.configure(&config)?;
             return Ok(Arc::new(ollama));
         };
         let keys = Arc::clone(keys);
-        let provider = HostedProvider::new(kind, &config, keys).map_err(|e| e.to_string())?;
+        let provider = HostedProvider::new(kind, &config, keys)?;
         Ok(Arc::new(provider))
     }
 
@@ -96,27 +101,34 @@ impl AiSettings {
         ids
     }
 
-    fn ui_features(&mut self, ui: &mut egui::Ui) {
-        let hosted = HostedKind::ALL.map(|kind| (kind.id(), format!("With {} ☁", kind.name())));
-        let choices: Vec<_> = std::iter::once((OLLAMA, "With Ollama".to_string()))
+    fn ui_features(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        let choice = |id: &str| {
+            let args = MessageArgs::new().with("provider", id);
+            localization.format(MessageId::AiProviderChoice, &args)
+        };
+        let hosted = HostedKind::ALL.map(|kind| (kind.id().to_string(), choice(kind.id())));
+        let choices: Vec<_> = std::iter::once((OLLAMA.to_string(), choice(OLLAMA)))
             .chain(hosted)
             .collect();
-        for (capability, name) in FEATURES {
+        let off = localization.text(MessageId::AiProviderOff);
+        for (capability, feature) in FEATURES {
             let key = capability.key();
+            let feature = localization.text(feature);
             ui.horizontal(|ui| {
-                ui.label(name);
+                ui.label(feature);
                 let used = self.routing.get(key).cloned();
                 let is_used = |id: &str| used.as_deref() == Some(id);
                 let chosen = choices.iter().find(|(id, _)| is_used(id));
+                let selected = chosen.map_or_else(|| off.clone(), |(_, name)| name.clone());
                 egui::ComboBox::from_id_salt(key)
                     .width(FIELD_WIDTH)
-                    .selected_text(chosen.map_or("Off", |(_, name)| name))
+                    .selected_text(selected)
                     .show_ui(ui, |ui| {
-                        if ui.selectable_label(used.is_none(), "Off").clicked() {
+                        if ui.selectable_label(used.is_none(), off.as_str()).clicked() {
                             self.routing.remove(key);
                         }
                         for (id, name) in &choices {
-                            if ui.selectable_label(is_used(id), name).clicked() {
+                            if ui.selectable_label(is_used(id), name.as_str()).clicked() {
                                 self.routing.insert(key.to_string(), id.to_string());
                             }
                         }
@@ -126,45 +138,62 @@ impl AiSettings {
     }
 
     /// Rows with the address and model. An empty field uses the default in its hint.
-    fn ui_fields(&mut self, ui: &mut egui::Ui, id: &str) {
+    fn ui_fields(&mut self, ui: &mut egui::Ui, localization: &Localizer, id: &str) {
         let (endpoint, model) = match HostedKind::from_id(id) {
             Some(kind) => (
                 kind.default_endpoint()
-                    .unwrap_or("Like https://api.openai.com/v1"),
+                    .map(str::to_string)
+                    .unwrap_or_else(|| localization.text(MessageId::AiSettingsEndpointHint)),
                 kind.default_model()
-                    .unwrap_or("A model that can see photos"),
+                    .map(str::to_string)
+                    .unwrap_or_else(|| localization.text(MessageId::AiSettingsModelHint)),
             ),
-            None => (DEFAULT_ENDPOINT, DEFAULT_MODEL),
+            None => (DEFAULT_ENDPOINT.to_string(), DEFAULT_MODEL.to_string()),
         };
         let config = self.providers.entry(id.to_string()).or_default();
-        let field = |ui: &mut egui::Ui, value: &mut Option<String>, name, default| {
-            ui.label(name);
-            let mut text = value.clone().unwrap_or_default();
-            let field = egui::TextEdit::singleline(&mut text).hint_text(default);
-            if ui.add(field.desired_width(FIELD_WIDTH)).changed() {
-                *value = Some(text).filter(|text| !text.is_empty());
-            }
-            ui.end_row();
-        };
-        field(ui, &mut config.endpoint, "Address", endpoint);
-        field(ui, &mut config.model, "Model", model);
+        let field =
+            |ui: &mut egui::Ui, value: &mut Option<String>, name: MessageId, default: String| {
+                ui.label(localization.text(name));
+                let mut text = value.clone().unwrap_or_default();
+                let field = egui::TextEdit::singleline(&mut text).hint_text(default);
+                if ui.add(field.desired_width(FIELD_WIDTH)).changed() {
+                    *value = Some(text).filter(|text| !text.is_empty());
+                }
+                ui.end_row();
+            };
+        field(
+            ui,
+            &mut config.endpoint,
+            MessageId::AiSettingsAddress,
+            endpoint,
+        );
+        field(ui, &mut config.model, MessageId::AiSettingsModel, model);
     }
 
     /// Where photos are sent to, and whether that is allowed.
-    fn ui_permission(&mut self, ui: &mut egui::Ui, provider: &dyn AiProvider) {
+    fn ui_permission(
+        &mut self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        provider: &dyn AiProvider,
+    ) {
         let Some(server) = provider.server().filter(|_| provider.is_remote()) else {
-            ui.weak("Photos stay on this computer.");
+            ui.weak(localization.text(MessageId::AiPermissionLocal));
             return;
         };
         let color = ui.visuals().warn_fg_color;
-        ui.colored_label(color, format!("☁ Photos are sent to {server}"));
-        ui.weak(
-            "Only when you ask for keywords, as reduced copies without location and other metadata. \
-             The provider decides how long it keeps them.",
+        let args = MessageArgs::new().with("server", server.as_str());
+        ui.colored_label(
+            color,
+            localization.format(MessageId::AiPermissionRemote, &args),
         );
+        ui.weak(localization.text(MessageId::AiPermissionExplanation));
         let mut is_allowed = self.allows(provider);
         if ui
-            .toggle(&mut is_allowed, "Allow sending photos there")
+            .toggle(
+                &mut is_allowed,
+                localization.text(MessageId::AiPermissionAllow),
+            )
             .changed()
         {
             let id = provider.id().to_string();
@@ -177,34 +206,32 @@ impl AiSettings {
     }
 }
 
-fn introduction(id: &str) -> &'static str {
+/// The registered introduction for a provider, selected without caching text.
+fn introduction(id: &str) -> MessageId {
     match HostedKind::from_id(id) {
-        None => {
-            "Ollama is a free app that runs AI models on your computer. Install it from \
-             ollama.com, and then a model that can see photos, such as llava."
-        }
-        Some(HostedKind::Mistral) => {
-            "You need an account at Mistral AI, a company in France, and an API key from \
-             console.mistral.ai. Mistral AI can charge you for each photo."
-        }
-        Some(HostedKind::Anthropic) => {
-            "You need an account at Anthropic, a company in the USA, and an API key from \
-             platform.claude.com. Anthropic charges you for each photo. The model \
-             claude-haiku-5-5 costs much less than the default."
-        }
-        Some(HostedKind::OpenAiCompatible) => {
-            "OpenAI and many other providers, and also programs for your own computer like \
-             LM Studio. Most providers need an API key and charge you for each photo."
-        }
+        None => MessageId::AiIntroductionOllama,
+        Some(HostedKind::Mistral) => MessageId::AiIntroductionMistral,
+        Some(HostedKind::Anthropic) => MessageId::AiIntroductionAnthropic,
+        Some(HostedKind::OpenAiCompatible) => MessageId::AiIntroductionOpenAiCompatible,
     }
+}
+
+/// The result of a connection check, retained as neutral data. Structured
+/// health text and raw fallback diagnostics retain their distinct origins.
+#[derive(Clone, Debug)]
+enum AiCheckResult {
+    Health {
+        works: bool,
+        message: ProviderHealthDisplay,
+    },
+    Problem(AiProblem),
 }
 
 /// Checking the connection to a provider.
 #[derive(Default)]
 pub(crate) struct AiCheck {
     is_running: bool,
-    /// Whether it works, and a message about it.
-    result: Option<(bool, String)>,
+    result: Option<AiCheckResult>,
 }
 
 /// An API key that the user is entering.
@@ -212,36 +239,45 @@ pub(crate) struct AiCheck {
 pub(crate) struct KeyEntry {
     text: String,
     is_saving: bool,
-    problem: Option<String>,
+    problem: Option<AiProblem>,
 }
 
 impl LumenarkApp {
     pub(crate) fn ui_ai_settings(&mut self, ui: &mut egui::Ui) {
+        let localization = Arc::clone(&self.localization);
         let before = self.settings.ai.clone();
-        self.settings.ai.ui_features(ui);
+        self.settings.ai.ui_features(ui, &localization);
         let used = self.settings.ai.used_providers();
         if used.is_empty() {
-            ui.weak("Suggested keywords are added with “Suggest keywords” in the Library.");
+            ui.weak(localization.text(MessageId::AiSettingsEmptyHint));
         }
         for id in used {
-            ui.label(introduction(&id));
+            ui.label(localization.text(introduction(&id)));
             let fields = egui::Grid::new(("ai provider", &id)).num_columns(2);
             fields.show(ui, |ui| {
-                self.settings.ai.ui_fields(ui, &id);
+                self.settings.ai.ui_fields(ui, &localization, &id);
                 if let Some(kind) = HostedKind::from_id(&id) {
                     self.ui_api_key(ui, kind);
                 }
             });
             if let Some(problem) = &self.key_entry.problem {
-                ui.colored_label(ui.visuals().warn_fg_color, problem);
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    ai_problem_text(&localization, problem),
+                );
             }
             match self.settings.ai.provider(&id, &self.api_keys) {
                 Ok(provider) => {
-                    self.settings.ai.ui_permission(ui, &*provider);
+                    self.settings
+                        .ai
+                        .ui_permission(ui, &localization, &*provider);
                     self.ui_ai_check(ui, provider);
                 }
-                Err(e) => {
-                    ui.colored_label(ui.visuals().warn_fg_color, e);
+                Err(error) => {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        ai_error_text(&localization, &error),
+                    );
                 }
             }
         }
@@ -259,20 +295,25 @@ impl LumenarkApp {
 
     /// Row with the key, or whether there is one.
     fn ui_api_key(&mut self, ui: &mut egui::Ui, kind: HostedKind) {
+        let localization = Arc::clone(&self.localization);
         let config = self.settings.ai.config(kind.id());
         // Without an address, nobody knows where the key may be sent.
         let Some(name) = HostedProvider::key_name(kind, &config) else {
             return;
         };
-        ui.label("API key");
+        ui.label(localization.text(MessageId::AiApiKeyLabel));
         if let Some(reference) = HostedProvider::key_reference(kind, &config) {
             ui.horizontal(|ui| {
-                ui.label(if ApiKeyStore::is_temporary(reference) {
-                    "✔ Kept until you close Lumenark"
+                let id = if ApiKeyStore::is_temporary(reference) {
+                    MessageId::AiApiKeyTemporary
                 } else {
-                    "✔ In the keychain of this computer"
-                });
-                if ui.button("Remove key").clicked() {
+                    MessageId::AiApiKeyKeychain
+                };
+                ui.label(localization.text(id));
+                if ui
+                    .button(localization.text(MessageId::AiApiKeyRemove))
+                    .clicked()
+                {
                     self.remove_api_key(ui.ctx(), kind, reference);
                 }
             });
@@ -282,7 +323,10 @@ impl LumenarkApp {
                 let field = ui.add(field.desired_width(FIELD_WIDTH));
                 let key = ApiKey::new(&self.key_entry.text);
                 let can_save = key.is_some() && !self.key_entry.is_saving;
-                let button = ui.add_enabled(can_save, egui::Button::new("Save key"));
+                let button = ui.add_enabled(
+                    can_save,
+                    egui::Button::new(localization.text(MessageId::AiApiKeySave)),
+                );
                 let is_entered =
                     field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if let Some(key) = key
@@ -330,15 +374,16 @@ impl LumenarkApp {
         self.key_entry.is_saving = false;
         let saved = match result {
             Ok(saved) => saved,
-            Err(e) => {
-                self.key_entry.problem = Some(e.to_string());
+            Err(error) => {
+                self.key_entry.problem = Some(AiProblem::from_task(&error));
                 return;
             }
         };
-        self.key_entry.problem = saved.problem;
+        let SavedKey { reference, problem } = saved;
+        self.key_entry.problem = problem.map(AiProblem::Keychain);
         let id = kind.id().to_string();
         let config = self.settings.ai.providers.entry(id).or_default();
-        config.api_key_ref = Some(saved.reference);
+        config.api_key_ref = Some(reference);
         self.ai_check = AiCheck::default();
         self.save_settings();
     }
@@ -353,38 +398,53 @@ impl LumenarkApp {
         let reference = reference.to_string();
         self.tasks.run(
             ctx,
-            move || Ok(keys.remove(&reference)),
+            move || Ok(keys.remove_detailed(&reference)),
             TaskResult::ApiKeyRemoved,
         );
     }
 
     pub(crate) fn finish_removing_api_key(
         &mut self,
-        result: Result<Result<(), String>, TaskError>,
+        result: Result<Result<(), AiKeychainError>, TaskError>,
     ) {
-        let result = result.unwrap_or_else(|e| Err(e.to_string()));
-        self.key_entry.problem = result
-            .err()
-            .map(|e| format!("The API key could not be deleted from the keychain: {e}"));
+        self.key_entry.problem = match result {
+            Ok(Ok(())) => None,
+            Ok(Err(details)) => Some(AiProblem::KeychainRemoval(details)),
+            Err(error) => Some(AiProblem::TaskKeychainRemoval(error.to_string())),
+        };
     }
 
     fn ui_ai_check(&mut self, ui: &mut egui::Ui, provider: Arc<dyn AiProvider>) {
+        let localization = Arc::clone(&self.localization);
         ui.horizontal(|ui| {
-            let button = egui::Button::new("Check connection");
+            let button = egui::Button::new(localization.text(MessageId::AiCheckConnection));
             let button = ui.add_enabled(!self.ai_check.is_running, button);
-            if button.on_hover_text("Sends no photo").clicked() {
+            if button
+                .on_hover_text(localization.text(MessageId::AiCheckNoPhotoHint))
+                .clicked()
+            {
                 self.start_ai_check(ui.ctx(), provider);
             }
             if self.ai_check.is_running {
                 ui.spinner();
             }
         });
-        if let Some((works, message)) = &self.ai_check.result {
-            if *works {
-                ui.label(format!("✔ {message}"));
-            } else {
-                ui.colored_label(ui.visuals().error_fg_color, message);
+        match &self.ai_check.result {
+            Some(AiCheckResult::Health { works, message }) => {
+                let text = ai_health_text(&localization, *works, message);
+                if *works {
+                    ui.label(text);
+                } else {
+                    ui.colored_label(ui.visuals().error_fg_color, text);
+                }
             }
+            Some(AiCheckResult::Problem(problem)) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    ai_problem_text(&localization, problem),
+                );
+            }
+            None => {}
         }
     }
 
@@ -399,7 +459,10 @@ impl LumenarkApp {
             ctx,
             async move {
                 let health = provider.health_check().await?;
-                Ok((health.available, health.message))
+                let display = health
+                    .display
+                    .unwrap_or(ProviderHealthDisplay::Raw(health.message));
+                Ok((health.available, display))
             },
             move |result| TaskResult::AiChecked { id, config, result },
         );
@@ -409,28 +472,35 @@ impl LumenarkApp {
         &mut self,
         id: &str,
         config: &ProviderConfig,
-        result: Result<(bool, String), TaskError>,
+        result: Result<(bool, ProviderHealthDisplay), TaskError>,
     ) {
         let ai = &self.settings.ai;
         if *config != ai.config(id) || !ai.routing.values().any(|used| used == id) {
             // The user changed it since.
             return;
         }
+        let result = match result {
+            Ok((works, message)) => AiCheckResult::Health { works, message },
+            Err(error) => AiCheckResult::Problem(AiProblem::from_task(&error)),
+        };
         self.ai_check = AiCheck {
             is_running: false,
-            result: Some(result.unwrap_or_else(|e| (false, e.to_string()))),
+            result: Some(result),
         };
     }
 
-    /// Show the settings, because something is missing there.
-    pub(crate) fn open_ai_settings(&mut self, reason: &str) {
-        self.show_status(reason);
+    /// Show the settings, because something is missing there. The status keeps
+    /// its owned message source and re-renders after a language change.
+    pub(crate) fn open_ai_settings(&mut self, reason: StatusMessage) {
+        self.show_status_message(reason);
         self.settings_window.open(Some(SettingsPage::Ai));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use lumenark_ai::AiConfigError;
+
     use super::*;
 
     fn with_routing(routing: &[(&str, &str)]) -> AiSettings {
@@ -444,9 +514,96 @@ mod tests {
         settings
     }
 
-    fn provider(settings: &AiSettings, id: &str) -> Result<Arc<dyn AiProvider>, String> {
+    fn provider(settings: &AiSettings, id: &str) -> Result<Arc<dyn AiProvider>, AiError> {
         // Does not open the keychain before a request needs a key.
         settings.provider(id, &Arc::new(ApiKeyStore::new()))
+    }
+
+    #[test]
+    fn test_ai_settings_labels_and_introductions_keep_exact_english() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (
+                OLLAMA,
+                "Ollama is a free app that runs AI models on your computer. Install it from ollama.com, and then a model that can see photos, such as llava.",
+            ),
+            (
+                HostedKind::Mistral.id(),
+                "You need an account at Mistral AI, a company in France, and an API key from console.mistral.ai. Mistral AI can charge you for each photo.",
+            ),
+            (
+                HostedKind::Anthropic.id(),
+                "You need an account at Anthropic, a company in the USA, and an API key from platform.claude.com. Anthropic charges you for each photo. The model claude-haiku-5-5 costs much less than the default.",
+            ),
+            (
+                HostedKind::OpenAiCompatible.id(),
+                "OpenAI and many other providers, and also programs for your own computer like LM Studio. Most providers need an API key and charge you for each photo.",
+            ),
+        ] {
+            assert_eq!(localization.text(introduction(id)), expected);
+        }
+        for (id, expected) in [
+            (OLLAMA, "With Ollama"),
+            (HostedKind::Mistral.id(), "With Mistral AI ☁"),
+            (HostedKind::Anthropic.id(), "With Anthropic Claude ☁"),
+            (
+                HostedKind::OpenAiCompatible.id(),
+                "With another server (OpenAI-compatible) ☁",
+            ),
+        ] {
+            let args = MessageArgs::new().with("provider", id);
+            assert_eq!(
+                localization.format(MessageId::AiProviderChoice, &args),
+                expected
+            );
+        }
+        for (id, expected) in [
+            (MessageId::AiFeatureSuggestKeywords, "Suggest keywords"),
+            (MessageId::AiProviderOff, "Off"),
+            (
+                MessageId::AiSettingsEmptyHint,
+                "Suggested keywords are added with “Suggest keywords” in the Library.",
+            ),
+            (MessageId::AiSettingsAddress, "Address"),
+            (MessageId::AiSettingsModel, "Model"),
+            (
+                MessageId::AiSettingsEndpointHint,
+                "Like https://api.openai.com/v1",
+            ),
+            (
+                MessageId::AiSettingsModelHint,
+                "A model that can see photos",
+            ),
+            (
+                MessageId::AiPermissionLocal,
+                "Photos stay on this computer.",
+            ),
+            (
+                MessageId::AiPermissionExplanation,
+                "Only when you ask for keywords, as reduced copies without location and other metadata. The provider decides how long it keeps them.",
+            ),
+            (MessageId::AiPermissionAllow, "Allow sending photos there"),
+            (MessageId::AiApiKeyLabel, "API key"),
+            (
+                MessageId::AiApiKeyTemporary,
+                "✔ Kept until you close Lumenark",
+            ),
+            (
+                MessageId::AiApiKeyKeychain,
+                "✔ In the keychain of this computer",
+            ),
+            (MessageId::AiApiKeyRemove, "Remove key"),
+            (MessageId::AiApiKeySave, "Save key"),
+            (MessageId::AiCheckConnection, "Check connection"),
+            (MessageId::AiCheckNoPhotoHint, "Sends no photo"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        let args = MessageArgs::new().with("server", "https://example.test");
+        assert_eq!(
+            localization.format(MessageId::AiPermissionRemote, &args),
+            "☁ Photos are sent to https://example.test"
+        );
     }
 
     #[test]
@@ -492,7 +649,12 @@ mod tests {
     fn test_hosted_providers_need_a_key_and_permission() {
         let id = HostedKind::Mistral.id();
         let mut settings = with_routing(&[("auto_tagging", id)]);
-        assert!(provider(&settings, id).err().unwrap().contains("API key"));
+        let error = provider(&settings, id).err().unwrap();
+        assert!(matches!(
+            error,
+            AiError::Configuration(AiConfigError::EnterApiKey)
+        ));
+        assert!(ai_error_text(&Localizer::bootstrap(), &error).contains("API key"));
         let name = HostedProvider::key_name(HostedKind::Mistral, &ProviderConfig::default());
         let name = name.unwrap();
         let config = settings.providers.entry(id.into()).or_default();

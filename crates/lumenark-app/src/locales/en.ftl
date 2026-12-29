@@ -4722,3 +4722,254 @@ pen-dial-kind-name-numbered = { $kind ->
 }
 pen-key-name = Key { $number }
 pen-key-action-nothing = Nothing
+
+# AI capabilities and provider settings. Display keys are stable app-side
+# values and are deliberately different from routing/serde keys. Product names,
+# endpoints, model names, and provider origins remain raw values.
+ai-capability-name = { $capability ->
+    [denoise] Denoise
+    [sharpen] Sharpen
+    [super-resolution] Super Resolution
+    [subject-masking] Subject Masking
+    [sky-masking] Sky Masking
+    [background-masking] Background Masking
+    [auto-tagging] Auto-Tagging
+    [culling-assist] Culling Assist
+    [content-aware-remove] Content-Aware Remove
+    [natural-language-edit] Natural Language Edit
+   *[other] { $capability }
+}
+ai-feature-suggest-keywords = Suggest keywords
+ai-provider-choice = { $provider ->
+    [ollama-local] With Ollama
+    [mistral-cloud] With Mistral AI ☁
+    [claude-cloud] With Anthropic Claude ☁
+    [openai-compatible] With another server (OpenAI-compatible) ☁
+   *[other] { $provider }
+}
+ai-provider-off = Off
+ai-settings-empty-hint = Suggested keywords are added with “Suggest keywords” in the Library.
+ai-introduction-ollama = Ollama is a free app that runs AI models on your computer. Install it from ollama.com, and then a model that can see photos, such as llava.
+ai-introduction-mistral = You need an account at Mistral AI, a company in France, and an API key from console.mistral.ai. Mistral AI can charge you for each photo.
+ai-introduction-anthropic = You need an account at Anthropic, a company in the USA, and an API key from platform.claude.com. Anthropic charges you for each photo. The model claude-haiku-5-5 costs much less than the default.
+ai-introduction-openai-compatible = OpenAI and many other providers, and also programs for your own computer like LM Studio. Most providers need an API key and charge you for each photo.
+ai-settings-address = Address
+ai-settings-model = Model
+ai-settings-endpoint-hint = Like https://api.openai.com/v1
+ai-settings-model-hint = A model that can see photos
+ai-permission-local = Photos stay on this computer.
+ai-permission-remote = ☁ Photos are sent to { $server }
+ai-permission-explanation = Only when you ask for keywords, as reduced copies without location and other metadata. The provider decides how long it keeps them.
+ai-permission-allow = Allow sending photos there
+ai-api-key-label = API key
+ai-api-key-temporary = ✔ Kept until you close Lumenark
+ai-api-key-keychain = ✔ In the keychain of this computer
+ai-api-key-remove = Remove key
+ai-api-key-save = Save key
+ai-check-connection = Check connection
+ai-check-no-photo-hint = Sends no photo
+# Complete health presentation. App-owned health prose is selected by stable
+# keys; raw fallback diagnostics, model names, statuses, and installed-model
+# lists remain named raw values. The healthy branch owns the check and space.
+ai-check-health = { $works-kind ->
+    [healthy] { "✔ " }
+   *[unavailable] { "" }
+}{ $health-kind ->
+    [ready] Ready to use the model { $model }
+    [reachable-unknown] { $provider } can be reached, but does not say if it has { $model }
+    [model-missing] { $provider } does not have the model { $model }
+    [model-cannot-see] The model { $model } cannot see photos
+    [ollama-status] Ollama returned status { $status }
+    [ollama-missing] Ollama does not have the model { $model }. Install it with: ollama pull { $model }{"\u000A"}Installed models: { $installed-kind ->
+        [none] none
+       *[present] { $installed }
+    }
+   *[raw] { $technical-details }
+}
+ai-choose-provider-first = Choose how to suggest keywords in the settings first
+ai-allow-photos-first = Allow sending photos to the provider in the settings first
+ai-no-catalog-open = No catalog open
+# The problem is rendered from its own stable source on every rebuild.
+ai-keywords-provider-error = Keywords cannot be suggested: { $problem-kind ->
+    [none] { "" }
+   *[present] { $problem }
+}
+ai-key-remove-failed = The API key could not be deleted from the keychain: { $kind ->
+    [missing] The API key is not on this computer. Enter it again in the settings
+    [locked] The keychain of this computer is locked or not available
+    [not-working] The keychain of this computer does not work
+   *[raw] { $technical-details }
+}
+# Stable app-owned configuration and keychain failures.
+ai-config-enter-address = Enter the address first
+ai-config-invalid-address = This is not an address
+ai-config-invalid-endpoint = { $endpoint } is not an address
+ai-config-enter-model = Enter the name of a model that can see photos
+ai-config-invalid-model = This is not the name of a model
+ai-config-enter-api-key = Enter your API key first
+ai-config-insecure-api-key-address = The address must start with https://, because others could read the API key otherwise
+ai-config-invalid-api-key-characters = The API key contains invalid characters
+ai-config-provider-not-set-up = The provider { $provider } is not set up
+ai-keychain-missing = The API key is not on this computer. Enter it again in the settings
+ai-keychain-locked = The keychain of this computer is locked or not available
+ai-keychain-not-working = The keychain of this computer does not work
+ai-keychain-raw = { $technical-details }
+ai-error-no-photo = There is no photo
+# Complete hosted/Ollama operation errors. App-owned wrappers are selected by
+# stable operation keys. Provider/reqwest payloads stay raw technical details;
+# optional-detail punctuation and all other wording belong to this message.
+ai-operation-error = { $kind ->
+    [timeout] { $server } did not answer in time
+    [unreachable] { $server } cannot be reached. Check the address and the internet connection
+    [too-much-data] { $server } sent too much data
+    [no-usable-answer] { $provider } sent no usable answer
+    [declined] { $provider } declined this photo
+    [key-required] { $provider } needs an API key. Enter it in the settings
+    [key-rejected] { $provider } does not accept the API key. Check it in the settings
+    [no-credit] Your account at { $provider } has no credit{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [not-allowed] { $provider } does not allow this with your API key{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [model-or-address-wrong] { $provider } does not have the model { $model }, or the address is wrong{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [too-many-requests] { $provider } got too many requests, or your credit is used up{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [moved] { $provider } has moved. Enter its new address in the settings
+    [server-problem] { $provider } has a problem at the moment ({ $status }){ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [rejected-photo] { $provider } rejected the photo ({ $status }){ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [ollama-health-unreachable] Cannot reach Ollama at { $endpoint }. Install it from ollama.com and start it
+    [ollama-health-invalid-response] Invalid response from Ollama: { $technical-details }
+    [ollama-generate-unreachable] Failed to reach Ollama at { $endpoint }: { $technical-details }. Is `ollama serve` running?
+    [ollama-model-missing] Ollama error { $status }: { $technical-details }
+    [ollama-provider-status] Ollama error { $status }: { $technical-details }
+    [ollama-invalid-json] Invalid JSON from Ollama: { $technical-details }
+   *[raw] { $technical-details }
+}
+# Raw-only compatibility messages keep the previous inline English byte-identical.
+# Their argument is explicitly technical details and is never claimed as translated.
+ai-problem-raw = { $technical-details }
+ai-error-not-configured = { $technical-details }
+ai-error-provider = { $technical-details }
+ai-error-unusable = { $technical-details }
+ai-error-health-check = { $technical-details }
+# Structured app-owned errors use stable capability display keys, not routing keys.
+ai-error-unsupported-capability = provider '{ $provider }' does not support capability { $capability ->
+    [denoise] Denoise
+    [sharpen] Sharpen
+    [super-resolution] Super Resolution
+    [subject-masking] Subject Masking
+    [sky-masking] Sky Masking
+    [background-masking] Background Masking
+    [auto-tagging] Auto-Tagging
+    [culling-assist] Culling Assist
+    [content-aware-remove] Content-Aware Remove
+    [natural-language-edit] Natural Language Edit
+   *[other] { $capability }
+}
+ai-error-no-keywords = The answer has no keywords
+ai-error-cancelled = operation cancelled
+ai-error-no-provider = no provider assigned for capability { $capability ->
+    [denoise] Denoise
+    [sharpen] Sharpen
+    [super-resolution] Super Resolution
+    [subject-masking] Subject Masking
+    [sky-masking] Sky Masking
+    [background-masking] Background Masking
+    [auto-tagging] Auto-Tagging
+    [culling-assist] Culling Assist
+    [content-aware-remove] Content-Aware Remove
+    [natural-language-edit] Natural Language Edit
+   *[other] { $capability }
+}
+
+# AI auto-tagging. The summary is one complete message: Rust supplies stable
+# presence keys and numeric operands, never translated fragments or punctuation.
+ai-keyword-wait = Wait for the other photos, or stop looking for keywords
+ai-keyword-start = Looking for keywords for { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with { $provider }…
+ai-tag-summary = { $tagged-kind ->
+    [zero] No keywords were added
+   *[nonzero] Added keywords to { $tagged ->
+        [one] { $tagged } photo
+       *[other] { $tagged } photos
+    }
+}{ $stopped-kind ->
+    [stopped] , and stopped before all { $total } were done
+   *[running] { "" }
+}{ $problem-kind ->
+    [none] { "" }
+   *[present] . { $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed: { $problem }
+}
+ai-keyword-progress-hint = Looking for keywords with { $provider }
+ai-keyword-progress-count = { $done } of { $total }
+ai-keyword-cloud-provider = ☁ { $provider }
+ai-keyword-cloud-hint = Photos are sent to { $server }
+
+# The assistant audit-log window. Known tool and outcome keys are app-owned;
+# unknown tool names and detail payloads stay raw MCP/audit contract data.
+assistant-log-window-title = Changes by assistants
+assistant-log-description = What assistants did in this library, the latest first. Edits of a photo can be undone in Develop.
+assistant-log-read-error = Failed to read the changes: { $technical-details }
+assistant-log-empty = Assistants did not change anything yet
+assistant-log-only-last = Only the last { $count } are shown.
+assistant-log-title = { $tool ->
+    [rating] Rating
+    [color-label] Color label
+    [flag] Flag
+    [keywords] Keywords
+    [new-folder] New folder
+    [custom-fields] Custom fields
+    [preset] Preset
+    [new-layer] New layer
+    [layer] Layer
+    [server-settings] Settings of the server
+   *[other] { $tool }
+}
+assistant-log-title-value = { $tool ->
+    [rating] Rating: { $value }
+    [color-label] Color label: { $value }
+    [flag] Flag: { $value }
+    [keywords] Keywords: { $value }
+    [new-folder] New folder: { $value }
+    [preset] Preset: { $value }
+    [new-layer] New layer: { $value }
+    [layer] Layer: { $value }
+   *[other] { $tool }: { $value }
+}
+assistant-log-outcome = { $outcome ->
+    [started] Not finished yet
+    [partial] Only a part of it worked
+    [error] Failed
+    [rejected] Refused, nothing changed
+    [unknown] Interrupted, it may have changed something
+   *[other] { $outcome }
+}
+assistant-log-photos-more = { $count ->
+    [one] { $count } photo or more
+   *[other] { $count } photos or more
+}
+assistant-log-show = Show
+assistant-log-show-hint = Select these photos in the Library
+assistant-log-disabled-import = Finish the import or the comparison first
+assistant-log-disabled-missing = The library does not have these photos any more
+assistant-log-no-photos = No photos
+assistant-log-details = { $tool}{ "\u000A" }{ $detail }

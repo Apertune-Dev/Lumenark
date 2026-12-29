@@ -705,7 +705,9 @@ pub(crate) fn file_count_localized(
     }
 }
 
-/// Legacy English photo count for cross-area owners that have not migrated yet.
+/// Legacy English photo count retained for any out-of-area compatibility
+/// caller; migrated AI and audit-log views use the active catalog instead.
+#[allow(dead_code)]
 pub(crate) fn photo_count(count: usize) -> String {
     format!("{count} photo{}", if count == 1 { "" } else { "s" })
 }

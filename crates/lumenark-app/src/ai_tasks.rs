@@ -14,8 +14,8 @@ use lumenark_core::ImageId;
 use lumenark_image::decode_reduced;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::LumenarkApp;
-use crate::library::view::photo_count;
+use crate::app::{AiProblem, LumenarkApp, ai_problem_status};
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
 use crate::tasks::TaskError;
 
 /// Longest side of photos for AI providers. Models reduce larger ones anyway.
@@ -27,6 +27,7 @@ const MAX_FAILURES: usize = 3;
 /// Photos that a provider looks for keywords for.
 pub(crate) struct KeywordSearch {
     cancellation: CancellationToken,
+    /// Raw provider/product display name, not an app-owned translated label.
     provider: String,
     /// The server that sees the photos, if it is not this computer.
     server: Option<String>,
@@ -37,7 +38,8 @@ pub(crate) struct KeywordSearch {
     failed: usize,
     /// Failures since the last success.
     failures: usize,
-    problem: Option<String>,
+    /// The latest failure as neutral data, never a cached display string.
+    problem: Option<AiProblem>,
 }
 
 impl KeywordSearch {
@@ -72,28 +74,48 @@ impl KeywordSearch {
         }
         self.failed += 1;
         self.failures += 1;
-        self.problem = Some(e.to_string());
+        self.problem = Some(AiProblem::from_task(e));
         if reason.is_some_and(AiError::affects_all) || self.failures == MAX_FAILURES {
             self.cancel();
         }
     }
 
-    /// What happened, and whether something went wrong.
-    fn summary(&self) -> (String, bool) {
-        let mut text = match self.tagged {
-            0 => "No keywords were added".to_string(),
-            tagged => format!("Added keywords to {}", photo_count(tagged)),
+    /// Build the final status from neutral counts and the retained problem.
+    /// The outer message and its inner problem both retain stable sources, so
+    /// a later language change rebuilds both without a cached translated fragment.
+    fn summary(&self, localization: &Localizer) -> StatusMessage {
+        // The legacy single-photo failure displayed only the problem, without
+        // the otherwise usual summary and cancellation clauses.
+        if self.failed == 1
+            && self.total == 1
+            && let Some(problem) = &self.problem
+        {
+            return ai_problem_status(localization, problem);
+        }
+        let problem = self
+            .problem
+            .as_ref()
+            .map(|problem| ai_problem_status(localization, problem));
+        let tagged_kind = if self.tagged == 0 { "zero" } else { "nonzero" };
+        let stopped_kind = if self.cancellation.is_cancelled() {
+            "stopped"
+        } else {
+            "running"
         };
-        if self.cancellation.is_cancelled() {
-            text = format!("{text}, and stopped before all {} were done", self.total);
-        }
-        if let Some(problem) = &self.problem {
-            text = match self.failed {
-                1 if self.total == 1 => problem.clone(),
-                failed => format!("{text}. {} failed: {problem}", photo_count(failed)),
-            };
-        }
-        (text, self.problem.is_some())
+        let total = self.total.to_string();
+        let args = MessageArgs::new()
+            .with("tagged-kind", tagged_kind)
+            .with("tagged", self.tagged)
+            .with("stopped-kind", stopped_kind)
+            .with("total", total.as_str())
+            .with("failed", self.failed);
+        StatusMessage::localized_with_problem(
+            localization,
+            MessageId::AiTagSummary,
+            &args,
+            problem,
+            self.problem.is_some(),
+        )
     }
 }
 
@@ -108,25 +130,47 @@ impl LumenarkApp {
             return;
         }
         if self.keyword_search.is_some() {
-            return self.show_status("Wait for the other photos, or stop looking for keywords");
+            return self.show_message(MessageId::AiKeywordWait, &MessageArgs::new());
         }
 
         let settings = &self.settings.ai;
         let Some(id) = settings.routing.get(AiCapability::AutoTagging.key()) else {
-            return self.open_ai_settings("Choose how to suggest keywords in the settings first");
+            let reason = StatusMessage::localized(
+                &self.localization,
+                MessageId::AiChooseProviderFirst,
+                &MessageArgs::new(),
+                false,
+            );
+            return self.open_ai_settings(reason);
         };
         let provider = match settings.provider(id, &self.api_keys) {
             Ok(provider) => provider,
-            Err(e) => return self.open_ai_settings(&format!("Keywords cannot be suggested: {e}")),
+            Err(error) => {
+                let problem = AiProblem::Ai(error);
+                let problem = ai_problem_status(&self.localization, &problem);
+                let reason = StatusMessage::localized_with_problem(
+                    &self.localization,
+                    MessageId::AiKeywordsProviderError,
+                    &MessageArgs::new(),
+                    Some(problem),
+                    false,
+                );
+                return self.open_ai_settings(reason);
+            }
         };
         if !settings.allows(&*provider) {
-            return self
-                .open_ai_settings("Allow sending photos to the provider in the settings first");
+            let reason = StatusMessage::localized(
+                &self.localization,
+                MessageId::AiAllowPhotosFirst,
+                &MessageArgs::new(),
+                false,
+            );
+            return self.open_ai_settings(reason);
         }
 
         // Get photo paths from the catalog.
         let Some(catalog) = &self.catalog else {
-            self.show_status("No catalog open");
+            self.show_message(MessageId::AiNoCatalogOpen, &MessageArgs::new());
             return;
         };
         let photos = ids.iter().filter_map(|&id| catalog.get_image(id).ok());
@@ -157,17 +201,16 @@ impl LumenarkApp {
                     };
                     match provider.run(request).await?.result {
                         AiResult::Tags(tags) => Ok(tags),
-                        _ => Err(AiError::Provider("The answer has no keywords".into()).into()),
+                        _ => Err(AiError::NoKeywords.into()),
                     }
                 },
                 move |result| crate::tasks::TaskResult::AiTagged { id, result },
             );
         }
-        self.show_status(format!(
-            "Looking for keywords for {} with {}…",
-            photo_count(search.total),
-            search.provider
-        ));
+        let args = MessageArgs::new()
+            .with("count", search.total)
+            .with("provider", search.provider.as_str());
+        self.show_message(MessageId::AiKeywordStart, &args);
         self.keyword_search = Some(search);
     }
 
@@ -190,29 +233,41 @@ impl LumenarkApp {
             self.keyword_search = Some(search);
             return;
         }
-        let (text, is_error) = search.summary();
-        // AI statuses are migrated with that UI area.
-        self.show_legacy_status(text, is_error);
+        let status = search.summary(&self.localization);
+        self.show_status_message(status);
     }
 
     /// Show which provider looks for keywords, and how far it is.
     pub(crate) fn ui_keyword_progress(&mut self, ui: &mut egui::Ui) {
+        let localization = Arc::clone(&self.localization);
         let Some(search) = &self.keyword_search else {
             return;
         };
         if search.cancellation.is_cancelled() {
-            ui.label("Stopping…");
-        } else if ui.small_button("Stop").clicked() {
+            ui.label(localization.text(MessageId::LibraryStopping));
+        } else if ui
+            .small_button(localization.text(MessageId::ActionStop))
+            .clicked()
+        {
             search.cancel();
         }
-        let hint = format!("Looking for keywords with {}", search.provider);
+        let args = MessageArgs::new().with("provider", search.provider.as_str());
+        let hint = localization.format(MessageId::AiKeywordProgressHint, &args);
         let bar = egui::ProgressBar::new(search.done as f32 / search.total as f32);
         ui.add(bar.desired_width(80.0)).on_hover_text(hint);
-        ui.label(format!("{} of {}", search.done, search.total));
+        let done = search.done.to_string();
+        let total = search.total.to_string();
+        let args = MessageArgs::new()
+            .with("done", done.as_str())
+            .with("total", total.as_str());
+        ui.label(localization.format(MessageId::AiKeywordProgressCount, &args));
         if let Some(server) = &search.server {
             let color = ui.visuals().warn_fg_color;
-            ui.colored_label(color, format!("☁ {}", search.provider))
-                .on_hover_text(format!("Photos are sent to {server}"));
+            let args = MessageArgs::new().with("provider", search.provider.as_str());
+            let provider = localization.format(MessageId::AiKeywordCloudProvider, &args);
+            let args = MessageArgs::new().with("server", server.as_str());
+            let hint = localization.format(MessageId::AiKeywordCloudHint, &args);
+            ui.colored_label(color, provider).on_hover_text(hint);
         }
     }
 }
@@ -266,9 +321,12 @@ mod tests {
 
     #[test]
     fn test_search_stops_when_all_would_fail() {
+        let localization = Localizer::bootstrap();
         let mut one = search(1);
         one.count(&Err(AiError::Provider("Too dark".into()).into()));
-        assert_eq!(one.summary(), ("Too dark".into(), true));
+        let summary = one.summary(&localization);
+        assert_eq!(summary.text(), "Too dark");
+        assert!(summary.is_error());
 
         let mut wrong_key = search(10);
         wrong_key.count(&Ok(vec!["sea".into()]));
@@ -282,7 +340,9 @@ mod tests {
         assert_eq!((wrong_key.done, wrong_key.failed), (10, 1));
         let expected = "Added keywords to 1 photo, and stopped before all 10 were done. \
                         1 photo failed: Wrong key";
-        assert_eq!(wrong_key.summary(), (expected.into(), true));
+        let summary = wrong_key.summary(&localization);
+        assert_eq!(summary.text(), expected);
+        assert!(summary.is_error());
 
         let mut unlucky = search(10);
         let failure = || Err(AiError::Provider("Too dark".into()).into());
@@ -298,10 +358,62 @@ mod tests {
 
     #[test]
     fn test_canceling_is_not_an_error() {
+        let localization = Localizer::bootstrap();
         let mut canceled = search(2);
         canceled.cancel();
         canceled.count(&Err(AiError::Cancelled.into()));
         canceled.count(&Err(AiError::Cancelled.into()));
-        assert!(!canceled.summary().1);
+        assert!(!canceled.summary(&localization).is_error());
+    }
+
+    #[test]
+    fn test_summary_preserves_every_english_plural_and_presence_branch() {
+        let localization = Localizer::bootstrap();
+        let empty = search(2);
+        assert_eq!(
+            empty.summary(&localization).text(),
+            "No keywords were added"
+        );
+
+        let mut one = search(2);
+        one.tagged = 1;
+        assert_eq!(
+            one.summary(&localization).text(),
+            "Added keywords to 1 photo"
+        );
+
+        let stopped = search(2);
+        stopped.cancel();
+        assert_eq!(
+            stopped.summary(&localization).text(),
+            "No keywords were added, and stopped before all 2 were done"
+        );
+
+        let mut many = search(1000);
+        many.tagged = 1000;
+        many.cancel();
+        assert_eq!(
+            many.summary(&localization).text(),
+            "Added keywords to 1000 photos, and stopped before all 1000 were done"
+        );
+
+        let mut failed = search(2);
+        failed.count(&Err(AiError::Provider("first".into()).into()));
+        failed.count(&Err(AiError::Provider("second".into()).into()));
+        assert_eq!(
+            failed.summary(&localization).text(),
+            "No keywords were added. 2 photos failed: second"
+        );
+    }
+
+    #[test]
+    fn test_no_keywords_is_a_stable_app_owned_problem() {
+        let localization = Localizer::bootstrap();
+        let mut search = search(1);
+        search.count(&Err(AiError::NoKeywords.into()));
+        let summary = search.summary(&localization);
+        assert_eq!(summary.text(), "The answer has no keywords");
+        assert!(summary.is_error());
+        assert!(!AiError::NoKeywords.affects_all());
     }
 }

@@ -1,5 +1,6 @@
 //! The window that lists what assistants did, from the audit log of the catalog (ADR-055).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -9,7 +10,7 @@ use lumenark_services::Place;
 
 use crate::app::{LumenarkApp, Module};
 use crate::backup_window::local_time;
-use crate::library::view::photo_count;
+use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::settings::window::centered;
 
 /// How many entries are shown.
@@ -25,7 +26,7 @@ pub(crate) struct AssistantLog {
     /// The latest first.
     entries: Vec<Entry>,
     checked: Option<Instant>,
-    /// Why the entries cannot be read.
+    /// Raw catalog read diagnostic; its wrapper is formatted at render time.
     problem: Option<String>,
 }
 
@@ -36,14 +37,90 @@ impl AssistantLog {
     }
 }
 
-/// Something that an assistant did, with texts for the user.
+/// A known MCP tool whose display name is owned by the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KnownTool {
+    Rating,
+    ColorLabel,
+    Flag,
+    Keywords,
+    NewFolder,
+    CustomFields,
+    Preset,
+    NewLayer,
+    Layer,
+    ServerSettings,
+}
+
+impl KnownTool {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Rating => "rating",
+            Self::ColorLabel => "color-label",
+            Self::Flag => "flag",
+            Self::Keywords => "keywords",
+            Self::NewFolder => "new-folder",
+            Self::CustomFields => "custom-fields",
+            Self::Preset => "preset",
+            Self::NewLayer => "new-layer",
+            Self::Layer => "layer",
+            Self::ServerSettings => "server-settings",
+        }
+    }
+
+    fn detail_field(self) -> Option<&'static str> {
+        match self {
+            Self::Rating => Some("rating"),
+            Self::ColorLabel => Some("label"),
+            Self::Flag => Some("flag"),
+            Self::Keywords => Some("tags"),
+            Self::NewFolder => Some("name"),
+            Self::CustomFields | Self::ServerSettings => None,
+            Self::Preset => Some("preset"),
+            Self::NewLayer => Some("name"),
+            Self::Layer => Some("parameter"),
+        }
+    }
+}
+
+/// Neutral title data. Unknown tools remain raw newer-server contract values.
+#[derive(Debug, PartialEq)]
+enum EntryTitle {
+    Known {
+        tool: KnownTool,
+        value: Option<String>,
+    },
+    Unknown(String),
+}
+
+impl EntryTitle {
+    fn render(&self, localization: &Localizer) -> String {
+        match self {
+            Self::Unknown(tool) => tool.clone(),
+            Self::Known {
+                tool,
+                value: Some(value),
+            } => {
+                let args = MessageArgs::new()
+                    .with("tool", tool.key())
+                    .with("value", value.as_str());
+                localization.format(MessageId::AssistantLogTitleValue, &args)
+            }
+            Self::Known { tool, value: None } => {
+                let args = MessageArgs::new().with("tool", tool.key());
+                localization.format(MessageId::AssistantLogTitle, &args)
+            }
+        }
+    }
+}
+
+/// Something that an assistant did, with neutral data for the user interface.
 #[derive(Debug, PartialEq)]
 struct Entry {
     id: i64,
     time: String,
-    title: String,
-    /// Why it may be different from what the assistant wanted.
-    problem: Option<&'static str>,
+    title: EntryTitle,
+    outcome: AuditOutcome,
     photos: Vec<ImageId>,
     tool: String,
     /// What the server wrote about it, for people who need everything.
@@ -58,7 +135,7 @@ impl Entry {
             id: entry.id,
             time: local_time(entry.created_at),
             title: title(&entry.tool, &detail),
-            problem: problem(entry.outcome),
+            outcome: entry.outcome,
             photos: targets
                 .filter_map(|id| id.parse().ok().map(ImageId))
                 .collect(),
@@ -67,35 +144,40 @@ impl Entry {
         }
     }
 
-    fn photo_text(&self) -> Option<String> {
+    /// Format the current photo count without retaining a localized cache.
+    fn photo_text(&self, localization: &Localizer) -> Option<String> {
         match self.photos.len() {
             0 => None,
-            MAX_TARGETS.. => Some(format!("{MAX_TARGETS} photos or more")),
-            count => Some(photo_count(count)),
+            MAX_TARGETS.. => {
+                let args = MessageArgs::new().with("count", MAX_TARGETS);
+                Some(localization.format(MessageId::AssistantLogPhotosMore, &args))
+            }
+            count => {
+                let args = MessageArgs::new().with("count", count);
+                Some(localization.format(MessageId::StatusPhotoCount, &args))
+            }
         }
     }
 }
 
-/// What the assistant did or tried, for example "Rating: 4".
-fn title(tool: &str, detail: &str) -> String {
-    let (name, field) = match tool {
-        "library_set_rating" => ("Rating", "rating"),
-        "library_set_label" => ("Color label", "label"),
-        "library_flag" => ("Flag", "flag"),
-        "library_add_tags" => ("Keywords", "tags"),
-        "library_create_folder" => ("New folder", "name"),
-        "library_set_custom_metadata" => return "Custom fields".to_string(),
-        "develop_apply_preset" => ("Preset", "preset"),
-        "develop_create_layer" => ("New layer", "name"),
-        "develop_set_layer_param" => ("Layer", "parameter"),
-        "settings_set" => return "Settings of the server".to_string(),
-        // A newer server can have other tools.
-        _ => return tool.to_string(),
+/// What the assistant did or tried, for example `Rating: 4`, as neutral data.
+fn title(tool: &str, detail: &str) -> EntryTitle {
+    let known = match tool {
+        "library_set_rating" => KnownTool::Rating,
+        "library_set_label" => KnownTool::ColorLabel,
+        "library_flag" => KnownTool::Flag,
+        "library_add_tags" => KnownTool::Keywords,
+        "library_create_folder" => KnownTool::NewFolder,
+        "library_set_custom_metadata" => KnownTool::CustomFields,
+        "develop_apply_preset" => KnownTool::Preset,
+        "develop_create_layer" => KnownTool::NewLayer,
+        "develop_set_layer_param" => KnownTool::Layer,
+        "settings_set" => KnownTool::ServerSettings,
+        // A newer server can have other tools; its name is raw contract data.
+        _ => return EntryTitle::Unknown(tool.to_string()),
     };
-    match value(detail, field) {
-        Some(value) => format!("{name}: {value}"),
-        None => name.to_string(),
-    }
+    let value = known.detail_field().and_then(|field| value(detail, field));
+    EntryTitle::Known { tool: known, value }
 }
 
 /// The value of a field of a detail like `affected=2 images; rating=4`.
@@ -128,15 +210,24 @@ fn value(detail: &str, field: &str) -> Option<String> {
     Some(text[..end].to_string())
 }
 
-fn problem(outcome: AuditOutcome) -> Option<&'static str> {
+fn outcome_key(outcome: AuditOutcome) -> &'static str {
     match outcome {
-        AuditOutcome::Success => None,
-        AuditOutcome::Started => Some("Not finished yet"),
-        AuditOutcome::Partial => Some("Only a part of it worked"),
-        AuditOutcome::Error => Some("Failed"),
-        AuditOutcome::Rejected => Some("Refused, nothing changed"),
-        AuditOutcome::Unknown => Some("Interrupted, it may have changed something"),
+        AuditOutcome::Success => "success",
+        AuditOutcome::Started => "started",
+        AuditOutcome::Partial => "partial",
+        AuditOutcome::Error => "error",
+        AuditOutcome::Rejected => "rejected",
+        AuditOutcome::Unknown => "unknown",
     }
+}
+
+/// Format an app-owned outcome label, or None for a successful operation.
+fn outcome_text(outcome: AuditOutcome, localization: &Localizer) -> Option<String> {
+    if outcome == AuditOutcome::Success {
+        return None;
+    }
+    let args = MessageArgs::new().with("outcome", outcome_key(outcome));
+    Some(localization.format(MessageId::AssistantLogOutcome, &args))
 }
 
 impl LumenarkApp {
@@ -157,7 +248,7 @@ impl LumenarkApp {
                 log.entries = entries.into_iter().map(Entry::new).collect();
                 log.problem = None;
             }
-            Err(e) => log.problem = Some(format!("Failed to read the changes: {e}")),
+            Err(e) => log.problem = Some(e.to_string()),
         }
     }
 
@@ -167,25 +258,30 @@ impl LumenarkApp {
             return;
         }
         self.update_assistant_log(ctx);
+        let localization = Arc::clone(&self.localization);
         let log = &self.assistants.log;
         let library = &self.library.library;
         let can_show = !self.import.is_choosing() && self.similar.review.is_none();
         let (mut is_open, mut shown) = (true, None);
-        let window = egui::Window::new("Changes by assistants")
+        let window = egui::Window::new(localization.text(MessageId::AssistantLogWindowTitle))
+            // The title is display-only; this permanent legacy English salt
+            // preserves window position and state when its translation changes.
+            .id(egui::Id::unique("Changes by assistants"))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(520.0);
         centered(window, ctx).show(ctx, |ui| {
-            ui.weak(
-                "What assistants did in this library, the latest first. Edits of a photo can be \
-                 undone in Develop.",
-            );
+            ui.weak(localization.text(MessageId::AssistantLogDescription));
             if let Some(problem) = &log.problem {
-                ui.colored_label(ui.visuals().error_fg_color, problem);
+                let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    localization.format(MessageId::AssistantLogReadError, &args),
+                );
             }
             ui.separator();
             if log.entries.is_empty() && log.problem.is_none() {
-                ui.label("Assistants did not change anything yet");
+                ui.label(localization.text(MessageId::AssistantLogEmpty));
             }
             let row = 2.0 * ui.spacing().interact_size.y + 3.0 * ui.spacing().item_spacing.y;
             egui::ScrollArea::vertical()
@@ -199,8 +295,10 @@ impl LumenarkApp {
                             ui.set_min_height(row);
                             let known = entry.photos.iter();
                             let is_known = known.into_iter().any(|id| library.image(*id).is_some());
-                            ui.push_id(entry.id, |ui| ui_entry(ui, entry, is_known, can_show))
-                                .inner
+                            ui.push_id(entry.id, |ui| {
+                                ui_entry(ui, entry, is_known, can_show, &localization)
+                            })
+                            .inner
                         });
                         if clicked.inner {
                             shown = Some(entry.photos.clone());
@@ -208,7 +306,9 @@ impl LumenarkApp {
                     }
                 });
             if log.entries.len() == SHOWN {
-                ui.weak(format!("Only the last {SHOWN} are shown."));
+                let count = SHOWN.to_string();
+                let args = MessageArgs::new().with("count", count.as_str());
+                ui.weak(localization.format(MessageId::AssistantLogOnlyLast, &args));
             }
         });
         self.assistants.log.is_open = is_open;
@@ -240,32 +340,41 @@ impl LumenarkApp {
 }
 
 /// Returns whether the user wants to see the photos.
-fn ui_entry(ui: &mut egui::Ui, entry: &Entry, is_known: bool, can_show: bool) -> bool {
+fn ui_entry(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    is_known: bool,
+    can_show: bool,
+    localization: &Localizer,
+) -> bool {
     ui.horizontal(|ui| {
         ui.weak(&entry.time);
-        let title = egui::RichText::new(&entry.title).strong();
+        let title = egui::RichText::new(entry.title.render(localization)).strong();
         let title = ui.add(egui::Label::new(title).truncate());
-        title.on_hover_text(format!("{}\n{}", entry.tool, entry.detail));
+        let args = MessageArgs::new()
+            .with("tool", entry.tool.as_str())
+            .with("detail", entry.detail.as_str());
+        title.on_hover_text(localization.format(MessageId::AssistantLogDetails, &args));
     });
     let mut is_clicked = false;
     ui.horizontal(|ui| {
-        if let Some(text) = entry.photo_text() {
-            let button = egui::Button::new("Show").small();
+        if let Some(text) = entry.photo_text(localization) {
+            let button = egui::Button::new(localization.text(MessageId::AssistantLogShow)).small();
             let button = ui.add_enabled(is_known && can_show, button);
             let reason = if is_known {
-                "Finish the import or the comparison first"
+                localization.text(MessageId::AssistantLogDisabledImport)
             } else {
-                "The library does not have these photos any more"
+                localization.text(MessageId::AssistantLogDisabledMissing)
             };
             is_clicked = button
-                .on_hover_text("Select these photos in the Library")
+                .on_hover_text(localization.text(MessageId::AssistantLogShowHint))
                 .on_disabled_hover_text(reason)
                 .clicked();
             ui.label(text);
         } else {
-            ui.weak("No photos");
+            ui.weak(localization.text(MessageId::AssistantLogNoPhotos));
         }
-        if let Some(problem) = entry.problem {
+        if let Some(problem) = outcome_text(entry.outcome, localization) {
             ui.colored_label(ui.visuals().warn_fg_color, problem);
         }
     });
@@ -278,6 +387,7 @@ mod tests {
 
     #[test]
     fn test_titles() {
+        let localization = Localizer::bootstrap();
         for (tool, detail, expected) in [
             (
                 "library_set_rating",
@@ -309,14 +419,71 @@ mod tests {
             ),
             ("library_set_label", "commit_status=clean", "Color label"),
             ("library_set_custom_metadata", "image=1", "Custom fields"),
+            ("settings_set", "setting=theme", "Settings of the server"),
             ("new_tool", "", "new_tool"),
         ] {
-            assert_eq!(title(tool, detail), expected);
+            assert_eq!(title(tool, detail).render(&localization), expected);
         }
     }
 
     #[test]
+    fn test_outcomes_and_photo_counts_are_rendered_from_neutral_data() {
+        let localization = Localizer::bootstrap();
+        for (outcome, expected) in [
+            (AuditOutcome::Started, "Not finished yet"),
+            (AuditOutcome::Partial, "Only a part of it worked"),
+            (AuditOutcome::Error, "Failed"),
+            (AuditOutcome::Rejected, "Refused, nothing changed"),
+            (
+                AuditOutcome::Unknown,
+                "Interrupted, it may have changed something",
+            ),
+        ] {
+            assert_eq!(
+                outcome_text(outcome, &localization).as_deref(),
+                Some(expected)
+            );
+        }
+        assert_eq!(outcome_text(AuditOutcome::Success, &localization), None);
+
+        let mut entry = Entry {
+            id: 1,
+            time: String::new(),
+            title: EntryTitle::Unknown("raw_tool".into()),
+            outcome: AuditOutcome::Success,
+            photos: vec![ImageId::new()],
+            tool: "raw_tool".into(),
+            detail: String::new(),
+        };
+        assert_eq!(entry.photo_text(&localization).as_deref(), Some("1 photo"));
+        entry.photos.push(ImageId::new());
+        assert_eq!(entry.photo_text(&localization).as_deref(), Some("2 photos"));
+        entry.photos = (0..MAX_TARGETS).map(|_| ImageId::new()).collect();
+        assert_eq!(
+            entry.photo_text(&localization).as_deref(),
+            Some("200 photos or more")
+        );
+    }
+
+    #[test]
+    fn test_raw_audit_details_keep_their_exact_newline_and_values() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new()
+            .with("tool", "new_tool")
+            .with("detail", "raw=value; other");
+        assert_eq!(
+            localization.format(MessageId::AssistantLogDetails, &args),
+            "new_tool\nraw=value; other"
+        );
+        assert_eq!(
+            title("new_tool", "rating=4").render(&localization),
+            "new_tool"
+        );
+    }
+
+    #[test]
     fn test_entries_of_the_audit_log() {
+        let localization = Localizer::bootstrap();
         let catalog = lumenark_catalog::Catalog::in_memory().unwrap();
         let photo = ImageId::new();
         let record = |target: String| {
@@ -336,11 +503,14 @@ mod tests {
         record("no ID".into());
         let entries = catalog.list_audit(SHOWN).unwrap();
         let entries: Vec<_> = entries.into_iter().map(Entry::new).collect();
-        assert_eq!(entries[0].problem, Some("Not finished yet"));
-        assert_eq!(entries[0].photo_text(), None);
-        assert_eq!(entries[1].problem, None);
-        assert_eq!(entries[1].title, "Rating: 3");
+        assert_eq!(entries[0].outcome, AuditOutcome::Started);
+        assert_eq!(entries[0].photo_text(&localization), None);
+        assert_eq!(entries[1].outcome, AuditOutcome::Success);
+        assert_eq!(entries[1].title.render(&localization), "Rating: 3");
         assert_eq!(entries[1].photos, [photo]);
-        assert_eq!(entries[1].photo_text().as_deref(), Some("1 photo"));
+        assert_eq!(
+            entries[1].photo_text(&localization).as_deref(),
+            Some("1 photo")
+        );
     }
 }

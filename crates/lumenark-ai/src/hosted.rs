@@ -17,8 +17,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::address::{is_on_this_computer, origin};
 use crate::{
-    AiCapability, AiError, AiProvider, AiRequest, AiResponse, AiResult, ApiKeySource, ImagePayload,
-    ProviderConfig, ProviderHealth, keywords,
+    AiCapability, AiConfigError, AiError, AiOperationError, AiProvider, AiRequest, AiResponse,
+    AiResult, ApiKeySource, ImagePayload, ProviderConfig, ProviderHealth, ProviderHealthDisplay,
+    keywords,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -182,11 +183,10 @@ impl HostedProvider {
         };
         let keys = Arc::clone(&self.keys);
         // The system can ask the user for a password.
-        tokio::task::spawn_blocking(move || keys.api_key(&reference))
+        tokio::task::spawn_blocking(move || keys.api_key_detailed(&reference))
             .await
             .map_err(|e| AiError::Unusable(e.to_string()))?
             .map(Some)
-            .map_err(AiError::Unusable)
     }
 
     fn with_key(
@@ -209,7 +209,7 @@ impl HostedProvider {
             ("authorization", format!("Bearer {}", key.expose()))
         };
         let mut value = HeaderValue::from_str(&value)
-            .map_err(|_| AiError::Unusable("The API key contains invalid characters".into()))?;
+            .map_err(|_| AiError::Configuration(AiConfigError::InvalidApiKeyCharacters))?;
         // Not shown when a request is logged.
         value.set_sensitive(true);
         Ok(request.header(name, value))
@@ -292,12 +292,15 @@ impl HostedProvider {
         let server = origin(&self.endpoint).unwrap_or_default();
         let failed = |e: reqwest::Error| {
             // The text of the error contains the whole address, which is long and not helpful.
-            let problem = if e.is_timeout() {
-                "did not answer in time"
+            if e.is_timeout() {
+                AiError::Operation(AiOperationError::Timeout {
+                    server: server.clone(),
+                })
             } else {
-                "cannot be reached. Check the address and the internet connection"
-            };
-            AiError::Unusable(format!("{server} {problem}"))
+                AiError::Operation(AiOperationError::Unreachable {
+                    server: server.clone(),
+                })
+            }
         };
         let mut response = request.send().await.map_err(failed)?;
         let retry_after = response.headers().get(RETRY_AFTER);
@@ -307,7 +310,9 @@ impl HostedProvider {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(failed)? {
             if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-                return Err(AiError::Provider(format!("{server} sent too much data")));
+                return Err(AiError::Operation(AiOperationError::TooMuchData {
+                    server: server.clone(),
+                }));
             }
             body.extend_from_slice(&chunk);
         }
@@ -319,7 +324,9 @@ impl HostedProvider {
     }
 
     fn no_answer(&self) -> AiError {
-        AiError::Provider(format!("{} sent no usable answer", self.name))
+        AiError::Operation(AiOperationError::NoUsableAnswer {
+            provider: self.name.clone(),
+        })
     }
 
     /// What users can do about an error.
@@ -330,33 +337,60 @@ impl HostedProvider {
             detail = detail.replace(key.expose(), "…");
         }
         let detail = if detail.is_empty() {
-            String::new()
+            None
         } else {
-            format!(": {detail}")
+            Some(detail)
         };
         let status = answer.status;
-        AiError::Unusable(match status.as_u16() {
+        AiError::Operation(match status.as_u16() {
             // Without the text, because it can contain a part of the key.
-            401 if key.is_none() => format!("{name} needs an API key. Enter it in the settings"),
-            401 => format!("{name} does not accept the API key. Check it in the settings"),
-            402 => format!("Your account at {name} has no credit{detail}"),
-            403 => format!("{name} does not allow this with your API key{detail}"),
-            404 => {
-                format!("{name} does not have the model {model}, or the address is wrong{detail}")
-            }
-            429 => {
-                format!("{name} got too many requests, or your credit is used up{detail}")
-            }
-            300..=399 => format!("{name} has moved. Enter its new address in the settings"),
-            500.. => format!("{name} has a problem at the moment ({status}){detail}"),
+            401 if key.is_none() => AiOperationError::KeyRequired {
+                provider: name.to_string(),
+            },
+            401 => AiOperationError::KeyRejected {
+                provider: name.to_string(),
+            },
+            402 => AiOperationError::NoCredit {
+                provider: name.to_string(),
+                detail,
+            },
+            403 => AiOperationError::NotAllowed {
+                provider: name.to_string(),
+                detail,
+            },
+            404 => AiOperationError::ModelOrAddressWrong {
+                provider: name.to_string(),
+                model: model.to_string(),
+                detail,
+            },
+            429 => AiOperationError::TooManyRequests {
+                provider: name.to_string(),
+                detail,
+            },
+            300..=399 => AiOperationError::Moved {
+                provider: name.to_string(),
+            },
+            500.. => AiOperationError::ServerProblem {
+                provider: name.to_string(),
+                status: status.to_string(),
+                detail,
+            },
             // Other photos may work.
-            _ => return AiError::Provider(format!("{name} rejected the photo ({status}){detail}")),
+            _ => AiOperationError::RejectedPhoto {
+                provider: name.to_string(),
+                status: status.to_string(),
+                detail,
+            },
         })
     }
 
     /// The text in the answer to a question.
     fn text(&self, answer: &Value) -> Result<String, AiError> {
-        let declined = || AiError::Provider(format!("{} declined this photo", self.name));
+        let declined = || {
+            AiError::Operation(AiOperationError::Declined {
+                provider: self.name.clone(),
+            })
+        };
         // Parts can also contain what the model thought.
         let last_text = |parts: &Value| {
             let parts = parts.as_array()?.iter().rev();
@@ -382,14 +416,19 @@ impl HostedProvider {
     }
 
     /// Whether the model can be used, from what the provider says about its models.
-    fn check_model(&self, models: &Value) -> (bool, String) {
+    fn check_model(&self, models: &Value) -> (bool, ProviderHealthDisplay) {
         let (name, model) = (&self.name, &self.model);
         let found = if self.kind == HostedKind::Anthropic {
             Some(models)
         } else {
             let Some(models) = models["data"].as_array() else {
-                let message = format!("{name} can be reached, but does not say if it has {model}");
-                return (true, message);
+                return (
+                    true,
+                    ProviderHealthDisplay::ReachableButModelUnknown {
+                        provider: name.to_string(),
+                        model: model.to_string(),
+                    },
+                );
             };
             models.iter().find(|found| {
                 let aliases = found["aliases"].as_array();
@@ -398,7 +437,13 @@ impl HostedProvider {
             })
         };
         let Some(found) = found else {
-            return (false, format!("{name} does not have the model {model}"));
+            return (
+                false,
+                ProviderHealthDisplay::ModelMissing {
+                    provider: name.to_string(),
+                    model: model.to_string(),
+                },
+            );
         };
         let capabilities = &found["capabilities"];
         let sees = match self.kind {
@@ -406,9 +451,19 @@ impl HostedProvider {
             _ => &capabilities["vision"],
         };
         if sees == false {
-            return (false, format!("The model {model} cannot see photos"));
+            return (
+                false,
+                ProviderHealthDisplay::ModelCannotSeePhotos {
+                    model: model.to_string(),
+                },
+            );
         }
-        (true, format!("Ready to use the model {model}"))
+        (
+            true,
+            ProviderHealthDisplay::Ready {
+                model: model.to_string(),
+            },
+        )
     }
 }
 
@@ -416,7 +471,9 @@ impl HostedProvider {
 fn endpoint(kind: HostedKind, config: &ProviderConfig) -> Result<String, AiError> {
     let entered = config.endpoint.as_deref().unwrap_or_default().trim();
     let mut endpoint = match (entered, kind.default_endpoint()) {
-        ("", None) => return Err(AiError::NotConfigured("Enter the address first".into())),
+        ("", None) => {
+            return Err(AiError::Configuration(AiConfigError::EnterAddress));
+        }
         ("", Some(usual)) => usual.to_string(),
         _ => entered.trim_end_matches('/').to_string(),
     };
@@ -436,7 +493,7 @@ fn endpoint(kind: HostedKind, config: &ProviderConfig) -> Result<String, AiError
             && url.fragment().is_none()
     };
     if origin(&endpoint).is_none() || !url.as_ref().is_some_and(is_plain) {
-        return Err(AiError::NotConfigured("This is not an address".into()));
+        return Err(AiError::Configuration(AiConfigError::InvalidAddress));
     }
     Ok(endpoint)
 }
@@ -496,27 +553,26 @@ impl AiProvider for HostedProvider {
     }
 
     fn configure(&mut self, config: &ProviderConfig) -> Result<(), AiError> {
-        let missing = |text: &str| AiError::NotConfigured(text.into());
         let endpoint = endpoint(self.kind, config)?;
         let model = config.model.as_deref().unwrap_or_default().trim();
         let model = match (model, self.kind.default_model()) {
-            ("", None) => return Err(missing("Enter the name of a model that can see photos")),
+            ("", None) => {
+                return Err(AiError::Configuration(AiConfigError::EnterModel));
+            }
             ("", Some(usual)) => usual,
             _ => model,
         };
         // Part of an address when it is checked.
         let is_name = |c: char| c.is_ascii_alphanumeric() || "-_.:/@".contains(c);
         if !model.chars().all(is_name) || model.contains("..") {
-            return Err(missing("This is not the name of a model"));
+            return Err(AiError::Configuration(AiConfigError::InvalidModel));
         }
         let key = Self::key_reference(self.kind, config);
         if key.is_none() && self.kind.needs_key() {
-            return Err(missing("Enter your API key first"));
+            return Err(AiError::Configuration(AiConfigError::EnterApiKey));
         }
         if key.is_some() && !is_on_this_computer(&endpoint) && !endpoint.starts_with("https://") {
-            return Err(missing(
-                "The address must start with https://, because others could read the API key otherwise",
-            ));
+            return Err(AiError::Configuration(AiConfigError::InsecureApiKeyAddress));
         }
         if self.kind == HostedKind::OpenAiCompatible {
             let server = origin(&endpoint).unwrap_or_default();
@@ -548,11 +604,13 @@ impl AiProvider for HostedProvider {
             }
             _ => return Err(self.error(&answer, key.as_ref())),
         };
-        let (available, message) = self.check_model(&models);
+        let (available, display) = self.check_model(&models);
+        let message = display.to_string();
         Ok(ProviderHealth {
             available,
             latency: Some(start.elapsed()),
             message,
+            display: Some(display),
         })
     }
 
@@ -562,7 +620,7 @@ impl AiProvider for HostedProvider {
             return Err(AiError::UnsupportedCapability(id, request.capability));
         }
         let Some(image) = &request.image else {
-            return Err(AiError::Provider("There is no photo".into()));
+            return Err(AiError::NoPhoto);
         };
         let start = Instant::now();
         let cancellation = &request.cancellation;

@@ -72,6 +72,7 @@ impl AiProvider for StubProvider {
             available: true,
             latency: Some(Duration::from_millis(1)),
             message: "Stub provider is always available".to_string(),
+            display: None,
         })
     }
 

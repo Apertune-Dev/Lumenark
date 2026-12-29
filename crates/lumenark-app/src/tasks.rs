@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use image::RgbaImage;
-use lumenark_ai::{HostedKind, ProviderConfig};
+use lumenark_ai::{AiKeychainError, HostedKind, ProviderConfig, ProviderHealthDisplay};
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
@@ -149,15 +149,15 @@ pub enum TaskResult {
     AiChecked {
         id: String,
         config: ProviderConfig,
-        result: Result<(bool, String), TaskError>,
+        result: Result<(bool, ProviderHealthDisplay), TaskError>,
     },
     /// An API key that the user entered.
     ApiKeySaved {
         kind: HostedKind,
         result: Result<SavedKey, TaskError>,
     },
-    /// The inner result is why the keychain still has it.
-    ApiKeyRemoved(Result<Result<(), String>, TaskError>),
+    /// The inner result is the stable reason the keychain still has it.
+    ApiKeyRemoved(Result<Result<(), AiKeychainError>, TaskError>),
     /// The answer of a Lumenark Hub.
     Hub(HubResult),
     /// AI auto-tagging result for one photo.

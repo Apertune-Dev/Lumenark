@@ -2924,6 +2924,128 @@ define_messages! {
     /// `number` is the raw 1-based key number.
     PenKeyName => "pen-key-name" ["number"],
     PenKeyActionNothing => "pen-key-action-nothing" [],
+
+    // AI capabilities, provider settings, and app-boundary errors. Display
+    // keys are stable app-side values, never AiCapability routing/serde keys.
+    /// `capability` is a stable AiCapability::display_key value.
+    AiCapabilityName => "ai-capability-name" ["capability"],
+    AiFeatureSuggestKeywords => "ai-feature-suggest-keywords" [],
+    /// `provider` is a stable provider ID for the built-in choices.
+    AiProviderChoice => "ai-provider-choice" ["provider"],
+    AiProviderOff => "ai-provider-off" [],
+    AiSettingsEmptyHint => "ai-settings-empty-hint" [],
+    AiIntroductionOllama => "ai-introduction-ollama" [],
+    AiIntroductionMistral => "ai-introduction-mistral" [],
+    AiIntroductionAnthropic => "ai-introduction-anthropic" [],
+    AiIntroductionOpenAiCompatible => "ai-introduction-openai-compatible" [],
+    AiSettingsAddress => "ai-settings-address" [],
+    AiSettingsModel => "ai-settings-model" [],
+    AiSettingsEndpointHint => "ai-settings-endpoint-hint" [],
+    AiSettingsModelHint => "ai-settings-model-hint" [],
+    AiPermissionLocal => "ai-permission-local" [],
+    /// `server` is the raw provider origin.
+    AiPermissionRemote => "ai-permission-remote" ["server"],
+    AiPermissionExplanation => "ai-permission-explanation" [],
+    AiPermissionAllow => "ai-permission-allow" [],
+    AiApiKeyLabel => "ai-api-key-label" [],
+    AiApiKeyTemporary => "ai-api-key-temporary" [],
+    AiApiKeyKeychain => "ai-api-key-keychain" [],
+    AiApiKeyRemove => "ai-api-key-remove" [],
+    AiApiKeySave => "ai-api-key-save" [],
+    AiCheckConnection => "ai-check-connection" [],
+    AiCheckNoPhotoHint => "ai-check-no-photo-hint" [],
+    /// Complete health presentation. `works-kind` is healthy/unavailable and
+    /// `health-kind` is a stable ProviderHealthDisplay key. Raw fallback text
+    /// is identified as technical details; model/list/status values are raw.
+    AiCheckHealth => "ai-check-health" ["works-kind", "health-kind", "provider", "model", "installed-kind", "installed", "status", TECHNICAL_DETAILS],
+    AiChooseProviderFirst => "ai-choose-provider-first" [],
+    AiAllowPhotosFirst => "ai-allow-photos-first" [],
+    AiNoCatalogOpen => "ai-no-catalog-open" [],
+    /// The inner problem retains its own stable source and is reloaded.
+    AiKeywordsProviderError => "ai-keywords-provider-error" ["problem-kind", "problem"],
+    /// `kind` is a stable keychain key; `technical-details` is raw for the
+    /// raw/unknown branch and for a task-origin removal failure.
+    AiKeyRemoveFailed => "ai-key-remove-failed" ["kind", TECHNICAL_DETAILS],
+    /// Raw-only compatibility for an unstructured task diagnostic.
+    AiProblemRaw => "ai-problem-raw" [TECHNICAL_DETAILS],
+    /// Raw-only compatibility for an unstructured configuration diagnostic.
+    AiErrorNotConfigured => "ai-error-not-configured" [TECHNICAL_DETAILS],
+    AiConfigEnterAddress => "ai-config-enter-address" [],
+    AiConfigInvalidAddress => "ai-config-invalid-address" [],
+    /// `endpoint` is the raw rejected endpoint.
+    AiConfigInvalidEndpoint => "ai-config-invalid-endpoint" ["endpoint"],
+    AiConfigEnterModel => "ai-config-enter-model" [],
+    AiConfigInvalidModel => "ai-config-invalid-model" [],
+    AiConfigEnterApiKey => "ai-config-enter-api-key" [],
+    AiConfigInsecureApiKeyAddress => "ai-config-insecure-api-key-address" [],
+    AiConfigInvalidApiKeyCharacters => "ai-config-invalid-api-key-characters" [],
+    /// `provider` is the raw provider ID.
+    AiConfigProviderNotSetUp => "ai-config-provider-not-set-up" ["provider"],
+    AiKeychainMissing => "ai-keychain-missing" [],
+    AiKeychainLocked => "ai-keychain-locked" [],
+    AiKeychainNotWorking => "ai-keychain-not-working" [],
+    /// Raw-only compatibility for an unknown keychain diagnostic.
+    AiKeychainRaw => "ai-keychain-raw" [TECHNICAL_DETAILS],
+    AiErrorNoPhoto => "ai-error-no-photo" [],
+    /// Complete hosted/Ollama operation presentation. `kind` and
+    /// `detail-kind` are stable keys; all other values are raw diagnostics.
+    AiOperationError => "ai-operation-error" ["kind", "provider", "server", "endpoint", "model", "status", "detail-kind", TECHNICAL_DETAILS],
+    /// `provider` is raw; `capability` is a stable display key.
+    AiErrorUnsupportedCapability => "ai-error-unsupported-capability" ["provider", "capability"],
+    /// Raw-only compatibility for a provider diagnostic.
+    AiErrorProvider => "ai-error-provider" [TECHNICAL_DETAILS],
+    AiErrorNoKeywords => "ai-error-no-keywords" [],
+    /// Raw-only compatibility for an unusable-provider diagnostic.
+    AiErrorUnusable => "ai-error-unusable" [TECHNICAL_DETAILS],
+    AiErrorCancelled => "ai-error-cancelled" [],
+    /// Raw-only compatibility for a health-check diagnostic.
+    AiErrorHealthCheck => "ai-error-health-check" [TECHNICAL_DETAILS],
+    /// `capability` is a stable display key.
+    AiErrorNoProvider => "ai-error-no-provider" ["capability"],
+
+    // AI auto-tagging progress and its complete, re-renderable summary.
+    AiKeywordWait => "ai-keyword-wait" [],
+    /// `count` is numeric; `provider` is the raw provider display name.
+    AiKeywordStart => "ai-keyword-start" ["count", "provider"],
+    /// All summary punctuation and plurals belong to this one message.
+    /// `tagged-kind` is zero/nonzero, `stopped-kind` is running/stopped,
+    /// and `problem-kind` is none/present. `total` is pre-formatted raw text;
+    /// `tagged` and `failed` are numeric plural operands. The inner `problem`
+    /// is rendered from its own stable source on every rebuild.
+    AiTagSummary => "ai-tag-summary" ["tagged-kind", "tagged", "stopped-kind", "total", "failed", "problem-kind", "problem"],
+    /// `provider` is the raw provider display name.
+    AiKeywordProgressHint => "ai-keyword-progress-hint" ["provider"],
+    /// `done` and `total` are pre-formatted raw numbers.
+    AiKeywordProgressCount => "ai-keyword-progress-count" ["done", "total"],
+    /// `provider` is the raw provider display name.
+    AiKeywordCloudProvider => "ai-keyword-cloud-provider" ["provider"],
+    /// `server` is the raw provider origin.
+    AiKeywordCloudHint => "ai-keyword-cloud-hint" ["server"],
+
+    // The assistant audit-log window. Known tools and outcomes use stable
+    // keys; unknown tool/detail values remain raw MCP/audit contract data.
+    AssistantLogWindowTitle => "assistant-log-window-title" [],
+    AssistantLogDescription => "assistant-log-description" [],
+    /// Raw catalog read diagnostic, identified as technical details.
+    AssistantLogReadError => "assistant-log-read-error" [TECHNICAL_DETAILS],
+    AssistantLogEmpty => "assistant-log-empty" [],
+    /// `count` is the pre-formatted raw row limit.
+    AssistantLogOnlyLast => "assistant-log-only-last" ["count"],
+    /// `tool` is a stable known-tool key.
+    AssistantLogTitle => "assistant-log-title" ["tool"],
+    /// `tool` is a stable known-tool key; `value` is raw audit data.
+    AssistantLogTitleValue => "assistant-log-title-value" ["tool", "value"],
+    /// `outcome` is a stable AuditOutcome key.
+    AssistantLogOutcome => "assistant-log-outcome" ["outcome"],
+    /// `count` is numeric and uses the complete plural message.
+    AssistantLogPhotosMore => "assistant-log-photos-more" ["count"],
+    AssistantLogShow => "assistant-log-show" [],
+    AssistantLogShowHint => "assistant-log-show-hint" [],
+    AssistantLogDisabledImport => "assistant-log-disabled-import" [],
+    AssistantLogDisabledMissing => "assistant-log-disabled-missing" [],
+    AssistantLogNoPhotos => "assistant-log-no-photos" [],
+    /// Raw MCP/audit tool and detail values, separated by an escaped LF.
+    AssistantLogDetails => "assistant-log-details" ["tool", "detail"],
 }
 
 /// One named argument value of a message request.
