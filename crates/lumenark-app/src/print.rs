@@ -719,9 +719,12 @@ impl LumenarkApp {
                     self.print_state.printers = printers;
                 }
                 Err(error) => {
-                    self.print_state.status = Some(StatusMessage::legacy(
+                    let details = error.to_string();
+                    let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
+                    self.print_state.status = Some(StatusMessage::localized(
                         &self.localization,
-                        error.to_string(),
+                        MessageId::ErrorPrinterList,
+                        &args,
                         true,
                     ));
                 }

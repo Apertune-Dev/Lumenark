@@ -592,6 +592,7 @@ status-print-saved = Saved to { $path }
 status-print-sent = Sent to { $printer }
 status-print-stopped = Printing was stopped
 error-print = Printing failed: { $technical-details }
+error-printer-list = Failed to list printers: { $technical-details }
 # The question when the app is closed while a print is prepared.
 closing-print-title = A print is still being prepared
 closing-print-waiting = Lumenark closes after the print
