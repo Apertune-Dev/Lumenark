@@ -9,7 +9,7 @@ use std::rc::Rc;
 use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, Place};
-use lumenark_services::{Library, ServiceError, TrashFailure};
+use lumenark_services::{Library, ServiceError, TrashFailure, TrashProblem};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::focus_mode::show_panel;
@@ -112,7 +112,7 @@ pub(crate) struct LibraryView {
     /// Detailed failures from the last confirmed trash action.
     pub(crate) trash_failures: Vec<TrashFailure>,
     /// A library refresh failure after files were moved.
-    trash_refresh_error: Option<String>,
+    trash_refresh_error: Option<TrashProblem>,
     /// Removed IDs to keep hidden while a failed reload is retried.
     removed_pending_reload: HashSet<ImageId>,
     /// Photos to read sidecars for if the user agrees.

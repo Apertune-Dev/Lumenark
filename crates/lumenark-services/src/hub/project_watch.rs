@@ -29,7 +29,7 @@ use super::received_files::{DeletedPhotos, delete_received};
 use super::shared_files::{FileMessage, FileState, FileWorker};
 use super::sync::{HubExchange, SyncError, sync_project};
 use crate::error::ServiceError;
-use crate::library::{SystemTrash, TrashMover};
+use crate::library::{SystemTrash, TrashMover, TrashProblem};
 
 /// How the thread waits. Tests are faster.
 #[derive(Clone, Copy)]
@@ -95,7 +95,7 @@ pub struct WatchStatus {
     /// Why files that others sent cannot be stored.
     pub file_problem: Option<String>,
     /// Why files that somebody removed for everyone are not in the trash, by project.
-    pub trash_problems: HashMap<Uuid, String>,
+    pub trash_problems: HashMap<Uuid, TrashProblem>,
     /// Photos by project whose files the Hub does not take.
     pub too_large: HashMap<Uuid, HashSet<ImageId>>,
 }
@@ -694,7 +694,7 @@ impl Worker {
         photos.retain(|photo| Some(photo.image) != editing);
         let result = delete_received(catalog, &self.files, id, &photos, &*self.trash);
         let deleted = result.unwrap_or_else(|e| DeletedPhotos {
-            problem: Some(e.to_string()),
+            problem: Some(TrashProblem::Raw(e.to_string())),
             ..DeletedPhotos::default()
         });
         self.output.change_status(|status| {

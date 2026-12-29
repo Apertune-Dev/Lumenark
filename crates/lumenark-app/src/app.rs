@@ -16,8 +16,8 @@ use lumenark_ai::{
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    ImageSession, Place, Renderer, ServiceError, Thumbnails, read_edits, use_starting_detail,
-    use_starting_lens,
+    ImageSession, Place, Renderer, ServiceError, Thumbnails, TrashProblem, read_edits,
+    use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -1510,6 +1510,44 @@ pub(crate) fn task_error_message(
     } else {
         let details = error.to_string();
         (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+    }
+}
+
+/// The raw argument values of a [`TrashProblem`] descriptor. The stable
+/// `key` selects the Fluent branch; raw payloads (paths, OS diagnostics,
+/// catalog IDs) stay raw named arguments and are never matched as English
+/// display text.
+pub(crate) struct TrashProblemArgs {
+    /// The stable language-neutral key.
+    pub key: &'static str,
+    /// The primary raw path payload, or empty.
+    pub path: String,
+    /// The secondary raw path payload, or empty.
+    pub other: String,
+    /// The raw catalog ID payload, or empty.
+    pub catalog_id: String,
+    /// The raw error or diagnostic text, or empty.
+    pub details: String,
+}
+
+/// Extract the raw argument values from a [`TrashProblem`] descriptor.
+pub(crate) fn trash_problem_args(problem: &TrashProblem) -> TrashProblemArgs {
+    TrashProblemArgs {
+        key: problem.key(),
+        path: problem
+            .path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+        other: problem
+            .other()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+        catalog_id: problem.catalog_id().unwrap_or("").to_string(),
+        details: problem
+            .error()
+            .or_else(|| problem.raw_text())
+            .unwrap_or("")
+            .to_string(),
     }
 }
 

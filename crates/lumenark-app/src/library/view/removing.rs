@@ -4,9 +4,9 @@ use std::collections::HashSet;
 
 use eframe::egui;
 use lumenark_core::ImageId;
-use lumenark_services::{SystemTrash, TrashFailure, TrashReport};
+use lumenark_services::{SystemTrash, TrashFailure, TrashProblem, TrashReport};
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, TrashProblemArgs, trash_problem_args};
 use crate::library::sidebar::{ui_confirm_localized, ui_confirm_with_localized};
 use crate::library::view::PhotoSelection;
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
@@ -150,21 +150,19 @@ impl LumenarkApp {
         }
         let refresh_error = self.library.trash_refresh_error.clone();
         if failed > 0 || refresh_error.is_some() {
-            let localization = self.localization.clone();
-            let reason = refresh_error
-                .or_else(|| {
-                    self.library
-                        .trash_failures
-                        .first()
-                        .map(|failure| failure.reason.clone())
-                })
-                .unwrap_or_else(|| localization.text(MessageId::LibraryTrashSeeReport));
-            let args = trash_args(removed.len(), failed, moved_files, Some(&reason));
-            let error = std::io::Error::other(reason.clone());
-            self.show_message_error_with_args(MessageId::StatusTrash, &args, &error);
+            let problem = refresh_error.or_else(|| {
+                self.library
+                    .trash_failures
+                    .first()
+                    .map(|failure| failure.reason.clone())
+            });
+            let args = trash_args(removed.len(), failed, moved_files, problem.as_ref());
+            let error =
+                std::io::Error::other(problem.as_ref().map(|p| p.to_string()).unwrap_or_default());
+            self.show_message_error_with_args(MessageId::StatusTrash, &args.as_args(), &error);
         } else {
             let args = trash_args(removed.len(), failed, moved_files, None);
-            self.show_message(MessageId::StatusTrash, &args);
+            self.show_message(MessageId::StatusTrash, &args.as_args());
         }
     }
 
@@ -181,9 +179,15 @@ impl LumenarkApp {
             ui.set_width(560.0);
             ui.heading(localization.text(MessageId::LibraryTrashReportTitle));
             ui.label(localization.text(MessageId::LibraryTrashReportText));
-            if let Some(error) = &refresh_error {
-                let args = MessageArgs::new().with(TECHNICAL_DETAILS, error.as_str());
-                let text = localization.format(MessageId::TechnicalDetails, &args);
+            if let Some(problem) = &refresh_error {
+                let problem_args = trash_problem_args(problem);
+                let args = MessageArgs::new()
+                    .with("problem-kind", problem_args.key)
+                    .with("problem-path", problem_args.path.as_str())
+                    .with("problem-other", problem_args.other.as_str())
+                    .with("problem-catalog-id", problem_args.catalog_id.as_str())
+                    .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+                let text = localization.format(MessageId::TrashProblemText, &args);
                 ui.colored_label(ui.visuals().error_fg_color, text);
             }
             egui::ScrollArea::vertical()
@@ -232,15 +236,30 @@ impl LumenarkApp {
     }
 }
 
-/// The arguments of the trash status. `details` is the raw reason of the
-/// refresh error or the first failure, if any.
-pub(super) fn trash_args<'a>(
+/// The arguments of the trash status. `problem` is the refresh error or the
+/// first failure descriptor, if any.
+pub(super) fn trash_args(
     removed: usize,
     failed: usize,
     files: usize,
-    details: Option<&'a str>,
-) -> MessageArgs<'a> {
+    problem: Option<&TrashProblem>,
+) -> crate::localization::OwnedMessageArgs {
     let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+    let empty = TrashProblemArgs {
+        key: "",
+        path: String::new(),
+        other: String::new(),
+        catalog_id: String::new(),
+        details: String::new(),
+    };
+    let owned;
+    let problem_args = match problem {
+        Some(problem) => {
+            owned = trash_problem_args(problem);
+            &owned
+        }
+        None => &empty,
+    };
     MessageArgs::new()
         .with("removed-kind", kind(removed))
         .with("removed", removed)
@@ -249,9 +268,14 @@ pub(super) fn trash_args<'a>(
         .with("files", files)
         .with(
             "details-kind",
-            if details.is_some() { "nonzero" } else { "zero" },
+            if problem.is_some() { "nonzero" } else { "zero" },
         )
-        .with(TECHNICAL_DETAILS, details.unwrap_or(""))
+        .with("problem-kind", problem_args.key)
+        .with("problem-path", problem_args.path.as_str())
+        .with("problem-other", problem_args.other.as_str())
+        .with("problem-catalog-id", problem_args.catalog_id.as_str())
+        .with(TECHNICAL_DETAILS, problem_args.details.as_str())
+        .to_owned()
 }
 
 /// One complete trash-failure row. Paths and the original reason are raw values;
@@ -263,9 +287,14 @@ pub(super) fn trash_failure_text(failure: &TrashFailure, localization: &Localize
         .iter()
         .map(|path| format!("\n• {}", path.display()))
         .collect::<String>();
+    let problem_args = trash_problem_args(&failure.reason);
     let args = MessageArgs::new()
         .with("path", path.as_str())
-        .with(TECHNICAL_DETAILS, failure.reason.as_str())
+        .with("problem-kind", problem_args.key)
+        .with("problem-path", problem_args.path.as_str())
+        .with("problem-other", problem_args.other.as_str())
+        .with("problem-catalog-id", problem_args.catalog_id.as_str())
+        .with(TECHNICAL_DETAILS, problem_args.details.as_str())
         .with(
             "moved-kind",
             if failure.moved.is_empty() {

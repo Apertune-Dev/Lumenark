@@ -1043,11 +1043,13 @@ define_messages! {
     LibraryTrashWarning => "library-trash-warning" [],
     ErrorTrashSaveEdits => "library-error-trash-save-edits" [TECHNICAL_DETAILS],
     ErrorFilesNotMovedBusy => "library-error-files-not-moved-busy" [],
-    StatusTrash => "library-status-trash" ["removed-kind", "removed", "failed-kind", "failed", "files", "details-kind", TECHNICAL_DETAILS],
+    StatusTrash => "library-status-trash" ["removed-kind", "removed", "failed-kind", "failed", "files", "details-kind", "problem-kind", "problem-path", "problem-other", "problem-catalog-id", TECHNICAL_DETAILS],
     LibraryTrashReportTitle => "library-trash-report-title" [],
     LibraryTrashReportText => "library-trash-report-text" [],
-    LibraryTrashFailure => "library-trash-failure" ["path", TECHNICAL_DETAILS, "moved-kind", "moved"],
+    LibraryTrashFailure => "library-trash-failure" ["path", "problem-kind", "problem-path", "problem-other", "problem-catalog-id", TECHNICAL_DETAILS, "moved-kind", "moved"],
     LibraryTrashSeeReport => "library-trash-see-report" [],
+    /// The standalone reason text of a trash problem descriptor.
+    TrashProblemText => "trash-problem-text" ["problem-kind", "problem-path", "problem-other", "problem-catalog-id", TECHNICAL_DETAILS],
 
     // Library sidecar writing and re-import.
     LibrarySaveSidecars => "library-save-sidecars" [],
@@ -1156,7 +1158,7 @@ define_messages! {
     LibrarySignTooNew => "library-sign-too-new" [],
     LibrarySignHubOff => "library-sign-hub-off" ["waiting-kind", "waiting"],
     LibrarySignProblem => "library-sign-problem" ["problem", "waiting-kind", "waiting"],
-    LibrarySignTrashProblem => "library-sign-trash-problem" ["problem"],
+    LibrarySignTrashProblem => "library-sign-trash-problem" ["problem-kind", "problem-path", "problem-other", "problem-catalog-id", TECHNICAL_DETAILS],
     LibrarySignWaitingFiles => "library-sign-waiting-files" ["count"],
     LibrarySignSyncedTime => "library-sign-synced-time" ["time-kind", "time"],
     LibrarySignSyncing => "library-sign-syncing" ["waiting-kind", "waiting"],
@@ -1227,7 +1229,7 @@ define_messages! {
     ErrorLeaveProject => "library-error-leave-project" [TECHNICAL_DETAILS],
     StatusMovingReceivedFiles => "library-status-moving-received-files" [],
     ErrorDeleteReceivedFiles => "library-error-delete-received-files" [TECHNICAL_DETAILS],
-    ErrorReceivedNotDeleted => "library-error-received-not-deleted" ["count", TECHNICAL_DETAILS],
+    ErrorReceivedNotDeleted => "library-error-received-not-deleted" ["count", "problem-kind", "problem-path", "problem-other", "problem-catalog-id", TECHNICAL_DETAILS],
     StatusRemovedOthers => "library-status-removed-others" ["count"],
     StatusChangesStayHere => "library-status-changes-stay-here" [],
     ErrorKeepChanges => "library-error-keep-changes" [TECHNICAL_DETAILS],

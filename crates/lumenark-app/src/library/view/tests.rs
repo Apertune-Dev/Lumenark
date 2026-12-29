@@ -1,5 +1,6 @@
 use super::removing::{remove_from_grid, trash_args, trash_failure_text};
 use super::*;
+use crate::localization::TECHNICAL_DETAILS;
 
 #[test]
 fn test_counting_photos_and_videos() {
@@ -110,7 +111,7 @@ fn trash_status_distinguishes_partial_success() {
     let localization = Localizer::bootstrap();
     let text = |removed, failed, files| {
         let args = trash_args(removed, failed, files, None);
-        localization.format(MessageId::StatusTrash, &args)
+        localization.format(MessageId::StatusTrash, &args.as_args())
     };
     assert_eq!(text(2, 0, 4), "Moved 2 photos to the trash (4 files)");
     assert_eq!(text(1, 2, 3), "Moved 1 photo to the trash; 2 photos failed");
@@ -118,9 +119,10 @@ fn trash_status_distinguishes_partial_success() {
         text(0, 1, 0),
         "No photos removed from the library; 1 photo failed"
     );
-    let args = trash_args(1, 1, 2, Some("permission denied"));
+    let problem = TrashProblem::Raw("permission denied".to_string());
+    let args = trash_args(1, 1, 2, Some(&problem));
     assert_eq!(
-        localization.format(MessageId::StatusTrash, &args),
+        localization.format(MessageId::StatusTrash, &args.as_args()),
         "Moved 1 photo to the trash; 1 photo failed: permission denied"
     );
 }
@@ -131,7 +133,7 @@ fn trash_report_includes_files_already_moved() {
     let failure = TrashFailure {
         ids: Vec::new(),
         path: "/photos/a.jpg".into(),
-        reason: "permission denied".into(),
+        reason: TrashProblem::Raw("permission denied".to_string()),
         moved: vec!["/photos/a.jpg.xmp".into()],
     };
     let text = trash_failure_text(&failure, &localization);
@@ -147,4 +149,169 @@ fn trash_report_includes_files_already_moved() {
         trash_failure_text(&failure, &localization),
         "/photos/a.jpg\nTechnical details: permission denied"
     );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn trash_problem_messages_are_byte_identical_to_previous_english() {
+    let localization = Localizer::bootstrap();
+    let path = std::path::PathBuf::from("/photos/a.jpg");
+    let other = std::path::PathBuf::from("/photos/b.jpg");
+    let sidecar = std::path::PathBuf::from("/photos/a.jpg.xmp");
+
+    let format_problem = |problem: &TrashProblem| {
+        let problem_args = crate::app::trash_problem_args(problem);
+        let args = MessageArgs::new()
+            .with("problem-kind", problem_args.key)
+            .with("problem-path", problem_args.path.as_str())
+            .with("problem-other", problem_args.other.as_str())
+            .with("problem-catalog-id", problem_args.catalog_id.as_str())
+            .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+        localization.format(MessageId::TrashProblemText, &args)
+    };
+
+    let cases: Vec<(TrashProblem, &str)> = vec![
+        (
+            TrashProblem::RefreshFailed {
+                error: "db locked".into(),
+            },
+            "Files were moved, but refreshing the library failed: db locked",
+        ),
+        (
+            TrashProblem::RecheckPhotoFailed {
+                error: "db locked".into(),
+            },
+            "Could not recheck the photo before processing: db locked",
+        ),
+        (
+            TrashProblem::ChangedBeforeProcessing,
+            "The catalog or files changed before processing. Its entries were kept; retry the trash action",
+        ),
+        (
+            TrashProblem::CatalogChangedDuringMove,
+            "The catalog changed while files were being moved. Its entries were kept; no further files were moved",
+        ),
+        (
+            TrashProblem::RecheckCatalogFailed {
+                error: "db locked".into(),
+            },
+            "Could not recheck the catalog while files were being moved: db locked. Its entries were kept; no further files were moved",
+        ),
+        (
+            TrashProblem::MoveFailed {
+                path: path.clone(),
+                error: "permission denied".into(),
+            },
+            "Could not move /photos/a.jpg to the trash: permission denied",
+        ),
+        (
+            TrashProblem::CatalogChangedRetry,
+            "The catalog changed while files were being moved. Its entries were kept; retry the trash action",
+        ),
+        (
+            TrashProblem::CatalogRemoveFailed {
+                error: "db locked".into(),
+            },
+            "Files were moved to the trash, but removing the catalog entries failed: db locked",
+        ),
+        (
+            TrashProblem::SameFileAsCompanion,
+            "The original and its companion are the same file",
+        ),
+        (
+            TrashProblem::CompareCompanionFailed {
+                error: "io error".into(),
+            },
+            "Could not compare the original and its companion: io error",
+        ),
+        (
+            TrashProblem::InspectSidecarsFailed {
+                path: path.clone(),
+                error: "io error".into(),
+            },
+            "Could not inspect sidecars for /photos/a.jpg: io error",
+        ),
+        (
+            TrashProblem::SidecarCatalogedAsPhoto {
+                sidecar: sidecar.clone(),
+                photo: other.clone(),
+            },
+            "Sidecar /photos/a.jpg.xmp is also cataloged as photo /photos/b.jpg",
+        ),
+        (
+            TrashProblem::CheckSidecarCatalogedFailed {
+                sidecar: sidecar.clone(),
+                error: "io error".into(),
+            },
+            "Could not check whether sidecar /photos/a.jpg.xmp is cataloged: io error",
+        ),
+        (
+            TrashProblem::CheckSidecarOwnershipFailed {
+                path: path.clone(),
+                error: "io error".into(),
+            },
+            "Could not check sidecar ownership for /photos/a.jpg: io error",
+        ),
+        (
+            TrashProblem::SidecarShared {
+                sidecar: sidecar.clone(),
+                other: other.clone(),
+            },
+            "Sidecar /photos/a.jpg.xmp is also used by /photos/b.jpg; select every photo that shares it",
+        ),
+        (
+            TrashProblem::FileShared {
+                path: path.clone(),
+                other: other.clone(),
+                catalog_id: "42".into(),
+            },
+            "/photos/a.jpg is also used by /photos/b.jpg (catalog ID 42). Select every virtual copy and reference before moving it to trash",
+        ),
+        (
+            TrashProblem::NotRegularFile { path: path.clone() },
+            "/photos/a.jpg is not a regular file",
+        ),
+        (
+            TrashProblem::FileMissing { path: path.clone() },
+            "/photos/a.jpg is missing",
+        ),
+        (
+            TrashProblem::FileInaccessible {
+                path: path.clone(),
+                error: "permission denied".into(),
+            },
+            "/photos/a.jpg cannot be accessed: permission denied",
+        ),
+        (
+            TrashProblem::CheckSharedFailed {
+                path: path.clone(),
+                error: "io error".into(),
+            },
+            "Could not check whether /photos/a.jpg is shared: io error",
+        ),
+        (
+            TrashProblem::DuplicatePathInPlan { path: path.clone() },
+            "/photos/a.jpg has more than one path in the delete plan; no file was moved for the affected units",
+        ),
+        (
+            TrashProblem::SameFileCheckFailed {
+                first: path.clone(),
+                second: other.clone(),
+                error: "io error".into(),
+            },
+            "Could not check whether /photos/a.jpg and /photos/b.jpg are the same file: io error; no file was moved for the affected units",
+        ),
+        (TrashProblem::Raw("raw diagnostic".into()), "raw diagnostic"),
+    ];
+
+    for (problem, expected) in cases {
+        assert_eq!(format_problem(&problem), expected, "key: {}", problem.key());
+        // The Display impl must also be byte-identical.
+        assert_eq!(
+            problem.to_string(),
+            expected,
+            "Display key: {}",
+            problem.key()
+        );
+    }
 }

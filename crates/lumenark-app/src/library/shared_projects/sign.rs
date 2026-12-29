@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_catalog::{SharedCounts, SharedProject};
 use lumenark_services::{ProjectState, WatchStatus};
 
-use crate::localization::{Localizer, MessageArgs, MessageId};
+use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 
 pub(crate) const SIGN_SIZE: Vec2 = vec2(20.0, 14.0);
 
@@ -100,7 +100,13 @@ pub(super) fn sign_of(
         return (Sign::Attention, text);
     }
     if let Some(problem) = status.trash_problems.get(&project.id) {
-        let args = MessageArgs::new().with("problem", problem.as_str());
+        let problem_args = crate::app::trash_problem_args(problem);
+        let args = MessageArgs::new()
+            .with("problem-kind", problem_args.key)
+            .with("problem-path", problem_args.path.as_str())
+            .with("problem-other", problem_args.other.as_str())
+            .with("problem-catalog-id", problem_args.catalog_id.as_str())
+            .with(TECHNICAL_DETAILS, problem_args.details.as_str());
         let text = localization.format(MessageId::LibrarySignTrashProblem, &args);
         return (Sign::Attention, text);
     }

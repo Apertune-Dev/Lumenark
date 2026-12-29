@@ -805,7 +805,7 @@ fn test_received_photos_stay_if_their_file_cannot_be_deleted() {
     );
     let deleted = delete_received_photos(&path, &files, project, &NoTrash).unwrap();
     assert_eq!((deleted.photos.len(), deleted.failed), (0, 1));
-    assert!(deleted.problem.unwrap().contains("No trash"));
+    assert!(deleted.problem.unwrap().to_string().contains("No trash"));
     assert!(received.path.exists() && b.only_photo().is_some());
 
     let trash = TestTrash(b.dir.path().join("trash"));

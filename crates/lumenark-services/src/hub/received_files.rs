@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::preview_path;
 use crate::error::ServiceError;
-use crate::library::{TrashMover, move_units_to_trash};
+use crate::library::{TrashMover, TrashProblem, move_units_to_trash};
 
 /// What happened with received photos.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub struct DeletedPhotos {
     /// How many are still there, because their file could not be moved.
     pub failed: usize,
     /// Why that is.
-    pub problem: Option<String>,
+    pub problem: Option<TrashProblem>,
 }
 
 /// Remove photos from the library, and move their files to the trash. `files` has all received
