@@ -1,7 +1,7 @@
 # Tasks: Projects With Their Own Folder on Disk
 
 ## 0. Before the start
-- [ ] The project owner decides the points at the end of `design.md`
+- [x] The project owner decides how copying, export presets, new projects, and names work (see `design.md`)
 - [ ] ADR that adds to ADR-015: a project can say where new files go, and existing files are not moved
 
 ## 1. Store and choose the folder

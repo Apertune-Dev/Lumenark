@@ -112,14 +112,13 @@ photos outside of the folder, conflicts if both sides kept working, and looks an
 | Virtual folders that are the folders on disk | Rejected in ADR-015: organizing would move files, and a photo could only be in one project |
 | Rules for file names and folders for all imports, such as `{project}/{date}` | Helpful, but it does not say where the exports of a project go, and it can be added later |
 
-## Decisions for the project owner
+## Decisions of the project owner
 
-1. **Copying is preselected** for imports into a project with a folder. *Suggested: yes.* It uses more space on the disk
-2. **A folder in an export preset wins** over the folder of the project. *Suggested: yes,* because somebody chose it on
-   purpose
-3. **New projects have no folder** until the user chooses one. *Suggested: yes.* A setting for a parent folder, in which each
-   new project gets one, can follow
-4. **Names** `Originals` and `Exports`. *Suggested: yes.* Capture One uses `Capture` and `Output`
+1. **Copying is preselected** for imports into a project with a folder, although it uses more space on the disk
+2. **A folder in an export preset wins** over the folder of the project, because somebody chose it on purpose
+3. **New projects have no folder** until the user chooses one. A setting for a parent folder, in which each new project gets
+   one, can follow
+4. **The names are `Originals` and `Exports`,** and users can change them. Capture One uses `Capture` and `Output`
 
 ## Risks
 
