@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use keyring_core::{CredentialStore, Entry, Error};
-use lumenark_ai::ApiKeySource;
+use lumenark_ai::{AiError, AiKeychainError, ApiKeySource};
 use lumenark_core::ApiKey;
 use tracing::warn;
 
@@ -36,8 +36,10 @@ pub struct ApiKeyStore {
 pub struct SavedKey {
     /// For the settings. Does not contain the key.
     pub reference: String,
-    /// Why the key is forgotten when the app is closed, if it is.
-    pub problem: Option<String>,
+    /// Why the key is forgotten when the app is closed, if it is. The stable
+    /// keychain identity lets the app localize its own explanation without
+    /// changing the legacy string API used by Hub flows.
+    pub problem: Option<AiKeychainError>,
 }
 
 impl ApiKeyStore {
@@ -71,7 +73,7 @@ impl ApiKeyStore {
             Ok(()) => (KEYCHAIN, None),
             Err(e) => {
                 warn!(error = %e, "The API key cannot be stored in the keychain");
-                (SESSION, Some(explain(&e)))
+                (SESSION, Some(keychain_problem(&e)))
             }
         };
         SavedKey {
@@ -120,8 +122,16 @@ impl ApiKeyStore {
         self.remove(&format!("{KEYCHAIN}{name}"))
     }
 
-    /// Delete the key that `reference` refers to.
+    /// Delete the key that `reference` refers to, retaining the legacy string
+    /// result for Hub and other existing callers.
     pub fn remove(&self, reference: &str) -> Result<(), String> {
+        self.remove_detailed(reference)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Delete a key while retaining its stable keychain failure identity for
+    /// the AI settings boundary.
+    pub fn remove_detailed(&self, reference: &str) -> Result<(), AiKeychainError> {
         let (is_stored, name) = parse(reference);
         self.known().remove(name);
         if !is_stored {
@@ -129,7 +139,7 @@ impl ApiKeyStore {
         }
         match self.entry(name).and_then(|entry| entry.delete_credential()) {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
-            Err(e) => Err(explain(&e)),
+            Err(e) => Err(keychain_problem(&e)),
         }
     }
 
@@ -145,27 +155,37 @@ impl Default for ApiKeyStore {
     }
 }
 
-impl ApiKeySource for ApiKeyStore {
-    fn api_key(&self, reference: &str) -> Result<ApiKey, String> {
+impl ApiKeyStore {
+    fn api_key_problem(&self, reference: &str) -> Result<ApiKey, AiKeychainError> {
         let (is_stored, name) = parse(reference);
         if let Some(key) = self.known().get(name) {
             return Ok(key.clone());
         }
-        let missing = "The API key is not on this computer. Enter it again in the settings";
         if !is_stored {
-            return Err(missing.into());
+            return Err(AiKeychainError::Missing);
         }
         let text = match self.entry(name).and_then(|entry| entry.get_password()) {
             Ok(text) => text,
-            Err(Error::NoEntry) => return Err(missing.into()),
+            Err(Error::NoEntry) => return Err(AiKeychainError::Missing),
             Err(e) => {
                 warn!(error = %e, "The API key cannot be read from the keychain");
-                return Err(explain(&e));
+                return Err(keychain_problem(&e));
             }
         };
-        let key = ApiKey::new(&text).ok_or(missing)?;
+        let key = ApiKey::new(&text).ok_or(AiKeychainError::Missing)?;
         self.known().insert(name.to_string(), key.clone());
         Ok(key)
+    }
+}
+
+impl ApiKeySource for ApiKeyStore {
+    fn api_key(&self, reference: &str) -> Result<ApiKey, String> {
+        self.api_key_problem(reference)
+            .map_err(|error| error.to_string())
+    }
+
+    fn api_key_detailed(&self, reference: &str) -> Result<ApiKey, AiError> {
+        self.api_key_problem(reference).map_err(AiError::Keychain)
     }
 }
 
@@ -177,13 +197,18 @@ fn parse(reference: &str) -> (bool, &str) {
     }
 }
 
+/// Classify the OS keychain failure without retaining its potentially
+/// sensitive backend diagnostic. The legacy display text stays byte-identical.
+fn keychain_problem(e: &Error) -> AiKeychainError {
+    match e {
+        Error::NoStorageAccess(_) => AiKeychainError::LockedOrUnavailable,
+        _ => AiKeychainError::NotWorking,
+    }
+}
+
 /// Never contains the key, unlike the details of some errors.
 fn explain(e: &Error) -> String {
-    match e {
-        Error::NoStorageAccess(_) => "The keychain of this computer is locked or not available",
-        _ => "The keychain of this computer does not work",
-    }
-    .into()
+    keychain_problem(e).to_string()
 }
 
 #[cfg(target_os = "macos")]
@@ -239,7 +264,9 @@ mod tests {
         let open = || Err(Error::NoStorageAccess("sk-secret".into()));
         let store = ApiKeyStore::with_keychain(open);
         let saved = store.save(NAME, &key());
-        assert!(!saved.problem.unwrap().contains("secret"));
+        let problem = saved.problem.unwrap();
+        assert_eq!(problem, AiKeychainError::LockedOrUnavailable);
+        assert!(!problem.to_string().contains("secret"));
         assert!(ApiKeyStore::is_temporary(&saved.reference));
         assert_eq!(store.api_key(&saved.reference), Ok(key()));
 

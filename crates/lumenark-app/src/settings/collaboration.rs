@@ -5,13 +5,14 @@
 //! computer, so it is excluded from settings profiles and exported profile files.
 
 use eframe::egui;
-use lumenark_core::normalize_comment_author;
+use lumenark_core::{CommentAuthorProblem, MAX_COMMENT_AUTHOR_CHARS, validate_comment_author};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::app::LumenarkApp;
 use crate::export::gallery::GallerySettings;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::hub_settings::HubSettings;
 use crate::settings::window::title;
 
@@ -40,10 +41,48 @@ impl Default for CollaborationSettings {
     }
 }
 
+/// Presentation-neutral author-validation problems. These are classified from
+/// the input structure, never by matching an English CoreError string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CollaborationNameProblem {
+    Empty,
+    TooLong,
+    ControlCharacter,
+}
+
+impl From<CommentAuthorProblem> for CollaborationNameProblem {
+    fn from(problem: CommentAuthorProblem) -> Self {
+        match problem {
+            CommentAuthorProblem::Empty => Self::Empty,
+            CommentAuthorProblem::TooLong => Self::TooLong,
+            CommentAuthorProblem::ControlCharacter => Self::ControlCharacter,
+        }
+    }
+}
+
+impl CollaborationNameProblem {
+    /// Render the problem in the active catalog at display time.
+    fn render(self, localization: &Localizer) -> String {
+        match self {
+            Self::Empty => localization.text(MessageId::CollaborationNameErrorEmpty),
+            Self::TooLong => {
+                // Keep the core limit as a raw numeric token, without adding
+                // locale-specific grouping or a Fluent numeric literal.
+                let max = MAX_COMMENT_AUTHOR_CHARS.to_string();
+                let args = MessageArgs::new().with("max", max.as_str());
+                localization.format(MessageId::CollaborationNameErrorTooLong, &args)
+            }
+            Self::ControlCharacter => localization.text(MessageId::CollaborationNameErrorControl),
+        }
+    }
+}
+
 /// The rule for comment author names: trimmed, nonempty, at most 128 Unicode scalar values,
 /// and no NUL or other control characters except newline, carriage return, and tab.
-pub fn validate_name(name: &str) -> Result<String, String> {
-    normalize_comment_author(name).map_err(|error| error.to_string())
+/// Core owns normalization and the structured problem; the app only maps that
+/// neutral identity to its presentation descriptor, never to English prose.
+pub(crate) fn validate_name(name: &str) -> Result<String, CollaborationNameProblem> {
+    validate_comment_author(name).map_err(CollaborationNameProblem::from)
 }
 
 /// The first valid name, or the nonempty fallback when there is none.
@@ -51,6 +90,7 @@ fn or_fallback(names: impl IntoIterator<Item = String>) -> String {
     names
         .into_iter()
         .find_map(|name| validate_name(&name).ok())
+        // This is persisted and sent attribution data, not UI prose.
         .unwrap_or_else(|| "User".into())
 }
 
@@ -90,8 +130,8 @@ fn name_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String,
 pub(crate) struct CollaborationEditor {
     /// What the user typed. `None` shows the saved name.
     draft: Option<String>,
-    /// Why the last save failed.
-    error: Option<String>,
+    /// Why the last save failed. This neutral descriptor renders on demand.
+    error: Option<CollaborationNameProblem>,
 }
 
 impl CollaborationEditor {
@@ -104,14 +144,10 @@ impl CollaborationEditor {
 
 impl LumenarkApp {
     pub(crate) fn ui_collaboration_page(&mut self, ui: &mut egui::Ui) {
-        ui.weak(
-            "The display name that new comments are signed with. Changing it does not change \
-             existing comments. The name is local to this user and computer; settings profiles \
-             and exported profile files do not contain it. If you connect a Lumenark Hub, others \
-             see this name there.",
-        );
+        let localization = self.localization.clone();
+        ui.weak(localization.text(MessageId::CollaborationNameDescription));
         ui.add_space(8.0);
-        title(ui, "Name for new comments");
+        title(ui, &localization.text(MessageId::CollaborationNameTitle));
 
         let saved = self.settings.collaboration.user_name.clone();
         let mut text = self
@@ -125,28 +161,33 @@ impl LumenarkApp {
         {
             let editor = &mut self.settings_window.collaboration;
             ui.horizontal(|ui| {
-                ui.label("Name");
+                ui.label(localization.text(MessageId::SettingsNameLabel));
                 let field = ui.add(egui::TextEdit::singleline(&mut text).desired_width(240.0));
                 if field.changed() {
                     editor.draft = Some(text.clone());
                     editor.error = None;
                 }
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                save = enter || ui.button("Save name").clicked();
+                save = enter
+                    || ui
+                        .button(localization.text(MessageId::CollaborationSaveName))
+                        .clicked();
                 reset = ui
-                    .button("Reset to OS name")
-                    .on_hover_text("Use the name of this computer's user account again")
+                    .button(localization.text(MessageId::CollaborationResetOsName))
+                    .on_hover_text(localization.text(MessageId::CollaborationResetOsNameHint))
                     .clicked();
             });
-            if let Some(error) = &editor.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+            if let Some(problem) = editor.error {
+                // Render from the neutral descriptor on every frame, so a
+                // language change cannot leave a cached English error behind.
+                ui.colored_label(ui.visuals().error_fg_color, problem.render(&localization));
             }
         }
         if reset {
             self.settings.collaboration.user_name = os_default_name();
             self.settings_window.collaboration.cancel();
             self.save_settings();
-            self.show_status("The name is the OS account name again");
+            self.show_message(MessageId::StatusCollaborationNameOs, &MessageArgs::new());
             self.send_name_to_hub(ui.ctx());
         } else if save {
             match validate_name(&text) {
@@ -154,14 +195,14 @@ impl LumenarkApp {
                     self.settings.collaboration.user_name = name;
                     self.settings_window.collaboration.cancel();
                     self.save_settings();
-                    self.show_status("The collaboration name is saved");
+                    self.show_message(MessageId::StatusCollaborationNameSaved, &MessageArgs::new());
                     self.send_name_to_hub(ui.ctx());
                 }
-                Err(error) => {
+                Err(problem) => {
                     // The previous valid name stays active; the draft keeps the input.
                     let editor = &mut self.settings_window.collaboration;
                     editor.draft = Some(text);
-                    editor.error = Some(error);
+                    editor.error = Some(problem);
                 }
             }
         }
@@ -171,7 +212,7 @@ impl LumenarkApp {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::MAX_COMMENT_AUTHOR_CHARS;
+    use lumenark_core::{MAX_COMMENT_AUTHOR_CHARS, normalize_comment_author};
 
     use super::*;
 
@@ -186,12 +227,76 @@ mod tests {
         assert_eq!(validate_name("A\nB\rC\tD").unwrap(), "A\nB\rC\tD");
 
         // Blank, overlong, and control characters are rejected; NUL is a control character.
-        assert!(validate_name("").is_err());
-        assert!(validate_name("   ").is_err());
-        assert!(validate_name(&"a".repeat(MAX_COMMENT_AUTHOR_CHARS + 1)).is_err());
-        assert!(validate_name("A\0B").is_err());
-        assert!(validate_name("A\u{7f}B").is_err());
-        assert!(validate_name("A\u{1}B").is_err());
+        assert_eq!(validate_name(""), Err(CollaborationNameProblem::Empty));
+        assert_eq!(validate_name("   "), Err(CollaborationNameProblem::Empty));
+        assert_eq!(
+            validate_name(&"a".repeat(MAX_COMMENT_AUTHOR_CHARS + 1)),
+            Err(CollaborationNameProblem::TooLong)
+        );
+        assert_eq!(
+            validate_name("A\0B"),
+            Err(CollaborationNameProblem::ControlCharacter)
+        );
+        assert_eq!(
+            validate_name("A\u{7f}B"),
+            Err(CollaborationNameProblem::ControlCharacter)
+        );
+        assert_eq!(
+            validate_name("A\u{1}B"),
+            Err(CollaborationNameProblem::ControlCharacter)
+        );
+    }
+
+    #[test]
+    fn validation_matches_core_and_preserves_exact_english_problems() {
+        let localization = Localizer::bootstrap();
+        let long = "a".repeat(MAX_COMMENT_AUTHOR_CHARS + 1);
+        let cases = [
+            (
+                "",
+                CollaborationNameProblem::Empty,
+                "Invalid comment: a comment author cannot be empty".to_string(),
+            ),
+            (
+                "   ",
+                CollaborationNameProblem::Empty,
+                "Invalid comment: a comment author cannot be empty".to_string(),
+            ),
+            (
+                long.as_str(),
+                CollaborationNameProblem::TooLong,
+                format!(
+                    "Invalid comment: a comment author cannot exceed {MAX_COMMENT_AUTHOR_CHARS} characters"
+                ),
+            ),
+            (
+                "A\0B",
+                CollaborationNameProblem::ControlCharacter,
+                "Invalid comment: a comment author contains an unsupported control character"
+                    .to_string(),
+            ),
+            (
+                "A\u{1}B",
+                CollaborationNameProblem::ControlCharacter,
+                "Invalid comment: a comment author contains an unsupported control character"
+                    .to_string(),
+            ),
+        ];
+        for (value, expected_problem, expected_text) in cases {
+            assert_eq!(
+                validate_name(value).ok(),
+                normalize_comment_author(value).ok()
+            );
+            let problem = validate_name(value).unwrap_err();
+            assert_eq!(problem, expected_problem);
+            assert_eq!(problem.render(&localization), expected_text);
+        }
+        for value in ["Alice", "  José  ", "A\nB\rC\tD", "é"] {
+            assert_eq!(
+                validate_name(value).ok(),
+                normalize_comment_author(value).ok()
+            );
+        }
     }
 
     #[test]
@@ -223,7 +328,7 @@ mod tests {
     fn test_cancel_clears_the_transient_draft_and_error() {
         let mut editor = CollaborationEditor {
             draft: Some("draft".into()),
-            error: Some("error".into()),
+            error: Some(CollaborationNameProblem::Empty),
         };
         editor.cancel();
         assert!(editor.draft.is_none());

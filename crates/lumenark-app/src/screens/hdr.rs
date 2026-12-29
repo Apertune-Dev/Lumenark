@@ -11,6 +11,7 @@ use wgpu::rwh::{HasWindowHandle, RawWindowHandle};
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::develop::tool_bar::{Icon, view_button};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::toggle::ToggleUi;
 
 /// The user can turn on HDR in the settings of the system.
@@ -138,28 +139,32 @@ impl WindowHdr {
         }
     }
 
-    /// Why there is no high dynamic range, for the user.
+    /// Why there is no high dynamic range, as a stable key of
+    /// [`MessageId::ScreensHdrProblem`], for the user.
     fn problem(&self) -> Option<&'static str> {
         if self.possible.is_some() {
             return None;
         }
         Some(if cfg!(target_os = "macos") {
-            "This screen does not show anything brighter than white."
+            "no-brighter"
         } else if cfg!(windows) {
-            "This screen has no HDR, or it is off in the settings of Windows, under System > \
-             Display."
+            "off-windows"
         } else if !self.is_wayland {
-            "On Linux this needs a desktop with Wayland, for example GNOME 48 or KDE Plasma 6.3 \
-             and later."
+            "needs-wayland"
         } else if self.screens.is_empty() {
-            "Your desktop does not support this. It needs GNOME 48 or KDE Plasma 6.3 and later."
+            "desktop-unsupported"
         } else if self.screens.iter().any(|screen| screen.is_on) {
-            "HDR is off for this screen, or the driver of the graphics card is too old. It needs \
-             Mesa 25.1 and later, or a recent one from NVIDIA."
+            "driver-too-old"
         } else {
-            "HDR is off in the settings of the system, under Displays, or the screen has none."
+            "off-system"
         })
     }
+}
+
+/// The problem of a window without HDR, in the active catalog.
+fn problem_text(localization: &Localizer, kind: &str) -> String {
+    let args = MessageArgs::new().with("kind", kind);
+    localization.format(MessageId::ScreensHdrProblem, &args)
 }
 
 /// Pixels of the screen that shows a window.
@@ -222,12 +227,16 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_hdr_button(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let problem = self.window_hdr().problem();
         let is_on = self.settings.hdr.is_on && problem.is_none();
         ui.add_enabled_ui(problem.is_none(), |ui| {
-            let button = view_button(ui, (Icon::Hdr, "HDR"), is_on, false)
-                .on_hover_text("Show highlights brighter than white")
-                .on_disabled_hover_text(problem.unwrap_or_default());
+            let name = localization.text(MessageId::ScreensHdrButtonName);
+            let button = view_button(ui, (Icon::Hdr, name.as_str()), is_on, false)
+                .on_hover_text(localization.text(MessageId::ScreensHdrShowHighlights))
+                .on_disabled_hover_text(
+                    problem.map_or_else(String::new, |kind| problem_text(&localization, kind)),
+                );
             if button.clicked() {
                 self.settings.hdr.is_on = !is_on;
                 self.save_settings();
@@ -237,6 +246,7 @@ impl LumenarkApp {
 
     /// Returns whether the user changed something.
     pub(crate) fn ui_hdr_settings(&mut self, ui: &mut egui::Ui) -> bool {
+        let localization = self.localization.clone();
         let window = self.window_hdr();
         let (problem, headroom) = (window.problem(), window.headroom());
         let is_unknown = window.is_wayland
@@ -248,16 +258,24 @@ impl LumenarkApp {
         let settings = &mut self.settings.hdr;
         let before = settings.clone();
         ui.add_enabled_ui(problem.is_none(), |ui| {
-            ui.toggle(&mut settings.is_on, "Show highlights brighter than white");
+            ui.toggle(
+                &mut settings.is_on,
+                localization.text(MessageId::ScreensHdrShowHighlights),
+            );
         });
         if let Some(problem) = problem {
-            ui.weak(problem);
+            ui.weak(problem_text(&localization, problem));
         }
         if is_unknown && settings.is_on {
             ui.horizontal(|ui| {
-                ui.label("Brightest highlights of the screen");
-                let name = |peak: Option<u32>| {
-                    peak.map_or("Unknown".to_string(), |peak| format!("{peak} nits"))
+                ui.label(localization.text(MessageId::ScreensHdrPeakLabel));
+                let name = |peak: Option<u32>| match peak {
+                    Some(peak) => {
+                        let peak = peak.to_string();
+                        let args = MessageArgs::new().with("peak", peak.as_str());
+                        localization.format(MessageId::ScreensHdrPeakNits, &args)
+                    }
+                    None => localization.text(MessageId::ScreensHdrPeakUnknown),
                 };
                 egui::ComboBox::from_id_salt("peak")
                     .selected_text(name(settings.peak))
@@ -267,16 +285,12 @@ impl LumenarkApp {
                         }
                     });
             });
-            ui.weak(
-                "Your desktop does not tell this. It is in the technical data of the screen, for \
-                 example 600 for DisplayHDR 600.",
-            );
+            ui.weak(localization.text(MessageId::ScreensHdrPeakHint));
         }
         if let Some(headroom) = headroom {
-            ui.weak(format!(
-                "Highlights are up to {headroom:.1} times as bright as white. Soft proofs, \
-                 thumbnails, and files for ordinary screens have no brighter highlights."
-            ));
+            let headroom = format!("{headroom:.1}");
+            let args = MessageArgs::new().with("headroom", headroom.as_str());
+            ui.weak(localization.format(MessageId::ScreensHdrHeadroomNote, &args));
         }
         *settings != before
     }
@@ -367,5 +381,99 @@ mod tests {
         assert_eq!(range(mac(2.0)), Some(Range { output, headroom }));
         assert_eq!(range(mac(1.0)), None);
         assert_eq!(range(DisplayHdrInfo::default()), None);
+    }
+
+    #[test]
+    fn problem_keys_follow_the_platform_and_the_screens() {
+        // No window support at all: the platform decides the key.
+        let window = WindowHdr::with(None, false);
+        let expected = if cfg!(target_os = "macos") {
+            "no-brighter"
+        } else if cfg!(windows) {
+            "off-windows"
+        } else {
+            "needs-wayland"
+        };
+        assert_eq!(window.problem(), Some(expected));
+        if !cfg!(target_os = "macos") && !cfg!(windows) {
+            let wayland = WindowHdr::with(None, true);
+            assert_eq!(wayland.problem(), Some("desktop-unsupported"));
+            let mut with_screens = WindowHdr::with(None, true);
+            with_screens.screens = vec![screen([1, 1], true, None)];
+            assert_eq!(with_screens.problem(), Some("driver-too-old"));
+            with_screens.screens = vec![screen([1, 1], false, None)];
+            assert_eq!(with_screens.problem(), Some("off-system"));
+        }
+        // A window that can show HDR has no problem.
+        let mut capable = WindowHdr::with(None, false);
+        capable.possible = Some(Range {
+            output: HdrOutput::Linear { white: 1.0 },
+            headroom: 2.0,
+        });
+        assert_eq!(capable.problem(), None);
+    }
+
+    #[test]
+    fn exact_english_for_the_hdr_messages() {
+        let localization = Localizer::bootstrap();
+        for (kind, expected) in [
+            (
+                "no-brighter",
+                "This screen does not show anything brighter than white.",
+            ),
+            (
+                "off-windows",
+                "This screen has no HDR, or it is off in the settings of Windows, under System > Display.",
+            ),
+            (
+                "needs-wayland",
+                "On Linux this needs a desktop with Wayland, for example GNOME 48 or KDE Plasma 6.3 and later.",
+            ),
+            (
+                "desktop-unsupported",
+                "Your desktop does not support this. It needs GNOME 48 or KDE Plasma 6.3 and later.",
+            ),
+            (
+                "driver-too-old",
+                "HDR is off for this screen, or the driver of the graphics card is too old. It needs Mesa 25.1 and later, or a recent one from NVIDIA.",
+            ),
+            (
+                "off-system",
+                "HDR is off in the settings of the system, under Displays, or the screen has none.",
+            ),
+        ] {
+            assert_eq!(problem_text(&localization, kind), expected, "{kind}");
+        }
+        for (id, expected) in [
+            (MessageId::ScreensHdrButtonName, "HDR"),
+            (
+                MessageId::ScreensHdrShowHighlights,
+                "Show highlights brighter than white",
+            ),
+            (
+                MessageId::ScreensHdrPeakLabel,
+                "Brightest highlights of the screen",
+            ),
+            (MessageId::ScreensHdrPeakUnknown, "Unknown"),
+            (
+                MessageId::ScreensHdrPeakHint,
+                "Your desktop does not tell this. It is in the technical data of the screen, for example 600 for DisplayHDR 600.",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        // Raw values keep their previous formatting, without locale grouping.
+        let peak = 600.to_string();
+        let args = MessageArgs::new().with("peak", peak.as_str());
+        assert_eq!(
+            localization.format(MessageId::ScreensHdrPeakNits, &args),
+            "600 nits"
+        );
+        let headroom = format!("{:.1}", 2.5_f32);
+        let args = MessageArgs::new().with("headroom", headroom.as_str());
+        assert_eq!(
+            localization.format(MessageId::ScreensHdrHeadroomNote, &args),
+            "Highlights are up to 2.5 times as bright as white. Soft proofs, thumbnails, and files for ordinary screens have no brighter highlights."
+        );
     }
 }

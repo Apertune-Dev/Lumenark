@@ -1,9 +1,9 @@
 //! The layout of the grid, and what is painted on photos.
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Vec2, pos2, vec2};
-use lumenark_core::{ColorLabel, MissingCodec, MissingCodecKind};
+use lumenark_core::{ColorLabel, MissingCodec};
 
-use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
+use crate::localization::{Localizer, missing_codec_hint, missing_codec_hint_for_export};
 
 /// Space between photos in the grid.
 const GAP: f32 = 8.0;
@@ -110,27 +110,20 @@ pub(crate) fn paint_missing_codec_localized(
     paint_missing_codec_with_hint(ui, painter, area, color, id, missing, &hint);
 }
 
-/// Format app-owned recovery guidance from stable domain data, never by matching its English text.
-fn missing_codec_hint(missing: &MissingCodec, localization: &Localizer) -> String {
-    let id = match missing.kind {
-        MissingCodecKind::HeicDecode => MessageId::LibraryMissingCodecHeic,
-        MissingCodecKind::AvifDecode => MessageId::LibraryMissingCodecAvif,
-        MissingCodecKind::JxlDecode => MessageId::LibraryMissingCodecJxl,
-        MissingCodecKind::WebpDecode => MessageId::LibraryMissingCodecWebpDecode,
-        MissingCodecKind::WebpExport => MessageId::LibraryMissingCodecWebpExport,
-        MissingCodecKind::Custom => {
-            let args = MessageArgs::new().with(TECHNICAL_DETAILS, missing.hint.as_str());
-            return localization.format(MessageId::TechnicalDetails, &args);
-        }
-    };
-    let os = match std::env::consts::OS {
-        "linux" => "linux",
-        "windows" => "windows",
-        "macos" => "macos",
-        _ => "other",
-    };
-    let args = MessageArgs::new().with("os", os);
-    localization.format(id, &args)
+/// Paint Export's missing-codec sign with its legacy-compatible guidance.
+/// Known kinds use the shared mapper; Custom retains the exact historical
+/// Export bytes through the explicit Export policy.
+pub(crate) fn paint_missing_codec_export(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    area: Rect,
+    color: Color32,
+    id: egui::Id,
+    missing: &MissingCodec,
+    localization: &Localizer,
+) {
+    let hint = missing_codec_hint_for_export(missing, localization);
+    paint_missing_codec_with_hint(ui, painter, area, color, id, missing, &hint);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -217,7 +210,7 @@ pub(crate) fn label_color(label: ColorLabel) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{CodecOperation, ImageFormat};
+    use lumenark_core::{CodecOperation, ImageFormat, MissingCodecKind};
 
     use super::*;
 

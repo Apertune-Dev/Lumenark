@@ -8,8 +8,8 @@ use std::path::Path;
 use lumenark_catalog::{Catalog, ExtraFile, copy_catalog, extra_files};
 use lumenark_core::{CameraProfile, EditGraph, ImageFormat, ImageRef, Layer, PluginEffect};
 use lumenark_services::{
-    AddOnKind, AddOns, AppFiles, BackupKind, BackupSettings, Backups, CheckedLook, LookLibrary,
-    MissingAddOn, Plugins,
+    AddOnFailure, AddOnKind, AddOns, AppFiles, BackupKind, BackupSettings, Backups, CheckedLook,
+    LookLibrary, MissingAddOn, Plugins,
 };
 
 fn wasm(id: &str, version: &str) -> Vec<u8> {
@@ -117,7 +117,7 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
     // A new computer without anything, where the user wants to keep the settings.
     let report = backups(&new).restore(&backup.path, false).unwrap();
     assert_eq!(report.add_ons.added, 3);
-    assert_eq!(report.add_ons.failed, [""; 0]);
+    assert!(report.add_ons.failed.is_empty());
     assert_eq!(report.add_ons.missing, always_missing);
     assert_eq!(LookLibrary::load(new.join("looks")).looks(), [look]);
     let mut plugins = Plugins::load(new.join("plugins"));
@@ -156,7 +156,13 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
     copy_catalog(&backup.path, &damaged, &files).unwrap();
     let report = backups(&empty).restore(&damaged, true).unwrap();
     assert_eq!(report.add_ons.added, 0);
-    assert_eq!(report.add_ons.failed, ["Swapped", "x.wasm"]);
+    assert_eq!(
+        report.add_ons.failed,
+        [
+            AddOnFailure::Raw("Swapped".into()),
+            AddOnFailure::Raw("x.wasm".into()),
+        ]
+    );
     let missing_files = &report.add_ons.missing;
     assert_eq!(missing_files.len(), 5);
     assert_eq!(missing_files[0], missing(AddOnKind::Look, "Swapped", 2));

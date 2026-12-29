@@ -49,13 +49,29 @@ pub struct AddOns {
     pub plugins: PathBuf,
 }
 
+/// One failure in an add-on restore report. Raw names stay data; the two
+/// list failures are stable domain identities so the app never has to match
+/// their English display text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddOnFailure {
+    /// A raw look, profile, plugin, ICC, or archive name/token.
+    Raw(String),
+    /// The index/list of looks could not be read or saved.
+    LookList,
+    /// The list of plugins that are switched off could not be saved.
+    PluginDisabledList,
+}
+
 /// What happened to looks, camera profiles, lens profiles, and plugins when a backup was restored.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RestoredAddOns {
-    /// How many were added. Those that were there before stay as they are.
+    /// Aggregate how many were added, across looks, profiles, plugins, and ICC files.
+    /// Those that were there before stay as they are. This is not a per-kind count;
+    /// the app must not infer per-kind structure from it.
     pub added: usize,
-    /// Names of those that are damaged in the backup, or that could not be written.
-    pub failed: Vec<String>,
+    /// Raw names/tokens and stable list-failure identities for items that
+    /// were damaged in the backup or could not be written.
+    pub failed: Vec<AddOnFailure>,
     /// Names of plugins that are installed in another version, which stays.
     pub other_versions: Vec<String>,
     /// What photos use, but is not there.
@@ -78,6 +94,16 @@ pub enum AddOnKind {
 }
 
 impl AddOnKind {
+    /// Stable, language-neutral key for the app boundary.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Look => "look",
+            Self::CameraProfile => "camera-profile",
+            Self::Plugin => "plugin",
+        }
+    }
+
+    /// Legacy English display name. New UI code uses `key()` and the app catalog.
     pub fn name(self) -> &'static str {
         match self {
             Self::Look => "Look",
@@ -292,7 +318,7 @@ fn unpack_all(files: &[ExtraFile], folder: &str, report: &mut RestoredAddOns) ->
                 warn!(name, error = %e, "The backup contains a damaged file");
                 // Looks are reported with their own names.
                 if folder == PLUGINS {
-                    report.failed.push(name.to_string());
+                    report.failed.push(AddOnFailure::Raw(name.to_string()));
                 }
             }
         }
@@ -317,7 +343,7 @@ fn unpack_all_limited(
             continue;
         };
         if count >= file_limit {
-            report.failed.push(name.to_string());
+            report.failed.push(AddOnFailure::Raw(name.to_string()));
             break;
         }
         count += 1;
@@ -329,7 +355,7 @@ fn unpack_all_limited(
             }
             Err(e) => {
                 warn!(name, error = %e, "The backup contains a damaged file");
-                report.failed.push(name.to_string());
+                report.failed.push(AddOnFailure::Raw(name.to_string()));
                 if e.kind() == ErrorKind::FileTooLarge {
                     break;
                 }
@@ -353,6 +379,22 @@ mod tests {
                 content: pack(b"1234").unwrap(),
             })
             .collect()
+    }
+
+    #[test]
+    fn add_on_kind_keys_keep_legacy_english_names() {
+        for (value, key, name) in [
+            (AddOnKind::Look, "look", "Look"),
+            (AddOnKind::CameraProfile, "camera-profile", "Camera profile"),
+            (AddOnKind::Plugin, "plugin", "Plugin"),
+        ] {
+            assert_eq!(value.key(), key);
+            assert_eq!(value.name(), name);
+        }
+        assert_ne!(
+            AddOnFailure::LookList,
+            AddOnFailure::Raw("the list of looks".into())
+        );
     }
 
     #[test]

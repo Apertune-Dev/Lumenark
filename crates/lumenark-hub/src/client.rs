@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{HubAddress, HubError};
+use crate::{ConnectionProblem, HubAddress, HubError};
 
 /// The version of the interface that this file was written for.
 const API_VERSION: u32 = 1;
@@ -371,25 +371,24 @@ impl HubClient {
     /// The Hub has closed a connection that should stay open.
     pub(crate) fn disconnected(&self) -> HubError {
         HubError::Connection {
-            message: format!("{} has ended the connection", self.address.origin()),
+            problem: ConnectionProblem::Disconnected {
+                server: self.address.origin().to_string(),
+            },
             may_have_arrived: true,
         }
     }
 
     pub(crate) fn connection_error(&self, e: &reqwest::Error) -> HubError {
-        let server = self.address.origin();
-        let message = if is_certificate_error(e) {
-            format!(
-                "This computer does not trust the certificate of {server}. Install the \
-                 certificate in the operating system, or check the address"
-            )
+        let server = self.address.origin().to_string();
+        let problem = if is_certificate_error(e) {
+            ConnectionProblem::Certificate { server }
         } else if e.is_timeout() {
-            format!("{server} did not answer in time")
+            ConnectionProblem::Timeout { server }
         } else {
-            format!("{server} cannot be reached. Check the address and the connection")
+            ConnectionProblem::Unreachable { server }
         };
         HubError::Connection {
-            message,
+            problem,
             may_have_arrived: !e.is_connect(),
         }
     }

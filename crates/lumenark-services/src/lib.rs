@@ -32,10 +32,10 @@ mod thumbnails;
 mod video_player;
 
 pub use add_ons::{
-    AddOnKind, AddOns, CheckedLensProfiles, CheckedLook, ImportedLook, InstalledPlugin,
-    LensProfileImportReport, LensProfileLibrary, LookFileKind, LookLibrary, LookPreviews,
-    MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES, MissingAddOn,
-    Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
+    AddOnFailure, AddOnKind, AddOns, CheckedLensProfiles, CheckedLook, ImportedLook,
+    InstalledPlugin, LensProfileImportReport, LensProfileLibrary, LookFileKind, LookLibrary,
+    LookPreviews, MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
+    MissingAddOn, Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
 };
 pub use ai::{
     AiSettings, BuiltinDenoiseProvider, MAX_AI_FAILURES, OnnxProvider, photo_for_ai,
@@ -74,9 +74,10 @@ pub use develop::{
 };
 pub use error::ServiceError;
 pub use export::{
-    BatchExportReport, ExportBatch, ExportDestination, ExportFiles, ExportItem, ExportJob,
-    ExportOutcome, ExportPreset, ExportProgress, ExportQueueFile, ExportRun, ExportTargets,
-    OverwritePolicy, PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image,
+    BatchExportReport, BuiltinExportPreset, BuiltinExportPresetKind, ExportBatch,
+    ExportDestination, ExportFiles, ExportItem, ExportJob, ExportOutcome, ExportPreset,
+    ExportProgress, ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy, PhotoExport,
+    StoredPhoto, StoredQueue, builtin_preset_descriptors, builtin_presets, export_image,
     export_image_with_policy, find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
@@ -110,14 +111,16 @@ pub use library::{
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_hub::{
-    Computer as HubComputer, HubAddress, HubError, HubMember, HubProject, HubVersion, PairingCode,
-    Share as HubShare, split_port,
+    AddressProblem, Computer as HubComputer, ConnectionProblem, HubAddress, HubError, HubMember,
+    HubProject, HubVersion, PairingCode, Share as HubShare, split_port,
 };
 pub use lumenark_image::{
     BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, format_shutter_speed,
     look_file_problem,
 };
-pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
+pub use lumenark_plugin::{
+    Manifest, Parameter, ParameterKind, Plugin, PluginError, PluginErrorKind,
+};
 #[cfg(unix)]
 pub use lumenark_tether::{
     CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,

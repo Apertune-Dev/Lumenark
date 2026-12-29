@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::add_ons::color_profiles::{self, RestoredProfiles};
-use crate::add_ons::{AddOns, RestoredAddOns};
+use crate::add_ons::{AddOnFailure, AddOns, RestoredAddOns};
 use crate::error::ServiceError;
 
 mod recovery;
@@ -69,6 +69,17 @@ pub enum BackupInterval {
 impl BackupInterval {
     pub const ALL: [Self; 4] = [Self::Always, Self::Daily, Self::Weekly, Self::Never];
 
+    /// Stable, language-neutral key for the app boundary.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::Daily => "daily",
+            Self::Weekly => "weekly",
+            Self::Never => "never",
+        }
+    }
+
+    /// Legacy English display name. New UI code uses `key()` and the app catalog.
     pub fn name(self) -> &'static str {
         match self {
             Self::Always => "Every time",
@@ -109,6 +120,17 @@ impl BackupKind {
         Self::BeforeUpdate,
     ];
 
+    /// Stable, language-neutral key for the app boundary.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::OnExit => "on-exit",
+            Self::Manual => "manual",
+            Self::BeforeRestore => "before-restore",
+            Self::BeforeUpdate => "before-update",
+        }
+    }
+
+    /// Legacy English display name. New UI code uses `key()` and the app catalog.
     pub fn name(self) -> &'static str {
         match self {
             Self::OnExit => "When closing",
@@ -177,7 +199,9 @@ pub enum RestoredSettings {
     /// The backup does not contain any usable ones.
     Missing,
     Restored,
-    /// Some or all of them could not be written, for this reason.
+    /// Some or all of them could not be written. The string is a raw I/O
+    /// diagnostic, not app-owned translatable prose; the app keeps it as
+    /// technical details at its display boundary.
     Failed(String),
 }
 
@@ -414,7 +438,9 @@ impl Backups {
             let profiles = color_profiles::restore(&files, &self.files.color_profiles);
             let settings = self.files.restore(&files, &profiles);
             add_ons.added += profiles.added;
-            add_ons.failed.extend(profiles.failed);
+            add_ons
+                .failed
+                .extend(profiles.failed.into_iter().map(AddOnFailure::Raw));
             settings
         } else {
             RestoredSettings::Kept
@@ -623,6 +649,39 @@ mod tests {
         // Nothing changed since this one.
         assert!(setup.run(Utc::now() + TimeDelta::seconds(5)));
         assert!(!setup.run(Utc::now() + TimeDelta::days(5)), "unchanged");
+    }
+
+    #[test]
+    fn stable_keys_keep_legacy_names_and_filename_tokens() {
+        for (value, key, name) in [
+            (BackupInterval::Always, "always", "Every time"),
+            (BackupInterval::Daily, "daily", "Once a day"),
+            (BackupInterval::Weekly, "weekly", "Once a week"),
+            (BackupInterval::Never, "never", "Never"),
+        ] {
+            assert_eq!(value.key(), key);
+            assert_eq!(value.name(), name);
+        }
+        for (value, key, name, file_name) in [
+            (BackupKind::OnExit, "on-exit", "When closing", "automatic"),
+            (BackupKind::Manual, "manual", "Manual", "manual"),
+            (
+                BackupKind::BeforeRestore,
+                "before-restore",
+                "Before restoring",
+                "before-restore",
+            ),
+            (
+                BackupKind::BeforeUpdate,
+                "before-update",
+                "Before an update",
+                "before-update",
+            ),
+        ] {
+            assert_eq!(value.key(), key);
+            assert_eq!(value.name(), name);
+            assert_eq!(value.in_file_name(), file_name);
+        }
     }
 
     #[test]

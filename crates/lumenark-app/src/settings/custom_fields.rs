@@ -6,8 +6,9 @@ use eframe::egui;
 use lumenark_core::CustomFieldId;
 use lumenark_services::{Library, ServiceError};
 
-use crate::app::LumenarkApp;
-use crate::library::view::photo_count;
+use crate::app::{LumenarkApp, custom_metadata_error_status};
+use crate::library::view::photo_count_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
 
 struct Row {
     id: CustomFieldId,
@@ -35,14 +36,21 @@ pub(crate) struct CustomFieldEditor {
     rows: Option<Vec<Row>>,
     is_outdated: bool,
     new_name: String,
-    /// Why the last change failed.
-    error: Option<String>,
+    /// Why the last change failed, with its stable source for re-rendering.
+    error: Option<StatusMessage>,
 }
 
 impl CustomFieldEditor {
     /// The library changed. What the user is typing stays.
     pub fn invalidate(&mut self) {
         self.is_outdated = true;
+    }
+
+    /// Re-render only the owned problem cache. Rows and drafts are untouched.
+    pub fn reload_localization(&mut self, localization: &Localizer) {
+        if let Some(error) = &mut self.error {
+            error.reload(localization);
+        }
     }
 
     fn needs_reading(&self) -> bool {
@@ -66,21 +74,27 @@ impl CustomFieldEditor {
         self.is_outdated = false;
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+    fn ui(&mut self, ui: &mut egui::Ui, localization: &Localizer) -> Option<Action> {
         let mut action = None;
         let rows = self.rows.as_deref_mut().unwrap_or_default();
         for row in rows {
-            action = ui.horizontal(|ui| ui_row(ui, row)).inner.or(action);
+            action = ui
+                .horizontal(|ui| ui_row(ui, row, localization))
+                .inner
+                .or(action);
         }
         ui.horizontal(|ui| {
             let field = egui::TextEdit::singleline(&mut self.new_name)
                 .id_salt("new custom field")
-                .hint_text("Name of a new field")
+                .hint_text(localization.text(MessageId::CustomFieldNewNameHint))
                 .desired_width(200.0);
             let field = ui.add(field);
             let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let name = self.new_name.trim();
-            let add = ui.add_enabled(!name.is_empty(), egui::Button::new("Add"));
+            let add = ui.add_enabled(
+                !name.is_empty(),
+                egui::Button::new(localization.text(MessageId::ActionAdd)),
+            );
             if (add.clicked() || is_entered) && !name.is_empty() {
                 action = Some(Action::Create(name.to_string()));
                 // For the next field.
@@ -88,13 +102,31 @@ impl CustomFieldEditor {
             }
         });
         if let Some(error) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
+            ui.colored_label(ui.visuals().error_fg_color, error.text());
         }
         action
     }
 }
 
-fn ui_row(ui: &mut egui::Ui, row: &mut Row) -> Option<Action> {
+/// Complete count/source presentation, including the distinct zero wording.
+fn usage_text(localization: &Localizer, photos: usize, source: Option<&str>) -> String {
+    match (photos, source) {
+        (0, None) => localization.text(MessageId::CustomFieldNotUsed),
+        (0, Some(source)) => {
+            let args = MessageArgs::new().with("source", source);
+            localization.format(MessageId::CustomFieldNotUsedFromSource, &args)
+        }
+        (count, None) => photo_count_localized(localization, count),
+        (count, Some(source)) => {
+            let args = MessageArgs::new()
+                .with("count", count)
+                .with("source", source);
+            localization.format(MessageId::CustomFieldUsedFromSource, &args)
+        }
+    }
+}
+
+fn ui_row(ui: &mut egui::Ui, row: &mut Row, localization: &Localizer) -> Option<Action> {
     let mut action = None;
     let field = egui::TextEdit::singleline(&mut row.text)
         .id_salt(row.id)
@@ -107,48 +139,43 @@ fn ui_row(ui: &mut egui::Ui, row: &mut Row) -> Option<Action> {
         }
     }
     let hint = if row.is_deletable {
-        "Delete this field"
+        localization.text(MessageId::CustomFieldDeleteHint)
     } else {
-        "Photos or templates use this field, or did once. You can only rename it."
+        localization.text(MessageId::CustomFieldDeleteDisabledHint)
     };
     let delete = ui.add_enabled(row.is_deletable, egui::Button::new("✖").small());
-    let delete = delete.on_hover_text(hint).on_disabled_hover_text(hint);
+    let delete = delete
+        .on_hover_text(hint.clone())
+        .on_disabled_hover_text(hint);
     if delete.clicked() {
         action = Some(Action::Delete(row.id));
     }
-    let used = match row.photos {
-        0 => "Not used".into(),
-        count => photo_count(count),
-    };
-    match &row.source {
-        Some(source) => ui.weak(format!("{used}, from {source}")),
-        None => ui.weak(used),
-    };
+    ui.weak(usage_text(localization, row.photos, row.source.as_deref()));
     action
 }
 
 impl LumenarkApp {
     pub(crate) fn ui_custom_fields(&mut self, ui: &mut egui::Ui) {
-        ui.weak(
-            "Fields for information that has no other place, such as a client or a job number. Fill \
-             them in next to the photos in the Library. They are also part of XMP sidecars, and of \
-             exports with all metadata.",
-        );
+        let localization = self.localization.clone();
+        ui.weak(localization.text(MessageId::CustomFieldsDescription));
         ui.add_space(4.0);
         // Another module may be open since the start.
         self.reload_library();
         let Some(catalog) = &self.catalog else {
-            ui.weak("The library is not available.");
+            ui.weak(localization.text(MessageId::CustomFieldsLibraryUnavailable));
             return;
         };
         let editor = &mut self.library.custom_field_editor;
         if editor.needs_reading() {
             match catalog.deletable_custom_fields() {
                 Ok(deletable) => editor.load(&self.library.library, &deletable),
-                Err(e) => editor.error = Some(e.to_string()),
+                Err(e) => {
+                    let error = ServiceError::Catalog(e);
+                    editor.error = Some(custom_metadata_error_status(&localization, &error));
+                }
             }
         }
-        if let Some(action) = editor.ui(ui) {
+        if let Some(action) = editor.ui(ui, &localization) {
             self.change_custom_field(action);
         }
     }
@@ -163,7 +190,9 @@ impl LumenarkApp {
         for row in rows.into_iter().filter(|row| row.text != row.stored) {
             self.change_custom_field(Action::Rename(row.id, row.text));
             if let Some(error) = self.library.custom_field_editor.error.take() {
-                self.show_status(error);
+                // The legacy page-exit path presented this as a non-error
+                // status. Keep that kind without flattening the localized source.
+                self.show_status_message(error.with_error_kind(false));
             }
         }
     }
@@ -177,8 +206,12 @@ impl LumenarkApp {
             Action::Rename(id, name) => library.rename_custom_field(catalog, id, &name),
             Action::Delete(id) => library.delete_custom_field(catalog, id),
         };
+        let localization = self.localization.clone();
         let editor = &mut self.library.custom_field_editor;
-        editor.error = result.as_ref().err().map(ServiceError::to_string);
+        editor.error = result
+            .as_ref()
+            .err()
+            .map(|error| custom_metadata_error_status(&localization, error));
         if result.is_ok() {
             if is_new {
                 editor.new_name.clear();
@@ -187,5 +220,35 @@ impl LumenarkApp {
             editor.rows = None;
             self.library.refresh();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_messages_preserve_exact_counts_sources_and_raw_namespaces() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(usage_text(&localization, 0, None), "Not used");
+        assert_eq!(usage_text(&localization, 1, None), "1 photo");
+        assert_eq!(usage_text(&localization, 2, None), "2 photos");
+        assert_eq!(usage_text(&localization, 1000, None), "1000 photos");
+        assert_eq!(
+            usage_text(&localization, 0, Some("com.example")),
+            "Not used, from com.example"
+        );
+        assert_eq!(
+            usage_text(&localization, 1, Some("com.example")),
+            "1 photo, from com.example"
+        );
+        assert_eq!(
+            usage_text(&localization, 2, Some("com.example")),
+            "2 photos, from com.example"
+        );
+        assert_eq!(
+            usage_text(&localization, 1000, Some("raw Namespace")),
+            "1000 photos, from raw Namespace"
+        );
     }
 }

@@ -134,6 +134,54 @@ settings-page-color = Screen and print
 settings-page-pen = Pen and tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+
+# Codec settings. Provider/library names and versions stay raw at call sites.
+# Availability and operation use stable domain keys.
+codec-availability = { $status ->
+    [built-in] Built in
+    [installed] Installed
+    [fallback] Compatibility fallback
+    [not-offered] Not offered
+   *[missing] Missing
+}
+codec-operation = { $operation ->
+    [opening] Opening
+   *[exporting] Exporting
+}
+codec-provider-built-in = Built in
+codec-provider-original-file-copy = Original file copy
+# { $provider } is a raw technical library name, never translated.
+codec-provider-bundled = Bundled { $provider }
+# This registry hint was historically the same bytes on every OS. Do not
+# substitute the Library's intentionally OS-specific HEIC guidance.
+codec-missing-heic-registry = HEIC photos need libheif with a decoder for HEVC. On Fedora, install libheif-freeworld from RPM Fusion; on Ubuntu and Debian, libheif1 and libheif-plugin-libde265. Then restart the app
+# Known non-missing capability details. Missing guidance reuses the shared
+# LibraryMissingCodec messages and their stable MissingCodecKind mapping.
+codec-detail = { $detail ->
+    [always-available] Always available
+    [installed] Installed
+    [jxl-installed] Installed. Animation, CMYK, and spot colors are not supported
+    [avif-installed] Installed. 10-bit HDR export uses the bundled encoder
+    [avif-fallback] Compatibility fallback: no system AV1 encoder was found. 10-bit HDR export always uses the bundled encoder
+    [dng-copy] DNG export copies the original file
+    [not-offered] This operation is not offered
+    [jxl-export-not-offered] JPEG XL export is not offered
+    [heic-export-not-offered] HEIC export is not offered
+    [raw-export-not-offered] RAW export is not offered; export to JPEG, PNG, TIFF, WebP, or AVIF
+    [video-opening-not-offered] Videos are kept next to photos; other programs play them
+   *[video-export-not-offered] Video export is not offered
+}
+codec-format-video = Video
+# The legacy English description contains literal backslash-n sequences, not
+# newline characters. The Fluent string literals preserve those exact bytes.
+codec-settings-description = JPEG, PNG, TIFF, and RAW photos are built in. HEIC, AVIF, WebP, and JPEG XL use {"\\n"}the codec libraries installed on this computer, so what opens depends on what is {"\\n"}installed. Apple ProRAW has its own JPEG XL decoder inside Lumenark and does not {"\\n"}need libjxl. After installing a codec, press Rescan.
+codec-settings-rescan = Rescan
+codec-settings-rescan-hint = Load the codec libraries again, for example after installing one
+codec-settings-rescan-status = The codec libraries were scanned again
+codec-settings-format-header = Format
+codec-settings-operation-header = Operation
+codec-settings-status-header = Status
+codec-settings-provider-header = Provider and guidance
 settings-page-backup = Backup
 settings-page-ai = AI
 settings-page-plugins = Plugins
@@ -322,6 +370,107 @@ error-file-changed = The file was changed by another program after its import: {
 error-project-folder-not-found = The folder on disk of the project “{ $project }” was not found: { $path }. Connect its drive, or choose another folder in the project settings
 error-image-not-in-catalog = The photo is not in the catalog: { $image }
 
+# Structured service errors: file operations, backup, destination, camera, and
+# import/job state. Paths, camera names, and version numbers are values.
+error-backup-missing = The backup disappeared: { $path }
+error-restore-from-itself = This file is the catalog itself. Choose a backup
+error-damaged-copy = The copy differs from the original file
+error-would-overwrite-original = Refusing to overwrite an original image: { $path }
+error-destination-exists = Destination file already exists: { $path }
+error-destination-required = Photos on a camera or memory card must be copied to a folder
+error-folder-missing = This folder does not exist: { $path }
+error-source-missing = The source folder is missing, or its drive is not connected: { $path }
+error-destination-missing = The destination folder is missing, or its drive is not connected: { $path }
+error-copy-changed = The library has this photo, but its file is missing or was changed: { $path }
+error-camera-locked = The camera shows no photos. Unlock it, and allow access to files if it asks
+error-camera-in-use = Another program uses the camera. Close programs that show its photos, then connect it again
+error-camera-not-allowed = The system does not allow access to the camera
+error-camera-disconnected = The connection to the camera was lost
+error-camera-missing = This camera is not connected: { $camera }. Connect it and turn it on, then continue
+error-photo-not-on-camera = The photo is not on the camera any more
+error-job-missing = This import does not exist any more
+error-job-running = This import is running already
+error-job-not-startable = This import is complete
+error-job-version = This import was stored by another version of the app (format { $version })
+
+# Remaining structured service errors. Paths, preset/camera names, and
+# pre-formatted numbers are values. { $technical-details } is the raw,
+# untranslated diagnostic payload of a mixed variant; it is identified as
+# technical details and is never claimed as translated.
+error-still-shared = The project is still shared
+error-no-camera-jpeg = This photo has no JPEG of the camera
+error-destination-on-camera = The destination folder is on a camera or memory card
+error-camera-not-watchable = Only folders can be watched, not cameras
+error-relative-destination = The destination folder needs a complete path
+error-nested-rule = A smart folder cannot be based on another smart folder
+error-no-repair-source = There is no other part of the photo that is large enough. Use a smaller size
+error-repair-not-found = The repair does not exist anymore
+error-unknown-denoise-network = The noise of this photo was removed with a newer version of the app
+error-cancelled = Cancelled
+error-no-subject = No subject stands out there. Draw the box closer around it, or use the brush
+error-no-people = This was not found in the photo. People have to be big enough and visible
+error-no-faces = No faces were found in the photo. They have to be big enough and visible
+error-no-sky = No sky was found in this photo. Use the brush or a gradient instead
+error-lens-profile-library-full = The lens profile library reached its file or decoded-size limit
+error-no-lines = There are not enough clear lines. Draw some along walls or edges
+error-nothing-to-group = No layers to group
+error-reimport-changed = The sidecar or catalog state changed after the re-import preview: { $path }. Preview again
+error-file-of-other-photo = This file belongs to another photo of the library: { $path }
+error-different-file = This is not the same photo, because its content is different: { $path }
+error-different-kind = A RAW file and another format cannot replace each other: { $path }
+error-preset-missing = The develop preset "{ $preset }" does not exist any more
+error-camera-ambiguous = Several cameras of this model are connected: { $camera }. Connect only the right one
+error-not-a-brush = Mask component { $index } is not a brush
+error-mask-index-out-of-bounds = Mask component index { $index } out of bounds
+error-layer-not-found = Layer not found: { $layer }
+error-not-a-group = Layer { $layer } is not a group
+error-merged-not-added = The merged photo is saved, but could not be added to the library: { $technical-details } ({ $path })
+error-camera-reported = The camera reported an error: { $technical-details }
+error-job-store = The progress of the import could not be stored: { $technical-details }
+error-job-damaged = The file of this import is damaged: { $technical-details }
+error-network = The AI network failed: { $technical-details }
+error-template-file = The template file cannot be used: { $technical-details }
+error-look-file = “{ $name }” cannot be used: { $technical-details }
+error-lens-profile-file = “{ $name }” cannot be used as a lens profile: { $technical-details }
+error-invalid-parameter = Invalid parameter: { $technical-details }
+
+# UI-displayed ImageError variants. Paths, format/operation names, and
+# pre-formatted numbers are values. { $technical-details } is the raw,
+# untranslated diagnostic payload of a mixed variant; it is identified as
+# technical details and is never claimed as translated. Only variants with a
+# verified mapper-routed UI display path are mapped; internal/log-only/MCP-only
+# diagnostics keep the raw fallback. error-image-raw is displayed through the
+# ServiceError::Merge delegation (MergeError::Image first-phase);
+# ServiceError::Image does not display Raw directly today.
+error-image-decode = Failed to decode image at { $path }: { $technical-details }
+error-image-heif = Failed to open { $path }: { $technical-details }
+error-image-codec = Failed to { $operation } { $format } at { $path }: { $technical-details }
+error-image-unsupported-format = Unsupported image format: { $format }
+error-image-lens-correction = Lens correction is outside the supported numeric range
+error-image-io = IO error: { $technical-details }
+error-image-invalid-dimensions = Invalid image dimensions: { $width }x{ $height }
+error-image-raw = Failed to read RAW file { $path }: { $technical-details }
+
+# UI-displayed MergeError variants. { $name } is the file name only, with the
+# same file_name fallback as the previous Display (merge.rs:101-103), so the
+# output stays byte-identical. { $technical-details } is the raw, untranslated
+# diagnostic payload of a mixed variant. Only variants with a verified
+# mapper-routed UI display path are mapped; Cancelled keeps the raw fallback
+# because the app guard at merge_window.rs:210-212 discards the error when the
+# same progress object is cancelled and shows library-status-merging-stopped
+# instead. MergeError::Image delegates to the ImageError messages above.
+error-merge-count = Choose from 2 to { $count } photos
+error-merge-not-raw = Only RAW photos can be merged. { $name } is none
+error-merge-other-camera = { $name } is from another camera
+error-merge-other-size = { $name } has another size
+error-merge-unknown-exposure = { $name } does not say how it was exposed
+error-merge-other-scene = { $name } shows something else than the other photos
+error-merge-same-exposure = The photos have the same exposure
+error-merge-other-focal-length = { $name } was taken with another focal length
+error-merge-no-overlap = { $name } does not overlap enough with the other photos
+error-merge-moved = The photos do not fit together. The camera may have moved to another place between them
+error-merge-write = The merged photo could not be saved: { $technical-details }
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI
@@ -347,6 +496,190 @@ error-print = Printing failed: { $technical-details }
 closing-print-title = A print is still being prepared
 closing-print-waiting = Lumenark closes after the print
 closing-print-hint = If you stop now, nothing is printed or saved.
+
+# Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
+# filenames, backup/add-on names, timestamps, and diagnostics are raw values.
+backup-window-title = Catalog backups
+backup-content = A backup contains your library, all edits, presets, and settings. Also imported looks, camera and lens profiles, plugins, and the color profiles that you chose, but not the photos themselves.
+backup-file-filter-catalogs = Catalogs
+# { $interval } is a stable BackupInterval key.
+backup-interval-name = { $interval ->
+    [always] Every time
+    [daily] Once a day
+    [weekly] Once a week
+   *[never] Never
+}
+backup-interval-hint = Only if something changed since the last backup
+# { $kind } is a stable BackupKind key.
+backup-kind-name = { $kind ->
+    [on-exit] When closing
+    [manual] Manual
+    [before-restore] Before restoring
+   *[before-update] Before an update
+}
+# { $kind } is a stable AddOnKind key.
+backup-add-on-kind-name = { $kind ->
+    [look] Look
+    [camera-profile] Camera profile
+   *[plugin] Plugin
+}
+# { $size } is the raw numeric readout, formatted before localization.
+backup-size-kilobytes = { $size } KB
+backup-size-megabytes = { $size } MB
+backup-ask-when-closing = Ask when closing
+backup-ask-me = Ask me
+backup-and-keep = and keep
+backup-keep-hint = Older ones are deleted, except for those you create here
+backup-folder-button = Folder…
+backup-folder-hint = Choose one on another drive, in case this one fails
+backup-default-folder = Default
+backup-back-up-now = Back up now
+backup-no-backups = No backups in this folder.
+backup-restore-button = Restore…
+backup-restore-from-file = Restore from file…
+backup-restore-from-file-hint = For example after moving to another computer
+backup-restore-page-button = Restore a backup…
+backup-progress = Backing up the catalog…
+backup-restoring-progress = Restoring the catalog…
+backup-update-progress = Backing up the library before it is updated…
+backup-status-backed-up = Backed up to { $path }
+backup-status-updated = The library was updated for this version. A backup is in { $path }
+backup-close-hub-recovery = Save the recovery code of the Hub before you close Lumenark
+backup-catalog-restore-hint = Restore a backup to continue. A damaged catalog is kept.
+# Error messages use stable structured-kind keys. The raw branch is an
+# unstructured diagnostic and remains verbatim technical details. Path,
+# version, and diagnostic arguments are raw values, never translated prose.
+backup-error-update = { $kind ->
+    [restore-from-itself] This file is the catalog itself. Choose a backup
+    [backup-missing] The backup disappeared: { $path }
+    [damaged-copy] The copy differs from the original file
+    [catalog-unsupported-version] Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Catalog not found at path: { $path }
+    [catalog-in-use] The catalog is in use
+    [catalog-damaged] The catalog is damaged: { $technical-details }
+   *[raw] { $technical-details }
+}
+backup-error-closing = { $kind ->
+    [restore-from-itself] This file is the catalog itself. Choose a backup
+    [backup-missing] The backup disappeared: { $path }
+    [damaged-copy] The copy differs from the original file
+    [catalog-unsupported-version] Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Catalog not found at path: { $path }
+    [catalog-in-use] The catalog is in use
+    [catalog-damaged] The catalog is damaged: { $technical-details }
+   *[raw] { $technical-details }
+}
+backup-error-create = { $kind ->
+    [restore-from-itself] Failed to back up the catalog: This file is the catalog itself. Choose a backup
+    [backup-missing] Failed to back up the catalog: The backup disappeared: { $path }
+    [damaged-copy] Failed to back up the catalog: The copy differs from the original file
+    [catalog-unsupported-version] Failed to back up the catalog: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Failed to back up the catalog: Catalog not found at path: { $path }
+    [catalog-in-use] Failed to back up the catalog: The catalog is in use
+    [catalog-damaged] Failed to back up the catalog: The catalog is damaged: { $technical-details }
+   *[raw] Failed to back up the catalog: { $technical-details }
+}
+backup-error-list = { $kind ->
+    [restore-from-itself] Failed to read the backup folder: This file is the catalog itself. Choose a backup
+    [backup-missing] Failed to read the backup folder: The backup disappeared: { $path }
+    [damaged-copy] Failed to read the backup folder: The copy differs from the original file
+    [catalog-unsupported-version] Failed to read the backup folder: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Failed to read the backup folder: Catalog not found at path: { $path }
+    [catalog-in-use] Failed to read the backup folder: The catalog is in use
+    [catalog-damaged] Failed to read the backup folder: The catalog is damaged: { $technical-details }
+   *[raw] Failed to read the backup folder: { $technical-details }
+}
+backup-error-restore = { $kind ->
+    [restore-from-itself] The catalog was not restored: This file is the catalog itself. Choose a backup
+    [backup-missing] The catalog was not restored: The backup disappeared: { $path }
+    [damaged-copy] The catalog was not restored: The copy differs from the original file
+    [catalog-unsupported-version] The catalog was not restored: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] The catalog was not restored: Catalog not found at path: { $path }
+    [catalog-in-use] The catalog was not restored: The catalog is in use
+    [catalog-damaged] The catalog was not restored: The catalog is damaged: { $technical-details }
+   *[raw] The catalog was not restored: { $technical-details }
+}
+backup-catalog-open-status = { $kind ->
+    [restore-from-itself] Catalog unavailable, edits will not be saved: This file is the catalog itself. Choose a backup
+    [backup-missing] Catalog unavailable, edits will not be saved: The backup disappeared: { $path }
+    [damaged-copy] Catalog unavailable, edits will not be saved: The copy differs from the original file
+    [catalog-unsupported-version] Catalog unavailable, edits will not be saved: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Catalog unavailable, edits will not be saved: Catalog not found at path: { $path }
+    [catalog-in-use] Catalog unavailable, edits will not be saved: The catalog is in use
+    [catalog-damaged] Catalog unavailable, edits will not be saved: The catalog is damaged: { $technical-details }
+   *[raw] Catalog unavailable, edits will not be saved: { $technical-details }
+}
+backup-catalog-open-problem = { $kind ->
+    [restore-from-itself] The catalog cannot be opened: This file is the catalog itself. Choose a backup
+    [backup-missing] The catalog cannot be opened: The backup disappeared: { $path }
+    [damaged-copy] The catalog cannot be opened: The copy differs from the original file
+    [catalog-unsupported-version] The catalog cannot be opened: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] The catalog cannot be opened: Catalog not found at path: { $path }
+    [catalog-in-use] The catalog cannot be opened: The catalog is in use
+    [catalog-damaged] The catalog cannot be opened: The catalog is damaged: { $technical-details }
+   *[raw] The catalog cannot be opened: { $technical-details }
+}
+closing-backup-question = Back up the catalog before closing?
+closing-backup-accept = Back up and close
+closing-backup-without = Close without backup
+closing-backup-failed-title = The catalog was not backed up
+closing-backup-close-anyway = Close anyway
+closing-export-title = Photos are still being exported
+closing-export-waiting-current = Lumenark closes after the current photo
+closing-export-waiting = Lumenark closes after the export
+closing-export-hint = If you stop now, you can continue with the rest the next time.
+closing-work-finish = Finish, then close
+closing-work-stop = Stop and close
+closing-work-cancel-hint = Do not close
+updating-failed-title = The library was not backed up
+updating-warning = This version of Lumenark has to update your library. Older versions cannot open it afterwards, and without a backup you cannot go back.
+updating-continue = Update without backup
+updating-close = Close Lumenark
+# { $name } is a raw chosen filename; { $time } is a raw formatted timestamp.
+backup-restore-file-question = Restore { $name }?
+backup-restore-list-question = Restore the backup from { $time }?
+backup-restore-question-text = The library and all edits go back to how they were then. Changes since then are lost, unless you restore the backup that is created now. Photo files do not change. The import history is cleared, also of imports that are not finished.
+backup-restore-accept = Restore
+backup-restore-with-settings = Also restore settings and presets
+backup-restore-with-settings-hint = Also adds missing color profiles (ICC). The settings of backups stay as they are
+backup-restore-missing-add-ons = Missing looks, camera profiles, and plugins are always added.
+# One complete message owns all restore-report punctuation and word order.
+# Presence keys are stable: zero/nonzero, missing/other, and none/present.
+# { $count } and { $added } are numeric plural operands. { $added } is only an
+# aggregate count: these legacy aggregate branches do not claim per-kind counts.
+# { $damaged } is a raw path; { $problem } is rendered from its own stable status.
+backup-restore-summary = Catalog restored, with { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}{ $damaged-kind ->
+    [zero] { "" }
+   *[nonzero] . The damaged one is kept as { $damaged }
+}{ $settings-kind ->
+    [missing] . The backup contains no settings and presets
+   *[other] { "" }
+}{ $problem-kind ->
+    [none] { "" }
+   *[present] . { $problem }
+}{ $added-kind ->
+    [zero] { "" }
+   *[nonzero] . Added { $added ->
+        [one] { $added } look, profile, or plugin
+       *[other] { $added } looks, profiles, or plugins
+    }
+}
+backup-settings-restore-failed = The settings and presets were not restored: { $technical-details }
+backup-add-ons-title = Some photos can look different
+backup-add-ons-missing-label = Photos use these, but they are not on this computer:
+backup-add-ons-missing-help = Import looks and camera profiles under “Looks” in Develop, and install plugins in the settings. The photos keep their edits, and look as before afterwards.
+backup-add-ons-failed-label = These are damaged in the backup, or could not be saved:
+backup-add-ons-other-versions-label = These plugins are installed in another version, which was kept:
+backup-add-on-failure-look-list = the list of looks
+backup-add-on-failure-plugin-disabled-list = the list of plugins that are switched off
+# Raw names and freshly rendered stable failure descriptions use these complete
+# list messages. The recursive `rest` value is never cached.
+backup-add-on-list-one = { $name }
+backup-add-on-list-two = { $first }, { $second }
+backup-add-on-list-many = { $first }, { $rest }
 
 # Shared with the parent Import session; integration keeps one copy of each.
 # { $technical-details } is a raw, untranslated diagnostic, identified as
@@ -3720,3 +4053,1370 @@ develop-tool-mask-help = Color the mask of the selected layer red ({ $shortcut }
     Layers without any changes always show it.
 develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
     Layers without any changes always show it.
+
+# Print module. Product names, printer names, paper and photo size names,
+# units, and symbolic glyphs are not translated.
+print-no-photos = Select photos in the Library or open one in Develop to print.
+print-photos-not-loaded = Could not load the selected photos.
+print-photos-to-print = Photos to print:
+print-photo-number = Photo { $number }
+print-save-as-pdf = Save as PDF…
+print-print = Print
+print-presets-title = Presets
+print-my-presets = My presets
+print-save-as-preset = Save as preset…
+print-save-as-preset-hint = Save the current settings to use them again
+# { $name } is the raw preset name.
+status-print-preset-deleted = Deleted the print preset "{ $name }"
+error-print-presets-save = Failed to save presets: { $technical-details }
+status-print-preset-saved = Saved the print preset "{ $name }"
+print-preset-new-name = New name of "{ $name }"
+print-preset-name-label = Name of the preset
+print-preset-name-taken = Another preset has this name
+status-print-preset-renamed = Renamed the print preset to "{ $name }"
+print-printer = Printer
+print-no-printers = No printers found. Save as PDF instead.
+print-choose-printer = Choose a printer
+print-printer-default = { $name } (default)
+print-copies = Copies:
+print-layout = Layout
+print-template = Template
+print-layout-template = { $template ->
+    [single-image] Single Image
+    [contact-sheet] Contact Sheet
+   *[picture-package] Picture Package
+}
+print-rotate-to-fit = Rotate to fit
+print-alignment = Alignment
+print-alignment-value = { $alignment ->
+   *[center] Center
+    [top-left] Top left
+}
+# Widget prefixes keep their trailing space inside a string literal.
+print-rows-prefix = { "Rows: " }
+print-columns-prefix = { "Columns: " }
+print-spacing-prefix = { "Spacing: " }
+print-cells = Cells:
+print-cell-size = { $width }×{ $height } mm
+print-add-cell = + Add cell
+print-page = Page
+print-paper = Paper
+print-paper-custom = Custom
+print-orientation = Orientation
+print-orientation-value = { $orientation ->
+   *[portrait] Portrait
+    [landscape] Landscape
+}
+print-margins = Margins (mm):
+print-margin-side = { $side ->
+    [top] { "T " }
+    [right] { "R " }
+    [bottom] { "B " }
+   *[left] { "L " }
+}
+print-output = Output
+print-dpi-prefix = { "DPI: " }
+print-sharpening = Sharpening
+print-sharpening-value = { $preset ->
+    [none] None
+    [print-glossy] Print glossy
+    [print-matte] Print matte
+   *[screen] Screen
+}
+print-sharpening-amount = Amount
+print-nothing-to-preview = Nothing to preview.
+print-page-of = Page { $current } of { $total }
+print-guides = Guides
+print-choose-printer-first = Choose a printer first.
+print-printer-gone = The printer is gone. Choose another.
+print-file-filter-pdf = PDF
+print-preset-changed-label = { "* " }{ $name }
+print-preset-update = Update with current settings
+print-preset-rename-menu = Rename…
+print-preset-changed-hint = The settings changed since. Click to use the preset again.
+print-preset-apply-hint = Click to apply this preset
+
+# Export module. Format and color space names, paths, and units are not translated.
+export-format-dng = DNG (copy original)
+export-format-unknown = Unknown
+export-overwrite-policy = { $policy ->
+   *[ask] Ask
+    [rename] Rename
+    [skip] Skip
+    [overwrite] Overwrite
+}
+export-status-wait-finished = Wait until the current export is finished, or stop it
+export-status-dropped = { $count ->
+    [one] { $count } photo from before, without a file yet: not queued any more
+   *[other] { $count } photos from before, without a file yet: not queued any more
+}
+export-status-preset-missing = The export preset "{ $name }" of the project does not exist any more
+# { $filename } is raw. { $copy-kind } is zero or nonzero and gates the raw
+# { $copy } variant number. { $project-kind } is same or different.
+export-status-queued = { $filename }{ $copy-kind ->
+    [zero] { "" }
+   *[nonzero] , copy { $copy }
+} added to the export queue: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}{ $project-kind ->
+    [same] { "" }
+    [folder] . The project of the first photo decides the folder and the watermark
+   *[different] . The project of the first photo decides the watermark
+}
+export-status-queued-already = { $filename }{ $copy-kind ->
+    [zero] { "" }
+   *[nonzero] , copy { $copy }
+} is in the export queue already
+export-status-left-over = { $count ->
+    [one] { $count } photo left from the last export. Clear the queue to export others
+   *[other] { $count } photos left from the last export. Clear the queue to export others
+}
+export-queue-header = { $count ->
+    [one] { $count } photo queued
+   *[other] { $count } photos queued
+}
+export-queue-clear = Clear
+export-queue-empty = No photos queued. Choose Export in Develop or the Library.
+export-queue-remove-hint = Remove from the queue. The photo stays in the library
+export-queue-photo-label-copy = { $filename }, copy { $number }
+export-action-publish = Publish…
+export-action-export-and-publish = Export and publish…
+export-action-publish-hint = Asks for the gallery and what visitors may do first
+export-action-not-ready-hint = Queue photos and choose where to save them first
+export-action-export = Export
+export-action-export-hint = Export the queued photos
+export-camera-jpeg = Camera JPEG of RAW+JPEG pairs
+export-camera-jpeg-publish-hint = Publishes the JPEG that the camera made, without your edits
+export-camera-jpeg-hint = Exports the JPEG that the camera made, without your edits, but with all settings below. Other photos are exported as usual.
+export-camera-jpeg-disabled-hint = Copies of the original are always the RAW file
+export-watermark = Watermark
+export-file = File
+export-format = Format
+export-quality = Quality
+export-lossless = Lossless
+export-lossless-hint = Keeps every pixel as it is. The files are much larger
+export-bit-depth = Bit depth
+export-bit-depth-value = { $depth ->
+    [bits-8] 8 bits
+   *[bits-16] 16 bits
+}
+export-hdr-color-space-hint = Color space: Rec. 2020, 10 bits
+export-hdr-jpeg-hint = The file also contains the usual photo, so it looks right everywhere. Apps and screens with HDR show the brighter highlights (Ultra HDR, ISO 21496-1).
+export-hdr-avif-hint = The file only contains the brighter photo (HDR10). Apps without HDR can show it too dark or too bright. JPEG files look right everywhere.
+export-hdr = HDR: highlights brighter than white
+export-hdr-disabled-hint = Choose a color space instead of your own profile first
+export-color-space = Color space
+export-profile = Profile…
+export-profile-hint = Use an ICC file for RGB or CMYK, for example the one of your print lab.
+export-intent = Intent
+export-intent-hint = What happens to colors that cannot be printed. Perceptual compresses all colors to make room for them, and relative colorimetric only cuts them off. Profiles without tables always do the latter.
+export-status-cmyk-profile = This profile is for CMYK. It works with JPEG and TIFF files
+error-export-profile = The profile cannot be used: { $technical-details }
+export-size = Size
+export-resize = Resize
+export-enlarge-hint = Photos that are smaller than the chosen size get new details from a network on this computer, up to four times the width. Takes seconds for each photo with a graphics card, and minutes without one
+export-enlarge-no-size = Choose a size to enlarge photos
+export-sharpen-for = Sharpen for
+export-sharpen-preset = { $preset ->
+    [off] Off
+    [screen] Screen
+    [print-glossy] Print glossy
+   *[print-matte] Print matte
+}
+export-amount = Amount
+export-metadata = Metadata
+export-metadata-copy-hint = A copy of the original keeps all of its metadata, including custom fields and location. Export metadata choices are not applied.
+error-export-metadata-fields = Failed to list custom metadata fields: { $technical-details }
+export-metadata-include = Include
+export-metadata-choice = { $choice ->
+   *[all] All
+    [none] None
+    [custom] Custom
+}
+export-metadata-camera = Camera, exposure, and date
+export-metadata-location = Location (GPS)
+export-metadata-description = Title and caption
+export-metadata-comments = Comments
+export-metadata-copyright = Copyright and creator
+export-metadata-keywords = Keywords
+export-metadata-rating = Rating and color label
+export-metadata-edits = Edits of Lumenark
+export-metadata-edits-hint = Others could see how you edited the photo
+export-metadata-custom-fields = Custom metadata fields
+export-metadata-no-custom-fields = There are no custom fields yet. You can add them in Settings, on the page Metadata.
+export-metadata-select-all = Select all
+export-metadata-select-none = Select none
+export-watermark-copy-hint = A copy of the original has no watermark.
+export-watermark-project-hint = The project of these photos has its own watermark, which is used instead.
+export-save-to = Save to
+export-destination = { $destination ->
+    [folder] One folder
+    [library-folders] Folders like in the Library
+   *[originals] Next to the originals
+}
+export-destination-library-folders-hint = Each photo goes into a folder like its virtual one, inside of the chosen folder. A photo in several virtual folders is exported once.
+export-destination-originals-hint = Each photo goes into the folder of its original. Files there are never replaced.
+export-if-file-exists = If the file exists
+export-folder = Folder
+export-choose-folder = Choose…
+export-no-folder-chosen = No folder chosen
+export-only-for-project = Only for these photos, because their project has its own folder on disk.
+# { $kind } is full, long-edge, width, height, or percent. { $pixels } and
+# { $percent } are raw numbers; the unused one is 0.
+export-resize-label = { $kind ->
+    [full] Full resolution
+    [long-edge] Long edge { $pixels } px
+    [width] Width { $pixels } px
+    [height] Height { $pixels } px
+   *[percent] { $percent }% of the size
+}
+export-own-size-long-edge = Long edge…
+export-own-size-width = Width…
+export-own-size-height = Height…
+export-own-size-percent = Percentage…
+export-resize-drag-hint-enlarged = Click to enter a number, or drag. Smaller photos are enlarged with AI
+export-resize-drag-hint-not-enlarged = Click to enter a number, or drag. Smaller photos are not enlarged
+
+# Export run: photo states, progress, summaries, and errors. Paths and stored
+# failure reasons are raw data and are not translated.
+export-state-waiting = Waiting
+export-state-not-exported = Not exported
+export-state-stopped-hint = The export was stopped
+export-state-exporting = Exporting…
+export-state-exported = Exported
+export-state-skipped-hint = The file exists: { $path }
+export-state-skipped = Skipped
+export-state-failed = Failed
+export-status-exported-file = Exported: { $path }
+export-status-skipped-file = Not exported, file exists: { $path }
+# { $start } is stopped or finished. Each *-kind is zero or nonzero and gates
+# its raw count argument.
+export-status-summary = { $start ->
+    [stopped] Export stopped
+   *[finished] Export finished
+}: { $written } exported{ $skipped-kind ->
+    [zero] { "" }
+   *[nonzero] , { $skipped } skipped
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] , { $failed } failed
+}{ $remaining-kind ->
+    [zero] { "" }
+   *[nonzero] , { $remaining } not exported
+}
+export-progress-photos = { $done } of { $total }
+export-progress-enlarging = { $done } of { $total }, enlarging { $percent }%
+error-export-failed = Export failed: { $technical-details }
+error-export-folder-missing = Export failed: the folder { $path } was not found. Connect its drive or choose another
+export-status-exporting = { $count ->
+    [one] Exporting { $count } photo…
+   *[other] Exporting { $count } photos…
+}
+export-stopping = Stopping…
+export-stop = Stop export
+export-show = Show
+export-continue = Continue export
+export-continue-hint = Export the rest with the same settings and names
+export-left-to-export = { $count ->
+    [one] { $count } photo left to export
+   *[other] { $count } photos left to export
+}
+error-export-queue-save = Failed to keep the export queue: { $technical-details }
+export-stopping-after-current = Stopping after the current photo…
+export-cancel-hint = Stop after the current photo, or while it is enlarged. Files that are exported already stay
+export-retry-failed = Retry { $count } failed
+export-retry-remaining = Export the remaining { $count }
+export-retry-hint = Leaves out the photos that are finished. Uses the settings above
+
+# Export presets. Preset names, watermark text, and folder paths are raw data.
+export-preset-summary-camera-jpeg = JPEG of RAW+JPEG pairs
+export-preset-summary-enlarges = Smaller photos are enlarged with AI
+export-preset-summary-watermark = Watermark: { $text }
+export-preset-summary-destination = { $destination ->
+    [folder] Save to: One folder
+    [library-folders] Save to: Folders like in the Library
+   *[originals] Save to: Next to the originals
+}
+export-preset-summary-folder = Folder: { $folder }
+# Service-owned built-in Export presets use stable owner-side kinds. The raw
+# persisted names and descriptions are not these display messages.
+export-builtin-preset-name = { $preset ->
+    [original] Original
+    [instagram] Instagram
+    [web] Web
+    [web-webp] Web (WebP)
+    [print] Print
+    [print-jpeg] Print (JPEG)
+    [email] Email
+   *[dng-archive] DNG (Archive)
+}
+export-builtin-preset-description = { $preset ->
+    [original] Full resolution, minimal compression
+    [instagram] 1080px JPEG, optimized for social media
+    [web] 2048px JPEG for web galleries
+    [web-webp] 2048px WebP for modern browsers
+    [print] Full-resolution 16-bit TIFF in Adobe RGB
+    [print-jpeg] Full-resolution JPEG q95 in Adobe RGB
+    [email] 1024px JPEG for sharing
+   *[dng-archive] Copy the original RAW file as DNG
+}
+export-presets-title = Presets
+export-my-presets = My presets
+export-no-presets = None yet. Choose the settings on the right and save them.
+export-save-as-preset = Save as preset…
+export-save-as-preset-hint = Save the settings on the right to use them again
+status-export-preset-deleted = Deleted the export preset "{ $name }"
+error-export-presets-save = Failed to save presets: { $technical-details }
+status-export-preset-saved = Saved the export preset "{ $name }"
+export-preset-new-name = New name of "{ $name }"
+export-preset-name-label = Name of the preset
+export-preset-destination-hover = { $destination ->
+    [folder] One folder
+    [library-folders] Folders like in the Library
+   *[originals] Next to the originals
+}: { $folder }
+export-preset-include-destination = Include where to save
+export-preset-name-taken = Another preset has this name
+status-export-preset-renamed = Renamed the export preset to "{ $name }"
+error-export-preset-rename = Failed to rename the preset: { $technical-details }
+export-preset-update = Update with current settings
+export-preset-rename-menu = Rename…
+export-preset-changed-label = { "* " }{ $name }
+export-preset-changed-hint = The settings changed since. Click to use the preset again.
+
+# Galleries and publishing. Gallery names, Hub addresses, links, dates, and
+# watermark text are raw data and are not translated.
+gallery-link-end = { $end ->
+    [week] In 7 days
+    [month] In 30 days
+    [three-months] In 90 days
+    [year] In a year
+   *[date] On a date
+}
+gallery-visitors-may = Visitors may
+gallery-rights = { $rights ->
+   *[view] View
+    [comment] Comment
+    [comment-and-rate] Comment and rate
+}
+gallery-rights-view-hint = See the photos. Nobody can edit them.
+gallery-rights-comment-hint = See the photos and write comments. Nobody can edit them.
+gallery-rights-comment-and-rate-hint = See the photos, write comments, and give stars and color marks. Nobody can edit them.
+gallery-bring-back = Bring back into Lumenark
+gallery-bring-back-comments = Comments
+gallery-bring-back-comments-disabled = Visitors may not comment
+gallery-bring-back-ratings = Stars and colors
+gallery-bring-back-ratings-disabled = Visitors may not rate
+gallery-link-ends = The link ends
+gallery-date-invalid = Enter a day in the future, like 2027-01-31
+gallery-publish-heading = { $count ->
+    [one] Publish { $count } photo
+   *[other] Publish { $count } photos
+}
+gallery-watermark-value = “{ $text }”
+gallery-watermark-none = None. Visitors can download the pictures without one
+gallery-publish = Publish
+gallery-publish-disabled-hint = Enter a name and the end of the link first
+gallery-section = Gallery
+gallery-new-gallery = New gallery
+gallery-name = Name
+gallery-name-hint = Visitors see it
+gallery-send-with = Send with the photos
+gallery-send-with-hint = Everything else stays on this computer. This cannot be changed later.
+gallery-metadata-title = Title
+gallery-metadata-caption = Caption
+gallery-metadata-capture-time = Capture time
+gallery-metadata-camera = Camera and exposure
+gallery-metadata-copyright = Creator and copyright
+gallery-metadata-copyright-hint = Inside of the pictures. The gallery does not show it
+gallery-metadata-location = Location
+gallery-metadata-location-hint = Visitors can see where the photos were taken
+# { $rights } is a stable key: view, comment, or comment-and-rate. { $end } is
+# the raw formatted end date.
+gallery-existing-terms = Visitors may: { $rights ->
+    [view] View
+    [comment] Comment
+   *[comment-and-rate] Comment and rate
+}. The link ends on { $end }.
+gallery-existing-location-shown = This gallery shows the location of its photos.
+gallery-existing-location-not-shown = This gallery does not show the location of its photos.
+gallery-existing-photos-hint = Photos that are in this gallery already get their new picture and keep the comments. Titles and other metadata stay as they were published.
+gallery-estimate-now = You can go on working while the photos are sent.
+gallery-estimate-minutes = { $minutes ->
+    [one] This takes about a minute if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start.
+   *[other] This takes about { $minutes } minutes if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start.
+}
+gallery-export-to = Export to
+gallery-export-to-choice = { $choice ->
+   *[files] Files
+    [gallery] Gallery
+    [both] Both
+}
+gallery-show-galleries = Show galleries
+gallery-pictures = Gallery pictures
+gallery-colors-hint = Colors are sRGB. Originals are never sent to a gallery.
+gallery-status-watermark-location = The watermark is in the Export module on the right
+error-gallery-edits-save = The photos were not published, because edits cannot be saved: { $technical-details }
+gallery-status-connect-hub = Connect to a Lumenark Hub first
+error-gallery-publish = The photos were not published: { $technical-details }
+status-gallery-added = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} added to the gallery “{ $name }”
+
+# Gallery window. Dates and server addresses are raw data.
+gallery-state-publishing = { $count ->
+    [one] Publishing, { $count } photo left
+   *[other] Publishing, { $count } photos left
+}
+gallery-state-not-finished = Not finished
+gallery-state-ended = The link was ended
+gallery-state-link-ended-on = The link ended on { $end }
+gallery-state-link-works-until = The link works until { $end }
+# { $photos } and { $feedback } are raw counts. { $rights } is a stable key:
+# view, comment, or comment-and-rate. { $feedback-kind } is zero or nonzero.
+gallery-row-summary = { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+} · Visitors may: { $rights ->
+    [view] View
+    [comment] Comment
+   *[comment-and-rate] Comment and rate
+}{ $feedback-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }{ $feedback ->
+        [one] One comment or rating
+       *[other] { $feedback } comments and ratings
+    }
+}
+gallery-copy-link = Copy link
+gallery-open = Open
+gallery-stop-publishing = Stop publishing
+gallery-continue = Continue
+gallery-change-terms = Change…
+gallery-change-terms-hint = What visitors may do, and when the link ends
+gallery-change-terms-disabled-hint = Possible once the link exists
+gallery-end-link = End link…
+gallery-give-up = Give up…
+gallery-hide-photos = Hide photos
+gallery-photos = Photos
+gallery-retry-failed = Retry { $count } failed
+gallery-retry-hint = Uses the current edits
+gallery-take-out = Take out…
+gallery-take-out-disabled-hint = Stop publishing first
+gallery-status-ended = The gallery was ended. Visitors cannot open it any more
+error-gallery-store-change = Failed to store a change of a gallery: { $technical-details }
+gallery-window-title = Galleries
+gallery-no-galleries = No galleries yet.
+gallery-no-galleries-hint = Choose “Gallery” in the Export module to publish photos.
+gallery-on-server = On { $server }
+gallery-other-computers = From other computers
+gallery-other-computers-hint = Their names, links, and photos are only known there.
+gallery-share-dates = Created on { $created }, ends on { $ends }
+gallery-question-end-title = End “{ $name }”?
+gallery-question-end-body = Visitors cannot open the gallery any more. This cannot be undone, but you can publish the photos again with a new link.
+gallery-question-end-accept = End
+gallery-question-end-share-title = End this link?
+gallery-question-end-share-body = Visitors cannot open the gallery any more. This cannot be undone.
+gallery-question-end-share-accept = End link
+gallery-question-take-out-title = Take this photo out of the gallery?
+gallery-question-take-out-body = Visitors do not see it any more. The photo stays in your library.
+gallery-question-take-out-accept = Take out
+gallery-change-title = Change the gallery
+
+# Publishing notices, progress, and errors. Gallery names and Hub reasons are
+# raw data.
+publishing-notice-published = “{ $name }” is published
+publishing-notice-not-finished = “{ $name }” is not finished
+error-galleries-read = Failed to read the galleries: { $technical-details }
+error-gallery-read = Failed to read a gallery: { $technical-details }
+error-publishing-failed = Publishing failed: { $technical-details }
+error-publishing-stop = Failed to stop publishing: { $technical-details }
+error-publishing-pause-backup = Failed to pause the galleries of the backup: { $technical-details }
+publishing-stop-hint = You can continue later, under “Galleries” in the menu
+publishing-progress = { $done } of { $total }
+publishing-continues-in = Continues in { $seconds } s
+publishing-publishing = Publishing
+publishing-hide-message = Hide this message
+
+# Shared shell controls and Settings child pages in this increment.
+action-reset = Reset
+action-export = Export…
+action-import = Import…
+# { $name } is the freshly rendered section title, not a cached fragment.
+section-reset-hint = Undo the changes in { $name }
+settings-name-label = Name
+
+# Appearance and theme settings. Theme names, paths, and file values are raw data.
+theme-title = Theme
+theme-save-as = Save as…
+theme-save-as-hint = Save the current look under a name
+# { $name } is the raw built-in or user theme name.
+theme-reset-hint = Go back to “{ $name }”
+theme-update = Update
+# { $name } is the raw built-in or user theme name.
+theme-update-hint = Save the current look in “{ $name }”
+theme-rename = Rename…
+theme-delete-hint = The current look stays
+theme-export-hint = Save the current look as a file for another computer
+theme-import-hint = Add a theme from a file, and use it
+theme-name-hint = Name
+theme-save-anyway = Save anyway
+theme-name-disabled-hint = Choose a name that no other theme has
+theme-faint-warning = ⚠ Some text is too faint to read easily. See the list below.
+# { $name } is the raw built-in or user theme name.
+status-theme-saved = Saved the theme “{ $name }”
+# { $name } is the raw new theme name.
+status-theme-renamed = Renamed the theme to “{ $name }”
+# { $name } is the raw deleted theme name.
+status-theme-deleted = Deleted the theme “{ $name }”
+error-themes-save = Failed to save the themes: { $technical-details }
+# { $path } is the raw export destination.
+status-theme-exported = Exported to { $path }
+error-theme-export = Failed to export the theme: { $technical-details }
+error-theme-import = Failed to import the theme: { $technical-details }
+# { $name } is the raw imported theme name.
+status-theme-imported = Imported the theme “{ $name }”
+theme-file-filter = Themes
+theme-accent-color = Accent color
+theme-choose-color-hint = Choose any color
+theme-other-color = Other
+theme-around-photo = Around the photo
+theme-around-photo-hint = Only gray, because a tint would change how you see the colors
+theme-spacing = Spacing
+# { $density } is a stable select key, not display text.
+theme-density = { $density ->
+    [comfortable] Comfortable
+   *[compact] Compact
+}
+theme-text-size = Text size
+# { $size } is the raw base-10 percentage, without locale-specific grouping.
+theme-text-size-value = { $size } %
+# { $key } is the technical platform modifier token.
+theme-text-size-shortcut = Or press { $key } with +, −, or 0
+theme-legibility = Legibility
+# { $ratio } is pre-rounded by the app to preserve the legacy display exactly.
+theme-contrast-ratio = { $ratio } to 1
+theme-contrast-good = Good
+theme-contrast-too-faint = ⚠ Too faint
+theme-contrast-minimum = The contrast should be at least 4.5 to 1.
+# { $accent } is a stable service descriptor key, not display text.
+theme-accent-name = { $accent ->
+    [orange] Orange
+    [yellow] Yellow
+    [green] Green
+    [teal] Teal
+    [blue] Blue
+    [violet] Violet
+   *[pink] Pink
+}
+# { $gray } is a stable app descriptor key, not display text.
+theme-gray-name = { $gray ->
+    [black] Black
+    [near-black] Near black
+    [dark-gray] Dark gray
+    [middle-gray] Middle gray
+    [light-gray] Light gray
+   *[white] White
+}
+# { $contrast } is a stable service descriptor key, not display text.
+theme-contrast-name = { $contrast ->
+    [text-on-panels] Text on panels
+    [secondary-text-on-panels] Secondary text on panels
+    [accent-on-panels] Accent color on panels
+   *[text-on-accent] Text on the accent color
+}
+
+# Custom metadata fields and templates. Names, namespaces, and values are raw data.
+custom-fields-description = Fields for information that has no other place, such as a client or a job number. Fill them in next to the photos in the Library. They are also part of XMP sidecars, and of exports with all metadata.
+custom-fields-library-unavailable = The library is not available.
+custom-field-new-name-hint = Name of a new field
+custom-field-delete-hint = Delete this field
+custom-field-delete-disabled-hint = Photos or templates use this field, or did once. You can only rename it.
+custom-field-not-used = Not used
+# { $source } is the raw field namespace.
+custom-field-not-used-from-source = Not used, from { $source }
+# { $count } is numeric and { $source } is the raw field namespace.
+custom-field-used-from-source = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}, from { $source }
+# { $id } is the raw stable custom-field identifier in a diagnostic.
+error-custom-field-not-found = Custom field not found in catalog: { $id }
+# { $id } is the raw stable custom-field identifier in a diagnostic.
+error-custom-field-in-use = Custom field is still used by values or templates: { $id }
+# { $id } is the raw stable custom-template identifier in a diagnostic.
+error-custom-template-not-found = Custom metadata template not found in catalog: { $id }
+# { $name } is the raw conflicting custom-metadata name.
+error-custom-metadata-name-exists = The custom metadata name { $name } is already used here
+# Raw inner diagnostic from the structured invalid-metadata variant.
+error-custom-metadata-invalid = Invalid custom metadata: { $technical-details }
+# Compatibility for an unstructured error; the complete value is raw details.
+error-custom-metadata-raw = { $technical-details }
+custom-templates-description = Texts that are often the same, such as those for one client. Use a template next to the photos in the Library, or when you import photos. It never replaces a value.
+custom-templates-add-field-first = Add a custom field first.
+custom-template-name-hint = Client X
+custom-template-value-hint = Not filled in
+custom-template-save = Save template
+custom-template-save-disabled-hint = Enter a name, and a text for at least one field
+custom-template-edit = Edit…
+custom-template-edit-hint = Change this template. Photos keep their values
+custom-template-delete-hint = Delete this template. Photos keep their values
+custom-template-new = New template…
+
+# Collaboration name editing. The persisted fallback attribution stays raw.
+collaboration-name-description = The display name that new comments are signed with. Changing it does not change existing comments. The name is local to this user and computer; settings profiles and exported profile files do not contain it. If you connect a Lumenark Hub, others see this name there.
+collaboration-name-title = Name for new comments
+collaboration-save-name = Save name
+collaboration-reset-os-name = Reset to OS name
+collaboration-reset-os-name-hint = Use the name of this computer's user account again
+status-collaboration-name-os = The name is the OS account name again
+status-collaboration-name-saved = The collaboration name is saved
+collaboration-name-error-empty = Invalid comment: a comment author cannot be empty
+# { $max } is the raw Unicode-scalar limit from the core validation rule.
+collaboration-name-error-too-long = Invalid comment: a comment author cannot exceed { $max } characters
+collaboration-name-error-control = Invalid comment: a comment author contains an unsupported control character
+
+# Shortcut settings. Action/category/context arguments are stable select keys.
+# { $action } is a stable ShortcutAction key, never a translated label.
+shortcut-action-name = { $action ->
+    [undo] Undo
+    [redo] Redo
+    [copy-adjustments] Copy adjustments
+    [paste-adjustments] Paste adjustments
+    [new-layer] New layer
+    [group-layers] Group layers
+    [ungroup-layers] Ungroup layers
+    [duplicate-layer] Duplicate layer
+    [toggle-layer] Show or hide layer
+    [brush-size-down] Brush size down
+    [brush-size-up] Brush size up
+    [previous-photo] Previous photo
+    [next-photo] Next photo
+    [show-before] Show before
+    [toggle-compare] Compare before and after
+    [toggle-filmstrip] Filmstrip
+    [toggle-mask-overlay] Mask overlay
+    [toggle-focus-points] Focus points
+    [show-camera-jpeg] Camera JPEG
+    [toggle-focus-mode] Focus mode
+    [toggle-second-window] Second window
+    [tool-cursor] Cursor tool
+    [tool-crop] Crop tool
+    [tool-brush] Brush tool
+    [tool-dodge-burn] Dodge and burn
+    [tool-repair] Repair tool
+    [tool-grey] Pick neutral gray
+    [show-grid] Grid
+    [show-loupe] Loupe
+    [compare-photos] Compare two photos
+    [select-all] Select all photos
+    [open-photo] Open photo
+    [rating-0] Rating: no stars
+    [rating-1] Rating: 1 star
+    [rating-2] Rating: 2 stars
+    [rating-3] Rating: 3 stars
+    [rating-4] Rating: 4 stars
+    [rating-5] Rating: 5 stars
+    [flag-pick] Flag: pick
+    [flag-reject] Flag: reject
+    [flag-none] Flag: none
+    [label-red] Label: red
+    [label-orange] Label: orange
+    [label-yellow] Label: yellow
+    [label-green] Label: green
+    [label-blue] Label: blue
+    [label-purple] Label: purple
+    [label-magenta] Label: magenta
+    [capture] Take a photo with the camera
+    [delete] Delete (layer, repair, or photo)
+    [cancel] Cancel or close
+    [import] Import photos
+    [export] Export photos
+   *[settings] Settings
+}
+# { $category } is a stable ShortcutCategory key, never a translated label.
+shortcut-category-name = { $category ->
+    [general] General
+    [library] Library
+    [rating-flags-labels] Rating, flags, and labels
+    [edit] Edit
+    [tools] Tools
+    [layers] Layers
+   *[view] View
+}
+# { $context } is a stable shortcut-context key.
+shortcut-context = { $context ->
+    [library] in Library
+    [develop] in Develop
+   *[everywhere] { "" }
+}
+shortcut-search = Search
+shortcut-reset-all = Reset all
+shortcut-export-hint = Save the shortcuts as a file for another computer
+shortcut-same-key-hint = The same key can do different things in Library and in Develop.
+shortcut-nothing-found = Nothing found
+shortcut-press-key = Press a key…
+shortcut-no-key = No key
+shortcut-no-binding = None
+shortcut-choose-key-hint = Click to choose another key
+# { $names } is rendered on demand from neutral actions by complete list messages.
+shortcut-conflict-also-used = Also used for { $names }
+# { $binding } is a technical key token; { $names } is a freshly rendered list.
+shortcut-conflict-description = { $binding } is already used for { $names }.
+# { $names } is rendered on demand from neutral actions by complete list messages.
+shortcut-conflict-take-hint = Then there is no key for { $names }
+# { $action } is the freshly rendered action label.
+shortcut-conflict-take = Use it for “{ $action }”
+shortcut-choose-another-key = Choose another key
+# One quoted action name; { $name } is freshly rendered, not cached.
+shortcut-list-one = “{ $name }”
+# Two quoted action names; both values are freshly rendered, not cached.
+shortcut-list-two = “{ $first }” and “{ $second }”
+# A complete recursive list message; { $rest } is rendered on demand, not cached.
+shortcut-list-many = “{ $first }” and { $rest }
+shortcut-file-filter = Keyboard shortcuts
+# { $path } is the raw export destination.
+status-shortcuts-exported = Exported to { $path }
+error-shortcuts-export = Failed to export the shortcuts: { $technical-details }
+status-shortcuts-imported = Imported the shortcuts
+error-shortcuts-import = Failed to import the shortcuts: { $technical-details }
+
+# Screen colors on the Settings Color page. Color-space names (sRGB, Display
+# P3, Adobe RGB), ICC file names, physical screen names, and screen IDs are
+# raw technical values and never translated. { $kind } is a stable app-side key.
+settings-screen-colors-automatic = Automatic
+settings-screen-colors-hint = The colors your screen can show
+settings-screen-colors-profile-button = Profile…
+settings-screen-colors-profile-hint = Use the profile of a calibrated screen (ICC file)
+settings-screen-colors-each-screen = Each screen has its own choice. For another one, move the window of Lumenark there first.
+settings-screen-colors-note = { $kind ->
+    [from-display-p3] macOS converts the colors for each of your screens, so there is nothing to choose. It gets them in Display P3, which contains more colors than sRGB.
+    [from-srgb-macos] macOS converts the colors for each of your screens, so there is nothing to choose.
+    [from-srgb] HDR or automatic color management is on for this screen, so Windows converts the colors. Your own choice is used again when both are off.
+    [own-choice] This is your own choice, whatever is set in the system.
+    [probably-from-srgb] Your desktop converts the colors for the screen and expects sRGB. Only choose something else if you know that yours does not do that.
+    [no-profile] No color profile is set for this screen in the system, so sRGB is used.
+    [unusable] The color profile that is set in the system cannot be used, so sRGB is used.
+   *[system-profile] The color profile that is set for this screen in the system is used.
+}
+
+# High dynamic range of a window. "HDR", "nits", "DisplayHDR 600", and version
+# numbers are technical tokens. { $kind } is a stable app-side key; { $peak }
+# is the raw base-10 brightness in nits; { $headroom } is pre-rounded by the
+# app to preserve the legacy display exactly.
+screens-hdr-button-name = HDR
+screens-hdr-show-highlights = Show highlights brighter than white
+screens-hdr-problem = { $kind ->
+    [no-brighter] This screen does not show anything brighter than white.
+    [off-windows] This screen has no HDR, or it is off in the settings of Windows, under System > Display.
+    [needs-wayland] On Linux this needs a desktop with Wayland, for example GNOME 48 or KDE Plasma 6.3 and later.
+    [desktop-unsupported] Your desktop does not support this. It needs GNOME 48 or KDE Plasma 6.3 and later.
+    [driver-too-old] HDR is off for this screen, or the driver of the graphics card is too old. It needs Mesa 25.1 and later, or a recent one from NVIDIA.
+   *[off-system] HDR is off in the settings of the system, under Displays, or the screen has none.
+}
+screens-hdr-peak-label = Brightest highlights of the screen
+screens-hdr-peak-unknown = Unknown
+screens-hdr-peak-nits = { $peak } nits
+screens-hdr-peak-hint = Your desktop does not tell this. It is in the technical data of the screen, for example 600 for DisplayHDR 600.
+screens-hdr-headroom-note = Highlights are up to { $headroom } times as bright as white. Soft proofs, thumbnails, and files for ordinary screens have no brighter highlights.
+
+# The color profile of a screen. { $technical-details } is the raw, untranslated
+# diagnostic of the image or operating-system library.
+error-screen-color-profile = The color profile of the screen cannot be used: { $technical-details }
+
+# The screen of the second window. Screen names, connectors, and pixel sizes
+# are raw values; the app owns only their presentation. { $screen } is the raw
+# label of a screen, { $name } and { $connector } its raw name and connector,
+# and { $width }/{ $height } raw pixel counts without locale grouping.
+screens-second-screen-desktop = Where the desktop puts it
+screens-second-screen-missing = { $screen }, not connected
+screens-second-screen-label = { $name } ({ $connector })
+screens-second-screen-size = { $screen }, { $width } × { $height }
+screens-second-screen-hint = The window fills this screen when it opens
+status-second-screen-disconnected = The screen of the second window was disconnected
+
+# The second window. The button label reuses library-second-window and the
+# empty canvas reuses develop-no-photo-open. The product name in the titles is
+# not translated; { $filename } is the raw file name of the open photo, and
+# { $technical-details } a raw, untranslated diagnostic. The dash in the titles
+# is an en dash with a space on each side, as before.
+screens-second-window-button-hint = Show the photo in a window for another screen
+screens-second-window-title-photo = { $filename } – Lumenark
+screens-second-window-title-no-photo = Second window – Lumenark
+error-second-window-update = Failed to update the second window: { $technical-details }
+screens-second-window-full-screen-hint = Without a frame
+screens-second-window-full-screen = Full screen
+screens-second-window-leave-full-screen = Leave full screen
+
+# Pen pressure and the Settings Pen page. { $use } is a stable PressureUse
+# key; the services crate keeps only its neutral English name, and the app
+# maps the key to this message at its boundary. Device and tablet names stay
+# raw.
+pen-pressure-use = { $use ->
+    [nothing] Nothing
+    [size] Size
+    [strength] Strength
+   *[both] Size and strength
+}
+pen-pressure-use-hint = What pressing the pen harder changes. Finished strokes stay as they are.
+pen-settings-brush-title = Brush
+pen-settings-pressure-changes = Pressure changes
+pen-settings-feel = Feel
+pen-settings-feel-soft = Soft
+pen-settings-feel-firm = Firm
+pen-settings-feel-hint = How hard you have to press. Double-click for the middle.
+pen-settings-smallest-size = Smallest size
+pen-settings-smallest-size-hint = Size of the brush with very light pressure
+pen-settings-smallest-size-disabled = Pressure does not change the size
+pen-settings-smallest-strength = Smallest strength
+pen-settings-smallest-strength-hint = Strength of the brush with very light pressure
+pen-settings-smallest-strength-disabled = Pressure does not change the strength
+pen-settings-smooth-strokes = Smooth strokes
+pen-settings-smooth-strokes-hint = Evens out a shaking hand. The line follows the pen later.
+pen-settings-try-title = Try the pen
+pen-settings-second-window-title = Second window
+pen-settings-touch-title = Touch
+pen-settings-fingers-move = Fingers move and zoom the photo
+pen-settings-fingers-move-hint = Otherwise, they paint. The palm is ignored while a pen is used.
+pen-settings-found-tablets-title = Found tablets
+pen-settings-tablet-keys-title = Keys and dial of the tablet
+
+# The tablets and the current pen state. { $platform } is a stable key:
+# windows, macos, or other. Device names are raw. { $capabilities } is a
+# stable key of the reported capability set, in the fixed order pressure,
+# tilt, eraser. { $button } is a stable PenButton key. The held-button
+# messages are complete, so Rust never joins translated fragments; there are
+# at most three buttons.
+pen-no-tablets-help = { $platform ->
+    [windows] No tablets found. Pens work like a mouse on Windows; pressure needs "Windows Ink" in the tablet driver.
+    [macos] No tablets found. On macOS, Lumenark cannot read pens yet; they work like a mouse.
+   *[other] No tablets found. On Wayland, the desktop must support the tablet protocol. On X11, pens work like a mouse. If the desktop shows no tablet in its settings, the driver may present the pen as a mouse.
+}
+pen-device-capabilities = { $capabilities ->
+    [none] no capabilities reported
+    [pressure] pressure
+    [tilt] tilt
+    [eraser] eraser
+    [pressure-tilt] pressure, tilt
+    [pressure-eraser] pressure, eraser
+    [tilt-eraser] tilt, eraser
+   *[pressure-tilt-eraser] pressure, tilt, eraser
+}
+pen-now-label = Pen now:
+pen-now-away = away
+pen-now-tip = tip
+pen-now-eraser = eraser
+pen-button-name = { $button ->
+    [tip] Tip
+    [lower] Lower button
+   *[upper] Upper button
+}
+pen-now-buttons-one = ({ $first })
+pen-now-buttons-two = ({ $first }, { $second })
+pen-now-buttons-three = ({ $first }, { $second }, { $third })
+
+# The field to try the pen. { $percent } is pre-formatted in Rust to preserve
+# the legacy display exactly, without locale grouping. { $platform } is a
+# stable key: windows, macos, or other.
+pen-trial-draw-here = Draw here. No photo changes.
+pen-trial-clear = Clear
+pen-trial-pressure = Pressure { $percent } %
+pen-trial-no-pressure = No pressure found
+pen-no-pressure-help = { $platform ->
+    [windows] This was a mouse, or a pen without pressure. For a pen, turn on "Windows Ink" in the settings of the tablet driver.
+    [macos] On macOS, Lumenark cannot read the pressure of pens yet.
+   *[other] This was a mouse, or a pen without pressure. Lumenark reads the pressure on Wayland, not on X11 yet. If the desktop shows no tablet in its settings, the driver may present the pen as a mouse.
+}
+
+# The tablet toolbar of the second window. { $tools } is a stable TabletTools
+# key. The repair, undo, redo, and full-screen hints reuse
+# develop-tool-repair-help, library-undo, library-redo, and
+# screens-second-window-full-screen (same concept and exact English).
+pen-tablet-tools = { $tools ->
+    [with-pen] When a pen is used there
+    [always] Always
+   *[never] Never
+}
+pen-tablet-move-photo-hint = Move the photo
+pen-tablet-brush-hint = Paint the mask of the layer
+pen-tablet-erase-hint = Erase from the mask
+pen-tablet-slider-size = Size
+pen-tablet-slider-strength = Strength
+pen-tablet-mask-hint = Color the mask of the selected layer red
+
+# The second-window settings on the Pen page. Screen names stay raw.
+pen-second-window-description = Shows the same photo, for a tablet with a screen or any other one. The desktop has to extend the main screen, not mirror it.
+pen-second-window-screen = Screen
+pen-second-window-tools = Tools
+pen-second-window-tools-hint = Brush, eraser, and repair in the second window
+pen-second-window-side-label = Side of the tools
+pen-second-window-side-left = Left
+pen-second-window-side-right = Right
+pen-second-window-open-with-app = Open it with the app if the screen is connected
+pen-second-window-open-with-app-disabled = Choose a screen first
+pen-second-window-show-pen = Show the pen in the main window as well
+pen-second-window-main-follows = The main window shows the same part of the photo
+pen-second-window-main-follows-hint = Zooming and moving in the second window does the same in the main one
+pen-second-window-close = Close the second window
+pen-second-window-open = Open the second window
+
+# The keys and dials of a tablet. Tablet names are raw and stay the
+# serialization keys; only their display labels are app-owned. { $use } is a
+# stable DialUse key. { $platform } is a stable key: linux or other. { $kind }
+# is a stable DialKind key: dial, ring, or strip. { $number } is pre-formatted
+# in Rust to preserve the legacy display exactly.
+pen-dial-use = { $use ->
+    [nothing] Nothing
+    [brush-size] Brush size
+    [brush-strength] Brush strength
+    [zoom] Zoom
+    [photos] Next and previous photo
+   *[history] Redo and undo
+}
+pen-no-keys-help = { $platform ->
+    [linux] The desktop reports no keys or dial. It does so on Wayland for tablets that it knows, as long as they have no other use in its settings. If a driver sends keyboard shortcuts for them, choose these in the driver, and look them up or change them here:
+   *[other] On this system, the driver of the tablet sends keyboard shortcuts for its keys and dial. Choose these in the driver, and look them up or change them here:
+}
+pen-tablet-keys-shortcuts-button = Shortcuts…
+pen-tablet-keys-hint = Press a key or turn the dial to find it here. Meanwhile, they do nothing else.
+pen-tablet-fallback-name = Tablet
+pen-dial-kind-name = { $kind ->
+    [dial] Dial
+    [ring] Ring
+   *[strip] Strip
+}
+pen-dial-kind-name-numbered = { $kind ->
+    [dial] Dial { $number }
+    [ring] Ring { $number }
+   *[strip] Strip { $number }
+}
+pen-key-name = Key { $number }
+pen-key-action-nothing = Nothing
+
+# AI capabilities and provider settings. Display keys are stable app-side
+# values and are deliberately different from routing/serde keys. Product names,
+# endpoints, model names, and provider origins remain raw values.
+ai-capability-name = { $capability ->
+    [denoise] Denoise
+    [sharpen] Sharpen
+    [super-resolution] Super Resolution
+    [subject-masking] Subject Masking
+    [sky-masking] Sky Masking
+    [background-masking] Background Masking
+    [auto-tagging] Auto-Tagging
+    [culling-assist] Culling Assist
+    [content-aware-remove] Content-Aware Remove
+    [natural-language-edit] Natural Language Edit
+   *[other] { $capability }
+}
+ai-feature-suggest-keywords = Suggest keywords
+ai-provider-choice = { $provider ->
+    [ollama-local] With Ollama
+    [mistral-cloud] With Mistral AI ☁
+    [claude-cloud] With Anthropic Claude ☁
+    [openai-compatible] With another server (OpenAI-compatible) ☁
+   *[other] { $provider }
+}
+ai-provider-off = Off
+ai-settings-empty-hint = Suggested keywords are added with “Suggest keywords” in the Library.
+ai-introduction-ollama = Ollama is a free app that runs AI models on your computer. Install it from ollama.com, and then a model that can see photos, such as llava.
+ai-introduction-mistral = You need an account at Mistral AI, a company in France, and an API key from console.mistral.ai. Mistral AI can charge you for each photo.
+ai-introduction-anthropic = You need an account at Anthropic, a company in the USA, and an API key from platform.claude.com. Anthropic charges you for each photo. The model claude-haiku-5-5 costs much less than the default.
+ai-introduction-openai-compatible = OpenAI and many other providers, and also programs for your own computer like LM Studio. Most providers need an API key and charge you for each photo.
+ai-settings-address = Address
+ai-settings-model = Model
+ai-settings-endpoint-hint = Like https://api.openai.com/v1
+ai-settings-model-hint = A model that can see photos
+ai-permission-local = Photos stay on this computer.
+ai-permission-remote = ☁ Photos are sent to { $server }
+ai-permission-explanation = Only when you ask for keywords, or an assistant that you allow below. They are reduced copies without location and other metadata. The provider decides how long it keeps them.
+ai-permission-allow = Allow sending photos there
+ai-permission-assistants = Assistants may also send photos there
+ai-permission-assistants-hint = For assistants that you connected under Assistants. They choose the photos, and the provider can charge you for each one
+ai-api-key-label = API key
+ai-api-key-temporary = ✔ Kept until you close Lumenark
+ai-api-key-keychain = ✔ In the keychain of this computer
+ai-api-key-remove = Remove key
+ai-api-key-save = Save key
+ai-check-connection = Check connection
+ai-check-no-photo-hint = Sends no photo
+# Complete health presentation. App-owned health prose is selected by stable
+# keys; raw fallback diagnostics, model names, statuses, and installed-model
+# lists remain named raw values. The healthy branch owns the check and space.
+ai-check-health = { $works-kind ->
+    [healthy] { "✔ " }
+   *[unavailable] { "" }
+}{ $health-kind ->
+    [ready] Ready to use the model { $model }
+    [reachable-unknown] { $provider } can be reached, but does not say if it has { $model }
+    [model-missing] { $provider } does not have the model { $model }
+    [model-cannot-see] The model { $model } cannot see photos
+    [ollama-status] Ollama returned status { $status }
+    [ollama-missing] Ollama does not have the model { $model }. Install it with: ollama pull { $model }{"\u000A"}Installed models: { $installed-kind ->
+        [none] none
+       *[present] { $installed }
+    }
+   *[raw] { $technical-details }
+}
+ai-choose-provider-first = Choose how to suggest keywords in the settings first
+ai-allow-photos-first = Allow sending photos to the provider in the settings first
+ai-no-catalog-open = No catalog open
+# The problem is rendered from its own stable source on every rebuild.
+ai-keywords-provider-error = Keywords cannot be suggested: { $problem-kind ->
+    [none] { "" }
+   *[present] { $problem }
+}
+ai-key-remove-failed = The API key could not be deleted from the keychain: { $kind ->
+    [missing] The API key is not on this computer. Enter it again in the settings
+    [locked] The keychain of this computer is locked or not available
+    [not-working] The keychain of this computer does not work
+   *[raw] { $technical-details }
+}
+# Stable app-owned configuration and keychain failures.
+ai-config-enter-address = Enter the address first
+ai-config-invalid-address = This is not an address
+ai-config-invalid-endpoint = { $endpoint } is not an address
+ai-config-enter-model = Enter the name of a model that can see photos
+ai-config-invalid-model = This is not the name of a model
+ai-config-enter-api-key = Enter your API key first
+ai-config-insecure-api-key-address = The address must start with https://, because others could read the API key otherwise
+ai-config-invalid-api-key-characters = The API key contains invalid characters
+ai-config-provider-not-set-up = The provider { $provider } is not set up
+ai-keychain-missing = The API key is not on this computer. Enter it again in the settings
+ai-keychain-locked = The keychain of this computer is locked or not available
+ai-keychain-not-working = The keychain of this computer does not work
+ai-keychain-raw = { $technical-details }
+ai-error-no-photo = There is no photo
+# Complete hosted/Ollama operation errors. App-owned wrappers are selected by
+# stable operation keys. Provider/reqwest payloads stay raw technical details;
+# optional-detail punctuation and all other wording belong to this message.
+ai-operation-error = { $kind ->
+    [timeout] { $server } did not answer in time
+    [unreachable] { $server } cannot be reached. Check the address and the internet connection
+    [too-much-data] { $server } sent too much data
+    [no-usable-answer] { $provider } sent no usable answer
+    [declined] { $provider } declined this photo
+    [key-required] { $provider } needs an API key. Enter it in the settings
+    [key-rejected] { $provider } does not accept the API key. Check it in the settings
+    [no-credit] Your account at { $provider } has no credit{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [not-allowed] { $provider } does not allow this with your API key{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [model-or-address-wrong] { $provider } does not have the model { $model }, or the address is wrong{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [too-many-requests] { $provider } got too many requests, or your credit is used up{ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [moved] { $provider } has moved. Enter its new address in the settings
+    [server-problem] { $provider } has a problem at the moment ({ $status }){ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [rejected-photo] { $provider } rejected the photo ({ $status }){ $detail-kind ->
+        [none] { "" }
+       *[present] { ": " }{ $technical-details }
+    }
+    [ollama-health-unreachable] Cannot reach Ollama at { $endpoint }. Install it from ollama.com and start it
+    [ollama-health-invalid-response] Invalid response from Ollama: { $technical-details }
+    [ollama-generate-unreachable] Failed to reach Ollama at { $endpoint }: { $technical-details }. Is `ollama serve` running?
+    [ollama-model-missing] Ollama error { $status }: { $technical-details }
+    [ollama-provider-status] Ollama error { $status }: { $technical-details }
+    [ollama-invalid-json] Invalid JSON from Ollama: { $technical-details }
+   *[raw] { $technical-details }
+}
+# Raw-only compatibility messages keep the previous inline English byte-identical.
+# Their argument is explicitly technical details and is never claimed as translated.
+ai-problem-raw = { $technical-details }
+ai-error-not-configured = { $technical-details }
+ai-error-provider = { $technical-details }
+ai-error-unusable = { $technical-details }
+ai-error-health-check = { $technical-details }
+# Structured app-owned errors use stable capability display keys, not routing keys.
+ai-error-unsupported-capability = provider '{ $provider }' does not support capability { $capability ->
+    [denoise] Denoise
+    [sharpen] Sharpen
+    [super-resolution] Super Resolution
+    [subject-masking] Subject Masking
+    [sky-masking] Sky Masking
+    [background-masking] Background Masking
+    [auto-tagging] Auto-Tagging
+    [culling-assist] Culling Assist
+    [content-aware-remove] Content-Aware Remove
+    [natural-language-edit] Natural Language Edit
+   *[other] { $capability }
+}
+ai-error-no-keywords = The answer has no keywords
+ai-error-cancelled = operation cancelled
+ai-error-no-provider = no provider assigned for capability { $capability ->
+    [denoise] Denoise
+    [sharpen] Sharpen
+    [super-resolution] Super Resolution
+    [subject-masking] Subject Masking
+    [sky-masking] Sky Masking
+    [background-masking] Background Masking
+    [auto-tagging] Auto-Tagging
+    [culling-assist] Culling Assist
+    [content-aware-remove] Content-Aware Remove
+    [natural-language-edit] Natural Language Edit
+   *[other] { $capability }
+}
+
+# AI auto-tagging. The summary is one complete message: Rust supplies stable
+# presence keys and numeric operands, never translated fragments or punctuation.
+ai-keyword-wait = Wait for the other photos, or stop looking for keywords
+ai-keyword-start = Looking for keywords for { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with { $provider }…
+ai-tag-summary = { $tagged-kind ->
+    [zero] No keywords were added
+   *[nonzero] Added keywords to { $tagged ->
+        [one] { $tagged } photo
+       *[other] { $tagged } photos
+    }
+}{ $stopped-kind ->
+    [stopped] , and stopped before all { $total } were done
+   *[running] { "" }
+}{ $problem-kind ->
+    [none] { "" }
+   *[present] . { $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed: { $problem }
+}
+ai-keyword-progress-hint = Looking for keywords with { $provider }
+ai-keyword-progress-count = { $done } of { $total }
+ai-keyword-cloud-provider = ☁ { $provider }
+ai-keyword-cloud-hint = Photos are sent to { $server }
+
+# The assistant audit-log window. Known tool and outcome keys are app-owned;
+# unknown tool names and detail payloads stay raw MCP/audit contract data.
+assistant-log-window-title = Changes by assistants
+assistant-log-description = What assistants did in this library, the latest first. Edits of a photo can be undone in Develop.
+assistant-log-read-error = Failed to read the changes: { $technical-details }
+assistant-log-empty = Assistants did not change anything yet
+assistant-log-only-last = Only the last { $count } are shown.
+assistant-log-title = { $tool ->
+    [rating] Rating
+    [color-label] Color label
+    [flag] Flag
+    [keywords] Keywords
+    [new-folder] New folder
+    [custom-fields] Custom fields
+    [preset] Preset
+    [new-layer] New layer
+    [layer] Layer
+    [import-started] Import started
+    [import-stopped] Import stopped
+    [import-ended] Import ended
+    [asked-for-keywords] Asked for keywords
+    [ai-keywords] AI keywords
+    [ai-denoise] AI noise removal
+    [server-settings] Settings of the server
+   *[other] { $tool }
+}
+assistant-log-title-value = { $tool ->
+    [rating] Rating: { $value }
+    [color-label] Color label: { $value }
+    [flag] Flag: { $value }
+    [keywords] Keywords: { $value }
+    [new-folder] New folder: { $value }
+    [preset] Preset: { $value }
+    [new-layer] New layer: { $value }
+    [layer] Layer: { $value }
+    [import-started] Import started: { $value }
+    [import-ended] Import ended: { $value }
+    [asked-for-keywords] Asked for keywords: { $value }
+    [ai-keywords] AI keywords: { $value }
+    [ai-denoise] AI noise removal: { $value }
+   *[other] { $tool }: { $value }
+}
+assistant-log-outcome = { $outcome ->
+    [started] Not finished yet
+    [partial] Only a part of it worked
+    [error] Failed
+    [rejected] Refused, nothing changed
+    [unknown] Interrupted, it may have changed something
+   *[other] { $outcome }
+}
+assistant-log-photos-more = { $count ->
+    [one] { $count } photo or more
+   *[other] { $count } photos or more
+}
+assistant-log-show = Show
+assistant-log-show-hint = Select these photos in the Library
+assistant-log-disabled-import = Finish the import or the comparison first
+assistant-log-disabled-missing = The library does not have these photos any more
+assistant-log-no-photos = No photos
+assistant-log-details = { $tool}{ "\u000A" }{ $detail }
+
+# Lumenark Hub settings, connection, setup, and recovery. Raw server addresses,
+# versions, computer names, dates, codes, and unstructured diagnostics stay raw
+# named values. Stable select keys are app-side values, never English text.
+hub-settings-title = Lumenark Hub
+hub-settings-description = A server that you or somebody you know runs, for galleries and shared projects. Lumenark works fully without it.
+hub-settings-toggle = Use a Lumenark Hub
+hub-status-waiting = Waiting for the Hub…
+hub-field-server = Server
+hub-field-port = Port
+hub-address-https-hint = Lumenark connects with HTTPS. Leave the port empty if you do not know it.
+hub-button-connect = Connect
+hub-setup-found = ✔ Found Hub { $version }. How do you want to connect this computer?
+hub-setup-kind-first = The Hub is new
+hub-setup-kind-add = I have another computer
+hub-setup-kind-join = I was invited
+hub-setup-kind-recover = I lost my computers
+hub-setup-desc-first = This becomes the first computer of the Hub. You get a recovery code that you need to keep in a safe place.
+hub-setup-desc-add = Open this page on a computer that is connected already, choose “Add a computer”, and enter the code here. This computer then gets all of your rights.
+hub-setup-desc-join = Enter the code that somebody gave you for their project. Codes work once, and for 15 minutes.
+hub-setup-desc-recover = Enter your recovery code. All your other computers lose their access. The code only works once, and you get a new one.
+hub-field-recovery-code = Recovery code
+hub-field-code = Code
+hub-field-computer-name = Name of this computer
+hub-field-your-name = Your name
+hub-field-your-name-hint = Others see it
+hub-button-set-up = Set up the Hub
+hub-button-connect-computer = Connect this computer
+hub-button-join-project = Join the project
+hub-button-recover = Recover access
+hub-connected-server = Server: { $server }
+hub-button-change-server = Change…
+hub-status-connected = ✔ Connected, version { $version }
+hub-guest-description = This Hub belongs to somebody else. You can take part in their projects, but not share your own or publish galleries.
+hub-computers-guest = Your computers with access:
+hub-computers-owner = Computers with access:
+hub-computer-since = since { $date }
+hub-computer-this = This computer
+hub-warning-lost-code = You have no recovery code that works, because the answer of the Hub with it was lost. Create a new one, so that you do not lose your access.
+hub-button-add-computer = Add a computer
+hub-button-add-computer-hint = For another person, share a project and invite them there
+hub-button-new-recovery-code = New recovery code…
+hub-button-new-recovery-code-hint = If you do not find yours, or somebody else has seen it
+hub-button-disconnect = Disconnect this computer
+hub-button-disconnect-local = Disconnect without telling the Hub
+hub-button-disconnect-local-hint = Deletes the key from this computer. The Hub still lists the computer until you remove it on another one
+hub-pairing-code-label = Enter this code on the other computer:
+hub-pairing-code-expiry = It works once, and for { $minutes } more minutes.
+hub-pairing-code-warning = Only for your own computers: whoever has this code gets all of your rights.
+hub-question-remove-title = Remove “{ $name }”?
+hub-question-remove-text = It loses its access to the Hub immediately. Its photos and edits stay on it.
+hub-question-disconnect-title = Disconnect this computer?
+# The only-kind select owns the conditional sentence and its leading space.
+hub-question-disconnect-text = This computer loses its access to the Hub. Your photos and edits stay here.{ $only-kind ->
+    [only] { " " }It is the only computer with access, so you can only get back with the recovery code.
+   *[other] { "" }
+}
+hub-question-change-server-title = Change the server?
+hub-question-change-server-text = Another server needs its own setup, and shared projects stop syncing. This computer keeps its access to the current one. If you do not want that, disconnect it first.
+hub-question-new-recovery-code-title = Create a new recovery code?
+hub-question-new-recovery-code-text = The one that you have now stops working immediately. All computers keep their access.
+hub-button-disconnect-confirm = Disconnect
+hub-button-create-confirm = Create
+hub-recovery-code-title = Save your recovery code
+hub-recovery-code-description = If you ever lose all your computers, this code is the only way back to your Hub. Earlier ones do not work any more. It is not shown again, and Lumenark does not store it.
+hub-recovery-code-saved-toggle = I saved the code in a safe place
+hub-button-done = Done
+hub-status-disconnected = This computer is disconnected from the Hub
+hub-status-disconnected-removal = Disconnected. Remove this computer from the list on another one as well
+hub-status-connected-success = This computer is connected to the Hub
+# Problem wrappers. The inner problem is rendered fresh from its own stable
+# source on every display, never cached as a prelocalized fragment.
+hub-problem-uncertain-setup = { $problem }. It may have worked anyway, so try again
+hub-problem-name-not-saved = The Hub did not get your name. Save it again. { $problem }
+hub-problem-key-refused-access-lost = The Hub does not accept the key of this computer any more. Connect it again. Your photos and edits are still here
+
+# Structured HubError variants mapped at the app boundary. String payloads are
+# classified by their production origin, never by matching English display
+# text. Raw payloads stay technical details.
+# kind is a stable AddressProblem key; server and host are raw values.
+hub-error-address = { $kind ->
+    [empty] Enter the address of the server
+    [invalid] “{ $server }” is not the address of a server
+    [has-credentials] The address must not contain a user name or password
+    [has-extra] Enter only the server, like { $host }, without what comes after it
+    [needs-https] Lumenark only connects with HTTPS, because others in the network could read the key otherwise. The Hub needs a certificate
+    [invalid-port] The port must be from 1 to 65535
+   *[other] { $kind }
+}
+# kind is a stable ConnectionProblem key; server is the raw origin.
+hub-error-connection = { $kind ->
+    [disconnected] { $server } has ended the connection
+    [certificate] This computer does not trust the certificate of { $server }. Install the certificate in the operating system, or check the address
+    [timeout] { $server } did not answer in time
+    [unreachable] { $server } cannot be reached. Check the address and the connection
+   *[raw] { $technical-details }
+}
+hub-error-not-a-hub = There is no Lumenark Hub at { $server }. Check the address and the port
+hub-error-hub-is-newer = This Hub is too new for this version of Lumenark. Update Lumenark (Hub { $version })
+hub-error-hub-is-older = This Hub is too old for this version of Lumenark. Update the Hub (Hub { $version })
+hub-error-key-refused = The Hub does not accept the key of this computer any more. Connect it again
+hub-error-already-set-up = This Hub is already set up. Add this computer with a code from a connected one
+hub-error-invalid-code = The code is wrong, was used, or has expired. Ask for a new one
+hub-error-not-allowed = You do not have the permission to do this. Ask the owner of the Hub
+hub-error-needs-https = The Hub does not accept connections without HTTPS
+hub-error-busy = The Hub got too many requests. Try again in { $seconds } seconds
+hub-error-not-found = The Hub does not have this any more
+hub-error-access-ended = You have no access to this project any more
+hub-error-not-ready = The file is not in the Hub yet
+hub-error-too-large = The Hub does not accept files of this size
+hub-error-refused = The Hub could not do this: { $technical-details }
+hub-error-hub = The Hub has a problem: { $technical-details }
+hub-error-local = { $technical-details }
+
+# App-owned Plugin window and effect chrome. Plugin manifest and parameter
+# values are raw named arguments, never text for the catalog to translate.
+plugin-settings-hint = Plugins add effects, which you use as layers. They cannot read your files or use the network.
+plugin-install = Install…
+plugin-install-hint = Choose a .wasm file
+plugin-none-installed = No plugins are installed.
+# name is the raw file name; technical-details is the raw file diagnostic.
+plugin-file-problem = { $name }: { $technical-details }
+# name is the raw manifest name supplied by the plugin.
+plugin-status-installed = Installed the plugin “{ $name }”
+plugin-status-updated = Updated the plugin “{ $name }”
+plugin-effect-menu = Effect
+plugin-effect-menu-empty = Effects come from plugins
+# technical-details is the raw effect diagnostic, not a translated fragment.
+plugin-effect-warning = This effect does not work: { $technical-details }. The photo is shown without it. To export the photo, hide this layer.
+# name and id are the raw saved effect name and plugin ID.
+plugin-effect-missing = { $name } ({ $id })
+plugin-error-change-effect = Failed to change the effect: { $technical-details }
+plugin-enabled-hint = Whether the plugin can be used
+plugin-remove-confirmation = Photos with this effect are then shown without it. They can only be exported if the layer is hidden.
+plugin-remove-confirm = Remove plugin
+# kind is a stable presence key. Each branch is a complete list; Rust never
+# joins translated fragments. author, license, and id remain raw plugin values.
+plugin-details = { $kind ->
+    [author-license-id] { $author } · { $license } · { $id }
+    [author-license] { $author } · { $license }
+    [author-id] { $author } · { $id }
+    [author] { $author }
+    [license-id] { $license } · { $id }
+    [license] { $license }
+    [id] { $id }
+   *[none] { $id }
+}
+plugin-file-filter = Plugins
+# The raw parameter name passes through unchanged; the slider owns the hint.
+plugin-parameter-name = { $name }
+# Unstructured app, OS, and task diagnostics remain verbatim technical details.
+plugin-error-raw = { $technical-details }
+# Structured PluginError kinds. The English text includes the legacy
+# ServiceError::Plugin wrapper; payloads remain raw technical details.
+plugin-error-not-a-plugin = The plugin cannot be used: this is not a plugin for Lumenark
+plugin-error-manifest = The plugin cannot be used: the description of the plugin is wrong: { $technical-details }
+plugin-error-too-new = The plugin cannot be used: the plugin needs a newer version of Lumenark
+plugin-error-access = The plugin cannot be used: the plugin wants access to something that Lumenark does not allow: { $technical-details }
+plugin-error-incomplete = The plugin cannot be used: the plugin is incomplete: { $technical-details }
+plugin-error-damaged = The plugin cannot be used: the plugin is damaged: { $technical-details }
+plugin-error-too-slow = The plugin cannot be used: the plugin took too long
+plugin-error-stopped = The plugin cannot be used: the plugin stopped with an error: { $technical-details }

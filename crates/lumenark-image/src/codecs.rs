@@ -4,7 +4,10 @@
 //! the libraries installed on the system; only AVIF export keeps a bundled compatibility
 //! fallback. Apple ProRAW stays inside `flashraw`, independently of standalone JPEG XL.
 
-use lumenark_core::{CodecAvailability, CodecCapability, CodecInfo, ImageFormat};
+use lumenark_core::{
+    CodecAvailability, CodecCapability, CodecDetail, CodecInfo, CodecProviderKind, ImageFormat,
+    MissingCodecKind,
+};
 
 use crate::{jxl, webp};
 
@@ -12,15 +15,19 @@ fn built_in(provider: &str) -> CodecCapability {
     CodecCapability::built_in(provider)
 }
 
-fn installed(provider: String, detail: String) -> CodecCapability {
+fn built_in_label(provider: &str) -> CodecCapability {
+    CodecCapability::built_in(provider).with_provider_kind(CodecProviderKind::BuiltIn)
+}
+
+fn installed(provider: String, detail: CodecDetail) -> CodecCapability {
     CodecCapability::new(CodecAvailability::Available, provider, detail)
 }
 
-fn missing(provider: &str, hint: &str) -> CodecCapability {
-    CodecCapability::new(CodecAvailability::Missing, provider, hint)
+fn missing(provider: &str, kind: MissingCodecKind, hint: &str) -> CodecCapability {
+    CodecCapability::missing(provider, kind, hint)
 }
 
-fn not_offered(detail: &str) -> CodecCapability {
+fn not_offered(detail: CodecDetail) -> CodecCapability {
     CodecCapability::new(CodecAvailability::NotOffered, "—", detail)
 }
 
@@ -35,84 +42,92 @@ pub fn codec_registry() -> Vec<CodecInfo> {
     let mut rows = vec![
         CodecInfo {
             format: ImageFormat::Jpeg,
-            opening: built_in("Built in"),
-            exporting: built_in("Built in"),
+            opening: built_in_label("Built in"),
+            exporting: built_in_label("Built in"),
         },
         CodecInfo {
             format: ImageFormat::Png,
-            opening: built_in("Built in"),
-            exporting: built_in("Built in"),
+            opening: built_in_label("Built in"),
+            exporting: built_in_label("Built in"),
         },
         CodecInfo {
             format: ImageFormat::Tiff,
-            opening: built_in("Built in"),
-            exporting: built_in("Built in"),
+            opening: built_in_label("Built in"),
+            exporting: built_in_label("Built in"),
         },
         CodecInfo {
             format: ImageFormat::Webp,
             opening: if webp.decode {
-                installed(format!("libwebp {}", webp.version), "Installed".to_string())
+                installed(format!("libwebp {}", webp.version), CodecDetail::Installed)
             } else {
-                missing("libwebp", webp::DECODE_MISSING)
+                missing(
+                    "libwebp",
+                    MissingCodecKind::WebpDecode,
+                    webp::DECODE_MISSING,
+                )
             },
             exporting: if webp.encode {
                 installed(
                     format!("libwebp {} + libwebpmux {}", webp.version, webp.mux_version),
-                    "Installed".to_string(),
+                    CodecDetail::Installed,
                 )
             } else if webp.installed {
-                missing("libwebpmux", webp::EXPORT_MISSING)
+                missing(
+                    "libwebpmux",
+                    MissingCodecKind::WebpExport,
+                    webp::EXPORT_MISSING,
+                )
             } else {
-                missing("libwebp and libwebpmux", webp::EXPORT_MISSING)
+                missing(
+                    "libwebp and libwebpmux",
+                    MissingCodecKind::WebpExport,
+                    webp::EXPORT_MISSING,
+                )
             },
         },
         CodecInfo {
             format: ImageFormat::Jxl,
             opening: if jxl.installed {
-                installed(
-                    format!("libjxl {}", jxl.version),
-                    "Installed. Animation, CMYK, and spot colors are not supported".to_string(),
-                )
+                installed(format!("libjxl {}", jxl.version), CodecDetail::JxlInstalled)
             } else {
-                missing("libjxl", jxl::DECODE_MISSING)
+                missing("libjxl", MissingCodecKind::JxlDecode, jxl::DECODE_MISSING)
             },
-            exporting: not_offered("JPEG XL export is not offered"),
+            exporting: not_offered(CodecDetail::JxlExportNotOffered),
         },
         CodecInfo {
             format: ImageFormat::Avif,
             opening: if heif.avif_decode {
-                installed(heif_version.clone(), "Installed".to_string())
+                installed(heif_version.clone(), CodecDetail::Installed)
             } else {
                 missing(
                     "libheif with an AV1 decoder",
+                    MissingCodecKind::AvifDecode,
                     lumenark_heif::AVIF_DECODE_MISSING,
                 )
             },
             exporting: if heif.avif_encode {
-                installed(
-                    heif_version.clone(),
-                    "Installed. 10-bit HDR export uses the bundled encoder".to_string(),
-                )
+                installed(heif_version.clone(), CodecDetail::AvifInstalled)
             } else {
                 CodecCapability::new(
                     CodecAvailability::Fallback,
                     "Bundled rav1e",
-                    "Compatibility fallback: no system AV1 encoder was found. 10-bit HDR export \
-                     always uses the bundled encoder",
+                    CodecDetail::AvifFallback,
                 )
+                .with_provider_kind(CodecProviderKind::Bundled("rav1e"))
             },
         },
         CodecInfo {
             format: ImageFormat::Heic,
             opening: if heif.heic_decode {
-                installed(heif_version, "Installed".to_string())
+                installed(heif_version, CodecDetail::Installed)
             } else {
                 missing(
                     "libheif with an HEVC decoder",
+                    MissingCodecKind::HeicDecodeRegistry,
                     lumenark_heif::HEIC_DECODE_MISSING,
                 )
             },
-            exporting: not_offered("HEIC export is not offered"),
+            exporting: not_offered(CodecDetail::HeicExportNotOffered),
         },
     ];
 
@@ -134,10 +149,11 @@ pub fn codec_registry() -> Vec<CodecInfo> {
             CodecCapability::new(
                 CodecAvailability::BuiltIn,
                 "Original file copy",
-                "DNG export copies the original file",
+                CodecDetail::DngCopy,
             )
+            .with_provider_kind(CodecProviderKind::OriginalFileCopy)
         } else {
-            not_offered("RAW export is not offered; export to JPEG, PNG, TIFF, WebP, or AVIF")
+            not_offered(CodecDetail::RawExportNotOffered)
         };
         rows.push(CodecInfo {
             format,
@@ -147,8 +163,8 @@ pub fn codec_registry() -> Vec<CodecInfo> {
     }
     rows.push(CodecInfo {
         format: ImageFormat::Video,
-        opening: not_offered("Videos are kept next to photos; other programs play them"),
-        exporting: not_offered("Video export is not offered"),
+        opening: not_offered(CodecDetail::VideoOpeningNotOffered),
+        exporting: not_offered(CodecDetail::VideoExportNotOffered),
     });
     rows
 }
@@ -297,10 +313,10 @@ mod tests {
                     "{:?} has an empty provider",
                     row.format
                 );
-                // The status has a display name.
+                // The status has a stable app-boundary key.
                 assert!(
-                    !capability.status.name().is_empty(),
-                    "{:?} has an empty status name",
+                    !capability.status.key().is_empty(),
+                    "{:?} has an empty status key",
                     row.format
                 );
                 // Missing and fallback states carry guidance for the user.
@@ -328,19 +344,66 @@ mod tests {
     }
 
     #[test]
-    fn built_in_capabilities_say_they_are_always_available() {
+    fn built_in_capabilities_have_neutral_details() {
         for row in codec_registry() {
             for capability in [&row.opening, &row.exporting] {
                 if capability.status == CodecAvailability::BuiltIn {
                     assert!(
-                        capability.detail.contains("Always available")
-                            || capability.detail.contains("original file"),
-                        "{:?} built-in has unexpected detail: {}",
+                        matches!(
+                            capability.detail,
+                            CodecDetail::AlwaysAvailable | CodecDetail::DngCopy
+                        ),
+                        "{:?} built-in has unexpected detail: {:?}",
                         row.format,
                         capability.detail
                     );
                 }
             }
         }
+    }
+
+    #[test]
+    fn provider_labels_keep_library_names_raw() {
+        assert_eq!(
+            row(ImageFormat::Jpeg).opening.provider_kind,
+            Some(CodecProviderKind::BuiltIn)
+        );
+        let raw = row(ImageFormat::Cr2);
+        assert_eq!(raw.opening.provider, "flashraw");
+        assert_eq!(raw.opening.provider_kind, None);
+        assert_eq!(
+            row(ImageFormat::Dng).exporting.provider_kind,
+            Some(CodecProviderKind::OriginalFileCopy)
+        );
+        let avif = row(ImageFormat::Avif).exporting;
+        if avif.status == CodecAvailability::Fallback {
+            assert_eq!(
+                avif.provider_kind,
+                Some(CodecProviderKind::Bundled("rav1e"))
+            );
+        } else {
+            assert_eq!(avif.provider_kind, None);
+        }
+    }
+
+    #[test]
+    fn missing_capabilities_keep_stable_kinds_and_raw_diagnostics() {
+        for row in codec_registry() {
+            for capability in [&row.opening, &row.exporting] {
+                if let CodecDetail::Missing { kind, hint } = &capability.detail {
+                    assert_ne!(*kind, MissingCodecKind::Custom, "{:?}", row.format);
+                    assert!(!hint.is_empty(), "{:?} has an empty raw hint", row.format);
+                    assert!(!capability.detail.key().is_empty());
+                }
+            }
+        }
+        assert_eq!(
+            row(ImageFormat::Jxl).exporting.detail,
+            CodecDetail::JxlExportNotOffered
+        );
+        assert_eq!(
+            row(ImageFormat::Video).opening.detail,
+            CodecDetail::VideoOpeningNotOffered
+        );
     }
 }

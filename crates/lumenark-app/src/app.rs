@@ -10,6 +10,9 @@
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
+use lumenark_ai::{
+    AiConfigError, AiError, AiKeychainError, AiOperationError, ProviderHealthDisplay,
+};
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
@@ -74,7 +77,7 @@ use crate::settings::theme_settings::ThemeSettings;
 use crate::settings::window::{SettingsPage, centered};
 use crate::settings::{LanguagePreference, Settings, SettingsFile};
 use crate::shortcuts::ShortcutAction;
-use crate::tasks::{TaskResult, Tasks};
+use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
@@ -149,8 +152,425 @@ fn localizer_for(language: &LanguagePreference) -> Localizer {
     Localizer::with_preferences(&preferences)
 }
 
-fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
+pub(crate) fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
     MessageArgs::new().with(name, value).to_owned()
+}
+
+/// A presentation-neutral AI problem retained by settings and task caches.
+/// The origin is recorded when the error crosses into the app; raw payloads
+/// are never parsed as English to infer a failure kind.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AiProblem {
+    /// A structured error from the AI capability boundary.
+    Ai(AiError),
+    /// A sanitized keychain problem returned while saving a key.
+    Keychain(AiKeychainError),
+    /// A keychain diagnostic from removing a key, with the app-owned wrapper.
+    KeychainRemoval(AiKeychainError),
+    /// An unstructured task, provider, or operating-system diagnostic.
+    Task(String),
+    /// A task diagnostic from the key-removal operation.
+    TaskKeychainRemoval(String),
+}
+
+impl AiProblem {
+    pub(crate) fn from_task(error: &TaskError) -> Self {
+        error.downcast_ref::<AiError>().map_or_else(
+            || Self::Task(error.to_string()),
+            |error| Self::Ai(error.clone()),
+        )
+    }
+}
+
+fn ai_config_error_message(error: &AiConfigError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        AiConfigError::EnterAddress => {
+            (MessageId::AiConfigEnterAddress, OwnedMessageArgs::default())
+        }
+        AiConfigError::InvalidAddress => (
+            MessageId::AiConfigInvalidAddress,
+            OwnedMessageArgs::default(),
+        ),
+        AiConfigError::InvalidEndpoint(endpoint) => (
+            MessageId::AiConfigInvalidEndpoint,
+            owned_text_argument("endpoint", endpoint),
+        ),
+        AiConfigError::EnterModel => (MessageId::AiConfigEnterModel, OwnedMessageArgs::default()),
+        AiConfigError::InvalidModel => {
+            (MessageId::AiConfigInvalidModel, OwnedMessageArgs::default())
+        }
+        AiConfigError::EnterApiKey => (MessageId::AiConfigEnterApiKey, OwnedMessageArgs::default()),
+        AiConfigError::InsecureApiKeyAddress => (
+            MessageId::AiConfigInsecureApiKeyAddress,
+            OwnedMessageArgs::default(),
+        ),
+        AiConfigError::InvalidApiKeyCharacters => (
+            MessageId::AiConfigInvalidApiKeyCharacters,
+            OwnedMessageArgs::default(),
+        ),
+        AiConfigError::ProviderNotSetUp(provider) => (
+            MessageId::AiConfigProviderNotSetUp,
+            owned_text_argument("provider", provider),
+        ),
+    }
+}
+
+fn ai_keychain_error_message(error: &AiKeychainError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        AiKeychainError::Missing => (MessageId::AiKeychainMissing, OwnedMessageArgs::default()),
+        AiKeychainError::LockedOrUnavailable => {
+            (MessageId::AiKeychainLocked, OwnedMessageArgs::default())
+        }
+        AiKeychainError::NotWorking => {
+            (MessageId::AiKeychainNotWorking, OwnedMessageArgs::default())
+        }
+        AiKeychainError::Other(details) => (
+            MessageId::AiKeychainRaw,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+    }
+}
+
+fn ai_keychain_key(error: &AiKeychainError) -> &'static str {
+    match error {
+        AiKeychainError::Missing => "missing",
+        AiKeychainError::LockedOrUnavailable => "locked",
+        AiKeychainError::NotWorking => "not-working",
+        AiKeychainError::Other(_) => "raw",
+    }
+}
+
+fn ai_keychain_removal_message(kind: &str, details: &str) -> (MessageId, OwnedMessageArgs) {
+    (
+        MessageId::AiKeyRemoveFailed,
+        MessageArgs::new()
+            .with("kind", kind)
+            .with(TECHNICAL_DETAILS, details)
+            .to_owned(),
+    )
+}
+
+fn ai_health_message(
+    works: bool,
+    display: &ProviderHealthDisplay,
+) -> (MessageId, OwnedMessageArgs) {
+    let (kind, provider, model, installed_kind, installed, status, details) = match display {
+        ProviderHealthDisplay::Ready { model } => ("ready", "", model.as_str(), "none", "", "", ""),
+        ProviderHealthDisplay::ReachableButModelUnknown { provider, model } => (
+            "reachable-unknown",
+            provider.as_str(),
+            model.as_str(),
+            "none",
+            "",
+            "",
+            "",
+        ),
+        ProviderHealthDisplay::ModelMissing { provider, model } => (
+            "model-missing",
+            provider.as_str(),
+            model.as_str(),
+            "none",
+            "",
+            "",
+            "",
+        ),
+        ProviderHealthDisplay::ModelCannotSeePhotos { model } => {
+            ("model-cannot-see", "", model.as_str(), "none", "", "", "")
+        }
+        ProviderHealthDisplay::OllamaStatus { status } => {
+            ("ollama-status", "", "", "none", "", status.as_str(), "")
+        }
+        ProviderHealthDisplay::OllamaModelMissing { model, installed } => {
+            let installed_kind = if installed.is_some() {
+                "present"
+            } else {
+                "none"
+            };
+            (
+                "ollama-missing",
+                "",
+                model.as_str(),
+                installed_kind,
+                installed.as_deref().unwrap_or(""),
+                "",
+                "",
+            )
+        }
+        ProviderHealthDisplay::Raw(details) => ("raw", "", "", "none", "", "", details.as_str()),
+    };
+    let args = MessageArgs::new()
+        .with("works-kind", if works { "healthy" } else { "unavailable" })
+        .with("health-kind", kind)
+        .with("provider", provider)
+        .with("model", model)
+        .with("installed-kind", installed_kind)
+        .with("installed", installed)
+        .with("status", status)
+        .with(TECHNICAL_DETAILS, details);
+    (MessageId::AiCheckHealth, args.to_owned())
+}
+
+pub(crate) fn ai_health_text(
+    localization: &Localizer,
+    works: bool,
+    display: &ProviderHealthDisplay,
+) -> String {
+    let (id, args) = ai_health_message(works, display);
+    localization.format(id, &args.as_args())
+}
+
+fn ai_operation_detail(detail: &Option<String>) -> (&'static str, &str) {
+    if let Some(details) = detail.as_deref().filter(|details| !details.is_empty()) {
+        ("present", details)
+    } else {
+        ("none", "")
+    }
+}
+
+#[derive(Default)]
+struct AiOperationArgs<'a> {
+    kind: &'static str,
+    provider: &'a str,
+    server: &'a str,
+    endpoint: &'a str,
+    model: &'a str,
+    status: &'a str,
+    detail_kind: &'static str,
+    details: &'a str,
+}
+
+impl AiOperationArgs<'_> {
+    fn into_owned(self) -> OwnedMessageArgs {
+        MessageArgs::new()
+            .with("kind", self.kind)
+            .with("provider", self.provider)
+            .with("server", self.server)
+            .with("endpoint", self.endpoint)
+            .with("model", self.model)
+            .with("status", self.status)
+            .with("detail-kind", self.detail_kind)
+            .with(TECHNICAL_DETAILS, self.details)
+            .to_owned()
+    }
+}
+
+fn ai_operation_error_message(error: &AiOperationError) -> (MessageId, OwnedMessageArgs) {
+    let base = |kind| AiOperationArgs {
+        kind,
+        detail_kind: "none",
+        ..AiOperationArgs::default()
+    };
+    let args = match error {
+        AiOperationError::Timeout { server } => AiOperationArgs {
+            server: server.as_str(),
+            ..base("timeout")
+        },
+        AiOperationError::Unreachable { server } => AiOperationArgs {
+            server: server.as_str(),
+            ..base("unreachable")
+        },
+        AiOperationError::TooMuchData { server } => AiOperationArgs {
+            server: server.as_str(),
+            ..base("too-much-data")
+        },
+        AiOperationError::NoUsableAnswer { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("no-usable-answer")
+        },
+        AiOperationError::Declined { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("declined")
+        },
+        AiOperationError::KeyRequired { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("key-required")
+        },
+        AiOperationError::KeyRejected { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("key-rejected")
+        },
+        AiOperationError::NoCredit { provider, detail } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                detail_kind,
+                details,
+                ..base("no-credit")
+            }
+        }
+        AiOperationError::NotAllowed { provider, detail } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                detail_kind,
+                details,
+                ..base("not-allowed")
+            }
+        }
+        AiOperationError::ModelOrAddressWrong {
+            provider,
+            model,
+            detail,
+        } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                model: model.as_str(),
+                detail_kind,
+                details,
+                ..base("model-or-address-wrong")
+            }
+        }
+        AiOperationError::TooManyRequests { provider, detail } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                detail_kind,
+                details,
+                ..base("too-many-requests")
+            }
+        }
+        AiOperationError::Moved { provider } => AiOperationArgs {
+            provider: provider.as_str(),
+            ..base("moved")
+        },
+        AiOperationError::ServerProblem {
+            provider,
+            status,
+            detail,
+        } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                status: status.as_str(),
+                detail_kind,
+                details,
+                ..base("server-problem")
+            }
+        }
+        AiOperationError::RejectedPhoto {
+            provider,
+            status,
+            detail,
+        } => {
+            let (detail_kind, details) = ai_operation_detail(detail);
+            AiOperationArgs {
+                provider: provider.as_str(),
+                status: status.as_str(),
+                detail_kind,
+                details,
+                ..base("rejected-photo")
+            }
+        }
+        AiOperationError::OllamaHealthUnreachable { endpoint } => AiOperationArgs {
+            endpoint: endpoint.as_str(),
+            ..base("ollama-health-unreachable")
+        },
+        AiOperationError::OllamaHealthInvalidResponse { details } => AiOperationArgs {
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-health-invalid-response")
+        },
+        AiOperationError::OllamaGenerateUnreachable { endpoint, details } => AiOperationArgs {
+            endpoint: endpoint.as_str(),
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-generate-unreachable")
+        },
+        AiOperationError::OllamaModelMissing { status, details } => AiOperationArgs {
+            status: status.as_str(),
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-model-missing")
+        },
+        AiOperationError::OllamaProviderStatus { status, details } => AiOperationArgs {
+            status: status.as_str(),
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-provider-status")
+        },
+        AiOperationError::OllamaInvalidJson { details } => AiOperationArgs {
+            detail_kind: "present",
+            details: details.as_str(),
+            ..base("ollama-invalid-json")
+        },
+    };
+    (MessageId::AiOperationError, args.into_owned())
+}
+
+/// Map an AI domain error without matching its display text. String payloads
+/// remain raw technical details; structured variants and capability keys are
+/// mapped to complete app messages.
+pub(crate) fn ai_error_message(error: &AiError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        AiError::NotConfigured(details) => (
+            MessageId::AiErrorNotConfigured,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::Configuration(error) => ai_config_error_message(error),
+        AiError::Keychain(error) => ai_keychain_error_message(error),
+        AiError::Operation(error) => ai_operation_error_message(error),
+        AiError::UnsupportedCapability(provider, capability) => (
+            MessageId::AiErrorUnsupportedCapability,
+            MessageArgs::new()
+                .with("provider", provider.as_str())
+                .with("capability", (*capability).display_key())
+                .to_owned(),
+        ),
+        AiError::Provider(details) => (
+            MessageId::AiErrorProvider,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::NoKeywords => (MessageId::AiErrorNoKeywords, OwnedMessageArgs::default()),
+        AiError::NoPhoto => (MessageId::AiErrorNoPhoto, OwnedMessageArgs::default()),
+        AiError::Unusable(details) => (
+            MessageId::AiErrorUnusable,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::Cancelled => (MessageId::AiErrorCancelled, OwnedMessageArgs::default()),
+        AiError::HealthCheck(details) => (
+            MessageId::AiErrorHealthCheck,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        AiError::NoProvider(capability) => (
+            MessageId::AiErrorNoProvider,
+            MessageArgs::new()
+                .with("capability", (*capability).display_key())
+                .to_owned(),
+        ),
+    }
+}
+
+/// Map a retained AI problem, preserving the origin of raw diagnostics.
+pub(crate) fn ai_problem_message(problem: &AiProblem) -> (MessageId, OwnedMessageArgs) {
+    match problem {
+        AiProblem::Ai(error) => ai_error_message(error),
+        AiProblem::Keychain(error) => ai_keychain_error_message(error),
+        AiProblem::KeychainRemoval(error) => {
+            let details = error.to_string();
+            ai_keychain_removal_message(ai_keychain_key(error), &details)
+        }
+        AiProblem::TaskKeychainRemoval(details) => ai_keychain_removal_message("raw", details),
+        AiProblem::Task(details) => (
+            MessageId::AiProblemRaw,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+    }
+}
+
+pub(crate) fn ai_error_text(localization: &Localizer, error: &AiError) -> String {
+    let (id, args) = ai_error_message(error);
+    localization.format(id, &args.as_args())
+}
+
+pub(crate) fn ai_problem_text(localization: &Localizer, problem: &AiProblem) -> String {
+    let (id, args) = ai_problem_message(problem);
+    localization.format(id, &args.as_args())
+}
+
+pub(crate) fn ai_problem_status(localization: &Localizer, problem: &AiProblem) -> StatusMessage {
+    let (id, args) = ai_problem_message(problem);
+    StatusMessage::localized(localization, id, &args.as_args(), true)
 }
 
 /// The registered message and owned arguments for a service error. Structured
@@ -196,11 +616,593 @@ pub(crate) fn service_error_message(
                 owned_text_argument("path", &path),
             )
         }
+        // File operations, backup, and destination variants.
+        ServiceError::BackupMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorBackupMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::RestoreFromItself => (
+            MessageId::ErrorRestoreFromItself,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::DamagedCopy => (MessageId::ErrorDamagedCopy, OwnedMessageArgs::default()),
+        ServiceError::WouldOverwriteOriginal(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorWouldOverwriteOriginal,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DestinationExists(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDestinationExists,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DestinationRequired => (
+            MessageId::ErrorDestinationRequired,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::FolderMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorFolderMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::SourceMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorSourceMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DestinationMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDestinationMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::CopyChanged(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorCopyChanged,
+                owned_text_argument("path", &path),
+            )
+        }
+        // Camera connection and usage variants.
+        ServiceError::CameraLocked => (MessageId::ErrorCameraLocked, OwnedMessageArgs::default()),
+        ServiceError::CameraInUse => (MessageId::ErrorCameraInUse, OwnedMessageArgs::default()),
+        ServiceError::CameraNotAllowed => (
+            MessageId::ErrorCameraNotAllowed,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::CameraDisconnected => (
+            MessageId::ErrorCameraDisconnected,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::CameraMissing(camera) => (
+            MessageId::ErrorCameraMissing,
+            owned_text_argument("camera", camera),
+        ),
+        ServiceError::PhotoNotOnCamera => (
+            MessageId::ErrorPhotoNotOnCamera,
+            OwnedMessageArgs::default(),
+        ),
+        // Import job state and version variants.
+        ServiceError::JobMissing => (MessageId::ErrorJobMissing, OwnedMessageArgs::default()),
+        ServiceError::JobRunning => (MessageId::ErrorJobRunning, OwnedMessageArgs::default()),
+        ServiceError::JobNotStartable => {
+            (MessageId::ErrorJobNotStartable, OwnedMessageArgs::default())
+        }
+        ServiceError::JobVersion(version) => {
+            let version = version.to_string();
+            (
+                MessageId::ErrorJobVersion,
+                owned_text_argument("version", &version),
+            )
+        }
+        _ => remaining_service_error_message(fallback, error),
+    }
+}
+
+/// The remaining structured unit, path, and named-value service error
+/// variants. The dispatch contract is the same as
+/// [`service_error_message`]: a mapped variant returns its stable message ID
+/// and owned arguments, and the message ID is the stable log identity. Split
+/// from the main mapper only to stay within the workspace function-line lint;
+/// unmatched errors delegate onward and finally keep the operation wrapper
+/// with raw technical details.
+fn remaining_service_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        // Sharing, camera rules, and remaining destination variants.
+        ServiceError::StillShared => (MessageId::ErrorStillShared, OwnedMessageArgs::default()),
+        ServiceError::NoCameraJpeg => (MessageId::ErrorNoCameraJpeg, OwnedMessageArgs::default()),
+        ServiceError::DestinationOnCamera => (
+            MessageId::ErrorDestinationOnCamera,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::CameraNotWatchable => (
+            MessageId::ErrorCameraNotWatchable,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::RelativeDestination => (
+            MessageId::ErrorRelativeDestination,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::NestedRule => (MessageId::ErrorNestedRule, OwnedMessageArgs::default()),
+        // Remaining typed path variants.
+        ServiceError::ReimportChanged(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorReimportChanged,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::FileOfOtherPhoto(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorFileOfOtherPhoto,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DifferentFile(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDifferentFile,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DifferentKind(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDifferentKind,
+                owned_text_argument("path", &path),
+            )
+        }
+        // Named value payloads: preset and camera names.
+        ServiceError::PresetMissing(preset) => (
+            MessageId::ErrorPresetMissing,
+            owned_text_argument("preset", preset),
+        ),
+        ServiceError::CameraAmbiguous(camera) => (
+            MessageId::ErrorCameraAmbiguous,
+            owned_text_argument("camera", camera),
+        ),
+        // Repair, detection, layer/mask, and denoise variants.
+        ServiceError::NoRepairSource => {
+            (MessageId::ErrorNoRepairSource, OwnedMessageArgs::default())
+        }
+        ServiceError::RepairNotFound => {
+            (MessageId::ErrorRepairNotFound, OwnedMessageArgs::default())
+        }
+        ServiceError::NoSubject => (MessageId::ErrorNoSubject, OwnedMessageArgs::default()),
+        ServiceError::NoPeople => (MessageId::ErrorNoPeople, OwnedMessageArgs::default()),
+        ServiceError::NoFaces => (MessageId::ErrorNoFaces, OwnedMessageArgs::default()),
+        ServiceError::NoSky => (MessageId::ErrorNoSky, OwnedMessageArgs::default()),
+        ServiceError::NoLines => (MessageId::ErrorNoLines, OwnedMessageArgs::default()),
+        ServiceError::NothingToGroup => {
+            (MessageId::ErrorNothingToGroup, OwnedMessageArgs::default())
+        }
+        ServiceError::LensProfileLibraryFull => (
+            MessageId::ErrorLensProfileLibraryFull,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::UnknownDenoiseNetwork => (
+            MessageId::ErrorUnknownDenoiseNetwork,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::Cancelled => (MessageId::ErrorCancelled, OwnedMessageArgs::default()),
+        _ => mixed_service_error_message(fallback, error),
+    }
+}
+
+/// The remaining typed numeric, layer-ID, and mixed raw-payload service error
+/// variants. Raw diagnostic payloads stay identified technical details,
+/// byte-identical to the previous Display output. Unmatched errors keep the
+/// operation wrapper with the raw Display as technical details; the deferred
+/// transparent wrappers, Template(CoreError), and the variants excluded by the
+/// UI-only filter (no mapper-routed UI display path) land here.
+fn mixed_service_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        // Typed numeric and layer-ID payloads, pre-formatted in Rust so the
+        // English output keeps its exact previous form without locale grouping.
+        ServiceError::NotABrush(index) => {
+            let index = index.to_string();
+            (
+                MessageId::ErrorNotABrush,
+                owned_text_argument("index", &index),
+            )
+        }
+        ServiceError::MaskIndexOutOfBounds(index) => {
+            let index = index.to_string();
+            (
+                MessageId::ErrorMaskIndexOutOfBounds,
+                owned_text_argument("index", &index),
+            )
+        }
+        ServiceError::LayerNotFound(layer) => {
+            let layer = format!("{layer:?}");
+            (
+                MessageId::ErrorLayerNotFound,
+                owned_text_argument("layer", &layer),
+            )
+        }
+        ServiceError::NotAGroup(layer) => {
+            let layer = format!("{layer:?}");
+            (
+                MessageId::ErrorNotAGroup,
+                owned_text_argument("layer", &layer),
+            )
+        }
+        // Mixed variants: the app-owned outer structure maps here; raw
+        // diagnostic payloads stay identified technical details, byte-identical
+        // to the previous Display output.
+        ServiceError::MergedNotAdded { path, reason } => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorMergedNotAdded,
+                MessageArgs::new()
+                    .with(TECHNICAL_DETAILS, reason.as_str())
+                    .with("path", path.as_str())
+                    .to_owned(),
+            )
+        }
+        ServiceError::Camera(error) => (
+            MessageId::ErrorCameraReported,
+            owned_text_argument(TECHNICAL_DETAILS, &error.to_string()),
+        ),
+        ServiceError::JobStore(error) => (
+            MessageId::ErrorJobStore,
+            owned_text_argument(TECHNICAL_DETAILS, &error.to_string()),
+        ),
+        ServiceError::JobDamaged(problem) => (
+            MessageId::ErrorJobDamaged,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        ServiceError::Network(problem) => (
+            MessageId::ErrorNetwork,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        ServiceError::TemplateFile(problem) => (
+            MessageId::ErrorTemplateFile,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        ServiceError::LookFile { name, problem } => (
+            MessageId::ErrorLookFile,
+            MessageArgs::new()
+                .with("name", name.as_str())
+                .with(TECHNICAL_DETAILS, problem.as_str())
+                .to_owned(),
+        ),
+        ServiceError::LensProfileFile { name, problem } => (
+            MessageId::ErrorLensProfileFile,
+            MessageArgs::new()
+                .with("name", name.as_str())
+                .with(TECHNICAL_DETAILS, problem.as_str())
+                .to_owned(),
+        ),
+        ServiceError::InvalidParameter(problem) => (
+            MessageId::ErrorInvalidParameter,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        // UI-displayed ImageError variants delegate to the focused image mapper.
+        // Raw is only displayed through MergeError::Image (merge_window.rs:213),
+        // not through ServiceError::Image directly today, so ServiceError::Image
+        // keeps the raw fallback for Raw; the ServiceError::Merge delegation
+        // below renders it localized through the verified Merge first-phase
+        // path. Excluded variants (MissingCodec, Encode, EncodeMemory, Video,
+        // CmykFormat, HdrFormat, UnsupportedEdit, Profile, LensDatabase,
+        // Watermark, Effect, LookFile, UnrenderableRepair, Gpu) have no
+        // mapper-routed UI display path and keep the raw fallback.
+        ServiceError::Image(image_error) => {
+            if matches!(image_error, lumenark_image::ImageError::Raw { .. }) {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            } else if let Some(mapped) = image_error_message(image_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
+        // UI-displayed MergeError variants delegate to the focused merge mapper
+        // (all MergeError variants are mapper-routed at merge_window.rs:213
+        // through show_task_error, except Cancelled). Cancelled keeps the raw
+        // fallback: the app guard at merge_window.rs:210-212 discards the error
+        // when the same progress object is cancelled and shows
+        // StatusMergingStopped instead. MergeError::Image delegates to
+        // image_error_message, so Raw and Io render localized through the
+        // verified Merge first-phase path with byte-identical Display.
+        ServiceError::Merge(merge_error) => {
+            if let Some(mapped) = merge_error_message(merge_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
         _ => {
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
         }
     }
+}
+
+/// Map the UI-displayed ImageError variants at the app boundary. Only variants
+/// with a verified mapper-routed UI display path are mapped (recorded with
+/// exact app file:line evidence in error-inventory.md); internal, log-only,
+/// and MCP-only diagnostics return `None` and keep the raw fallback with
+/// byte-identical Display/log behavior. Mixed variants keep raw payloads as
+/// identified technical details. Stable Rust variant identity is used; English
+/// strings are never matched.
+///
+/// The `Raw` arm is displayed through the ServiceError::Merge delegation
+/// (MergeError::Image first-phase at merge_window.rs:213); ServiceError::Image
+/// does not display Raw directly today, so the ServiceError::Image delegation
+/// guards it to the raw fallback.
+fn image_error_message(
+    error: &lumenark_image::ImageError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_image::ImageError;
+    match error {
+        // Mixed: structured path + raw wrapped source. Verified UI path:
+        // develop/camera_jpeg.rs:142-147 via task_error_message.
+        ImageError::Decode { path, source } => {
+            let path = path.display().to_string();
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorImageDecode,
+                MessageArgs::new()
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, source.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: structured path + raw wrapped source. Verified UI path:
+        // develop/camera_jpeg.rs:142-147 via task_error_message.
+        ImageError::Heif { path, source } => {
+            let path = path.display().to_string();
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorImageHeif,
+                MessageArgs::new()
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, source.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: structured path/format/operation + raw message. Verified UI
+        // path: develop/camera_jpeg.rs:142-147 via task_error_message.
+        ImageError::Codec {
+            path,
+            format,
+            operation,
+            message,
+        } => {
+            let path = path.display().to_string();
+            let format = format.to_string();
+            let operation = operation.to_string();
+            Some((
+                MessageId::ErrorImageCodec,
+                MessageArgs::new()
+                    .with("operation", operation.as_str())
+                    .with("format", format.as_str())
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, message.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: raw extension value. Verified UI paths: develop/camera_jpeg.rs:142-147
+        // via task_error_message and library/pairs.rs:154 via show_service_error.
+        ImageError::UnsupportedFormat(format) => Some((
+            MessageId::ErrorImageUnsupportedFormat,
+            owned_text_argument("format", format),
+        )),
+        // Structured unit variant. Verified UI paths: app/opening.rs:239,297
+        // and multiple Develop mapper-routed sites. The special fixed-ID
+        // thumbnail_textures.rs path is untouched.
+        ImageError::LensCorrection => Some((
+            MessageId::ErrorImageLensCorrection,
+            OwnedMessageArgs::default(),
+        )),
+        // Mixed: raw OS diagnostic. Verified UI paths: develop/camera_jpeg.rs:142-147
+        // via task_error_message and the verified Merge first-phase path.
+        ImageError::Io(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorImageIo,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Structured numeric fields. Verified UI paths: develop/editor.rs:195,365,368,
+        // develop/loupe.rs:113, develop/camera_jpeg.rs:174.
+        ImageError::InvalidDimensions { width, height } => {
+            let width = width.to_string();
+            let height = height.to_string();
+            Some((
+                MessageId::ErrorImageInvalidDimensions,
+                MessageArgs::new()
+                    .with("width", width.as_str())
+                    .with("height", height.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: structured path + raw message. Verified only through
+        // MergeError::Image first-phase at library/merge_window.rs:213
+        // (services/develop/photo_merge.rs first phase; image/raw.rs:412-416),
+        // rendered localized through the ServiceError::Merge delegation.
+        // ServiceError::Image does not display Raw directly today.
+        ImageError::Raw { path, message } => {
+            let path = path.display().to_string();
+            Some((
+                MessageId::ErrorImageRaw,
+                MessageArgs::new()
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, message.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Excluded variants keep the raw fallback (return None):
+        // MissingCodec (dedicated codec guidance already exists in
+        // localization/codec.rs; do not duplicate), Encode, EncodeMemory,
+        // Video, CmykFormat, HdrFormat, UnsupportedEdit, Profile, LensDatabase,
+        // Watermark, Effect, LookFile (ImageError version), UnrenderableRepair,
+        // Gpu. These are fixed-ID/legacy/raw, flattened, log-only, MCP-only,
+        // unreachable, or have no producer; see error-inventory.md.
+        _ => None,
+    }
+}
+
+/// The file name of a merge error path, with the same fallback as the previous
+/// Display output (lumenark-image merge.rs `name`, lines 101-103): the file
+/// name, or the whole path when it has none. Passing this instead of the full
+/// path keeps the mapped English byte-identical to the previous Display.
+fn merge_file_name(path: &std::path::Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// Map the UI-displayed MergeError variants at the app boundary. All MergeError
+/// variants are mapper-routed at library/merge_window.rs:213 through
+/// show_task_error except Cancelled, which the app guard at
+/// merge_window.rs:210-212 discards when the same progress object is cancelled
+/// (StatusMergingStopped is shown instead); Cancelled returns `None` and keeps
+/// the raw fallback with byte-identical Display/log behavior. File-name
+/// payloads use [`merge_file_name`] so the output stays byte-identical to the
+/// previous Display. Mixed variants keep raw payloads as identified technical
+/// details. `Image` delegates to [`image_error_message`], so Raw and Io render
+/// localized through the verified Merge first-phase path. Stable Rust variant
+/// identity is used; English strings are never matched.
+fn merge_error_message(
+    error: &lumenark_image::MergeError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_image::MergeError;
+    match error {
+        // Structured numeric payload, pre-formatted in Rust so the English
+        // output keeps its exact previous form without locale grouping.
+        // Verified UI path: library/merge_window.rs:213 via show_task_error.
+        MergeError::Count(max) => {
+            let max = max.to_string();
+            Some((
+                MessageId::ErrorMergeCount,
+                owned_text_argument("count", &max),
+            ))
+        }
+        // File-name payloads (file name only, merge.rs:101-103). Verified UI
+        // path: library/merge_window.rs:213 via show_task_error.
+        MergeError::NotRaw(path) => Some((
+            MessageId::ErrorMergeNotRaw,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherCamera(path) => Some((
+            MessageId::ErrorMergeOtherCamera,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherSize(path) => Some((
+            MessageId::ErrorMergeOtherSize,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::UnknownExposure(path) => Some((
+            MessageId::ErrorMergeUnknownExposure,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherScene(path) => Some((
+            MessageId::ErrorMergeOtherScene,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherFocalLength(path) => Some((
+            MessageId::ErrorMergeOtherFocalLength,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::NoOverlap(path) => Some((
+            MessageId::ErrorMergeNoOverlap,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        // Structured unit variants. Verified UI path:
+        // library/merge_window.rs:213 via show_task_error.
+        MergeError::SameExposure => Some((
+            MessageId::ErrorMergeSameExposure,
+            OwnedMessageArgs::default(),
+        )),
+        MergeError::Moved => Some((MessageId::ErrorMergeMoved, OwnedMessageArgs::default())),
+        // Mixed: raw wrapped TiffError diagnostic. Verified UI path:
+        // library/merge_window.rs:213 via show_task_error.
+        MergeError::Write(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorMergeWrite,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Transparent wrapper: delegate to the image mapper. Raw and Io arrive
+        // unflattened in the first merge phase (services/develop/photo_merge.rs;
+        // image/raw.rs:412-416) and render localized through this verified UI
+        // path with byte-identical Display.
+        MergeError::Image(image_error) => image_error_message(image_error),
+        // Excluded: Cancelled keeps the raw fallback (return None). The app
+        // guard at library/merge_window.rs:210-212 discards the error when the
+        // same progress object is cancelled and shows StatusMergingStopped
+        // instead, so the mapper-routed display at :213 never receives it.
+        MergeError::Cancelled => None,
+    }
+}
+
+/// Map the structured custom-metadata errors at the app boundary. Reason
+/// payloads that are only strings remain raw technical details; no English
+/// error text is matched to infer a problem kind.
+pub(crate) fn custom_metadata_error_message(error: &ServiceError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        ServiceError::Catalog(CatalogError::CustomFieldNotFound(id)) => (
+            MessageId::ErrorCustomFieldNotFound,
+            owned_text_argument("id", id),
+        ),
+        ServiceError::Catalog(CatalogError::CustomFieldInUse(id)) => (
+            MessageId::ErrorCustomFieldInUse,
+            owned_text_argument("id", id),
+        ),
+        ServiceError::Catalog(CatalogError::CustomTemplateNotFound(id)) => (
+            MessageId::ErrorCustomTemplateNotFound,
+            owned_text_argument("id", id),
+        ),
+        ServiceError::Catalog(CatalogError::CustomMetadataNameExists(name)) => (
+            MessageId::ErrorCustomMetadataNameExists,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::Catalog(CatalogError::InvalidCustomMetadata(details)) => (
+            MessageId::ErrorCustomMetadataInvalid,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        _ => {
+            // Compatibility for an unstructured diagnostic. The raw-only
+            // English message preserves the previous inline output exactly.
+            let details = error.to_string();
+            (
+                MessageId::ErrorCustomMetadataRaw,
+                owned_text_argument(TECHNICAL_DETAILS, &details),
+            )
+        }
+    }
+}
+
+/// Build an inline editor problem without flattening its stable source.
+pub(crate) fn custom_metadata_error_status(
+    localization: &Localizer,
+    error: &ServiceError,
+) -> StatusMessage {
+    let (id, args) = custom_metadata_error_message(error);
+    StatusMessage::localized(localization, id, &args.as_args(), true)
 }
 
 /// Map a background task error without flattening a structured service error.
@@ -541,16 +1543,6 @@ impl LumenarkApp {
         self.invalidate_previews();
     }
 
-    /// Show an unmigrated raw status. New UI code uses [`Self::show_message`].
-    pub(crate) fn show_status(&mut self, message: impl Into<String>) {
-        self.show_legacy_status(message, false);
-    }
-
-    /// Show an unmigrated raw status with an explicit error kind.
-    pub(crate) fn show_legacy_status(&mut self, message: impl Into<String>, is_error: bool) {
-        self.status = StatusMessage::legacy(&self.localization, message.into(), is_error);
-    }
-
     /// Show a registered status, retaining its ID and owned arguments so it
     /// renders again if the active catalog changes.
     pub(crate) fn show_message(&mut self, id: MessageId, args: &MessageArgs) {
@@ -565,13 +1557,6 @@ impl LumenarkApp {
     /// Show the shared message for a photo whose original is on another computer.
     pub(crate) fn show_needs_original(&mut self) {
         self.show_message(MessageId::StatusNeedsOriginal, &MessageArgs::new());
-    }
-
-    /// Log an unmigrated error and show it in the status bar.
-    pub(crate) fn show_error(&mut self, context: &str, e: &dyn std::error::Error) {
-        error!(error = %e, "{context}");
-        let message = format!("{context}: {e}");
-        self.status = StatusMessage::legacy(&self.localization, message, true);
     }
 
     /// Log a stable message ID and show its registered error with raw technical
@@ -1031,7 +2016,7 @@ impl LumenarkApp {
 
     /// Use the settings and presets that were restored from a backup. Returns what does not work
     /// with them, for example if this computer does not have the color profile of the screen.
-    pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<String> {
+    pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<StatusMessage> {
         let (file, settings) = SettingsFile::load(settings_path());
         let backup = std::mem::take(&mut self.settings.backup);
         self.settings_file = file;
@@ -1054,9 +2039,10 @@ impl LumenarkApp {
         if let Some(problem) = &mut problem {
             problem.reload(&self.localization);
         }
-        // The backup report is still a legacy raw string until that UI area is
-        // migrated; format its problem only after the new catalog is active.
-        problem.map(|problem| problem.text().to_string())
+        // Keep the problem's stable source for the restore report. It is
+        // reloaded with the new catalog and rendered again by the report,
+        // rather than flattened into a cached English string.
+        problem
     }
 
     /// Re-resolve the active catalog after a local preference was replaced.
@@ -1067,6 +2053,17 @@ impl LumenarkApp {
         self.settings_profiles.reload_problems(&localization);
         self.import.reload_report(&localization);
         self.print_state.reload_status(&localization);
+        self.galleries.reload_localization(&localization);
+        self.plugin_window.reload_localization(&localization);
+        // Other cached editor problems need explicit reloads. Drafts, rows,
+        // shortcut listening/conflict state, and Collaboration's render-time
+        // problem descriptor are deliberately left untouched.
+        self.library
+            .custom_field_editor
+            .reload_localization(&localization);
+        self.library
+            .custom_template_editor
+            .reload_localization(&localization);
         self.localization = localization;
         ctx.request_repaint();
     }
@@ -1426,12 +2423,25 @@ mod tests {
             "The photo was edited somewhere else at the same time"
         );
 
-        let unmapped = ServiceError::StillShared;
+        // StillShared is now mapped; a deferred variant keeps the raw fallback.
+        let mapped = ServiceError::StillShared;
+        let (id, args) = service_error_message(MessageId::ErrorAssistantReadEdits, &mapped);
+        assert_eq!(id, MessageId::ErrorStillShared);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The project is still shared"
+        );
+
+        // Template(CoreError) stays deferred until the CoreError domain mapper
+        // exists, so it keeps the operation wrapper with raw technical details.
+        let unmapped = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
         let (id, args) = service_error_message(MessageId::ErrorAssistantReadEdits, &unmapped);
         assert_eq!(id, MessageId::ErrorAssistantReadEdits);
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Failed to read edits that were made elsewhere: The project is still shared"
+            "Failed to read edits that were made elsewhere: The template cannot be used: Invalid comment: bad comment"
         );
 
         let structured: crate::tasks::TaskError =
@@ -1492,5 +2502,1467 @@ mod tests {
             assert_eq!(id, expected_id);
             assert_eq!(localization.format(id, &args.as_args()), expected);
         }
+    }
+
+    /// Every newly mapped structured service error produces its registered
+    /// message with byte-identical English to the previous `Display` output,
+    /// typed/raw arguments, and the stable message ID as the log identity.
+    #[test]
+    fn file_operation_service_errors_map_to_stable_messages() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 10] = [
+            (
+                ServiceError::BackupMissing("/tmp/backup.lumcat".into()),
+                MessageId::ErrorBackupMissing,
+                "The backup disappeared: /tmp/backup.lumcat",
+            ),
+            (
+                ServiceError::RestoreFromItself,
+                MessageId::ErrorRestoreFromItself,
+                "This file is the catalog itself. Choose a backup",
+            ),
+            (
+                ServiceError::DamagedCopy,
+                MessageId::ErrorDamagedCopy,
+                "The copy differs from the original file",
+            ),
+            (
+                ServiceError::WouldOverwriteOriginal("original.raw".into()),
+                MessageId::ErrorWouldOverwriteOriginal,
+                "Refusing to overwrite an original image: original.raw",
+            ),
+            (
+                ServiceError::DestinationExists("export.jpg".into()),
+                MessageId::ErrorDestinationExists,
+                "Destination file already exists: export.jpg",
+            ),
+            (
+                ServiceError::DestinationRequired,
+                MessageId::ErrorDestinationRequired,
+                "Photos on a camera or memory card must be copied to a folder",
+            ),
+            (
+                ServiceError::FolderMissing("/tmp/folder".into()),
+                MessageId::ErrorFolderMissing,
+                "This folder does not exist: /tmp/folder",
+            ),
+            (
+                ServiceError::SourceMissing("/tmp/source".into()),
+                MessageId::ErrorSourceMissing,
+                "The source folder is missing, or its drive is not connected: /tmp/source",
+            ),
+            (
+                ServiceError::DestinationMissing("/tmp/dest".into()),
+                MessageId::ErrorDestinationMissing,
+                "The destination folder is missing, or its drive is not connected: /tmp/dest",
+            ),
+            (
+                ServiceError::CopyChanged("photo.jpg".into()),
+                MessageId::ErrorCopyChanged,
+                "The library has this photo, but its file is missing or was changed: photo.jpg",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            // The mapped ID replaces the operation fallback as the log identity,
+            // matching the established pattern of the previously mapped variants.
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn camera_service_errors_map_to_stable_messages() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 6] = [
+            (
+                ServiceError::CameraLocked,
+                MessageId::ErrorCameraLocked,
+                "The camera shows no photos. Unlock it, and allow access to files if it asks",
+            ),
+            (
+                ServiceError::CameraInUse,
+                MessageId::ErrorCameraInUse,
+                "Another program uses the camera. Close programs that show its photos, then connect it again",
+            ),
+            (
+                ServiceError::CameraNotAllowed,
+                MessageId::ErrorCameraNotAllowed,
+                "The system does not allow access to the camera",
+            ),
+            (
+                ServiceError::CameraDisconnected,
+                MessageId::ErrorCameraDisconnected,
+                "The connection to the camera was lost",
+            ),
+            (
+                ServiceError::CameraMissing("EOS R5".to_string()),
+                MessageId::ErrorCameraMissing,
+                "This camera is not connected: EOS R5. Connect it and turn it on, then continue",
+            ),
+            (
+                ServiceError::PhotoNotOnCamera,
+                MessageId::ErrorPhotoNotOnCamera,
+                "The photo is not on the camera any more",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn import_job_service_errors_map_to_stable_messages() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 4] = [
+            (
+                ServiceError::JobMissing,
+                MessageId::ErrorJobMissing,
+                "This import does not exist any more",
+            ),
+            (
+                ServiceError::JobRunning,
+                MessageId::ErrorJobRunning,
+                "This import is running already",
+            ),
+            (
+                ServiceError::JobNotStartable,
+                MessageId::ErrorJobNotStartable,
+                "This import is complete",
+            ),
+            (
+                ServiceError::JobVersion(3),
+                MessageId::ErrorJobVersion,
+                "This import was stored by another version of the app (format 3)",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Assert that each mapped service error produces its registered message
+    /// with byte-identical English to the previous `Display` output, and that
+    /// the mapped ID replaces the operation fallback as the log identity,
+    /// matching the established pattern of the previously mapped variants.
+    fn assert_service_errors_map_byte_identical(
+        localization: &Localizer,
+        cases: &[(ServiceError, MessageId, &str)],
+    ) {
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, error);
+            assert_eq!(id, *expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                *expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Every newly mapped unit service error produces its registered message with byte-identical English to the previous `Display` output.
+    #[test]
+    fn remaining_unit_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 17] = [
+            (
+                ServiceError::StillShared,
+                MessageId::ErrorStillShared,
+                "The project is still shared",
+            ),
+            (
+                ServiceError::NoCameraJpeg,
+                MessageId::ErrorNoCameraJpeg,
+                "This photo has no JPEG of the camera",
+            ),
+            (
+                ServiceError::DestinationOnCamera,
+                MessageId::ErrorDestinationOnCamera,
+                "The destination folder is on a camera or memory card",
+            ),
+            (
+                ServiceError::CameraNotWatchable,
+                MessageId::ErrorCameraNotWatchable,
+                "Only folders can be watched, not cameras",
+            ),
+            (
+                ServiceError::RelativeDestination,
+                MessageId::ErrorRelativeDestination,
+                "The destination folder needs a complete path",
+            ),
+            (
+                ServiceError::NestedRule,
+                MessageId::ErrorNestedRule,
+                "A smart folder cannot be based on another smart folder",
+            ),
+            (
+                ServiceError::NoRepairSource,
+                MessageId::ErrorNoRepairSource,
+                "There is no other part of the photo that is large enough. Use a smaller size",
+            ),
+            (
+                ServiceError::RepairNotFound,
+                MessageId::ErrorRepairNotFound,
+                "The repair does not exist anymore",
+            ),
+            (
+                ServiceError::UnknownDenoiseNetwork,
+                MessageId::ErrorUnknownDenoiseNetwork,
+                "The noise of this photo was removed with a newer version of the app",
+            ),
+            (
+                ServiceError::Cancelled,
+                MessageId::ErrorCancelled,
+                "Cancelled",
+            ),
+            (
+                ServiceError::NoSubject,
+                MessageId::ErrorNoSubject,
+                "No subject stands out there. Draw the box closer around it, or use the brush",
+            ),
+            (
+                ServiceError::NoPeople,
+                MessageId::ErrorNoPeople,
+                "This was not found in the photo. People have to be big enough and visible",
+            ),
+            (
+                ServiceError::NoFaces,
+                MessageId::ErrorNoFaces,
+                "No faces were found in the photo. They have to be big enough and visible",
+            ),
+            (
+                ServiceError::NoSky,
+                MessageId::ErrorNoSky,
+                "No sky was found in this photo. Use the brush or a gradient instead",
+            ),
+            (
+                ServiceError::LensProfileLibraryFull,
+                MessageId::ErrorLensProfileLibraryFull,
+                "The lens profile library reached its file or decoded-size limit",
+            ),
+            (
+                ServiceError::NoLines,
+                MessageId::ErrorNoLines,
+                "There are not enough clear lines. Draw some along walls or edges",
+            ),
+            (
+                ServiceError::NothingToGroup,
+                MessageId::ErrorNothingToGroup,
+                "No layers to group",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+    }
+
+    /// Every newly mapped path and named-value service error produces its registered message with byte-identical English and owned value arguments.
+    #[test]
+    fn remaining_path_and_named_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 6] = [
+            (
+                ServiceError::ReimportChanged("/tmp/photo.xmp".into()),
+                MessageId::ErrorReimportChanged,
+                "The sidecar or catalog state changed after the re-import preview: /tmp/photo.xmp. Preview again",
+            ),
+            (
+                ServiceError::FileOfOtherPhoto("/tmp/other.jpg".into()),
+                MessageId::ErrorFileOfOtherPhoto,
+                "This file belongs to another photo of the library: /tmp/other.jpg",
+            ),
+            (
+                ServiceError::DifferentFile("/tmp/other.jpg".into()),
+                MessageId::ErrorDifferentFile,
+                "This is not the same photo, because its content is different: /tmp/other.jpg",
+            ),
+            (
+                ServiceError::DifferentKind("/tmp/photo.jpg".into()),
+                MessageId::ErrorDifferentKind,
+                "A RAW file and another format cannot replace each other: /tmp/photo.jpg",
+            ),
+            (
+                ServiceError::PresetMissing("Portrait".to_string()),
+                MessageId::ErrorPresetMissing,
+                "The develop preset \"Portrait\" does not exist any more",
+            ),
+            (
+                ServiceError::CameraAmbiguous("EOS R5".to_string()),
+                MessageId::ErrorCameraAmbiguous,
+                "Several cameras of this model are connected: EOS R5. Connect only the right one",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+    }
+
+    /// Every newly mapped typed numeric and layer-ID service error produces its registered message with byte-identical English and pre-formatted value arguments.
+    #[test]
+    fn remaining_typed_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let layer = lumenark_core::LayerId(uuid::Uuid::nil());
+        let cases: [(ServiceError, MessageId, &str); 4] = [
+            (
+                ServiceError::NotABrush(2),
+                MessageId::ErrorNotABrush,
+                "Mask component 2 is not a brush",
+            ),
+            (
+                ServiceError::MaskIndexOutOfBounds(7),
+                MessageId::ErrorMaskIndexOutOfBounds,
+                "Mask component index 7 out of bounds",
+            ),
+            (
+                ServiceError::LayerNotFound(layer),
+                MessageId::ErrorLayerNotFound,
+                "Layer not found: LayerId(00000000-0000-0000-0000-000000000000)",
+            ),
+            (
+                ServiceError::NotAGroup(layer),
+                MessageId::ErrorNotAGroup,
+                "Layer LayerId(00000000-0000-0000-0000-000000000000) is not a group",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+    }
+
+    /// Every newly mapped mixed service error maps its app-owned outer structure with byte-identical English while raw diagnostic payloads stay identified technical details.
+    #[test]
+    fn remaining_mixed_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 8] = [
+            (
+                ServiceError::MergedNotAdded {
+                    path: "/tmp/merged.dng".into(),
+                    reason: "catalog busy".to_string(),
+                },
+                MessageId::ErrorMergedNotAdded,
+                "The merged photo is saved, but could not be added to the library: catalog busy (/tmp/merged.dng)",
+            ),
+            (
+                ServiceError::JobStore(std::io::Error::other("disk full")),
+                MessageId::ErrorJobStore,
+                "The progress of the import could not be stored: disk full",
+            ),
+            (
+                ServiceError::JobDamaged("bad json".to_string()),
+                MessageId::ErrorJobDamaged,
+                "The file of this import is damaged: bad json",
+            ),
+            (
+                ServiceError::Network("onnx runtime".to_string()),
+                MessageId::ErrorNetwork,
+                "The AI network failed: onnx runtime",
+            ),
+            (
+                ServiceError::TemplateFile("bad template".to_string()),
+                MessageId::ErrorTemplateFile,
+                "The template file cannot be used: bad template",
+            ),
+            (
+                ServiceError::LookFile {
+                    name: "Filmic".to_string(),
+                    problem: "bad look".to_string(),
+                },
+                MessageId::ErrorLookFile,
+                "“Filmic” cannot be used: bad look",
+            ),
+            (
+                ServiceError::LensProfileFile {
+                    name: "lens.xml".to_string(),
+                    problem: "bad profile".to_string(),
+                },
+                MessageId::ErrorLensProfileFile,
+                "“lens.xml” cannot be used as a lens profile: bad profile",
+            ),
+            (
+                ServiceError::InvalidParameter("exposure out of range".to_string()),
+                MessageId::ErrorInvalidParameter,
+                "Invalid parameter: exposure out of range",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+
+        // Camera(mtp_rs::Error) cannot be constructed in the app crate because
+        // mtp_rs is not an app dependency; its arm maps the app-owned outer
+        // wrapper with the inner Display as technical details, the same shape
+        // as the tested JobStore arm. Verify the message composition directly.
+        let args = owned_text_argument(TECHNICAL_DETAILS, "device timeout");
+        assert_eq!(
+            localization.format(MessageId::ErrorCameraReported, &args.as_args()),
+            "The camera reported an error: device timeout"
+        );
+    }
+
+    /// Deferred variants keep the operation wrapper with the raw Display as
+    /// technical details: the transparent wrappers whose target domain mappers
+    /// do not exist yet (MergeError is now partially mapped through the
+    /// ServiceError::Merge delegation — see the merge error tests),
+    /// Template(CoreError) whose CoreError mapper is planned
+    /// for the domain-mapper PR, and variants without a mapper-routed UI
+    /// display path (UI-only filter). None of them is claimed as mapped; their
+    /// raw Display and log output stay byte-identical.
+    #[test]
+    fn deferred_service_error_wrappers_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 20] = [
+            ServiceError::Image(lumenark_image::ImageError::HdrFormat),
+            ServiceError::Catalog(CatalogError::InUse),
+            ServiceError::Io(std::io::Error::other("disk failure")),
+            ServiceError::Print(lumenark_services::PrintError::NoPrinters),
+            ServiceError::Chart(lumenark_image::ChartProblem::NotFound),
+            ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+                "bad comment".into(),
+            )),
+            // Variants without a mapper-routed UI display path stay raw and
+            // untranslated (UI-only filter, 2026-12-29): their display sites
+            // use fixed-ID wrappers, legacy raw statuses, report-string
+            // flattening, or log-only paths, so service_error_message must
+            // keep the raw fallback for them.
+            ServiceError::NoPlayer("/tmp/video.mp4".into()),
+            ServiceError::Profile("it is another kind of file".to_string()),
+            ServiceError::Theme("bad theme".to_string()),
+            ServiceError::PrintPdf("PNG decode: bad".to_string()),
+            ServiceError::CommentNotFound("c-1".to_string()),
+            ServiceError::CommentConflict("c-1".to_string()),
+            ServiceError::Plugin(lumenark_services::PluginError::NotAPlugin),
+            // Flattened into import-job problem strings or per-file failure
+            // reasons before any mapper-routed display (recorded.rs),
+            // caught into sidecar report.unread, or flattened into export
+            // report.failed strings (batch.rs).
+            ServiceError::CameraNotRecorded,
+            ServiceError::CameraPhotosMissing("EOS R5".to_string()),
+            ServiceError::NothingToReplace("/tmp/gone.jpg".into()),
+            ServiceError::UnreadSidecar("/tmp/photo.xmp".into()),
+            ServiceError::TooLargeToEnlarge {
+                width: 8000,
+                height: 6000,
+            },
+            ServiceError::CannotExportDngFromNonRaw("/tmp/photo.jpg".into()),
+            // Constructed only in the MCP frontend's encoded PreviewJob::run
+            // (services preview.rs), which the MCP render mapper handles; the
+            // desktop app never runs that job, so no mapper-routed app UI
+            // display path exists.
+            ServiceError::PreviewTooLarge {
+                actual: 5_000_000,
+                limit: 4_194_304,
+            },
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+        // Xmp(XmpError) and People(PeopleError) share the same single fallback
+        // arm but their payload types are not re-exported to the app crate, so
+        // they cannot be constructed in app tests; error-inventory.md records
+        // them as deferred for the domain-mapper PR.
+    }
+
+    /// Newly mapped mixed and multi-argument variants keep owned arguments so
+    /// a cached status re-renders from its stable source after a language
+    /// change, with raw payloads preserved verbatim.
+    #[test]
+    fn newly_mapped_mixed_variants_keep_owned_args() {
+        let localization = Localizer::bootstrap();
+
+        // A multi-argument mixed variant re-renders from owned args.
+        let error = ServiceError::MergedNotAdded {
+            path: "/tmp/merged.dng".into(),
+            reason: "catalog busy".to_string(),
+        };
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorMergedNotAdded);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(
+            status.text(),
+            "The merged photo is saved, but could not be added to the library: catalog busy (/tmp/merged.dng)"
+        );
+        status.reload(&localization);
+        assert_eq!(
+            status.text(),
+            "The merged photo is saved, but could not be added to the library: catalog busy (/tmp/merged.dng)"
+        );
+
+        // A mixed variant keeps its raw payload and named value as owned args.
+        let error = ServiceError::LookFile {
+            name: "Filmic".to_string(),
+            problem: "bad look".to_string(),
+        };
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorLookFile);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "“Filmic” cannot be used: bad look");
+        status.reload(&localization);
+        assert_eq!(status.text(), "“Filmic” cannot be used: bad look");
+
+        // A raw-payload variant keeps the payload verbatim as owned args.
+        let error = ServiceError::Network("onnx runtime".to_string());
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorNetwork);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "The AI network failed: onnx runtime");
+        status.reload(&localization);
+        assert_eq!(status.text(), "The AI network failed: onnx runtime");
+    }
+
+    /// Newly mapped variants keep their typed/raw arguments as owned values so
+    /// a cached status re-renders after a language change, and unmapped
+    /// variants still fall through to the operation wrapper with raw details.
+    #[test]
+    fn newly_mapped_service_errors_keep_owned_args_and_raw_fallback() {
+        let localization = Localizer::bootstrap();
+
+        // A mapped variant with a path argument produces owned, re-renderable args.
+        let error = ServiceError::BackupMissing("/tmp/backup.lumcat".into());
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorBackupMissing);
+        let status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "The backup disappeared: /tmp/backup.lumcat");
+        // Re-rendering from the owned source produces the same text.
+        let mut status = status;
+        status.reload(&localization);
+        assert_eq!(status.text(), "The backup disappeared: /tmp/backup.lumcat");
+
+        // A mapped variant with a raw camera-name argument keeps it as a named value.
+        let error = ServiceError::CameraMissing("EOS R5".to_string());
+        let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+        assert_eq!(id, MessageId::ErrorCameraMissing);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "This camera is not connected: EOS R5. Connect it and turn it on, then continue"
+        );
+
+        // A mapped variant with a numeric payload renders it as a plain value.
+        let error = ServiceError::JobVersion(7);
+        let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+        assert_eq!(id, MessageId::ErrorJobVersion);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "This import was stored by another version of the app (format 7)"
+        );
+
+        // A deferred variant still falls through to the operation wrapper.
+        // Template(CoreError) remains deferred for the domain-mapper PR.
+        let unmapped = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &unmapped);
+        assert_eq!(id, MessageId::ErrorOpenImage);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to open image: {}", unmapped)
+        );
+
+        // A transparent wrapper (Image) is not pretended to be mapped; it
+        // falls through to the operation wrapper with raw technical details.
+        let image_error = ServiceError::Image(lumenark_image::ImageError::HdrFormat);
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &image_error);
+        assert_eq!(id, MessageId::ErrorOpenImage);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to open image: {}", image_error)
+        );
+    }
+
+    #[test]
+    fn ai_capability_labels_and_errors_cover_every_variant() {
+        let localization = Localizer::bootstrap();
+        for capability in lumenark_ai::AiCapability::ALL {
+            let args = MessageArgs::new().with("capability", capability.display_key());
+            assert_eq!(
+                localization.format(MessageId::AiCapabilityName, &args),
+                capability.name()
+            );
+            let no_provider = AiError::NoProvider(capability);
+            assert_eq!(
+                ai_error_text(&localization, &no_provider),
+                no_provider.to_string()
+            );
+            let unsupported = AiError::UnsupportedCapability("provider-id".into(), capability);
+            assert_eq!(
+                ai_error_text(&localization, &unsupported),
+                unsupported.to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn ai_errors_and_problem_origins_keep_exact_english_and_raw_details() {
+        let localization = Localizer::bootstrap();
+        for (error, expected) in [
+            (AiError::NotConfigured("raw config".into()), "raw config"),
+            (
+                AiError::Configuration(AiConfigError::EnterAddress),
+                "Enter the address first",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidAddress),
+                "This is not an address",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidEndpoint("bad".into())),
+                "bad is not an address",
+            ),
+            (
+                AiError::Configuration(AiConfigError::EnterModel),
+                "Enter the name of a model that can see photos",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidModel),
+                "This is not the name of a model",
+            ),
+            (
+                AiError::Configuration(AiConfigError::EnterApiKey),
+                "Enter your API key first",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InsecureApiKeyAddress),
+                "The address must start with https://, because others could read the API key otherwise",
+            ),
+            (
+                AiError::Configuration(AiConfigError::InvalidApiKeyCharacters),
+                "The API key contains invalid characters",
+            ),
+            (
+                AiError::Configuration(AiConfigError::ProviderNotSetUp("p".into())),
+                "The provider p is not set up",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::Missing),
+                "The API key is not on this computer. Enter it again in the settings",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::LockedOrUnavailable),
+                "The keychain of this computer is locked or not available",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::NotWorking),
+                "The keychain of this computer does not work",
+            ),
+            (
+                AiError::Keychain(AiKeychainError::Other("raw keychain".into())),
+                "raw keychain",
+            ),
+            (AiError::Provider("raw provider".into()), "raw provider"),
+            (AiError::NoKeywords, "The answer has no keywords"),
+            (AiError::NoPhoto, "There is no photo"),
+            (AiError::Unusable("raw unusable".into()), "raw unusable"),
+            (AiError::Cancelled, "operation cancelled"),
+            (AiError::HealthCheck("raw health".into()), "raw health"),
+        ] {
+            assert_eq!(ai_error_text(&localization, &error), expected, "{error:?}");
+            assert_eq!(ai_error_text(&localization, &error), error.to_string());
+        }
+
+        let locked = AiProblem::Keychain(AiKeychainError::LockedOrUnavailable);
+        assert_eq!(
+            ai_problem_text(&localization, &locked),
+            "The keychain of this computer is locked or not available"
+        );
+        let removal = AiProblem::KeychainRemoval(AiKeychainError::LockedOrUnavailable);
+        assert_eq!(
+            ai_problem_text(&localization, &removal),
+            "The API key could not be deleted from the keychain: The keychain of this computer is locked or not available"
+        );
+        let task_removal = AiProblem::TaskKeychainRemoval("raw OS".into());
+        assert_eq!(
+            ai_problem_text(&localization, &task_removal),
+            "The API key could not be deleted from the keychain: raw OS"
+        );
+        let task = AiProblem::Task("raw task".into());
+        assert_eq!(ai_problem_text(&localization, &task), "raw task");
+    }
+
+    fn assert_unique_complete_args(id: MessageId, args: &OwnedMessageArgs) {
+        let args = args.as_args();
+        let names: Vec<_> = args.names().collect();
+        let unique: std::collections::HashSet<_> = names.iter().copied().collect();
+        assert_eq!(
+            names.len(),
+            unique.len(),
+            "duplicate arguments for {id:?}: {names:?}"
+        );
+        let expected: std::collections::HashSet<_> = id.argument_names().iter().copied().collect();
+        assert_eq!(unique, expected, "argument mismatch for {id:?}");
+    }
+
+    #[test]
+    fn ai_health_descriptors_keep_exact_english_and_raw_fallbacks() {
+        let localization = Localizer::bootstrap();
+        for (works, display, expected) in [
+            (
+                true,
+                ProviderHealthDisplay::Ready {
+                    model: "model".into(),
+                },
+                "✔ Ready to use the model model",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::ReachableButModelUnknown {
+                    provider: "provider".into(),
+                    model: "model".into(),
+                },
+                "provider can be reached, but does not say if it has model",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::ModelMissing {
+                    provider: "provider".into(),
+                    model: "model".into(),
+                },
+                "provider does not have the model model",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::ModelCannotSeePhotos {
+                    model: "model".into(),
+                },
+                "The model model cannot see photos",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::OllamaStatus {
+                    status: "503".into(),
+                },
+                "Ollama returned status 503",
+            ),
+            (
+                true,
+                ProviderHealthDisplay::OllamaModelMissing {
+                    model: "model".into(),
+                    installed: None,
+                },
+                "✔ Ollama does not have the model model. Install it with: ollama pull model\nInstalled models: none",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::OllamaModelMissing {
+                    model: "model".into(),
+                    installed: Some("one, two".into()),
+                },
+                "Ollama does not have the model model. Install it with: ollama pull model\nInstalled models: one, two",
+            ),
+            (
+                true,
+                ProviderHealthDisplay::Raw("raw health".into()),
+                "✔ raw health",
+            ),
+            (
+                false,
+                ProviderHealthDisplay::Raw("raw health".into()),
+                "raw health",
+            ),
+        ] {
+            let (id, args) = ai_health_message(works, &display);
+            assert_unique_complete_args(id, &args);
+            assert_eq!(ai_health_text(&localization, works, &display), expected);
+            let legacy = display.to_string();
+            let expected_legacy = if works {
+                format!("✔ {legacy}")
+            } else {
+                legacy
+            };
+            assert_eq!(
+                ai_health_text(&localization, works, &display),
+                expected_legacy
+            );
+        }
+    }
+
+    fn assert_ai_operation_cases(cases: impl IntoIterator<Item = (AiOperationError, bool)>) {
+        let localization = Localizer::bootstrap();
+        for (operation, affects_all) in cases {
+            let (id, args) = ai_operation_error_message(&operation);
+            assert_unique_complete_args(id, &args);
+            let error = AiError::Operation(operation);
+            assert_eq!(error.affects_all(), affects_all, "{error:?}");
+            assert_eq!(
+                ai_error_text(&localization, &error),
+                error.to_string(),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ai_hosted_operation_descriptors_keep_exact_english_details_and_cancellation() {
+        assert_ai_operation_cases([
+            (AiOperationError::Timeout { server: "s".into() }, true),
+            (AiOperationError::Unreachable { server: "s".into() }, true),
+            (AiOperationError::TooMuchData { server: "s".into() }, false),
+            (
+                AiOperationError::NoUsableAnswer {
+                    provider: "p".into(),
+                },
+                false,
+            ),
+            (
+                AiOperationError::Declined {
+                    provider: "p".into(),
+                },
+                false,
+            ),
+            (
+                AiOperationError::KeyRequired {
+                    provider: "p".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::KeyRejected {
+                    provider: "p".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::NoCredit {
+                    provider: "p".into(),
+                    detail: None,
+                },
+                true,
+            ),
+            (
+                AiOperationError::NoCredit {
+                    provider: "p".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::NotAllowed {
+                    provider: "p".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::ModelOrAddressWrong {
+                    provider: "p".into(),
+                    model: "m".into(),
+                    detail: None,
+                },
+                true,
+            ),
+            (
+                AiOperationError::ModelOrAddressWrong {
+                    provider: "p".into(),
+                    model: "m".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::TooManyRequests {
+                    provider: "p".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::Moved {
+                    provider: "p".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::ServerProblem {
+                    provider: "p".into(),
+                    status: "500".into(),
+                    detail: None,
+                },
+                true,
+            ),
+            (
+                AiOperationError::ServerProblem {
+                    provider: "p".into(),
+                    status: "500".into(),
+                    detail: Some("raw detail".into()),
+                },
+                true,
+            ),
+            (
+                AiOperationError::RejectedPhoto {
+                    provider: "p".into(),
+                    status: "400".into(),
+                    detail: Some("raw detail".into()),
+                },
+                false,
+            ),
+        ]);
+        let localization = Localizer::bootstrap();
+        let error = AiError::Operation(AiOperationError::NoCredit {
+            provider: "p".into(),
+            detail: Some("raw detail".into()),
+        });
+        assert_eq!(
+            ai_error_text(&localization, &error),
+            "Your account at p has no credit: raw detail"
+        );
+
+        let problem = AiProblem::Ai(error);
+        let (id, args) = ai_problem_message(&problem);
+        assert_unique_complete_args(id, &args);
+        let inner = ai_problem_status(&localization, &problem);
+        let mut outer = StatusMessage::localized_with_problem(
+            &localization,
+            MessageId::AiKeywordsProviderError,
+            &MessageArgs::new(),
+            Some(inner),
+            false,
+        );
+        let expected = "Keywords cannot be suggested: Your account at p has no credit: raw detail";
+        assert_eq!(outer.text(), expected);
+        outer.reload(&localization);
+        assert_eq!(outer.text(), expected);
+    }
+
+    #[test]
+    fn ai_ollama_operation_descriptors_keep_exact_english_and_cancellation() {
+        assert_ai_operation_cases([
+            (
+                AiOperationError::OllamaHealthUnreachable {
+                    endpoint: "e".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaHealthInvalidResponse {
+                    details: "raw".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaGenerateUnreachable {
+                    endpoint: "e".into(),
+                    details: "raw".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaModelMissing {
+                    status: "404".into(),
+                    details: "raw".into(),
+                },
+                true,
+            ),
+            (
+                AiOperationError::OllamaProviderStatus {
+                    status: "500".into(),
+                    details: "raw".into(),
+                },
+                false,
+            ),
+            (
+                AiOperationError::OllamaInvalidJson {
+                    details: "raw".into(),
+                },
+                false,
+            ),
+        ]);
+    }
+
+    #[test]
+    fn custom_metadata_errors_use_structure_and_keep_raw_fallbacks() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (
+                ServiceError::Catalog(CatalogError::CustomFieldNotFound("field-id".into())),
+                MessageId::ErrorCustomFieldNotFound,
+                "Custom field not found in catalog: field-id",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::CustomFieldInUse("field-id".into())),
+                MessageId::ErrorCustomFieldInUse,
+                "Custom field is still used by values or templates: field-id",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::CustomTemplateNotFound("template-id".into())),
+                MessageId::ErrorCustomTemplateNotFound,
+                "Custom metadata template not found in catalog: template-id",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::CustomMetadataNameExists("Client".into())),
+                MessageId::ErrorCustomMetadataNameExists,
+                "The custom metadata name Client is already used here",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::InvalidCustomMetadata(
+                    "a custom name cannot exceed 128 characters".into(),
+                )),
+                MessageId::ErrorCustomMetadataInvalid,
+                "Invalid custom metadata: a custom name cannot exceed 128 characters",
+            ),
+            (
+                ServiceError::StillShared,
+                MessageId::ErrorCustomMetadataRaw,
+                "The project is still shared",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = custom_metadata_error_message(&error);
+            assert_eq!(id, expected_id);
+            assert_eq!(localization.format(id, &args.as_args()), expected);
+        }
+    }
+
+    /// Every included ImageError variant maps through the ServiceError::Image
+    /// delegation to its registered message with byte-identical English to the
+    /// previous Display output, typed/raw arguments, and the stable message ID
+    /// as the log identity. Raw is mapped in image_error_message for the
+    /// follow-up Merge PR but ServiceError::Image keeps the raw fallback for it.
+    #[test]
+    fn image_errors_map_to_stable_messages_through_service_image() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 7] = [
+            (
+                ServiceError::Image(lumenark_image::ImageError::Decode {
+                    path: "/tmp/photo.jpg".into(),
+                    source: image::ImageError::IoError(std::io::Error::other("disk")),
+                }),
+                MessageId::ErrorImageDecode,
+                "Failed to decode image at /tmp/photo.jpg: disk",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::Heif {
+                    path: "/tmp/photo.heic".into(),
+                    source: lumenark_heif::HeifError::Decoder("bad heif".to_string()),
+                }),
+                MessageId::ErrorImageHeif,
+                "Failed to open /tmp/photo.heic: the photo cannot be decoded: bad heif",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::Codec {
+                    path: "/tmp/photo.jxl".into(),
+                    format: lumenark_core::ImageFormat::Jxl,
+                    operation: lumenark_core::CodecOperation::Open,
+                    message: "jxl decode failed".to_string(),
+                }),
+                MessageId::ErrorImageCodec,
+                "Failed to open jxl at /tmp/photo.jxl: jxl decode failed",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::UnsupportedFormat(
+                    "xyz".to_string(),
+                )),
+                MessageId::ErrorImageUnsupportedFormat,
+                "Unsupported image format: xyz",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::LensCorrection),
+                MessageId::ErrorImageLensCorrection,
+                "Lens correction is outside the supported numeric range",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::Io(std::io::Error::other(
+                    "disk failure",
+                ))),
+                MessageId::ErrorImageIo,
+                "IO error: disk failure",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::InvalidDimensions {
+                    width: 0,
+                    height: 4000,
+                }),
+                MessageId::ErrorImageInvalidDimensions,
+                "Invalid image dimensions: 0x4000",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// The Raw variant is mapped in image_error_message and displayed through
+    /// the ServiceError::Merge delegation (MergeError::Image first-phase at
+    /// merge_window.rs:213), but ServiceError::Image does not display Raw
+    /// directly today: the ServiceError::Image delegation keeps the raw
+    /// fallback for Raw with byte-identical Display. This test pins that
+    /// limitation explicitly.
+    #[test]
+    fn image_raw_keeps_raw_fallback_through_service_image() {
+        let localization = Localizer::bootstrap();
+        let error = ServiceError::Image(lumenark_image::ImageError::Raw {
+            path: "/tmp/photo.cr3".into(),
+            message: "The decoder failed".to_string(),
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        // ServiceError::Image does not map Raw today; it keeps the operation
+        // wrapper with raw technical details. Raw renders localized through
+        // the ServiceError::Merge delegation (MergeError::Image) instead.
+        assert_eq!(id, MessageId::ErrorOpenImage);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to open image: {}", error),
+        );
+        // The image_error_message mapper itself does produce the mapped message
+        // for Raw, which the ServiceError::Merge delegation renders.
+        let mapped = image_error_message(&lumenark_image::ImageError::Raw {
+            path: "/tmp/photo.cr3".into(),
+            message: "The decoder failed".to_string(),
+        });
+        assert!(mapped.is_some());
+        let (map_id, map_args) = mapped.unwrap();
+        assert_eq!(map_id, MessageId::ErrorImageRaw);
+        assert_eq!(
+            localization.format(map_id, &map_args.as_args()),
+            "Failed to read RAW file /tmp/photo.cr3: The decoder failed",
+        );
+    }
+
+    /// Excluded ImageError variants keep the raw fallback with byte-identical
+    /// Display through the ServiceError::Image delegation. MissingCodec is
+    /// explicitly tested for deduplication: dedicated codec guidance already
+    /// exists in localization/codec.rs and must not be duplicated here.
+    #[test]
+    fn excluded_image_errors_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 14] = [
+            // MissingCodec: dedicated codec guidance exists in
+            // localization/codec.rs (missing_codec_hint); do not duplicate.
+            ServiceError::Image(lumenark_image::ImageError::MissingCodec {
+                path: "/tmp/photo.heic".into(),
+                source: lumenark_core::MissingCodec {
+                    format: lumenark_core::ImageFormat::Heic,
+                    operation: lumenark_core::CodecOperation::Open,
+                    provider: "libheif".to_string(),
+                    hint: "Install the HEIC codec".to_string(),
+                    kind: lumenark_core::MissingCodecKind::HeicDecode,
+                },
+            }),
+            ServiceError::Image(lumenark_image::ImageError::Encode {
+                path: "/tmp/out.jpg".into(),
+                source: image::ImageError::IoError(std::io::Error::other("encode failed")),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::EncodeMemory {
+                source: image::ImageError::IoError(std::io::Error::other("encode failed")),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::Video("/tmp/video.mp4".into())),
+            ServiceError::Image(lumenark_image::ImageError::CmykFormat(
+                lumenark_core::ImageFormat::Jpeg,
+            )),
+            ServiceError::Image(lumenark_image::ImageError::HdrFormat),
+            ServiceError::Image(lumenark_image::ImageError::UnsupportedEdit(
+                "unknown edit".to_string(),
+            )),
+            ServiceError::Image(lumenark_image::ImageError::Profile {
+                path: "/tmp/profile.icc".into(),
+                message: "bad profile".to_string(),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::LensDatabase(
+                "db error".to_string(),
+            )),
+            ServiceError::Image(lumenark_image::ImageError::Watermark(
+                "wm error".to_string(),
+            )),
+            ServiceError::Image(lumenark_image::ImageError::Effect {
+                name: "blur".to_string(),
+                message: "effect error".to_string(),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::LookFile {
+                name: "Filmic".to_string(),
+                message: "look error".to_string(),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::UnrenderableRepair { index: 3 }),
+            ServiceError::Image(lumenark_image::ImageError::Gpu("gpu error".to_string())),
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+    }
+
+    /// Included ImageError variants keep owned arguments so a cached status
+    /// re-renders from its stable source after a language change, with raw
+    /// payloads preserved verbatim.
+    #[test]
+    fn image_errors_keep_owned_args_for_rerender() {
+        let localization = Localizer::bootstrap();
+
+        // A mixed variant with path + raw source keeps both as owned args.
+        let error = ServiceError::Image(lumenark_image::ImageError::Decode {
+            path: "/tmp/photo.jpg".into(),
+            source: image::ImageError::IoError(std::io::Error::other("disk")),
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorImageDecode);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "Failed to decode image at /tmp/photo.jpg: disk";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A structured numeric variant keeps pre-formatted numbers as owned args.
+        let error = ServiceError::Image(lumenark_image::ImageError::InvalidDimensions {
+            width: 0,
+            height: 4000,
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorImageInvalidDimensions);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "Invalid image dimensions: 0x4000");
+        status.reload(&localization);
+        assert_eq!(status.text(), "Invalid image dimensions: 0x4000");
+
+        // A unit variant re-renders from its stable source.
+        let error = ServiceError::Image(lumenark_image::ImageError::LensCorrection);
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorImageLensCorrection);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(
+            status.text(),
+            "Lens correction is outside the supported numeric range"
+        );
+        status.reload(&localization);
+        assert_eq!(
+            status.text(),
+            "Lens correction is outside the supported numeric range"
+        );
+    }
+
+    /// Every included MergeError variant maps through the ServiceError::Merge
+    /// delegation to its registered message with byte-identical English to the
+    /// previous Display output, file-name/typed/raw arguments, and the stable
+    /// message ID as the log identity. MergeError::Image delegates to
+    /// image_error_message, so Raw and Io render localized through the verified
+    /// Merge first-phase path with byte-identical Display.
+    #[test]
+    fn merge_errors_map_to_stable_messages_through_service_merge() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 13] = [
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Count(9))),
+                MessageId::ErrorMergeCount,
+                "Choose from 2 to 9 photos",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::NotRaw(
+                    "/tmp/photo.jpg".into(),
+                ))),
+                MessageId::ErrorMergeNotRaw,
+                "Only RAW photos can be merged. photo.jpg is none",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherCamera(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherCamera,
+                "photo.cr3 is from another camera",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherSize(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherSize,
+                "photo.cr3 has another size",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::UnknownExposure(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeUnknownExposure,
+                "photo.cr3 does not say how it was exposed",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherScene(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherScene,
+                "photo.cr3 shows something else than the other photos",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::SameExposure)),
+                MessageId::ErrorMergeSameExposure,
+                "The photos have the same exposure",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherFocalLength(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherFocalLength,
+                "photo.cr3 was taken with another focal length",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::NoOverlap(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeNoOverlap,
+                "photo.cr3 does not overlap enough with the other photos",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Moved)),
+                MessageId::ErrorMergeMoved,
+                "The photos do not fit together. The camera may have moved to another place between them",
+            ),
+            (
+                // From<std::io::Error> builds Write(TiffError::IoError), whose
+                // Display is the raw OS diagnostic.
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::from(
+                    std::io::Error::other("disk full"),
+                ))),
+                MessageId::ErrorMergeWrite,
+                "The merged photo could not be saved: disk full",
+            ),
+            (
+                // Raw arrives unflattened in the first merge phase and renders
+                // localized through the Merge delegation.
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Image(
+                    lumenark_image::ImageError::Raw {
+                        path: "/tmp/photo.cr3".into(),
+                        message: "The decoder failed".to_string(),
+                    },
+                ))),
+                MessageId::ErrorImageRaw,
+                "Failed to read RAW file /tmp/photo.cr3: The decoder failed",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Image(
+                    lumenark_image::ImageError::Io(std::io::Error::other("disk failure")),
+                ))),
+                MessageId::ErrorImageIo,
+                "IO error: disk failure",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Cancelled keeps the raw fallback with byte-identical Display: the app
+    /// guard at merge_window.rs:210-212 discards the error when the same
+    /// progress object is cancelled and shows StatusMergingStopped instead, so
+    /// the mapper-routed display at merge_window.rs:213 never receives it.
+    /// Excluded ImageError variants also keep the raw fallback through the
+    /// Merge delegation (image_error_message returns None for them).
+    #[test]
+    fn excluded_merge_errors_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 2] = [
+            ServiceError::Merge(Box::new(lumenark_image::MergeError::Cancelled)),
+            ServiceError::Merge(Box::new(lumenark_image::MergeError::Image(
+                lumenark_image::ImageError::HdrFormat,
+            ))),
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+            assert_eq!(id, MessageId::ErrorMerge, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to merge the photos: {}", error),
+                "variant {error:?}"
+            );
+        }
+    }
+
+    /// Included MergeError variants keep owned arguments so a cached status
+    /// re-renders from its stable source after a language change, with
+    /// file-name and raw payloads preserved verbatim.
+    #[test]
+    fn merge_errors_keep_owned_args_for_rerender() {
+        let localization = Localizer::bootstrap();
+
+        // A file-name variant keeps the file name (not the full path) as an
+        // owned arg, byte-identical to the previous Display.
+        let error = ServiceError::Merge(Box::new(lumenark_image::MergeError::NoOverlap(
+            "/tmp/photo.cr3".into(),
+        )));
+        let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+        assert_eq!(id, MessageId::ErrorMergeNoOverlap);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "photo.cr3 does not overlap enough with the other photos";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A mixed variant keeps its raw diagnostic payload as an owned arg.
+        let error = ServiceError::Merge(Box::new(lumenark_image::MergeError::from(
+            std::io::Error::other("disk full"),
+        )));
+        let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+        assert_eq!(id, MessageId::ErrorMergeWrite);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "The merged photo could not be saved: disk full";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A unit variant re-renders from its stable source.
+        let error = ServiceError::Merge(Box::new(lumenark_image::MergeError::SameExposure));
+        let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+        assert_eq!(id, MessageId::ErrorMergeSameExposure);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "The photos have the same exposure");
+        status.reload(&localization);
+        assert_eq!(status.text(), "The photos have the same exposure");
     }
 }

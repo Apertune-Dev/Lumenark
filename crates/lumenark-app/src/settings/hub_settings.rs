@@ -16,9 +16,10 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, owned_text_argument};
 use crate::controls::segmented;
-use crate::library::sidebar::ui_confirm;
+use crate::library::sidebar::ui_confirm_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs, TECHNICAL_DETAILS};
 use crate::settings::window::next_title;
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
@@ -143,6 +144,114 @@ pub enum SetupResultKind {
     Joined,
 }
 
+/// Presentation-neutral Hub problem. Renders in the active catalog at display
+/// time, so a language change re-renders it. Raw diagnostics stay raw
+/// technical details and are never matched as English text.
+#[derive(Clone, Debug)]
+pub(crate) enum HubProblem {
+    /// A structured Hub error, mapped at the app boundary.
+    Hub(HubError),
+    /// A setup answer was lost; the request may have succeeded anyway.
+    UncertainSetup(HubError),
+    /// The Hub did not get the user's name; the inner problem follows.
+    NameNotSaved(HubError),
+    /// The key was refused and this computer lost its access.
+    KeyRefusedAccessLost,
+}
+
+impl HubProblem {
+    /// Render the problem in the active catalog at display time. The inner
+    /// error is formatted fresh on every call, never cached as a prelocalized
+    /// fragment.
+    fn render(&self, localization: &Localizer) -> String {
+        match self {
+            Self::Hub(e) => hub_error_text(localization, e),
+            Self::UncertainSetup(e) => {
+                let inner = hub_error_text(localization, e);
+                let args = MessageArgs::new().with("problem", inner.as_str());
+                localization.format(MessageId::HubProblemUncertainSetup, &args)
+            }
+            Self::NameNotSaved(e) => {
+                let inner = hub_error_text(localization, e);
+                let args = MessageArgs::new().with("problem", inner.as_str());
+                localization.format(MessageId::HubProblemNameNotSaved, &args)
+            }
+            Self::KeyRefusedAccessLost => {
+                localization.text(MessageId::HubProblemKeyRefusedAccessLost)
+            }
+        }
+    }
+}
+
+/// Map a structured HubError to its registered message and owned arguments.
+/// String payloads are classified by their production origin through the
+/// stable `key()` methods, never by matching English display text. Raw
+/// payloads stay technical details.
+pub(crate) fn hub_error_message(error: &HubError) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        HubError::Address(problem) => {
+            let args = MessageArgs::new()
+                .with("kind", problem.key())
+                .with("server", problem.server().unwrap_or(""))
+                .with("host", problem.host().unwrap_or(""));
+            (MessageId::HubErrorAddress, args.to_owned())
+        }
+        HubError::Connection { problem, .. } => {
+            let args = MessageArgs::new()
+                .with("kind", problem.key())
+                .with("server", problem.server().unwrap_or(""))
+                .with(TECHNICAL_DETAILS, problem.raw_text().unwrap_or(""));
+            (MessageId::HubErrorConnection, args.to_owned())
+        }
+        HubError::NotAHub(server) => (
+            MessageId::HubErrorNotAHub,
+            owned_text_argument("server", server),
+        ),
+        HubError::HubIsNewer(version) => (
+            MessageId::HubErrorHubIsNewer,
+            owned_text_argument("version", version),
+        ),
+        HubError::HubIsOlder(version) => (
+            MessageId::HubErrorHubIsOlder,
+            owned_text_argument("version", version),
+        ),
+        HubError::KeyRefused => (MessageId::HubErrorKeyRefused, OwnedMessageArgs::default()),
+        HubError::AlreadySetUp => (MessageId::HubErrorAlreadySetUp, OwnedMessageArgs::default()),
+        HubError::InvalidCode => (MessageId::HubErrorInvalidCode, OwnedMessageArgs::default()),
+        HubError::NotAllowed => (MessageId::HubErrorNotAllowed, OwnedMessageArgs::default()),
+        HubError::NeedsHttps => (MessageId::HubErrorNeedsHttps, OwnedMessageArgs::default()),
+        HubError::Busy(duration) => {
+            let seconds = duration.as_secs().to_string();
+            (
+                MessageId::HubErrorBusy,
+                owned_text_argument("seconds", &seconds),
+            )
+        }
+        HubError::NotFound => (MessageId::HubErrorNotFound, OwnedMessageArgs::default()),
+        HubError::AccessEnded => (MessageId::HubErrorAccessEnded, OwnedMessageArgs::default()),
+        HubError::NotReady => (MessageId::HubErrorNotReady, OwnedMessageArgs::default()),
+        HubError::TooLarge => (MessageId::HubErrorTooLarge, OwnedMessageArgs::default()),
+        HubError::Refused(details) => (
+            MessageId::HubErrorRefused,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        HubError::Hub(details) => (
+            MessageId::HubErrorHub,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+        HubError::Local(details) => (
+            MessageId::HubErrorLocal,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        ),
+    }
+}
+
+/// Format a structured HubError in the active catalog.
+pub(crate) fn hub_error_text(localization: &Localizer, error: &HubError) -> String {
+    let (id, args) = hub_error_message(error);
+    localization.format(id, &args.as_args())
+}
+
 /// The state of the page. Everything that must survive is in the settings.
 #[derive(Default)]
 pub(crate) struct HubPage {
@@ -160,7 +269,8 @@ pub(crate) struct HubPage {
     /// The answer with the recovery code was lost.
     has_lost_code: bool,
     question: Option<Question>,
-    problem: Option<String>,
+    /// The current problem, as a neutral descriptor that renders on demand.
+    problem: Option<HubProblem>,
     /// The Hub could not be told that this computer disconnects.
     can_forget: bool,
 }
@@ -207,15 +317,16 @@ impl HubPage {
 
 impl LumenarkApp {
     pub(crate) fn ui_hub_settings(&mut self, ui: &mut egui::Ui) {
-        next_title(ui, "Lumenark Hub");
-        ui.weak(
-            "A server that you or somebody you know runs, for galleries and shared projects. \
-             Lumenark works fully without it.",
-        );
+        let localization = self.localization.clone();
+        next_title(ui, &localization.text(MessageId::HubSettingsTitle));
+        ui.weak(localization.text(MessageId::HubSettingsDescription));
         let is_busy = self.hub.is_busy;
         let mut is_on = self.settings.collaboration.hub.is_on;
         ui.add_enabled_ui(!is_busy, |ui| {
-            if ui.toggle(&mut is_on, "Use a Lumenark Hub").changed() {
+            if ui
+                .toggle(&mut is_on, localization.text(MessageId::HubSettingsToggle))
+                .changed()
+            {
                 self.settings.collaboration.hub.is_on = is_on;
                 self.hub.forget_connection();
                 self.hub.problem = None;
@@ -241,16 +352,19 @@ impl LumenarkApp {
         if is_busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Waiting for the Hub…");
+                ui.label(localization.text(MessageId::HubStatusWaiting));
             });
         }
         if let Some(problem) = &self.hub.problem {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
+            // Render from the neutral descriptor on every frame, so a
+            // language change cannot leave a cached English error behind.
+            ui.colored_label(ui.visuals().error_fg_color, problem.render(&localization));
         }
         self.ui_hub_question(ui.ctx());
     }
 
     fn ui_hub_address(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let hub = &mut self.settings.collaboration.hub;
         let page = &mut self.hub;
         let before = (hub.server.clone(), hub.port);
@@ -258,7 +372,7 @@ impl LumenarkApp {
         egui::Grid::new("hub address")
             .num_columns(2)
             .show(ui, |ui| {
-                let name = ui.label("Server");
+                let name = ui.label(localization.text(MessageId::HubFieldServer));
                 let field = egui::TextEdit::singleline(&mut hub.server);
                 let field = field
                     .desired_width(FIELD_WIDTH)
@@ -274,7 +388,7 @@ impl LumenarkApp {
                 }
                 ui.end_row();
 
-                let name = ui.label("Port");
+                let name = ui.label(localization.text(MessageId::HubFieldPort));
                 let shown = hub.port.map(|port| port.to_string()).unwrap_or_default();
                 let mut port = page.port.clone().unwrap_or(shown);
                 let field = egui::TextEdit::singleline(&mut port);
@@ -294,59 +408,67 @@ impl LumenarkApp {
             page.has_lost_code = false;
             self.save_settings();
         }
-        ui.weak("Lumenark connects with HTTPS. Leave the port empty if you do not know it.");
-        if self.hub.setup.is_none() && (ui.button("Connect").clicked() || is_entered) {
+        ui.weak(localization.text(MessageId::HubAddressHttpsHint));
+        if self.hub.setup.is_none()
+            && (ui
+                .button(localization.text(MessageId::HubButtonConnect))
+                .clicked()
+                || is_entered)
+        {
             self.check_hub(ui.ctx());
         }
     }
 
     /// Second step, after the Hub answered that it does not know this computer.
     fn ui_hub_setup(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let Some(form) = &mut self.hub.setup else {
             return;
         };
         ui.add_space(6.0);
-        ui.label(format!(
-            "✔ Found Hub {}. How do you want to connect this computer?",
-            form.version.0
-        ));
+        let args = MessageArgs::new().with("version", form.version.0.as_str());
+        ui.label(localization.format(MessageId::HubSetupFound, &args));
         let kinds = [
-            (SetupKind::First, "The Hub is new"),
-            (SetupKind::Add, "I have another computer"),
-            (SetupKind::Join, "I was invited"),
-            (SetupKind::Recover, "I lost my computers"),
+            (
+                SetupKind::First,
+                localization.text(MessageId::HubSetupKindFirst),
+            ),
+            (
+                SetupKind::Add,
+                localization.text(MessageId::HubSetupKindAdd),
+            ),
+            (
+                SetupKind::Join,
+                localization.text(MessageId::HubSetupKindJoin),
+            ),
+            (
+                SetupKind::Recover,
+                localization.text(MessageId::HubSetupKindRecover),
+            ),
         ];
-        segmented(ui, &mut form.kind, &kinds);
+        let kind_refs: Vec<_> = kinds
+            .iter()
+            .map(|(kind, label)| (*kind, label.as_str()))
+            .collect();
+        segmented(ui, &mut form.kind, &kind_refs);
         ui.label(match form.kind {
-            SetupKind::First => {
-                "This becomes the first computer of the Hub. You get a recovery code that you \
-                 need to keep in a safe place."
-            }
-            SetupKind::Add => {
-                "Open this page on a computer that is connected already, choose “Add a \
-                 computer”, and enter the code here. This computer then gets all of your rights."
-            }
-            SetupKind::Join => {
-                "Enter the code that somebody gave you for their project. Codes work once, and for \
-                 15 minutes."
-            }
-            SetupKind::Recover => {
-                "Enter your recovery code. All your other computers lose their access. The code \
-                 only works once, and you get a new one."
-            }
+            SetupKind::First => localization.text(MessageId::HubSetupDescFirst),
+            SetupKind::Add => localization.text(MessageId::HubSetupDescAdd),
+            SetupKind::Join => localization.text(MessageId::HubSetupDescJoin),
+            SetupKind::Recover => localization.text(MessageId::HubSetupDescRecover),
         });
         egui::Grid::new("hub setup").num_columns(2).show(ui, |ui| {
             if form.kind != SetupKind::First {
                 let name = ui.label(if form.kind == SetupKind::Recover {
-                    "Recovery code"
+                    localization.text(MessageId::HubFieldRecoveryCode)
                 } else {
-                    "Code"
+                    localization.text(MessageId::HubFieldCode)
                 });
                 let field = egui::TextEdit::singleline(&mut form.code).desired_width(FIELD_WIDTH);
                 ui.add(field).labelled_by(name.id);
                 ui.end_row();
             }
-            let name = ui.label("Name of this computer");
+            let name = ui.label(localization.text(MessageId::HubFieldComputerName));
             let field = egui::TextEdit::singleline(&mut form.computer);
             let field = field
                 .desired_width(FIELD_WIDTH)
@@ -354,12 +476,12 @@ impl LumenarkApp {
             ui.add(field).labelled_by(name.id);
             ui.end_row();
             if form.kind == SetupKind::Join {
-                let name = ui.label("Your name");
+                let name = ui.label(localization.text(MessageId::HubFieldYourName));
                 let field = egui::TextEdit::singleline(&mut form.name);
                 let field = field
                     .desired_width(FIELD_WIDTH)
                     .char_limit(MAX_COMPUTER_NAME)
-                    .hint_text("Others see it");
+                    .hint_text(localization.text(MessageId::HubFieldYourNameHint));
                 ui.add(field).labelled_by(name.id);
                 ui.end_row();
             }
@@ -368,16 +490,19 @@ impl LumenarkApp {
         let has_code = form.kind == SetupKind::First || !form.code.trim().is_empty();
         let is_complete = has_code && has_name && !form.computer.trim().is_empty();
         let text = match form.kind {
-            SetupKind::First => "Set up the Hub",
-            SetupKind::Add => "Connect this computer",
-            SetupKind::Join => "Join the project",
-            SetupKind::Recover => "Recover access",
+            SetupKind::First => localization.text(MessageId::HubButtonSetUp),
+            SetupKind::Add => localization.text(MessageId::HubButtonConnectComputer),
+            SetupKind::Join => localization.text(MessageId::HubButtonJoinProject),
+            SetupKind::Recover => localization.text(MessageId::HubButtonRecover),
         };
         let mut starts = false;
         ui.horizontal(|ui| {
             let button = ui.add_enabled(is_complete, egui::Button::new(text));
             starts = button.clicked();
-            if ui.button("Cancel").clicked() {
+            if ui
+                .button(localization.text(MessageId::DialogCancel))
+                .clicked()
+            {
                 self.hub.setup = None;
                 self.hub.problem = None;
             }
@@ -388,6 +513,7 @@ impl LumenarkApp {
     }
 
     fn ui_connected_hub(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         if !self.hub.was_asked && !self.hub.is_busy {
             self.check_hub(ui.ctx());
         }
@@ -396,26 +522,28 @@ impl LumenarkApp {
         let server = address.map_or_else(|_| hub.server.clone(), |a| a.origin().to_string());
         let own = hub.key_id;
         ui.horizontal(|ui| {
-            ui.label(format!("Server: {server}"));
-            if ui.button("Change…").clicked() {
+            let args = MessageArgs::new().with("server", server.as_str());
+            ui.label(localization.format(MessageId::HubConnectedServer, &args));
+            if ui
+                .button(localization.text(MessageId::HubButtonChangeServer))
+                .clicked()
+            {
                 self.hub.question = Some(Question::ChangeServer);
             }
         });
         if let Some(status) = &self.hub.status {
             if self.hub.problem.is_none() {
-                ui.label(format!("✔ Connected, version {}", status.version.0));
+                let args = MessageArgs::new().with("version", status.version.0.as_str());
+                ui.label(localization.format(MessageId::HubStatusConnected, &args));
             }
             if hub.is_guest {
-                ui.weak(
-                    "This Hub belongs to somebody else. You can take part in their projects, but \
-                     not share your own or publish galleries.",
-                );
+                ui.weak(localization.text(MessageId::HubGuestDescription));
             }
             ui.add_space(4.0);
             ui.label(if hub.is_guest {
-                "Your computers with access:"
+                localization.text(MessageId::HubComputersGuest)
             } else {
-                "Computers with access:"
+                localization.text(MessageId::HubComputersOwner)
             });
             egui::Grid::new("hub computers")
                 .num_columns(3)
@@ -424,10 +552,15 @@ impl LumenarkApp {
                     for computer in &status.computers {
                         ui.label(&computer.label);
                         let date = computer.created_at.with_timezone(&Local);
-                        ui.weak(format!("since {}", date.format("%Y-%m-%d")));
+                        let date_text = date.format("%Y-%m-%d").to_string();
+                        let args = MessageArgs::new().with("date", date_text.as_str());
+                        ui.weak(localization.format(MessageId::HubComputerSince, &args));
                         if own == Some(computer.id) {
-                            ui.weak("This computer");
-                        } else if ui.button("Remove").clicked() {
+                            ui.weak(localization.text(MessageId::HubComputerThis));
+                        } else if ui
+                            .button(localization.text(MessageId::ActionRemove))
+                            .clicked()
+                        {
                             self.hub.question = Some(Question::Remove(computer.clone()));
                         }
                         ui.end_row();
@@ -437,34 +570,42 @@ impl LumenarkApp {
         if self.hub.has_lost_code {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "You have no recovery code that works, because the answer of the Hub with it was \
-                 lost. Create a new one, so that you do not lose your access.",
+                localization.text(MessageId::HubWarningLostCode),
             );
         }
         self.ui_pairing_code(ui);
         ui.horizontal(|ui| {
-            let hint = "For another person, share a project and invite them there";
-            if ui.button("Add a computer").on_hover_text(hint).clicked() {
+            let hint = localization.text(MessageId::HubButtonAddComputerHint);
+            if ui
+                .button(localization.text(MessageId::HubButtonAddComputer))
+                .on_hover_text(hint)
+                .clicked()
+            {
                 self.create_pairing_code(ui.ctx());
             }
-            let hint = "If you do not find yours, or somebody else has seen it";
-            let button = egui::Button::new("New recovery code…");
+            let hint = localization.text(MessageId::HubButtonNewRecoveryCodeHint);
+            let button = egui::Button::new(localization.text(MessageId::HubButtonNewRecoveryCode));
             if !self.settings.collaboration.hub.is_guest
                 && ui.add(button).on_hover_text(hint).clicked()
             {
                 self.hub.question = Some(Question::NewRecoveryCode);
             }
-            if ui.button("Refresh").clicked() {
+            if ui
+                .button(localization.text(MessageId::ActionRefresh))
+                .clicked()
+            {
                 self.check_hub(ui.ctx());
             }
-            if ui.button("Disconnect this computer").clicked() {
+            if ui
+                .button(localization.text(MessageId::HubButtonDisconnect))
+                .clicked()
+            {
                 self.hub.question = Some(Question::Disconnect);
             }
         });
         if self.hub.can_forget {
-            let text = "Disconnect without telling the Hub";
-            let hint = "Deletes the key from this computer. The Hub still lists the computer \
-                        until you remove it on another one";
+            let text = localization.text(MessageId::HubButtonDisconnectLocal);
+            let hint = localization.text(MessageId::HubButtonDisconnectLocalHint);
             if ui.button(text).on_hover_text(hint).clicked() {
                 self.disconnect_hub(ui.ctx(), true);
             }
@@ -472,6 +613,7 @@ impl LumenarkApp {
     }
 
     fn ui_pairing_code(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let Some(shown) = &self.hub.code else {
             return;
         };
@@ -481,28 +623,33 @@ impl LumenarkApp {
             return;
         }
         ui.group(|ui| {
-            ui.label("Enter this code on the other computer:");
+            ui.label(localization.text(MessageId::HubPairingCodeLabel));
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(grouped(&shown.code))
                         .monospace()
                         .strong(),
                 );
-                if ui.button("Copy").clicked() {
+                if ui
+                    .button(localization.text(MessageId::ActionCopy))
+                    .clicked()
+                {
                     ui.copy_text(shown.code.clone());
                 }
             });
-            let minutes = left.as_secs().div_ceil(60);
-            ui.weak(format!("It works once, and for {minutes} more minutes."));
+            let minutes = left.as_secs().div_ceil(60).to_string();
+            let args = MessageArgs::new().with("minutes", minutes.as_str());
+            ui.weak(localization.format(MessageId::HubPairingCodeExpiry, &args));
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "Only for your own computers: whoever has this code gets all of your rights.",
+                localization.text(MessageId::HubPairingCodeWarning),
             );
         });
         ui.ctx().request_repaint_after(Duration::from_secs(5));
     }
 
     fn ui_hub_question(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
         let Some(question) = &self.hub.question else {
             return;
         };
@@ -513,31 +660,35 @@ impl LumenarkApp {
             .map(|status| status.computers.len());
         let answer = match question {
             Question::Remove(computer) => {
-                let title = format!("Remove “{}”?", computer.label);
-                let text = "It loses its access to the Hub immediately. Its photos and edits stay \
-                            on it.";
-                ui_confirm(ctx, &title, text, "Remove")
+                let args = MessageArgs::new().with("name", computer.label.as_str());
+                let title = localization.format(MessageId::HubQuestionRemoveTitle, &args);
+                let text = localization.text(MessageId::HubQuestionRemoveText);
+                let accept = localization.text(MessageId::ActionRemove);
+                ui_confirm_localized(ctx, &localization, &title, &text, &accept)
             }
             Question::Disconnect => {
-                let mut text = String::from(
-                    "This computer loses its access to the Hub. Your photos and edits stay here.",
-                );
-                if computers == Some(1) {
-                    text += " It is the only computer with access, so you can only get back with \
-                             the recovery code.";
-                }
-                ui_confirm(ctx, "Disconnect this computer?", &text, "Disconnect")
+                let only_kind = if computers == Some(1) {
+                    "only"
+                } else {
+                    "other"
+                };
+                let args = MessageArgs::new().with("only-kind", only_kind);
+                let text = localization.format(MessageId::HubQuestionDisconnectText, &args);
+                let title = localization.text(MessageId::HubQuestionDisconnectTitle);
+                let accept = localization.text(MessageId::HubButtonDisconnectConfirm);
+                ui_confirm_localized(ctx, &localization, &title, &text, &accept)
             }
             Question::ChangeServer => {
-                let text = "Another server needs its own setup, and shared projects stop syncing. \
-                            This computer keeps its access to the current one. If you do not \
-                            want that, disconnect it first.";
-                ui_confirm(ctx, "Change the server?", text, "Change")
+                let text = localization.text(MessageId::HubQuestionChangeServerText);
+                let title = localization.text(MessageId::HubQuestionChangeServerTitle);
+                let accept = localization.text(MessageId::ActionChange);
+                ui_confirm_localized(ctx, &localization, &title, &text, &accept)
             }
             Question::NewRecoveryCode => {
-                let text = "The one that you have now stops working immediately. All computers \
-                            keep their access.";
-                ui_confirm(ctx, "Create a new recovery code?", text, "Create")
+                let text = localization.text(MessageId::HubQuestionNewRecoveryCodeText);
+                let title = localization.text(MessageId::HubQuestionNewRecoveryCodeTitle);
+                let accept = localization.text(MessageId::HubButtonCreateConfirm);
+                ui_confirm_localized(ctx, &localization, &title, &text, &accept)
             }
         };
         let Some(is_confirmed) = answer else {
@@ -572,29 +723,32 @@ impl LumenarkApp {
 
     /// Render the recovery code, on top of everything until the user has saved it.
     pub(crate) fn ui_recovery_code(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
         let Some(recovery) = &mut self.hub.recovery_code else {
             return;
         };
         let mut is_done = false;
         egui::Modal::new(egui::Id::unique("recovery code")).show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.heading("Save your recovery code");
-            ui.label(
-                "If you ever lose all your computers, this code is the only way back to your Hub. \
-                 Earlier ones do not work any more. It is not shown again, and Lumenark does not \
-                 store it.",
-            );
+            ui.heading(localization.text(MessageId::HubRecoveryCodeTitle));
+            ui.label(localization.text(MessageId::HubRecoveryCodeDescription));
             ui.add_space(6.0);
             let code = egui::RichText::new(grouped(&recovery.code)).monospace();
             ui.add(egui::Label::new(code.size(16.0).strong()).selectable(true));
-            if ui.button("Copy").clicked() {
+            if ui
+                .button(localization.text(MessageId::ActionCopy))
+                .clicked()
+            {
                 ui.copy_text(recovery.code.clone());
             }
             ui.add_space(6.0);
-            let text = "I saved the code in a safe place";
+            let text = localization.text(MessageId::HubRecoveryCodeSavedToggle);
             ui.toggle(&mut recovery.is_saved, text);
             ui.add_space(6.0);
-            let button = ui.add_enabled(recovery.is_saved, egui::Button::new("Done"));
+            let button = ui.add_enabled(
+                recovery.is_saved,
+                egui::Button::new(localization.text(MessageId::HubButtonDone)),
+            );
             is_done = button.clicked();
         });
         if is_done {
@@ -617,7 +771,7 @@ impl LumenarkApp {
         let address = match self.settings.collaboration.hub.address() {
             Ok(address) => address,
             Err(e) => {
-                self.hub.problem = Some(e.to_string());
+                self.hub.problem = Some(HubProblem::Hub(e));
                 return;
             }
         };
@@ -745,11 +899,12 @@ impl LumenarkApp {
                 self.settings.collaboration.hub.disconnect();
                 self.hub.forget_connection();
                 self.save_settings();
-                self.show_status(if has_key_id {
-                    "This computer is disconnected from the Hub"
+                let id = if has_key_id {
+                    MessageId::HubStatusDisconnected
                 } else {
-                    "Disconnected. Remove this computer from the list on another one as well"
-                });
+                    MessageId::HubStatusDisconnectedRemoval
+                };
+                self.show_message(id, &MessageArgs::new());
             }
             HubResult::Named(Ok(())) => {}
             HubResult::Disconnected(Err(e)) => {
@@ -760,11 +915,13 @@ impl LumenarkApp {
             | HubResult::CodeCreated(Err(e))
             | HubResult::ComputerRemoved(Err(e)) => self.show_hub_problem(e),
             HubResult::Named(Err(e)) => {
-                self.show_hub_problem(e);
-                if self.settings.collaboration.hub.is_connected
-                    && let Some(problem) = &mut self.hub.problem
-                {
-                    *problem = format!("The Hub did not get your name. Save it again. {problem}");
+                let e = to_hub_error(e);
+                if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
+                    self.lose_hub_access();
+                } else if self.settings.collaboration.hub.is_connected {
+                    self.hub.problem = Some(HubProblem::NameNotSaved(e));
+                } else {
+                    self.hub.problem = Some(HubProblem::Hub(e));
                 }
             }
         }
@@ -783,11 +940,11 @@ impl LumenarkApp {
                 let e = to_hub_error(e);
                 self.hub.has_lost_code |=
                     e.is_uncertain() && kind == SetupResultKind::WithRecoveryCode;
-                let mut problem = e.to_string();
-                if e.is_uncertain() {
-                    problem += ". It may have worked anyway, so try again";
-                }
-                self.hub.problem = Some(problem);
+                self.hub.problem = Some(if e.is_uncertain() {
+                    HubProblem::UncertainSetup(e)
+                } else {
+                    HubProblem::Hub(e)
+                });
                 return;
             }
         };
@@ -804,7 +961,7 @@ impl LumenarkApp {
             self.hub.show_recovery_code(code);
         }
         self.save_settings();
-        self.show_status("This computer is connected to the Hub");
+        self.show_message(MessageId::HubStatusConnectedSuccess, &MessageArgs::new());
         for project in &connection.projects {
             self.join_shared_project(project);
         }
@@ -831,7 +988,7 @@ impl LumenarkApp {
         if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
             self.lose_hub_access();
         } else {
-            self.hub.problem = Some(e.to_string());
+            self.hub.problem = Some(HubProblem::Hub(e));
         }
     }
 
@@ -839,10 +996,7 @@ impl LumenarkApp {
     pub(crate) fn lose_hub_access(&mut self) {
         self.settings.collaboration.hub.disconnect();
         self.hub.forget_connection();
-        self.hub.problem = Some(format!(
-            "{}. Your photos and edits are still here",
-            HubError::KeyRefused
-        ));
+        self.hub.problem = Some(HubProblem::KeyRefusedAccessLost);
         self.save_settings();
     }
 }
@@ -861,6 +1015,7 @@ fn computer_name() -> String {
     let names = names.into_iter().flatten();
     let name = names.map(|name| name.trim().to_string());
     let name = name.into_iter().find(|name| !name.is_empty());
+    // This is persisted and sent attribution data, not UI prose.
     let name = name.unwrap_or_else(|| "Computer".into());
     name.chars().take(MAX_COMPUTER_NAME).collect()
 }
@@ -964,5 +1119,244 @@ mod tests {
         assert_eq!(e, HubError::KeyRefused);
         assert_eq!(to_hub_error("bug".into()), HubError::Local("bug".into()));
         assert!(!computer_name().is_empty());
+    }
+
+    #[test]
+    fn hub_error_message_maps_every_variant_without_english_matching() {
+        use lumenark_services::{AddressProblem, ConnectionProblem};
+
+        let cases: Vec<(HubError, MessageId)> = vec![
+            (
+                HubError::Address(AddressProblem::Empty),
+                MessageId::HubErrorAddress,
+            ),
+            (
+                HubError::Address(AddressProblem::Invalid("x".into())),
+                MessageId::HubErrorAddress,
+            ),
+            (
+                HubError::Address(AddressProblem::HasCredentials),
+                MessageId::HubErrorAddress,
+            ),
+            (
+                HubError::Address(AddressProblem::HasExtra("h".into())),
+                MessageId::HubErrorAddress,
+            ),
+            (
+                HubError::Address(AddressProblem::NeedsHttps),
+                MessageId::HubErrorAddress,
+            ),
+            (
+                HubError::Address(AddressProblem::InvalidPort),
+                MessageId::HubErrorAddress,
+            ),
+            (
+                HubError::Connection {
+                    problem: ConnectionProblem::Disconnected {
+                        server: "https://hub.example.com".into(),
+                    },
+                    may_have_arrived: true,
+                },
+                MessageId::HubErrorConnection,
+            ),
+            (
+                HubError::Connection {
+                    problem: ConnectionProblem::Certificate {
+                        server: "https://hub.example.com".into(),
+                    },
+                    may_have_arrived: false,
+                },
+                MessageId::HubErrorConnection,
+            ),
+            (
+                HubError::Connection {
+                    problem: ConnectionProblem::Timeout {
+                        server: "https://hub.example.com".into(),
+                    },
+                    may_have_arrived: true,
+                },
+                MessageId::HubErrorConnection,
+            ),
+            (
+                HubError::Connection {
+                    problem: ConnectionProblem::Unreachable {
+                        server: "https://hub.example.com".into(),
+                    },
+                    may_have_arrived: false,
+                },
+                MessageId::HubErrorConnection,
+            ),
+            (
+                HubError::Connection {
+                    problem: ConnectionProblem::Raw("Offline".into()),
+                    may_have_arrived: true,
+                },
+                MessageId::HubErrorConnection,
+            ),
+            (
+                HubError::NotAHub("https://hub.example.com".into()),
+                MessageId::HubErrorNotAHub,
+            ),
+            (
+                HubError::HubIsNewer("0.2.0".into()),
+                MessageId::HubErrorHubIsNewer,
+            ),
+            (
+                HubError::HubIsOlder("0.1.0".into()),
+                MessageId::HubErrorHubIsOlder,
+            ),
+            (HubError::KeyRefused, MessageId::HubErrorKeyRefused),
+            (HubError::AlreadySetUp, MessageId::HubErrorAlreadySetUp),
+            (HubError::InvalidCode, MessageId::HubErrorInvalidCode),
+            (HubError::NotAllowed, MessageId::HubErrorNotAllowed),
+            (HubError::NeedsHttps, MessageId::HubErrorNeedsHttps),
+            (
+                HubError::Busy(Duration::from_secs(60)),
+                MessageId::HubErrorBusy,
+            ),
+            (HubError::NotFound, MessageId::HubErrorNotFound),
+            (HubError::AccessEnded, MessageId::HubErrorAccessEnded),
+            (HubError::NotReady, MessageId::HubErrorNotReady),
+            (HubError::TooLarge, MessageId::HubErrorTooLarge),
+            (
+                HubError::Refused("bad code".into()),
+                MessageId::HubErrorRefused,
+            ),
+            (
+                HubError::Hub("database error".into()),
+                MessageId::HubErrorHub,
+            ),
+            (
+                HubError::Local("keychain locked".into()),
+                MessageId::HubErrorLocal,
+            ),
+        ];
+        for (error, expected_id) in cases {
+            let (id, _) = hub_error_message(&error);
+            assert_eq!(id, expected_id, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn hub_error_text_matches_the_legacy_display_for_every_variant() {
+        use lumenark_services::{AddressProblem, ConnectionProblem};
+
+        let localization = Localizer::bootstrap();
+        let cases: Vec<HubError> = vec![
+            HubError::Address(AddressProblem::Empty),
+            HubError::Address(AddressProblem::Invalid("two words".into())),
+            HubError::Address(AddressProblem::HasCredentials),
+            HubError::Address(AddressProblem::HasExtra("hub.example.com".into())),
+            HubError::Address(AddressProblem::NeedsHttps),
+            HubError::Address(AddressProblem::InvalidPort),
+            HubError::Connection {
+                problem: ConnectionProblem::Disconnected {
+                    server: "https://hub.example.com".into(),
+                },
+                may_have_arrived: true,
+            },
+            HubError::Connection {
+                problem: ConnectionProblem::Certificate {
+                    server: "https://hub.example.com".into(),
+                },
+                may_have_arrived: false,
+            },
+            HubError::Connection {
+                problem: ConnectionProblem::Timeout {
+                    server: "https://hub.example.com".into(),
+                },
+                may_have_arrived: true,
+            },
+            HubError::Connection {
+                problem: ConnectionProblem::Unreachable {
+                    server: "https://hub.example.com".into(),
+                },
+                may_have_arrived: false,
+            },
+            HubError::Connection {
+                problem: ConnectionProblem::Raw("Offline".into()),
+                may_have_arrived: true,
+            },
+            HubError::NotAHub("https://hub.example.com".into()),
+            HubError::HubIsNewer("0.2.0".into()),
+            HubError::HubIsOlder("0.1.0".into()),
+            HubError::KeyRefused,
+            HubError::AlreadySetUp,
+            HubError::InvalidCode,
+            HubError::NotAllowed,
+            HubError::NeedsHttps,
+            HubError::Busy(Duration::from_secs(60)),
+            HubError::NotFound,
+            HubError::AccessEnded,
+            HubError::NotReady,
+            HubError::TooLarge,
+            HubError::Refused("bad code".into()),
+            HubError::Hub("database error".into()),
+            HubError::Local("keychain locked".into()),
+        ];
+        for error in cases {
+            // The localized English output must be byte-identical to the
+            // legacy Display text, so existing raw call sites are unchanged.
+            assert_eq!(
+                hub_error_text(&localization, &error),
+                error.to_string(),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hub_problem_renders_from_neutral_descriptors() {
+        let localization = Localizer::bootstrap();
+
+        let problem = HubProblem::Hub(HubError::KeyRefused);
+        assert_eq!(
+            problem.render(&localization),
+            "The Hub does not accept the key of this computer any more. Connect it again"
+        );
+
+        let problem = HubProblem::UncertainSetup(HubError::Hub("database error".into()));
+        assert_eq!(
+            problem.render(&localization),
+            "The Hub has a problem: database error. It may have worked anyway, so try again"
+        );
+
+        let problem = HubProblem::NameNotSaved(HubError::Local("offline".into()));
+        assert_eq!(
+            problem.render(&localization),
+            "The Hub did not get your name. Save it again. offline"
+        );
+
+        let problem = HubProblem::KeyRefusedAccessLost;
+        assert_eq!(
+            problem.render(&localization),
+            "The Hub does not accept the key of this computer any more. Connect it again. Your photos and edits are still here"
+        );
+    }
+
+    #[test]
+    fn connection_may_have_arrived_is_preserved_as_select_logic() {
+        use lumenark_services::ConnectionProblem;
+
+        let arrived = HubError::Connection {
+            problem: ConnectionProblem::Timeout {
+                server: "https://hub.example.com".into(),
+            },
+            may_have_arrived: true,
+        };
+        assert!(arrived.is_uncertain());
+
+        let not_arrived = HubError::Connection {
+            problem: ConnectionProblem::Unreachable {
+                server: "https://hub.example.com".into(),
+            },
+            may_have_arrived: false,
+        };
+        assert!(!not_arrived.is_uncertain());
+
+        // Hub(_) is always uncertain; other variants are not.
+        assert!(HubError::Hub("x".into()).is_uncertain());
+        assert!(!HubError::KeyRefused.is_uncertain());
+        assert!(!HubError::Local("x".into()).is_uncertain());
     }
 }

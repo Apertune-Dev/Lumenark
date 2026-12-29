@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::warn;
 
-use crate::add_ons::{Files, RestoredAddOns, write_whole};
+use crate::add_ons::{AddOnFailure, Files, RestoredAddOns, write_whole};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
@@ -278,10 +278,9 @@ impl LookLibrary {
         with_defaults: bool,
         report: &mut RestoredAddOns,
     ) {
-        const LIST: &str = "the list of looks";
         let index = files.get(INDEX).map(|list| serde_json::from_slice(list));
         let Some(Ok(index)) = index else {
-            return report.failed.push(LIST.into());
+            return report.failed.push(AddOnFailure::LookList);
         };
         let index: Index = index;
         for mut look in index.files {
@@ -299,7 +298,7 @@ impl LookLibrary {
                 .and_then(|content| write_whole(&self.path(&look), content));
             if let Err(e) = written {
                 warn!(name = look.name, error = %e, "Cannot restore a look");
-                report.failed.push(look.name);
+                report.failed.push(AddOnFailure::Raw(look.name));
                 continue;
             }
             self.index.files.retain(|known| known.file != look.file);
@@ -317,7 +316,7 @@ impl LookLibrary {
         }
         if let Err(e) = self.save() {
             warn!(error = %e, "Cannot save the list of looks");
-            report.failed.push(LIST.into());
+            report.failed.push(AddOnFailure::LookList);
         }
     }
 

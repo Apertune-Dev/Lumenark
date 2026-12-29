@@ -232,8 +232,8 @@ impl ImageCanvas {
     /// last, so that nothing on the canvas takes the clicks.
     ///
     /// Raw-label compatibility variant, kept unchanged for unmigrated call
-    /// sites (the second window, the library loupe, and import duplicates).
-    /// Migrated call sites, including the Develop editor, use
+    /// sites (the library loupe and import duplicates). Migrated call sites,
+    /// including the Develop editor and the second window, use
     /// [`Self::ui_zoom_localized`].
     pub fn ui_zoom(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
         self.ui_zoom_impl(ui, area, image_size, None);

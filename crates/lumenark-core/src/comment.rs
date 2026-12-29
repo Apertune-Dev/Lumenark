@@ -107,19 +107,51 @@ impl PhotoComment {
     }
 }
 
-/// Trim and validate the display name of a comment author.
-pub fn normalize_comment_author(author: &str) -> Result<String, CoreError> {
+/// Presentation-neutral reason why a comment author name is invalid.
+/// Frontends can map these variants without matching diagnostic prose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentAuthorProblem {
+    Empty,
+    TooLong,
+    ControlCharacter,
+}
+
+impl CommentAuthorProblem {
+    /// Preserve the existing CoreError diagnostic for stored-data callers.
+    fn into_core_error(self) -> CoreError {
+        match self {
+            Self::Empty => invalid("a comment author cannot be empty"),
+            Self::TooLong => invalid(format!(
+                "a comment author cannot exceed {MAX_COMMENT_AUTHOR_CHARS} characters"
+            )),
+            Self::ControlCharacter => {
+                invalid("a comment author contains an unsupported control character")
+            }
+        }
+    }
+}
+
+/// Trim and validate an author, returning a stable problem identity on failure.
+pub fn validate_comment_author(author: &str) -> Result<String, CommentAuthorProblem> {
     let author = author.trim();
     if author.is_empty() {
-        return Err(invalid("a comment author cannot be empty"));
+        return Err(CommentAuthorProblem::Empty);
     }
     if author.chars().count() > MAX_COMMENT_AUTHOR_CHARS {
-        return Err(invalid(format!(
-            "a comment author cannot exceed {MAX_COMMENT_AUTHOR_CHARS} characters"
-        )));
+        return Err(CommentAuthorProblem::TooLong);
     }
-    reject_unsupported_controls(author, "a comment author")?;
+    if author.chars().any(|character| {
+        character == '\0' || (character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    }) {
+        return Err(CommentAuthorProblem::ControlCharacter);
+    }
     Ok(author.to_string())
+}
+
+/// Trim and validate the display name of a comment author.
+/// The diagnostic remains byte-identical for existing stored-data callers.
+pub fn normalize_comment_author(author: &str) -> Result<String, CoreError> {
+    validate_comment_author(author).map_err(CommentAuthorProblem::into_core_error)
 }
 
 /// Trim and validate the text of a comment.
@@ -198,6 +230,40 @@ mod tests {
         );
         let body = "ü".repeat(MAX_COMMENT_BODY_CHARS);
         assert!(normalize_comment_body(&body).is_ok());
+    }
+
+    #[test]
+    fn author_validation_exposes_neutral_problems_without_changing_diagnostics() {
+        let long = "a".repeat(MAX_COMMENT_AUTHOR_CHARS + 1);
+        let cases = [
+            (
+                "  ",
+                CommentAuthorProblem::Empty,
+                "Invalid comment: a comment author cannot be empty".to_string(),
+            ),
+            (
+                long.as_str(),
+                CommentAuthorProblem::TooLong,
+                format!(
+                    "Invalid comment: a comment author cannot exceed {MAX_COMMENT_AUTHOR_CHARS} characters"
+                ),
+            ),
+            (
+                "A\0B",
+                CommentAuthorProblem::ControlCharacter,
+                "Invalid comment: a comment author contains an unsupported control character"
+                    .to_string(),
+            ),
+        ];
+        for (value, problem, diagnostic) in cases {
+            assert_eq!(validate_comment_author(value), Err(problem));
+            assert_eq!(
+                normalize_comment_author(value).unwrap_err().to_string(),
+                diagnostic
+            );
+        }
+        assert_eq!(validate_comment_author("  Ada  ").unwrap(), "Ada");
+        assert_eq!(normalize_comment_author("  Ada  ").unwrap(), "Ada");
     }
 
     #[test]

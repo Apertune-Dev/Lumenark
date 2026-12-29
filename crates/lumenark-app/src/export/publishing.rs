@@ -14,6 +14,7 @@ use crate::export::gallery::PublishDialog;
 use crate::export::gallery_window::GalleryWindow;
 use crate::labeled_progress::labeled_progress;
 use crate::library::feedback::GalleryFeedback;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 
 /// A gallery with its photos.
@@ -52,8 +53,17 @@ struct Running {
 /// Something about a gallery that the user should know, until they saw it.
 struct Notice {
     gallery: Uuid,
-    text: String,
+    kind: NoticeKind,
+    /// The raw gallery name, which the rendered message quotes.
+    name: String,
     link: Option<String>,
+}
+
+/// What happened to a gallery that the user should know about.
+#[derive(Clone, Copy, Debug)]
+enum NoticeKind {
+    Published,
+    NotFinished,
 }
 
 #[derive(Default)]
@@ -85,6 +95,13 @@ impl Galleries {
 
     pub fn is_publishing(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Re-render the window's problem in a newly active catalog.
+    pub(crate) fn reload_localization(&mut self, localization: &Localizer) {
+        if let Some(problem) = &mut self.window.problem {
+            problem.reload(localization);
+        }
     }
 
     fn load(&mut self, catalog: &Catalog) -> Result<(), CatalogError> {
@@ -122,14 +139,15 @@ impl Galleries {
         if before != Some(GalleryState::Publishing) {
             return;
         }
-        let text = match (new.state, &new.problem) {
-            (GalleryState::Ready, _) => format!("“{}” is published", new.name),
-            (GalleryState::Paused, Some(_)) => format!("“{}” is not finished", new.name),
+        let kind = match (new.state, &new.problem) {
+            (GalleryState::Ready, _) => NoticeKind::Published,
+            (GalleryState::Paused, Some(_)) => NoticeKind::NotFinished,
             _ => return,
         };
         self.notice = Some(Notice {
             gallery: new.id,
-            text,
+            kind,
+            name: new.name.clone(),
             link: new
                 .link
                 .clone()
@@ -167,7 +185,7 @@ impl LumenarkApp {
         if !self.galleries.is_loaded
             && let Err(e) = self.galleries.load(catalog)
         {
-            self.show_error("Failed to read the galleries", &e);
+            self.show_message_error(MessageId::ErrorGalleriesRead, &e);
             return;
         }
         if self.galleries.is_checked || self.galleries.running.is_some() {
@@ -229,7 +247,7 @@ impl LumenarkApp {
         }
         for id in changed.into_iter().flatten() {
             if let Err(e) = self.galleries.load_one(catalog, id) {
-                self.show_error("Failed to read a gallery", &e);
+                self.show_message_error(MessageId::ErrorGalleryRead, &e);
                 return;
             }
         }
@@ -240,7 +258,7 @@ impl LumenarkApp {
         // The user can have published more at the last moment.
         self.galleries.check();
         if let Err(e) = result {
-            self.show_error("Publishing failed", e.as_ref());
+            self.show_task_error(MessageId::ErrorPublishingFailed, e.as_ref());
         }
     }
 
@@ -250,7 +268,7 @@ impl LumenarkApp {
             return;
         };
         if let Err(e) = catalog.pause_gallery(id, None) {
-            self.show_error("Failed to stop publishing", &e);
+            self.show_message_error(MessageId::ErrorPublishingStop, &e);
             return;
         }
         if let Some(running) = &self.galleries.running
@@ -279,7 +297,7 @@ impl LumenarkApp {
         if let Some(catalog) = &self.catalog
             && let Err(e) = catalog.pause_galleries()
         {
-            self.show_error("Failed to pause the galleries of the backup", &e);
+            self.show_message_error(MessageId::ErrorPublishingPauseBackup, &e);
         }
     }
 
@@ -295,10 +313,10 @@ impl LumenarkApp {
         };
         let is_stopping = running.progress.is_cancelled();
         if is_stopping {
-            ui.label("Stopping…");
+            ui.label(self.localization.text(MessageId::ExportStopping));
         } else if ui
-            .small_button("Stop publishing")
-            .on_hover_text("You can continue later, under “Galleries” in the menu")
+            .small_button(self.localization.text(MessageId::GalleryStopPublishing))
+            .on_hover_text(self.localization.text(MessageId::PublishingStopHint))
             .clicked()
         {
             self.pause_publishing(id);
@@ -306,18 +324,28 @@ impl LumenarkApp {
         // After a break, only the link can be missing.
         if status.total > 0 {
             let share = status.done as f32 / status.total as f32;
-            let text = format!("{} of {}", status.done, status.total);
+            let args = MessageArgs::new()
+                .with("done", status.done)
+                .with("total", status.total);
+            let text = self
+                .localization
+                .format(MessageId::PublishingProgress, &args);
             labeled_progress(ui, share, 120.0, text);
         }
         match &status.waiting {
             Some(waiting) if !is_stopping => {
                 let left = waiting.until.saturating_duration_since(Instant::now());
                 let left = left.as_secs() + 1;
-                ui.label(format!("Continues in {left} s"))
-                    .on_hover_text(&waiting.reason);
+                let args = MessageArgs::new().with("seconds", left);
+                ui.label(
+                    self.localization
+                        .format(MessageId::PublishingContinuesIn, &args),
+                )
+                .on_hover_text(&waiting.reason);
             }
             _ => {
-                ui.label("Publishing").on_hover_text(&status.name);
+                ui.label(self.localization.text(MessageId::PublishingPublishing))
+                    .on_hover_text(&status.name);
             }
         }
     }
@@ -327,18 +355,33 @@ impl LumenarkApp {
             return;
         };
         let id = notice.gallery;
+        // Render on demand, so a newly active catalog needs no reload here.
+        let args = MessageArgs::new().with("name", notice.name.as_str());
+        let text = match notice.kind {
+            NoticeKind::Published => self
+                .localization
+                .format(MessageId::PublishingNoticePublished, &args),
+            NoticeKind::NotFinished => self
+                .localization
+                .format(MessageId::PublishingNoticeNotFinished, &args),
+        };
+        let link = notice.link.clone();
         let mut is_seen = ui
             .small_button("✖")
-            .on_hover_text("Hide this message")
+            .on_hover_text(self.localization.text(MessageId::PublishingHideMessage))
             .clicked();
-        let shows = ui.small_button("Show").clicked();
-        if let Some(link) = &notice.link
-            && ui.small_button("Copy link").clicked()
+        let shows = ui
+            .small_button(self.localization.text(MessageId::ExportShow))
+            .clicked();
+        if let Some(link) = link
+            && ui
+                .small_button(self.localization.text(MessageId::GalleryCopyLink))
+                .clicked()
         {
-            ui.copy_text(link.clone());
+            ui.copy_text(link);
             is_seen = true;
         }
-        ui.label(&notice.text);
+        ui.label(text);
         if shows {
             self.open_galleries(ui.ctx());
             self.galleries.window.show(id);

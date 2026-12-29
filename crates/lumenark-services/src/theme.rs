@@ -40,6 +40,75 @@ pub enum Density {
     Compact,
 }
 
+/// Stable identity of an accent swatch. Display text belongs to the frontend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Accent {
+    Orange,
+    Yellow,
+    Green,
+    Teal,
+    Blue,
+    Violet,
+    Pink,
+}
+
+impl Accent {
+    /// Stable app-catalog select key, not display text or persisted data.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Teal => "teal",
+            Self::Blue => "blue",
+            Self::Violet => "violet",
+            Self::Pink => "pink",
+        }
+    }
+
+    fn legacy_name(self) -> &'static str {
+        match self {
+            Self::Orange => "Orange",
+            Self::Yellow => "Yellow",
+            Self::Green => "Green",
+            Self::Teal => "Teal",
+            Self::Blue => "Blue",
+            Self::Violet => "Violet",
+            Self::Pink => "Pink",
+        }
+    }
+}
+
+/// Stable identity of one computed contrast row. Display text belongs to the frontend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContrastKind {
+    TextOnPanels,
+    SecondaryTextOnPanels,
+    AccentOnPanels,
+    TextOnAccent,
+}
+
+impl ContrastKind {
+    /// Stable app-catalog select key, not display text or persisted data.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::TextOnPanels => "text-on-panels",
+            Self::SecondaryTextOnPanels => "secondary-text-on-panels",
+            Self::AccentOnPanels => "accent-on-panels",
+            Self::TextOnAccent => "text-on-accent",
+        }
+    }
+
+    fn legacy_name(self) -> &'static str {
+        match self {
+            Self::TextOnPanels => "Text on panels",
+            Self::SecondaryTextOnPanels => "Secondary text on panels",
+            Self::AccentOnPanels => "Accent color on panels",
+            Self::TextOnAccent => "Text on the accent color",
+        }
+    }
+}
+
 /// How the user interface looks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StoredTheme")]
@@ -208,29 +277,37 @@ impl Palette {
         }
     }
 
-    /// Accent colors with names that are easy to read on this palette.
-    pub fn accents(self) -> [(&'static str, Rgb); 7] {
+    /// Accent colors with stable identities that are easy to read on this palette.
+    /// The app formats the identities; RGB values and order remain raw data.
+    pub fn accent_descriptors(self) -> [(Accent, Rgb); 7] {
         if self.is_dark() {
             [
-                ("Orange", [0xff, 0x9d, 0x33]),
-                ("Yellow", [0xe5, 0xc0, 0x4a]),
-                ("Green", [0x7f, 0xc4, 0x6b]),
-                ("Teal", [0x4f, 0xc1, 0xb5]),
-                ("Blue", [0x63, 0xad, 0xff]),
-                ("Violet", [0xbb, 0x9a, 0xf7]),
-                ("Pink", [0xf5, 0x8b, 0xab]),
+                (Accent::Orange, [0xff, 0x9d, 0x33]),
+                (Accent::Yellow, [0xe5, 0xc0, 0x4a]),
+                (Accent::Green, [0x7f, 0xc4, 0x6b]),
+                (Accent::Teal, [0x4f, 0xc1, 0xb5]),
+                (Accent::Blue, [0x63, 0xad, 0xff]),
+                (Accent::Violet, [0xbb, 0x9a, 0xf7]),
+                (Accent::Pink, [0xf5, 0x8b, 0xab]),
             ]
         } else {
             [
-                ("Orange", [0xa3, 0x4a, 0x00]),
-                ("Yellow", [0x7a, 0x5c, 0x00]),
-                ("Green", [0x2f, 0x6f, 0x2a]),
-                ("Teal", [0x0f, 0x69, 0x62]),
-                ("Blue", [0x3b, 0x61, 0x8e]),
-                ("Violet", [0x6a, 0x48, 0xb8]),
-                ("Pink", [0xa8, 0x32, 0x60]),
+                (Accent::Orange, [0xa3, 0x4a, 0x00]),
+                (Accent::Yellow, [0x7a, 0x5c, 0x00]),
+                (Accent::Green, [0x2f, 0x6f, 0x2a]),
+                (Accent::Teal, [0x0f, 0x69, 0x62]),
+                (Accent::Blue, [0x3b, 0x61, 0x8e]),
+                (Accent::Violet, [0x6a, 0x48, 0xb8]),
+                (Accent::Pink, [0xa8, 0x32, 0x60]),
             ]
         }
+    }
+
+    /// Legacy English display accessor retained for out-of-area compatibility.
+    /// New app UI uses [`Self::accent_descriptors`] and formats stable keys.
+    pub fn accents(self) -> [(&'static str, Rgb); 7] {
+        self.accent_descriptors()
+            .map(|(accent, color)| (accent.legacy_name(), color))
     }
 }
 
@@ -263,7 +340,7 @@ impl Theme {
         Self {
             name: name.into(),
             palette,
-            accent: palette.accents()[accent].1,
+            accent: palette.accent_descriptors()[accent].1,
             canvas,
             density: Density::default(),
             text_size: 100,
@@ -291,24 +368,34 @@ impl Theme {
         text_on(self.accent)
     }
 
-    /// How readable text is: what it is, and its contrast.
-    pub fn contrasts(&self) -> [(&'static str, f32); 4] {
+    /// How readable text is: a stable row identity and its contrast.
+    pub fn contrast_descriptors(&self) -> [(ContrastKind, f32); 4] {
         let colors = self.palette.colors();
         [
-            ("Text on panels", contrast(colors.text, colors.panel)),
             (
-                "Secondary text on panels",
+                ContrastKind::TextOnPanels,
+                contrast(colors.text, colors.panel),
+            ),
+            (
+                ContrastKind::SecondaryTextOnPanels,
                 contrast(colors.weak_text, colors.panel),
             ),
             (
-                "Accent color on panels",
+                ContrastKind::AccentOnPanels,
                 contrast(self.accent, colors.panel),
             ),
             (
-                "Text on the accent color",
+                ContrastKind::TextOnAccent,
                 contrast(self.on_accent(), self.accent),
             ),
         ]
+    }
+
+    /// Legacy English display accessor retained for out-of-area compatibility.
+    /// New app UI uses [`Self::contrast_descriptors`] and formats stable keys.
+    pub fn contrasts(&self) -> [(&'static str, f32); 4] {
+        self.contrast_descriptors()
+            .map(|(kind, ratio)| (kind.legacy_name(), ratio))
     }
 
     /// Write it to a file for another computer.
@@ -498,5 +585,50 @@ mod tests {
         assert_eq!(free_theme_name(&themes, "My Theme"), "My Theme 2");
         assert_eq!(free_theme_name(&themes, "Studio Pro"), "Studio Pro 2");
         assert_eq!(free_theme_name(&themes, "Other"), "Other");
+    }
+
+    #[test]
+    fn descriptors_preserve_legacy_accessors_names_and_rgb() {
+        for palette in Palette::ALL {
+            let descriptors = palette.accent_descriptors();
+            let legacy = palette.accents();
+            for index in 0..descriptors.len() {
+                assert_eq!(legacy[index].0, descriptors[index].0.legacy_name());
+                assert_eq!(legacy[index].1, descriptors[index].1);
+            }
+        }
+        assert_eq!(
+            Palette::Dark
+                .accent_descriptors()
+                .map(|(accent, _)| accent.key()),
+            [
+                "orange", "yellow", "green", "teal", "blue", "violet", "pink"
+            ]
+        );
+        let theme = Theme::built_in(Palette::Dark);
+        let descriptors = theme.contrast_descriptors();
+        let legacy = theme.contrasts();
+        for index in 0..descriptors.len() {
+            assert_eq!(legacy[index].0, descriptors[index].0.legacy_name());
+            assert_eq!(legacy[index].1, descriptors[index].1);
+        }
+        assert_eq!(
+            descriptors.map(|(kind, _)| kind.key()),
+            [
+                "text-on-panels",
+                "secondary-text-on-panels",
+                "accent-on-panels",
+                "text-on-accent"
+            ]
+        );
+        for (palette, name) in [
+            (Palette::Dark, "Lumenark Dark"),
+            (Palette::Gray, "Lumenark Gray"),
+            (Palette::Studio, "Studio Pro"),
+            (Palette::Light, "Lumenark Light"),
+            (Palette::Nordic, "Nordic Light"),
+        ] {
+            assert_eq!(Theme::built_in(palette).name, name);
+        }
     }
 }

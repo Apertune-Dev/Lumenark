@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use crate::{AiCapability, AiError, AiProvider};
+use crate::{AiCapability, AiConfigError, AiError, AiProvider};
 
 /// A registry of AI providers, keyed by provider ID.
 ///
@@ -49,7 +49,7 @@ impl ProviderRegistry {
             .get(capability.key())
             .ok_or(AiError::NoProvider(capability))?;
         let provider = self.get(provider_id).ok_or_else(|| {
-            AiError::NotConfigured(format!("The provider {provider_id} is not set up"))
+            AiError::Configuration(AiConfigError::ProviderNotSetUp(provider_id.clone()))
         })?;
         if !provider.capabilities().contains(&capability) {
             return Err(AiError::UnsupportedCapability(

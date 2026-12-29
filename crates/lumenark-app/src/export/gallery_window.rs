@@ -10,11 +10,11 @@ use lumenark_services::{HubConnection, HubError, HubShare};
 use uuid::Uuid;
 
 use crate::app::LumenarkApp;
-use crate::export::gallery::{Terms, shown_date};
+use crate::export::gallery::{Terms, rights_key, shown_date};
 use crate::export::publishing::ShownGallery;
-use crate::library::sidebar::ui_confirm;
-use crate::library::view::photo_count;
-use crate::settings::hub_settings::to_hub_error;
+use crate::library::sidebar::ui_confirm_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
+use crate::settings::hub_settings::{hub_error_message, to_hub_error};
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -68,7 +68,9 @@ pub(crate) struct GalleryWindow {
     editing: Option<(Uuid, Terms)>,
     /// A request runs, so nothing can be changed. All have a time limit.
     is_busy: bool,
-    problem: Option<String>,
+    /// Why the last request failed. Raw diagnostics stay raw; the connect-hub
+    /// hint is a registered message that renders again in a new catalog.
+    pub(crate) problem: Option<StatusMessage>,
 }
 
 impl GalleryWindow {
@@ -87,42 +89,53 @@ enum Action {
 }
 
 /// The state of a gallery in words.
-fn state_text(shown: &ShownGallery) -> String {
+fn state_text(shown: &ShownGallery, localization: &Localizer) -> String {
     let gallery = &shown.gallery;
     let end = shown_date(gallery.expires_at);
     match gallery.state {
         GalleryState::Publishing => {
             let waiting = shown.count(GalleryPhotoState::Waiting);
-            format!("Publishing, {} left", photo_count(waiting))
+            let args = MessageArgs::new().with("count", waiting);
+            localization.format(MessageId::GalleryStatePublishing, &args)
         }
-        GalleryState::Paused => "Not finished".into(),
-        GalleryState::Ended => "The link was ended".into(),
+        GalleryState::Paused => localization.text(MessageId::GalleryStateNotFinished),
+        GalleryState::Ended => localization.text(MessageId::GalleryStateEnded),
         GalleryState::Ready if gallery.expires_at <= Utc::now() => {
-            format!("The link ended on {end}")
+            let args = MessageArgs::new().with("end", end.as_str());
+            localization.format(MessageId::GalleryStateLinkEndedOn, &args)
         }
-        GalleryState::Ready => format!("The link works until {end}"),
+        GalleryState::Ready => {
+            let args = MessageArgs::new().with("end", end.as_str());
+            localization.format(MessageId::GalleryStateLinkWorksUntil, &args)
+        }
     }
 }
 
-fn ui_gallery(ui: &mut egui::Ui, shown: &ShownGallery, is_expanded: bool) -> Option<Action> {
+fn ui_gallery(
+    ui: &mut egui::Ui,
+    shown: &ShownGallery,
+    is_expanded: bool,
+    localization: &Localizer,
+) -> Option<Action> {
     let gallery = &shown.gallery;
     let id = gallery.id;
     let mut action = None;
     ui.horizontal(|ui| {
         ui.strong(&gallery.name);
-        ui.weak(state_text(shown));
+        ui.weak(state_text(shown, localization));
     });
     let photos = shown.photos.len() - shown.count(GalleryPhotoState::Removed);
-    let feedback = match shown.feedback {
-        0 => String::new(),
-        1 => " · One comment or rating".into(),
-        count => format!(" · {count} comments and ratings"),
+    let feedback_kind = if shown.feedback == 0 {
+        "zero"
+    } else {
+        "nonzero"
     };
-    ui.label(format!(
-        "{} · Visitors may: {}{feedback}",
-        photo_count(photos),
-        gallery.rights.name()
-    ));
+    let args = MessageArgs::new()
+        .with("photos", photos)
+        .with("rights", rights_key(gallery.rights))
+        .with("feedback-kind", feedback_kind)
+        .with("feedback", shown.feedback);
+    ui.label(localization.format(MessageId::GalleryRowSummary, &args));
     if let Some(problem) = &gallery.problem {
         ui.colored_label(ui.visuals().error_fg_color, problem);
     }
@@ -130,10 +143,16 @@ fn ui_gallery(ui: &mut egui::Ui, shown: &ShownGallery, is_expanded: bool) -> Opt
     ui.horizontal(|ui| {
         let has_ended = gallery.state == GalleryState::Ended;
         if let Some(link) = gallery.link.as_ref().filter(|_| !has_ended) {
-            if ui.button("Copy link").clicked() {
+            if ui
+                .button(localization.text(MessageId::GalleryCopyLink))
+                .clicked()
+            {
                 ui.copy_text(link.clone());
             }
-            if ui.button("Open").clicked() {
+            if ui
+                .button(localization.text(MessageId::GalleryOpen))
+                .clicked()
+            {
                 ui.open_url(egui::OpenUrl::new_tab(link));
             }
         }
@@ -141,10 +160,19 @@ fn ui_gallery(ui: &mut egui::Ui, shown: &ShownGallery, is_expanded: bool) -> Opt
         let can_continue = shown.count(GalleryPhotoState::Waiting) > 0
             || shown.photos.iter().any(|photo| photo.is_shown);
         match gallery.state {
-            GalleryState::Publishing if ui.button("Stop publishing").clicked() => {
+            GalleryState::Publishing
+                if ui
+                    .button(localization.text(MessageId::GalleryStopPublishing))
+                    .clicked() =>
+            {
                 action = Some(Action::Pause(id));
             }
-            GalleryState::Paused if can_continue && ui.button("Continue").clicked() => {
+            GalleryState::Paused
+                if can_continue
+                    && ui
+                        .button(localization.text(MessageId::GalleryContinue))
+                        .clicked() =>
+            {
                 action = Some(Action::Continue(id));
             }
             _ => {}
@@ -152,45 +180,57 @@ fn ui_gallery(ui: &mut egui::Ui, shown: &ShownGallery, is_expanded: bool) -> Opt
         // The link is about to be created with the current choices.
         let can_change = gallery.share.is_some() || gallery.state != GalleryState::Publishing;
         if !has_ended {
-            let button = ui.add_enabled(can_change, egui::Button::new("Change…"));
+            let button = ui.add_enabled(
+                can_change,
+                egui::Button::new(localization.text(MessageId::GalleryChangeTerms)),
+            );
             if button
-                .on_hover_text("What visitors may do, and when the link ends")
-                .on_disabled_hover_text("Possible once the link exists")
+                .on_hover_text(localization.text(MessageId::GalleryChangeTermsHint))
+                .on_disabled_hover_text(
+                    localization.text(MessageId::GalleryChangeTermsDisabledHint),
+                )
                 .clicked()
             {
                 action = Some(Action::Edit(id));
             }
             let text = if gallery.link.is_some() {
-                "End link…"
+                localization.text(MessageId::GalleryEndLink)
             } else {
-                "Give up…"
+                localization.text(MessageId::GalleryGiveUp)
             };
             if ui.button(text).clicked() {
                 let name = gallery.name.clone();
                 action = Some(Action::Ask(Question::End { gallery: id, name }));
             }
         }
-        let text = if is_expanded { "Hide photos" } else { "Photos" };
+        let text = if is_expanded {
+            localization.text(MessageId::GalleryHidePhotos)
+        } else {
+            localization.text(MessageId::GalleryPhotos)
+        };
         if ui.button(text).clicked() {
             action = Some(Action::Expand((!is_expanded).then_some(id)));
         }
         if failed > 0
             && !has_ended
             && ui
-                .button(format!("Retry {failed} failed"))
-                .on_hover_text("Uses the current edits")
+                .button(localization.format(
+                    MessageId::GalleryRetryFailed,
+                    &MessageArgs::new().with("count", failed),
+                ))
+                .on_hover_text(localization.text(MessageId::GalleryRetryHint))
                 .clicked()
         {
             action = Some(Action::Retry(id));
         }
     });
-    if is_expanded && let Some(clicked) = ui_photos(ui, shown) {
+    if is_expanded && let Some(clicked) = ui_photos(ui, shown, localization) {
         action = Some(clicked);
     }
     action
 }
 
-fn ui_photos(ui: &mut egui::Ui, shown: &ShownGallery) -> Option<Action> {
+fn ui_photos(ui: &mut egui::Ui, shown: &ShownGallery, localization: &Localizer) -> Option<Action> {
     let mut action = None;
     let gallery = &shown.gallery;
     // Its entry on the Hub could be about to change.
@@ -207,10 +247,13 @@ fn ui_photos(ui: &mut egui::Ui, shown: &ShownGallery) -> Option<Action> {
             for photo in &photos[rows] {
                 ui.push_id(photo.image, |ui| {
                     ui.horizontal(|ui| {
-                        let button = egui::Button::new("Take out…").small();
+                        let button =
+                            egui::Button::new(localization.text(MessageId::GalleryTakeOut)).small();
                         if ui
                             .add_enabled(can_take_out, button)
-                            .on_disabled_hover_text("Stop publishing first")
+                            .on_disabled_hover_text(
+                                localization.text(MessageId::GalleryTakeOutDisabledHint),
+                            )
                             .clicked()
                         {
                             action = Some(Action::Ask(Question::TakeOut {
@@ -221,10 +264,12 @@ fn ui_photos(ui: &mut egui::Ui, shown: &ShownGallery) -> Option<Action> {
                         ui.label(&photo.label);
                         match (photo.state, &photo.problem) {
                             (GalleryPhotoState::Waiting, _) => {
-                                ui.weak("Waiting");
+                                ui.weak(localization.text(MessageId::ExportStateWaiting));
                             }
                             (GalleryPhotoState::Failed, problem) => {
-                                let text = problem.as_deref().unwrap_or("Failed");
+                                // The Hub's reason is raw; only the fallback is app-owned.
+                                let fallback = localization.text(MessageId::ExportStateFailed);
+                                let text = problem.as_deref().unwrap_or(fallback.as_str());
                                 let color = ui.visuals().error_fg_color;
                                 ui.add(
                                     egui::Label::new(egui::RichText::new(text).color(color))
@@ -271,12 +316,20 @@ impl LumenarkApp {
         let hub = match self.hub_connection() {
             Some(Ok(hub)) => hub,
             Some(Err(e)) => {
-                self.galleries.window.problem = Some(e.to_string());
+                let (id, args) = hub_error_message(&e);
+                let problem =
+                    StatusMessage::localized(&self.localization, id, &args.as_args(), true);
+                self.galleries.window.problem = Some(problem);
                 return;
             }
             None => {
-                let text = "Connect to the Hub first, in Settings on the page Collaboration";
-                self.galleries.window.problem = Some(text.into());
+                let problem = StatusMessage::localized(
+                    &self.localization,
+                    MessageId::LibraryConnectHub,
+                    &MessageArgs::new(),
+                    true,
+                );
+                self.galleries.window.problem = Some(problem);
                 return;
             }
         };
@@ -308,7 +361,7 @@ impl LumenarkApp {
                     gallery.state = GalleryState::Ended;
                     gallery.problem = None;
                 });
-                self.show_status("The gallery was ended. Visitors cannot open it any more");
+                self.show_message(MessageId::GalleryStatusEnded, &MessageArgs::new());
             }
             GalleryResult::ShareEnded {
                 share,
@@ -328,7 +381,10 @@ impl LumenarkApp {
             | GalleryResult::ShareEnded { result: Err(e), .. }
             | GalleryResult::TakenOut { result: Err(e), .. } => {
                 let e = to_hub_error(e);
-                self.galleries.window.problem = Some(e.to_string());
+                let (id, args) = hub_error_message(&e);
+                let problem =
+                    StatusMessage::localized(&self.localization, id, &args.as_args(), true);
+                self.galleries.window.problem = Some(problem);
                 if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
                     self.lose_hub_access();
                 }
@@ -356,7 +412,7 @@ impl LumenarkApp {
             return;
         };
         if let Err(e) = change(catalog) {
-            self.show_error("Failed to store a change of a gallery", &e);
+            self.show_message_error(MessageId::ErrorGalleryStoreChange, &e);
         }
         self.galleries.check();
     }
@@ -366,9 +422,15 @@ impl LumenarkApp {
             return;
         }
         let server = self.hub_server();
+        let localization = self.localization.clone();
         let mut is_open = true;
         let mut action = None;
-        let window = egui::Window::new("Galleries")
+        let window = egui::Window::new(localization.text(MessageId::GalleryWindowTitle))
+            // The title is display-only; this permanent salt preserves the
+            // window identity (position and state) when its translation
+            // changes. It matches the legacy English title that egui used as
+            // the identity source.
+            .id(egui::Id::unique("Galleries"))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(560.0);
@@ -376,11 +438,11 @@ impl LumenarkApp {
             let galleries = &self.galleries;
             let page = &galleries.window;
             if galleries.shown.is_empty() {
-                ui.label("No galleries yet.");
-                ui.weak("Choose “Gallery” in the Export module to publish photos.");
+                ui.label(localization.text(MessageId::GalleryNoGalleries));
+                ui.weak(localization.text(MessageId::GalleryNoGalleriesHint));
             }
             if let Some(problem) = &page.problem {
-                ui.colored_label(ui.visuals().error_fg_color, problem);
+                ui.colored_label(ui.visuals().error_fg_color, problem.text());
             }
             egui::ScrollArea::vertical()
                 .max_height(ctx.content_rect().height() * 0.6)
@@ -393,21 +455,24 @@ impl LumenarkApp {
                         let is_here = Some(&shown.gallery.server) == server.as_ref();
                         ui.push_id(id, |ui| {
                             if !is_here {
-                                ui.weak(format!("On {}", shown.gallery.server));
+                                let args = MessageArgs::new()
+                                    .with("server", shown.gallery.server.as_str());
+                                ui.weak(localization.format(MessageId::GalleryOnServer, &args));
                             }
                             ui.add_enabled_ui(is_here && !page.is_busy, |ui| {
-                                let clicked = ui_gallery(ui, shown, page.expanded == Some(id));
+                                let clicked =
+                                    ui_gallery(ui, shown, page.expanded == Some(id), &localization);
                                 action = action.take().or(clicked);
                             });
                         });
                     }
-                    let clicked = self.ui_other_shares(ui);
+                    let clicked = self.ui_other_shares(ui, &localization);
                     action = action.take().or(clicked);
                 });
             if page.is_busy {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Waiting for the Hub…");
+                    ui.label(localization.text(MessageId::LibraryWaitingForHub));
                 });
             }
         });
@@ -420,7 +485,7 @@ impl LumenarkApp {
     }
 
     /// Links of galleries that are not in this catalog.
-    fn ui_other_shares(&self, ui: &mut egui::Ui) -> Option<Action> {
+    fn ui_other_shares(&self, ui: &mut egui::Ui, localization: &Localizer) -> Option<Action> {
         let galleries = &self.galleries;
         let is_known = |share: &HubShare| {
             let mut known = galleries.list();
@@ -433,17 +498,18 @@ impl LumenarkApp {
         }
         let mut action = None;
         ui.separator();
-        ui.strong("From other computers");
-        ui.weak("Their names, links, and photos are only known there.");
+        ui.strong(localization.text(MessageId::GalleryOtherComputers));
+        ui.weak(localization.text(MessageId::GalleryOtherComputersHint));
         for share in others {
             ui.push_id(share.id, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(format!(
-                        "Created on {}, ends on {}",
-                        shown_date(share.created_at),
-                        shown_date(share.expires_at)
-                    ));
-                    let button = egui::Button::new("End link…");
+                    let created = shown_date(share.created_at);
+                    let ends = shown_date(share.expires_at);
+                    let args = MessageArgs::new()
+                        .with("created", created.as_str())
+                        .with("ends", ends.as_str());
+                    ui.label(localization.format(MessageId::GalleryShareDates, &args));
+                    let button = egui::Button::new(localization.text(MessageId::GalleryEndLink));
                     let button = ui.add_enabled(!galleries.window.is_busy, button);
                     if button.clicked() {
                         action = Some(Action::Ask(Question::EndShare(share.id)));
@@ -487,25 +553,28 @@ impl LumenarkApp {
         let Some(question) = &self.galleries.window.question else {
             return;
         };
+        let localization = &self.localization;
         let (title, text, accept) = match question {
             Question::End { name, .. } => (
-                format!("End “{name}”?"),
-                "Visitors cannot open the gallery any more. This cannot be undone, but you can \
-                 publish the photos again with a new link.",
-                "End",
+                localization.format(
+                    MessageId::GalleryQuestionEndTitle,
+                    &MessageArgs::new().with("name", name.as_str()),
+                ),
+                localization.text(MessageId::GalleryQuestionEndBody),
+                localization.text(MessageId::GalleryQuestionEndAccept),
             ),
             Question::EndShare(_) => (
-                "End this link?".to_string(),
-                "Visitors cannot open the gallery any more. This cannot be undone.",
-                "End link",
+                localization.text(MessageId::GalleryQuestionEndShareTitle),
+                localization.text(MessageId::GalleryQuestionEndShareBody),
+                localization.text(MessageId::GalleryQuestionEndShareAccept),
             ),
             Question::TakeOut { .. } => (
-                "Take this photo out of the gallery?".to_string(),
-                "Visitors do not see it any more. The photo stays in your library.",
-                "Take out",
+                localization.text(MessageId::GalleryQuestionTakeOutTitle),
+                localization.text(MessageId::GalleryQuestionTakeOutBody),
+                localization.text(MessageId::GalleryQuestionTakeOutAccept),
             ),
         };
-        let Some(answer) = ui_confirm(ctx, &title, text, accept) else {
+        let Some(answer) = ui_confirm_localized(ctx, localization, &title, &text, &accept) else {
             return;
         };
         let question = self.galleries.window.question.take();
@@ -567,16 +636,17 @@ impl LumenarkApp {
             return;
         };
         let id = *id;
+        let localization = self.localization.clone();
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::unique("gallery terms")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading("Change the gallery");
+            ui.heading(localization.text(MessageId::GalleryChangeTitle));
             ui.add_space(4.0);
-            terms.ui(ui);
+            terms.ui(ui, &localization);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let expires_at = terms.expires_at();
-                let button = egui::Button::new("Save");
+                let button = egui::Button::new(localization.text(MessageId::ActionSave));
                 if ui.add_enabled(expires_at.is_some(), button).clicked() {
                     answer = expires_at.map(|expires_at| {
                         Some(NewTerms {
@@ -586,7 +656,10 @@ impl LumenarkApp {
                         })
                     });
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
                     answer = Some(None);
                 }
             });

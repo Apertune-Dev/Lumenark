@@ -58,13 +58,14 @@ pub use capture_time::{
     format_utc_offset, parse_utc_offset,
 };
 pub use codec::{
-    CodecAvailability, CodecCapability, CodecInfo, CodecOperation, MissingCodec, MissingCodecKind,
+    CodecAvailability, CodecCapability, CodecDetail, CodecInfo, CodecOperation, CodecProviderKind,
+    MissingCodec, MissingCodecKind,
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::{ColorSpace, ExportColor, PrinterProfile, RenderingIntent};
 pub use comment::{
-    CommentId, MAX_COMMENT_AUTHOR_CHARS, MAX_COMMENT_BODY_CHARS, PhotoComment,
-    normalize_comment_author, normalize_comment_body,
+    CommentAuthorProblem, CommentId, MAX_COMMENT_AUTHOR_CHARS, MAX_COMMENT_BODY_CHARS,
+    PhotoComment, normalize_comment_author, normalize_comment_body, validate_comment_author,
 };
 pub use custom_metadata::{
     CustomFieldDefinition, CustomFieldId, CustomFieldScope, CustomFieldType,

@@ -341,7 +341,7 @@ impl LumenarkApp {
     fn show_member_problem(&mut self, project: Uuid, e: TaskError) {
         let window = &mut self.library.shared.members;
         if window.project == Some(project) {
-            window.problem = Some(ProjectProblem::Raw(to_hub_error(e).to_string()));
+            window.problem = Some(ProjectProblem::Hub(to_hub_error(e)));
         }
     }
 

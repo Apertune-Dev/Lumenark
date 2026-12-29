@@ -8,6 +8,7 @@ use lumenark_core::{FolderId, ImageId, PhotoFilter, Place, ProjectFolder, Projec
 use lumenark_services::{ProjectFolderCheck, ServiceError, check_project_folder};
 
 use crate::app::LumenarkApp;
+use crate::export::presets::builtin_preset_name;
 use crate::import::view::ui_folder_field_localized;
 use crate::library::view::LibraryView;
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
@@ -258,17 +259,35 @@ impl LumenarkApp {
         if self.library.project_settings_dialog.is_none() {
             return;
         }
-        // Collect the choices before borrowing the dialog state.
-        let develop_presets: Vec<String> = self
+        // Collect the choices before borrowing the dialog state. Values remain
+        // raw persisted names; only their display labels are localized.
+        let develop_presets: Vec<OptionalChoice> = self
             .preset_store
             .presets()
             .iter()
-            .map(|p| p.name.clone())
+            .map(|preset| OptionalChoice {
+                value: preset.name.clone(),
+                label: preset.name.clone(),
+            })
             .collect();
-        let mut export_presets = lumenark_services::builtin_presets();
-        export_presets.extend_from_slice(self.export_presets.presets());
-        let export_presets: Vec<String> = export_presets.into_iter().map(|p| p.name).collect();
         let localization = self.localization.clone();
+        let mut export_presets: Vec<OptionalChoice> =
+            lumenark_services::builtin_preset_descriptors()
+                .into_iter()
+                .map(|builtin| OptionalChoice {
+                    value: builtin.preset.name.clone(),
+                    label: builtin_preset_name(&localization, &builtin),
+                })
+                .collect();
+        export_presets.extend(
+            self.export_presets
+                .presets()
+                .iter()
+                .map(|preset| OptionalChoice {
+                    value: preset.name.clone(),
+                    label: preset.name.clone(),
+                }),
+        );
 
         let mut open = true;
         let mut save = false;
@@ -394,27 +413,38 @@ impl LumenarkApp {
     }
 }
 
+/// A raw persisted choice and its display label. Keeping these separate lets
+/// built-in preset names be localized without translating the stored value.
+#[derive(Debug, Clone)]
+struct OptionalChoice {
+    value: String,
+    label: String,
+}
+
 /// A dropdown with a "none" choice (empty string) and one entry per name.
 fn ui_optional_choice(
     ui: &mut egui::Ui,
     id: &str,
     value: &mut String,
-    choices: &[impl AsRef<str>],
+    choices: &[OptionalChoice],
     localization: &Localizer,
 ) -> egui::Response {
     let none = localization.text(MessageId::LibraryNoneChoice);
     let text = if value.is_empty() {
         none.clone()
     } else {
-        value.clone()
+        choices
+            .iter()
+            .find(|choice| choice.value == *value)
+            .map(|choice| choice.label.clone())
+            .unwrap_or_else(|| value.clone())
     };
     egui::ComboBox::from_id_salt(id)
         .selected_text(text)
         .show_ui(ui, |ui| {
             ui.selectable_value(value, String::new(), none);
             for choice in choices {
-                let name = choice.as_ref();
-                ui.selectable_value(value, name.to_string(), name);
+                ui.selectable_value(value, choice.value.clone(), choice.label.clone());
             }
         })
         .response

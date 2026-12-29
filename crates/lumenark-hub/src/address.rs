@@ -4,7 +4,7 @@ use std::net::IpAddr;
 
 use reqwest::Url;
 
-use crate::HubError;
+use crate::{AddressProblem, HubError};
 
 /// Of the Hub itself. Only used on this computer, because others need HTTPS.
 const LOCAL_PORT: u16 = 8080;
@@ -22,9 +22,9 @@ impl HubAddress {
     pub fn parse(server: &str, port: Option<u16>) -> Result<Self, HubError> {
         let server = server.trim();
         if server.is_empty() {
-            return Err(HubError::Address("Enter the address of the server".into()));
+            return Err(HubError::Address(AddressProblem::Empty));
         }
-        let invalid = || HubError::Address(format!("“{server}” is not the address of a server"));
+        let invalid = || HubError::Address(AddressProblem::Invalid(server.to_string()));
         let has_scheme = server.contains("://");
         let text = if has_scheme {
             server.to_string()
@@ -34,13 +34,10 @@ impl HubAddress {
         let mut url = Url::parse(&text).map_err(|_| invalid())?;
         let host = url.host_str().ok_or_else(invalid)?.to_string();
         if !url.username().is_empty() || url.password().is_some() {
-            let problem = "The address must not contain a user name or password";
-            return Err(HubError::Address(problem.into()));
+            return Err(HubError::Address(AddressProblem::HasCredentials));
         }
         if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-            let problem =
-                format!("Enter only the server, like {host}, without what comes after it");
-            return Err(HubError::Address(problem));
+            return Err(HubError::Address(AddressProblem::HasExtra(host)));
         }
         let is_local = is_this_computer(&host);
         if !has_scheme && is_local {
@@ -50,17 +47,13 @@ impl HubAddress {
         match url.scheme() {
             "https" => {}
             "http" if is_local => {}
-            "http" => {
-                let problem = "Lumenark only connects with HTTPS, because others in the network \
-                               could read the key otherwise. The Hub needs a certificate";
-                return Err(HubError::Address(problem.into()));
-            }
+            "http" => return Err(HubError::Address(AddressProblem::NeedsHttps)),
             _ => return Err(invalid()),
         }
         let port = port.or(url.port());
         let port = port.or((url.scheme() == "http").then_some(LOCAL_PORT));
         if port == Some(0) {
-            return Err(HubError::Address("The port must be from 1 to 65535".into()));
+            return Err(HubError::Address(AddressProblem::InvalidPort));
         }
         url.set_port(port).map_err(|()| invalid())?;
         Ok(Self {

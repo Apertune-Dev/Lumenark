@@ -235,21 +235,6 @@ fn area_name(localization: &Localizer, key: &str) -> String {
 impl LumenarkApp {
     // ─── Operations ────────────────────────────────────────────────────
 
-    /// Change the session. Shows an error with `context` if that fails.
-    ///
-    /// Raw-context compatibility wrapper, kept for the unmigrated call site
-    /// in plugin_window.rs. Migrated calls use [`Self::edit_localized`].
-    pub(crate) fn edit<T>(
-        &mut self,
-        context: &str,
-        edit: impl FnOnce(&mut ImageSession) -> Result<T, ServiceError>,
-    ) -> Option<T> {
-        let result = edit(self.session.as_mut()?);
-        // An edit of several layers can fail after changing some of them.
-        self.mark_edits_dirty();
-        result.inspect_err(|e| self.show_error(context, e)).ok()
-    }
-
     /// Change the session, showing the registered error message if that
     /// fails. Structured service errors map at the app boundary; unmapped
     /// diagnostics stay raw technical details.
@@ -1248,7 +1233,11 @@ impl LumenarkApp {
         if crate::pen::was_pressure_seen(ui.ctx()) {
             ui.horizontal(|ui| {
                 ui.label(localization.text(MessageId::DevelopLayersPenPressure));
-                crate::pen::settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
+                crate::pen::settings::ui_pressure_use(
+                    ui,
+                    &mut self.settings.pen.pressure,
+                    &localization,
+                );
             });
         }
         ui.weak(localization.text(MessageId::DevelopLayersBrushNote));
@@ -1773,16 +1762,27 @@ mod tests {
 
     #[test]
     fn structured_errors_map_and_keep_their_fallback() {
-        // An unmapped error keeps the operation's registered wrapper with the
-        // raw diagnostic as technical details, byte-identical to the old
-        // context text.
+        // NoPeople is now mapped to its shared message, byte-identical to the
+        // previous raw Display output.
         let (id, args) =
             service_error_message(MessageId::DevelopErrorMaskChange, &ServiceError::NoPeople);
-        assert_eq!(id, MessageId::DevelopErrorMaskChange);
+        assert_eq!(id, MessageId::ErrorNoPeople);
         let localization = Localizer::bootstrap();
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Failed to change mask: This was not found in the photo. People have to be big enough and visible"
+            "This was not found in the photo. People have to be big enough and visible"
+        );
+        // A deferred variant keeps the operation's registered wrapper with the
+        // raw diagnostic as technical details, byte-identical to the old
+        // context text.
+        let deferred = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
+        let (id, args) = service_error_message(MessageId::DevelopErrorMaskChange, &deferred);
+        assert_eq!(id, MessageId::DevelopErrorMaskChange);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to change mask: {}", deferred)
         );
         // A mapped structured error keeps its shared mapping.
         let (id, _) = service_error_message(

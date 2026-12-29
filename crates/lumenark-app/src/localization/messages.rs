@@ -146,6 +146,30 @@ define_messages! {
     SettingsPagePen => "settings-page-pen" [],
     SettingsPageExport => "settings-page-export" [],
     SettingsPageCodecs => "settings-page-codecs" [],
+    // Codec settings and neutral capability/guidance descriptors.
+    /// Stable keys: built-in, installed, fallback, not-offered, missing.
+    CodecAvailability => "codec-availability" ["status"],
+    /// Stable keys: opening, exporting.
+    CodecOperation => "codec-operation" ["operation"],
+    CodecProviderBuiltIn => "codec-provider-built-in" [],
+    CodecProviderOriginalFileCopy => "codec-provider-original-file-copy" [],
+    /// `provider` is the raw technical library name, such as rav1e.
+    CodecProviderBundled => "codec-provider-bundled" ["provider"],
+    /// The registry's legacy platform-independent HEIC guidance. This is
+    /// deliberately distinct from the Library's OS-specific HeicDecode message.
+    CodecMissingHeicRegistry => "codec-missing-heic-registry" [],
+    /// Stable keys for known non-missing details; missing guidance reuses the
+    /// LibraryMissingCodec messages through their shared MissingCodecKind mapping.
+    CodecDetail => "codec-detail" ["detail"],
+    CodecFormatVideo => "codec-format-video" [],
+    CodecSettingsDescription => "codec-settings-description" [],
+    CodecSettingsRescan => "codec-settings-rescan" [],
+    CodecSettingsRescanHint => "codec-settings-rescan-hint" [],
+    CodecSettingsRescanStatus => "codec-settings-rescan-status" [],
+    CodecSettingsFormatHeader => "codec-settings-format-header" [],
+    CodecSettingsOperationHeader => "codec-settings-operation-header" [],
+    CodecSettingsStatusHeader => "codec-settings-status-header" [],
+    CodecSettingsProviderHeader => "codec-settings-provider-header" [],
     SettingsPageBackup => "settings-page-backup" [],
     SettingsPageAi => "settings-page-ai" [],
     SettingsPagePlugins => "settings-page-plugins" [],
@@ -307,6 +331,112 @@ define_messages! {
     ErrorProjectFolderNotFound => "error-project-folder-not-found" ["project", "path"],
     ErrorImageNotInCatalog => "error-image-not-in-catalog" ["image"],
 
+    // Structured service errors: file operations, backup, destination, camera,
+    // and import/job state. Paths, camera names, and version numbers are values.
+    ErrorBackupMissing => "error-backup-missing" ["path"],
+    ErrorRestoreFromItself => "error-restore-from-itself" [],
+    ErrorDamagedCopy => "error-damaged-copy" [],
+    ErrorWouldOverwriteOriginal => "error-would-overwrite-original" ["path"],
+    ErrorDestinationExists => "error-destination-exists" ["path"],
+    ErrorDestinationRequired => "error-destination-required" [],
+    ErrorFolderMissing => "error-folder-missing" ["path"],
+    ErrorSourceMissing => "error-source-missing" ["path"],
+    ErrorDestinationMissing => "error-destination-missing" ["path"],
+    ErrorCopyChanged => "error-copy-changed" ["path"],
+    ErrorCameraLocked => "error-camera-locked" [],
+    ErrorCameraInUse => "error-camera-in-use" [],
+    ErrorCameraNotAllowed => "error-camera-not-allowed" [],
+    ErrorCameraDisconnected => "error-camera-disconnected" [],
+    ErrorCameraMissing => "error-camera-missing" ["camera"],
+    ErrorPhotoNotOnCamera => "error-photo-not-on-camera" [],
+    ErrorJobMissing => "error-job-missing" [],
+    ErrorJobRunning => "error-job-running" [],
+    ErrorJobNotStartable => "error-job-not-startable" [],
+    ErrorJobVersion => "error-job-version" ["version"],
+
+    // Remaining structured service errors: sharing, camera rules, repairs,
+    // layers/masks, people/sky/lines detection, export, presets, and mixed
+    // variants whose raw payloads stay identified technical details.
+    // Paths, names, IDs, and pre-formatted numbers are values; raw diagnostic
+    // payloads are never claimed as translated.
+    ErrorStillShared => "error-still-shared" [],
+    ErrorNoCameraJpeg => "error-no-camera-jpeg" [],
+    ErrorDestinationOnCamera => "error-destination-on-camera" [],
+    ErrorCameraNotWatchable => "error-camera-not-watchable" [],
+    ErrorRelativeDestination => "error-relative-destination" [],
+    ErrorNestedRule => "error-nested-rule" [],
+    ErrorNoRepairSource => "error-no-repair-source" [],
+    ErrorRepairNotFound => "error-repair-not-found" [],
+    ErrorUnknownDenoiseNetwork => "error-unknown-denoise-network" [],
+    ErrorCancelled => "error-cancelled" [],
+    ErrorNoSubject => "error-no-subject" [],
+    ErrorNoPeople => "error-no-people" [],
+    ErrorNoFaces => "error-no-faces" [],
+    ErrorNoSky => "error-no-sky" [],
+    ErrorLensProfileLibraryFull => "error-lens-profile-library-full" [],
+    ErrorNoLines => "error-no-lines" [],
+    ErrorNothingToGroup => "error-nothing-to-group" [],
+    ErrorReimportChanged => "error-reimport-changed" ["path"],
+    ErrorFileOfOtherPhoto => "error-file-of-other-photo" ["path"],
+    ErrorDifferentFile => "error-different-file" ["path"],
+    ErrorDifferentKind => "error-different-kind" ["path"],
+    ErrorPresetMissing => "error-preset-missing" ["preset"],
+    ErrorCameraAmbiguous => "error-camera-ambiguous" ["camera"],
+    ErrorNotABrush => "error-not-a-brush" ["index"],
+    ErrorMaskIndexOutOfBounds => "error-mask-index-out-of-bounds" ["index"],
+    ErrorLayerNotFound => "error-layer-not-found" ["layer"],
+    ErrorNotAGroup => "error-not-a-group" ["layer"],
+    ErrorMergedNotAdded => "error-merged-not-added" [TECHNICAL_DETAILS, "path"],
+    ErrorCameraReported => "error-camera-reported" [TECHNICAL_DETAILS],
+    ErrorJobStore => "error-job-store" [TECHNICAL_DETAILS],
+    ErrorJobDamaged => "error-job-damaged" [TECHNICAL_DETAILS],
+    ErrorNetwork => "error-network" [TECHNICAL_DETAILS],
+    ErrorTemplateFile => "error-template-file" [TECHNICAL_DETAILS],
+    ErrorLookFile => "error-look-file" ["name", TECHNICAL_DETAILS],
+    ErrorLensProfileFile => "error-lens-profile-file" ["name", TECHNICAL_DETAILS],
+    ErrorInvalidParameter => "error-invalid-parameter" [TECHNICAL_DETAILS],
+
+    // UI-displayed ImageError variants mapped at the app boundary through the
+    // ServiceError::Image delegation. Only variants with a verified
+    // mapper-routed UI display path are included; internal/log-only/MCP-only
+    // diagnostics keep the raw fallback. Mixed variants keep raw payloads as
+    // identified technical details. Paths, format/operation names, and
+    // pre-formatted numbers are values; raw diagnostic payloads are never
+    // claimed as translated.
+    ErrorImageDecode => "error-image-decode" ["path", TECHNICAL_DETAILS],
+    ErrorImageHeif => "error-image-heif" ["path", TECHNICAL_DETAILS],
+    ErrorImageCodec => "error-image-codec" ["operation", "format", "path", TECHNICAL_DETAILS],
+    ErrorImageUnsupportedFormat => "error-image-unsupported-format" ["format"],
+    ErrorImageLensCorrection => "error-image-lens-correction" [],
+    ErrorImageIo => "error-image-io" [TECHNICAL_DETAILS],
+    ErrorImageInvalidDimensions => "error-image-invalid-dimensions" ["width", "height"],
+    // Raw is mapped in image_error_message and displayed through the
+    // ServiceError::Merge delegation (MergeError::Image first-phase at
+    // merge_window.rs:213); ServiceError::Image does not display Raw directly
+    // today, so the ServiceError::Image delegation keeps the raw fallback for
+    // Raw.
+    ErrorImageRaw => "error-image-raw" ["path", TECHNICAL_DETAILS],
+
+    // UI-displayed MergeError variants mapped at the app boundary through the
+    // ServiceError::Merge delegation. Only variants with a verified
+    // mapper-routed UI display path are included; Cancelled keeps the raw
+    // fallback (the app guard at merge_window.rs:210-212 shows
+    // StatusMergingStopped instead). File-name payloads use the same
+    // file_name fallback as the previous Display (merge.rs:101-103); raw
+    // diagnostic payloads stay identified technical details. MergeError::Image
+    // delegates to image_error_message.
+    ErrorMergeCount => "error-merge-count" ["count"],
+    ErrorMergeNotRaw => "error-merge-not-raw" ["name"],
+    ErrorMergeOtherCamera => "error-merge-other-camera" ["name"],
+    ErrorMergeOtherSize => "error-merge-other-size" ["name"],
+    ErrorMergeUnknownExposure => "error-merge-unknown-exposure" ["name"],
+    ErrorMergeOtherScene => "error-merge-other-scene" ["name"],
+    ErrorMergeSameExposure => "error-merge-same-exposure" [],
+    ErrorMergeOtherFocalLength => "error-merge-other-focal-length" ["name"],
+    ErrorMergeNoOverlap => "error-merge-no-overlap" ["name"],
+    ErrorMergeMoved => "error-merge-moved" [],
+    ErrorMergeWrite => "error-merge-write" [TECHNICAL_DETAILS],
+
     // Enlargement and progress of prints. Other parts of Print are not migrated yet.
     PrintEnlarge => "print-enlarge" [],
     PrintEnlargeHint => "print-enlarge-hint" [],
@@ -326,6 +456,97 @@ define_messages! {
     ClosingPrintTitle => "closing-print-title" [],
     ClosingPrintWaiting => "closing-print-waiting" [],
     ClosingPrintHint => "closing-print-hint" [],
+
+    // Backup, restore, add-on reports, and Backup-owned closing dialogs.
+    BackupWindowTitle => "backup-window-title" [],
+    BackupContent => "backup-content" [],
+    BackupFileFilterCatalogs => "backup-file-filter-catalogs" [],
+    /// `interval` is a stable BackupInterval key.
+    BackupIntervalName => "backup-interval-name" ["interval"],
+    BackupIntervalHint => "backup-interval-hint" [],
+    /// `kind` is a stable BackupKind key.
+    BackupKindName => "backup-kind-name" ["kind"],
+    /// `kind` is a stable AddOnKind key.
+    BackupAddOnKindName => "backup-add-on-kind-name" ["kind"],
+    /// `size` is the raw, previously formatted numeric readout; units stay exact.
+    BackupSizeKilobytes => "backup-size-kilobytes" ["size"],
+    BackupSizeMegabytes => "backup-size-megabytes" ["size"],
+    BackupAskWhenClosing => "backup-ask-when-closing" [],
+    BackupAskMe => "backup-ask-me" [],
+    BackupAndKeep => "backup-and-keep" [],
+    BackupKeepHint => "backup-keep-hint" [],
+    BackupFolderButton => "backup-folder-button" [],
+    BackupFolderHint => "backup-folder-hint" [],
+    BackupDefaultFolder => "backup-default-folder" [],
+    BackupBackUpNow => "backup-back-up-now" [],
+    BackupNoBackups => "backup-no-backups" [],
+    BackupRestoreButton => "backup-restore-button" [],
+    BackupRestoreFromFile => "backup-restore-from-file" [],
+    BackupRestoreFromFileHint => "backup-restore-from-file-hint" [],
+    BackupRestorePageButton => "backup-restore-page-button" [],
+    BackupProgress => "backup-progress" [],
+    BackupRestoringProgress => "backup-restoring-progress" [],
+    BackupUpdateProgress => "backup-update-progress" [],
+    /// `path` is the raw backup path.
+    BackupStatusBackedUp => "backup-status-backed-up" ["path"],
+    /// `path` is the raw backup path.
+    BackupStatusUpdated => "backup-status-updated" ["path"],
+    BackupCloseHubRecovery => "backup-close-hub-recovery" [],
+    BackupCatalogRestoreHint => "backup-catalog-restore-hint" [],
+    /// Stable `kind` keys select structured failures; `path`, `found`,
+    /// `supported`, and `technical-details` are raw values. Unknown errors use
+    /// the `raw` branch and retain their diagnostic verbatim.
+    BackupErrorUpdate => "backup-error-update" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorClosing => "backup-error-closing" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorCreate => "backup-error-create" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorList => "backup-error-list" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorRestore => "backup-error-restore" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupCatalogOpenStatus => "backup-catalog-open-status" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupCatalogOpenProblem => "backup-catalog-open-problem" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    ClosingBackupQuestion => "closing-backup-question" [],
+    ClosingBackupAccept => "closing-backup-accept" [],
+    ClosingBackupWithout => "closing-backup-without" [],
+    ClosingBackupFailedTitle => "closing-backup-failed-title" [],
+    ClosingBackupCloseAnyway => "closing-backup-close-anyway" [],
+    ClosingExportTitle => "closing-export-title" [],
+    ClosingExportWaitingCurrent => "closing-export-waiting-current" [],
+    ClosingExportWaiting => "closing-export-waiting" [],
+    ClosingExportHint => "closing-export-hint" [],
+    ClosingWorkFinish => "closing-work-finish" [],
+    ClosingWorkStop => "closing-work-stop" [],
+    ClosingWorkCancelHint => "closing-work-cancel-hint" [],
+    UpdatingFailedTitle => "updating-failed-title" [],
+    UpdatingWarning => "updating-warning" [],
+    UpdatingContinue => "updating-continue" [],
+    UpdatingClose => "updating-close" [],
+    /// `name` is the raw chosen filename.
+    BackupRestoreFileQuestion => "backup-restore-file-question" ["name"],
+    /// `time` is the raw, previously formatted backup timestamp.
+    BackupRestoreListQuestion => "backup-restore-list-question" ["time"],
+    BackupRestoreQuestionText => "backup-restore-question-text" [],
+    BackupRestoreAccept => "backup-restore-accept" [],
+    BackupRestoreWithSettings => "backup-restore-with-settings" [],
+    BackupRestoreWithSettingsHint => "backup-restore-with-settings-hint" [],
+    BackupRestoreMissingAddOns => "backup-restore-missing-add-ons" [],
+    /// Presence arguments use stable zero/nonzero, missing/other, and
+    /// none/present keys. `count` and `added` are numeric plural operands;
+    /// `added` is only an aggregate count, never a per-kind breakdown.
+    /// `damaged` and `problem` are raw path/complete problem values.
+    BackupRestoreSummary => "backup-restore-summary" ["count", "damaged-kind", "damaged", "settings-kind", "problem-kind", "problem", "added-kind", "added"],
+    /// `technical-details` is the raw I/O diagnostic from RestoredSettings::Failed.
+    BackupSettingsRestoreFailed => "backup-settings-restore-failed" [TECHNICAL_DETAILS],
+    BackupAddOnsTitle => "backup-add-ons-title" [],
+    BackupAddOnsMissingLabel => "backup-add-ons-missing-label" [],
+    BackupAddOnsMissingHelp => "backup-add-ons-missing-help" [],
+    BackupAddOnsFailedLabel => "backup-add-ons-failed-label" [],
+    BackupAddOnsOtherVersionsLabel => "backup-add-ons-other-versions-label" [],
+    BackupAddOnFailureLookList => "backup-add-on-failure-look-list" [],
+    BackupAddOnFailurePluginDisabledList => "backup-add-on-failure-plugin-disabled-list" [],
+    /// Complete one/two/many list messages. `rest` is freshly rendered for
+    /// each call and is never cached as a prelocalized nested fragment.
+    BackupAddOnListOne => "backup-add-on-list-one" ["name"],
+    BackupAddOnListTwo => "backup-add-on-list-two" ["first", "second"],
+    BackupAddOnListMany => "backup-add-on-list-many" ["first", "rest"],
 
     // Shared with the parent Import session (coordinated 2026-12-28): these two
     // IDs are owned by that session. Identical copies live here so this branch
@@ -2242,6 +2463,947 @@ define_messages! {
     DevelopToolPeopleHelp => "develop-tool-people-help" ["command"],
     DevelopToolMaskHelp => "develop-tool-mask-help" ["shortcut"],
     DevelopToolMaskHelpNoShortcut => "develop-tool-mask-help-no-shortcut" [],
+
+    // Print module: views, presets, printer, layout, page setup, and output.
+    PrintNoPhotos => "print-no-photos" [],
+    PrintPhotosNotLoaded => "print-photos-not-loaded" [],
+    PrintPhotosToPrint => "print-photos-to-print" [],
+    /// `number` is the 1-based position of the photo in the filmstrip.
+    PrintPhotoNumber => "print-photo-number" ["number"],
+    PrintSaveAsPdf => "print-save-as-pdf" [],
+    PrintPrint => "print-print" [],
+    PrintPresetsTitle => "print-presets-title" [],
+    PrintMyPresets => "print-my-presets" [],
+    PrintSaveAsPreset => "print-save-as-preset" [],
+    PrintSaveAsPresetHint => "print-save-as-preset-hint" [],
+    /// `name` is the raw preset name, quoted in the message.
+    StatusPrintPresetDeleted => "status-print-preset-deleted" ["name"],
+    ErrorPrintPresetsSave => "error-print-presets-save" [TECHNICAL_DETAILS],
+    StatusPrintPresetSaved => "status-print-preset-saved" ["name"],
+    PrintPresetNewName => "print-preset-new-name" ["name"],
+    PrintPresetNameLabel => "print-preset-name-label" [],
+    PrintPresetNameTaken => "print-preset-name-taken" [],
+    StatusPrintPresetRenamed => "status-print-preset-renamed" ["name"],
+    PrintPrinter => "print-printer" [],
+    PrintNoPrinters => "print-no-printers" [],
+    PrintChoosePrinter => "print-choose-printer" [],
+    /// `name` is the raw operating-system printer name.
+    PrintPrinterDefault => "print-printer-default" ["name"],
+    PrintCopies => "print-copies" [],
+    PrintLayout => "print-layout" [],
+    PrintTemplate => "print-template" [],
+    /// Stable keys: single-image, contact-sheet, picture-package.
+    PrintLayoutTemplate => "print-layout-template" ["template"],
+    PrintRotateToFit => "print-rotate-to-fit" [],
+    PrintAlignment => "print-alignment" [],
+    /// Stable keys: center, top-left.
+    PrintAlignmentValue => "print-alignment-value" ["alignment"],
+    PrintRowsPrefix => "print-rows-prefix" [],
+    PrintColumnsPrefix => "print-columns-prefix" [],
+    PrintSpacingPrefix => "print-spacing-prefix" [],
+    PrintCells => "print-cells" [],
+    /// `width` and `height` are the raw cell dimensions in millimeters.
+    PrintCellSize => "print-cell-size" ["width", "height"],
+    PrintAddCell => "print-add-cell" [],
+    PrintPage => "print-page" [],
+    PrintPaper => "print-paper" [],
+    PrintPaperCustom => "print-paper-custom" [],
+    PrintOrientation => "print-orientation" [],
+    /// Stable keys: portrait, landscape.
+    PrintOrientationValue => "print-orientation-value" ["orientation"],
+    PrintMargins => "print-margins" [],
+    /// Stable keys: top, right, bottom, left; the variants are the raw
+    /// single-letter margin prefixes with their trailing space.
+    PrintMarginSide => "print-margin-side" ["side"],
+    PrintOutput => "print-output" [],
+    PrintDpiPrefix => "print-dpi-prefix" [],
+    PrintSharpening => "print-sharpening" [],
+    /// Stable keys: none, print-glossy, print-matte, screen.
+    PrintSharpeningValue => "print-sharpening-value" ["preset"],
+    PrintSharpeningAmount => "print-sharpening-amount" [],
+    PrintNothingToPreview => "print-nothing-to-preview" [],
+    PrintPageOf => "print-page-of" ["current", "total"],
+    PrintGuides => "print-guides" [],
+    PrintChoosePrinterFirst => "print-choose-printer-first" [],
+    PrintPrinterGone => "print-printer-gone" [],
+    PrintFileFilterPdf => "print-file-filter-pdf" [],
+    /// `name` is the raw preset name; the variant adds the changed marker.
+    PrintPresetChangedLabel => "print-preset-changed-label" ["name"],
+    PrintPresetUpdate => "print-preset-update" [],
+    PrintPresetRenameMenu => "print-preset-rename-menu" [],
+    PrintPresetChangedHint => "print-preset-changed-hint" [],
+    PrintPresetApplyHint => "print-preset-apply-hint" [],
+
+    // Export module: queue, file and color choices, size, metadata, and destination.
+    ExportFormatDng => "export-format-dng" [],
+    ExportFormatUnknown => "export-format-unknown" [],
+    /// Stable keys: ask, rename, skip, overwrite.
+    ExportOverwritePolicy => "export-overwrite-policy" ["policy"],
+    ExportStatusWaitFinished => "export-status-wait-finished" [],
+    ExportStatusDropped => "export-status-dropped" ["count"],
+    /// `name` is the raw preset name of the project.
+    ExportStatusPresetMissing => "export-status-preset-missing" ["name"],
+    /// `filename` is raw; `copy-kind` is zero/nonzero with the raw `copy`
+    /// variant number; `project-kind` is same/different.
+    ExportStatusQueued => "export-status-queued" ["filename", "copy-kind", "copy", "count", "project-kind"],
+    ExportStatusQueuedAlready => "export-status-queued-already" ["filename", "copy-kind", "copy"],
+    ExportStatusLeftOver => "export-status-left-over" ["count"],
+    ExportQueueHeader => "export-queue-header" ["count"],
+    ExportQueueClear => "export-queue-clear" [],
+    ExportQueueEmpty => "export-queue-empty" [],
+    ExportQueueRemoveHint => "export-queue-remove-hint" [],
+    /// `filename` is raw; `number` is the raw variant number of a virtual copy.
+    ExportQueuePhotoLabelCopy => "export-queue-photo-label-copy" ["filename", "number"],
+    ExportActionPublish => "export-action-publish" [],
+    ExportActionExportAndPublish => "export-action-export-and-publish" [],
+    ExportActionPublishHint => "export-action-publish-hint" [],
+    ExportActionNotReadyHint => "export-action-not-ready-hint" [],
+    ExportActionExport => "export-action-export" [],
+    ExportActionExportHint => "export-action-export-hint" [],
+    ExportCameraJpeg => "export-camera-jpeg" [],
+    ExportCameraJpegPublishHint => "export-camera-jpeg-publish-hint" [],
+    ExportCameraJpegHint => "export-camera-jpeg-hint" [],
+    ExportCameraJpegDisabledHint => "export-camera-jpeg-disabled-hint" [],
+    ExportWatermark => "export-watermark" [],
+    ExportFile => "export-file" [],
+    ExportFormat => "export-format" [],
+    ExportQuality => "export-quality" [],
+    ExportLossless => "export-lossless" [],
+    ExportLosslessHint => "export-lossless-hint" [],
+    ExportBitDepth => "export-bit-depth" [],
+    /// Stable keys: bits-8, bits-16.
+    ExportBitDepthValue => "export-bit-depth-value" ["depth"],
+    ExportHdrColorSpaceHint => "export-hdr-color-space-hint" [],
+    ExportHdrJpegHint => "export-hdr-jpeg-hint" [],
+    ExportHdrAvifHint => "export-hdr-avif-hint" [],
+    ExportHdr => "export-hdr" [],
+    ExportHdrDisabledHint => "export-hdr-disabled-hint" [],
+    ExportColorSpace => "export-color-space" [],
+    ExportProfile => "export-profile" [],
+    ExportProfileHint => "export-profile-hint" [],
+    ExportIntent => "export-intent" [],
+    ExportIntentHint => "export-intent-hint" [],
+    ExportStatusCmykProfile => "export-status-cmyk-profile" [],
+    ErrorExportProfile => "error-export-profile" [TECHNICAL_DETAILS],
+    ExportSize => "export-size" [],
+    ExportResize => "export-resize" [],
+    ExportEnlargeHint => "export-enlarge-hint" [],
+    ExportEnlargeNoSize => "export-enlarge-no-size" [],
+    ExportSharpenFor => "export-sharpen-for" [],
+    /// Stable keys: off, screen, print-glossy, print-matte.
+    ExportSharpenPreset => "export-sharpen-preset" ["preset"],
+    ExportAmount => "export-amount" [],
+    ExportMetadata => "export-metadata" [],
+    ExportMetadataCopyHint => "export-metadata-copy-hint" [],
+    ErrorExportMetadataFields => "error-export-metadata-fields" [TECHNICAL_DETAILS],
+    ExportMetadataInclude => "export-metadata-include" [],
+    /// Stable keys: all, none, custom.
+    ExportMetadataChoice => "export-metadata-choice" ["choice"],
+    ExportMetadataCamera => "export-metadata-camera" [],
+    ExportMetadataLocation => "export-metadata-location" [],
+    ExportMetadataDescription => "export-metadata-description" [],
+    ExportMetadataComments => "export-metadata-comments" [],
+    ExportMetadataCopyright => "export-metadata-copyright" [],
+    ExportMetadataKeywords => "export-metadata-keywords" [],
+    ExportMetadataRating => "export-metadata-rating" [],
+    ExportMetadataEdits => "export-metadata-edits" [],
+    ExportMetadataEditsHint => "export-metadata-edits-hint" [],
+    ExportMetadataCustomFields => "export-metadata-custom-fields" [],
+    ExportMetadataNoCustomFields => "export-metadata-no-custom-fields" [],
+    ExportMetadataSelectAll => "export-metadata-select-all" [],
+    ExportMetadataSelectNone => "export-metadata-select-none" [],
+    ExportWatermarkCopyHint => "export-watermark-copy-hint" [],
+    ExportWatermarkProjectHint => "export-watermark-project-hint" [],
+    ExportSaveTo => "export-save-to" [],
+    /// Stable keys: folder, library-folders, originals.
+    ExportDestination => "export-destination" ["destination"],
+    ExportDestinationLibraryFoldersHint => "export-destination-library-folders-hint" [],
+    ExportDestinationOriginalsHint => "export-destination-originals-hint" [],
+    ExportIfFileExists => "export-if-file-exists" [],
+    ExportFolder => "export-folder" [],
+    ExportChooseFolder => "export-choose-folder" [],
+    ExportNoFolderChosen => "export-no-folder-chosen" [],
+    ExportOnlyForProject => "export-only-for-project" [],
+    /// Stable keys: full, long-edge, width, height, percent. `pixels` and
+    /// `percent` are raw numbers; unused ones are 0.
+    ExportResizeLabel => "export-resize-label" ["kind", "pixels", "percent"],
+    ExportOwnSizeLongEdge => "export-own-size-long-edge" [],
+    ExportOwnSizeWidth => "export-own-size-width" [],
+    ExportOwnSizeHeight => "export-own-size-height" [],
+    ExportOwnSizePercent => "export-own-size-percent" [],
+    ExportResizeDragHintEnlarged => "export-resize-drag-hint-enlarged" [],
+    ExportResizeDragHintNotEnlarged => "export-resize-drag-hint-not-enlarged" [],
+
+    // Export run: photo states, progress, summaries, and errors.
+    ExportStateWaiting => "export-state-waiting" [],
+    ExportStateNotExported => "export-state-not-exported" [],
+    ExportStateStoppedHint => "export-state-stopped-hint" [],
+    ExportStateExporting => "export-state-exporting" [],
+    ExportStateExported => "export-state-exported" [],
+    /// `path` is the raw path of the existing file.
+    ExportStateSkippedHint => "export-state-skipped-hint" ["path"],
+    ExportStateSkipped => "export-state-skipped" [],
+    ExportStateFailed => "export-state-failed" [],
+    /// `path` is the raw path of the written file.
+    ExportStatusExportedFile => "export-status-exported-file" ["path"],
+    ExportStatusSkippedFile => "export-status-skipped-file" ["path"],
+    /// `start` is stopped/finished; the `*-kind` arguments are zero/nonzero
+    /// and gate their raw count argument.
+    ExportStatusSummary => "export-status-summary" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining"],
+    ExportProgressPhotos => "export-progress-photos" ["done", "total"],
+    /// `percent` is the raw formatted enlargement percentage.
+    ExportProgressEnlarging => "export-progress-enlarging" ["done", "total", "percent"],
+    ErrorExportFailed => "error-export-failed" [TECHNICAL_DETAILS],
+    /// `path` is the raw path of the missing folder.
+    ErrorExportFolderMissing => "error-export-folder-missing" ["path"],
+    ExportStatusExporting => "export-status-exporting" ["count"],
+    ExportStopping => "export-stopping" [],
+    ExportStop => "export-stop" [],
+    ExportShow => "export-show" [],
+    ExportContinue => "export-continue" [],
+    ExportContinueHint => "export-continue-hint" [],
+    ExportLeftToExport => "export-left-to-export" ["count"],
+    ErrorExportQueueSave => "error-export-queue-save" [TECHNICAL_DETAILS],
+    ExportStoppingAfterCurrent => "export-stopping-after-current" [],
+    ExportCancelHint => "export-cancel-hint" [],
+    ExportRetryFailed => "export-retry-failed" ["count"],
+    ExportRetryRemaining => "export-retry-remaining" ["count"],
+    ExportRetryHint => "export-retry-hint" [],
+
+    // Export presets: list, dialog, and summary hover lines.
+    /// Stable keys: original, instagram, web, web-webp, print, print-jpeg,
+    /// email, dng-archive. Raw persisted preset names are separate values.
+    ExportBuiltinPresetName => "export-builtin-preset-name" ["preset"],
+    /// The same stable built-in preset keys as ExportBuiltinPresetName.
+    ExportBuiltinPresetDescription => "export-builtin-preset-description" ["preset"],
+    ExportPresetSummaryCameraJpeg => "export-preset-summary-camera-jpeg" [],
+    ExportPresetSummaryEnlarges => "export-preset-summary-enlarges" [],
+    /// `text` is the raw watermark text.
+    ExportPresetSummaryWatermark => "export-preset-summary-watermark" ["text"],
+    /// Stable keys: folder, library-folders, originals.
+    ExportPresetSummaryDestination => "export-preset-summary-destination" ["destination"],
+    /// `folder` is the raw folder path.
+    ExportPresetSummaryFolder => "export-preset-summary-folder" ["folder"],
+    ExportPresetsTitle => "export-presets-title" [],
+    ExportMyPresets => "export-my-presets" [],
+    ExportNoPresets => "export-no-presets" [],
+    ExportSaveAsPreset => "export-save-as-preset" [],
+    ExportSaveAsPresetHint => "export-save-as-preset-hint" [],
+    StatusExportPresetDeleted => "status-export-preset-deleted" ["name"],
+    ErrorExportPresetsSave => "error-export-presets-save" [TECHNICAL_DETAILS],
+    StatusExportPresetSaved => "status-export-preset-saved" ["name"],
+    ExportPresetNewName => "export-preset-new-name" ["name"],
+    ExportPresetNameLabel => "export-preset-name-label" [],
+    /// Stable keys: folder, library-folders, originals; `folder` is raw.
+    ExportPresetDestinationHover => "export-preset-destination-hover" ["destination", "folder"],
+    ExportPresetIncludeDestination => "export-preset-include-destination" [],
+    ExportPresetNameTaken => "export-preset-name-taken" [],
+    StatusExportPresetRenamed => "status-export-preset-renamed" ["name"],
+    ErrorExportPresetRename => "error-export-preset-rename" [TECHNICAL_DETAILS],
+    ExportPresetUpdate => "export-preset-update" [],
+    ExportPresetRenameMenu => "export-preset-rename-menu" [],
+    ExportPresetChangedLabel => "export-preset-changed-label" ["name"],
+    ExportPresetChangedHint => "export-preset-changed-hint" [],
+
+    // Galleries: terms, publish dialog, and picture settings.
+    /// Stable keys: week, month, three-months, year, date.
+    GalleryLinkEnd => "gallery-link-end" ["end"],
+    GalleryVisitorsMay => "gallery-visitors-may" [],
+    /// Stable keys: view, comment, comment-and-rate.
+    GalleryRights => "gallery-rights" ["rights"],
+    GalleryRightsViewHint => "gallery-rights-view-hint" [],
+    GalleryRightsCommentHint => "gallery-rights-comment-hint" [],
+    GalleryRightsCommentAndRateHint => "gallery-rights-comment-and-rate-hint" [],
+    GalleryBringBack => "gallery-bring-back" [],
+    GalleryBringBackComments => "gallery-bring-back-comments" [],
+    GalleryBringBackCommentsDisabled => "gallery-bring-back-comments-disabled" [],
+    GalleryBringBackRatings => "gallery-bring-back-ratings" [],
+    GalleryBringBackRatingsDisabled => "gallery-bring-back-ratings-disabled" [],
+    GalleryLinkEnds => "gallery-link-ends" [],
+    GalleryDateInvalid => "gallery-date-invalid" [],
+    GalleryPublishHeading => "gallery-publish-heading" ["count"],
+    /// `text` is the raw watermark text, quoted in the message.
+    GalleryWatermarkValue => "gallery-watermark-value" ["text"],
+    GalleryWatermarkNone => "gallery-watermark-none" [],
+    GalleryPublish => "gallery-publish" [],
+    GalleryPublishDisabledHint => "gallery-publish-disabled-hint" [],
+    GallerySection => "gallery-section" [],
+    GalleryNewGallery => "gallery-new-gallery" [],
+    GalleryName => "gallery-name" [],
+    GalleryNameHint => "gallery-name-hint" [],
+    GallerySendWith => "gallery-send-with" [],
+    GallerySendWithHint => "gallery-send-with-hint" [],
+    GalleryMetadataTitle => "gallery-metadata-title" [],
+    GalleryMetadataCaption => "gallery-metadata-caption" [],
+    GalleryMetadataCaptureTime => "gallery-metadata-capture-time" [],
+    GalleryMetadataCamera => "gallery-metadata-camera" [],
+    GalleryMetadataCopyright => "gallery-metadata-copyright" [],
+    GalleryMetadataCopyrightHint => "gallery-metadata-copyright-hint" [],
+    GalleryMetadataLocation => "gallery-metadata-location" [],
+    GalleryMetadataLocationHint => "gallery-metadata-location-hint" [],
+    /// `rights` is a stable key (view/comment/comment-and-rate); `end` is the
+    /// raw formatted end date.
+    GalleryExistingTerms => "gallery-existing-terms" ["rights", "end"],
+    GalleryExistingLocationShown => "gallery-existing-location-shown" [],
+    GalleryExistingLocationNotShown => "gallery-existing-location-not-shown" [],
+    GalleryExistingPhotosHint => "gallery-existing-photos-hint" [],
+    GalleryEstimateNow => "gallery-estimate-now" [],
+    GalleryEstimateMinutes => "gallery-estimate-minutes" ["minutes"],
+    GalleryExportTo => "gallery-export-to" [],
+    /// Stable keys: files, gallery, both.
+    GalleryExportToChoice => "gallery-export-to-choice" ["choice"],
+    GalleryShowGalleries => "gallery-show-galleries" [],
+    GalleryPictures => "gallery-pictures" [],
+    GalleryColorsHint => "gallery-colors-hint" [],
+    GalleryStatusWatermarkLocation => "gallery-status-watermark-location" [],
+    ErrorGalleryEditsSave => "error-gallery-edits-save" [TECHNICAL_DETAILS],
+    GalleryStatusConnectHub => "gallery-status-connect-hub" [],
+    ErrorGalleryPublish => "error-gallery-publish" [TECHNICAL_DETAILS],
+    /// `count` is the number of photos; `name` is the raw gallery name.
+    StatusGalleryAdded => "status-gallery-added" ["count", "name"],
+
+    // Gallery window: state text, rows, questions, and shares.
+    GalleryStatePublishing => "gallery-state-publishing" ["count"],
+    GalleryStateNotFinished => "gallery-state-not-finished" [],
+    GalleryStateEnded => "gallery-state-ended" [],
+    /// `end` is the raw formatted end date.
+    GalleryStateLinkEndedOn => "gallery-state-link-ended-on" ["end"],
+    GalleryStateLinkWorksUntil => "gallery-state-link-works-until" ["end"],
+    /// `photos` and `feedback` are raw counts; `rights` is a stable key;
+    /// `feedback-kind` is zero/nonzero.
+    GalleryRowSummary => "gallery-row-summary" ["photos", "rights", "feedback-kind", "feedback"],
+    GalleryCopyLink => "gallery-copy-link" [],
+    GalleryOpen => "gallery-open" [],
+    GalleryStopPublishing => "gallery-stop-publishing" [],
+    GalleryContinue => "gallery-continue" [],
+    GalleryChangeTerms => "gallery-change-terms" [],
+    GalleryChangeTermsHint => "gallery-change-terms-hint" [],
+    GalleryChangeTermsDisabledHint => "gallery-change-terms-disabled-hint" [],
+    GalleryEndLink => "gallery-end-link" [],
+    GalleryGiveUp => "gallery-give-up" [],
+    GalleryHidePhotos => "gallery-hide-photos" [],
+    GalleryPhotos => "gallery-photos" [],
+    GalleryRetryFailed => "gallery-retry-failed" ["count"],
+    GalleryRetryHint => "gallery-retry-hint" [],
+    GalleryTakeOut => "gallery-take-out" [],
+    GalleryTakeOutDisabledHint => "gallery-take-out-disabled-hint" [],
+    GalleryStatusEnded => "gallery-status-ended" [],
+    ErrorGalleryStoreChange => "error-gallery-store-change" [TECHNICAL_DETAILS],
+    GalleryWindowTitle => "gallery-window-title" [],
+    GalleryNoGalleries => "gallery-no-galleries" [],
+    GalleryNoGalleriesHint => "gallery-no-galleries-hint" [],
+    /// `server` is the raw Hub address.
+    GalleryOnServer => "gallery-on-server" ["server"],
+    GalleryOtherComputers => "gallery-other-computers" [],
+    GalleryOtherComputersHint => "gallery-other-computers-hint" [],
+    /// `created` and `ends` are raw formatted dates.
+    GalleryShareDates => "gallery-share-dates" ["created", "ends"],
+    /// `name` is the raw gallery name, quoted in the message.
+    GalleryQuestionEndTitle => "gallery-question-end-title" ["name"],
+    GalleryQuestionEndBody => "gallery-question-end-body" [],
+    GalleryQuestionEndAccept => "gallery-question-end-accept" [],
+    GalleryQuestionEndShareTitle => "gallery-question-end-share-title" [],
+    GalleryQuestionEndShareBody => "gallery-question-end-share-body" [],
+    GalleryQuestionEndShareAccept => "gallery-question-end-share-accept" [],
+    GalleryQuestionTakeOutTitle => "gallery-question-take-out-title" [],
+    GalleryQuestionTakeOutBody => "gallery-question-take-out-body" [],
+    GalleryQuestionTakeOutAccept => "gallery-question-take-out-accept" [],
+    GalleryChangeTitle => "gallery-change-title" [],
+
+    // Publishing: notices, progress, and errors.
+    /// `name` is the raw gallery name, quoted in the message.
+    PublishingNoticePublished => "publishing-notice-published" ["name"],
+    PublishingNoticeNotFinished => "publishing-notice-not-finished" ["name"],
+    ErrorGalleriesRead => "error-galleries-read" [TECHNICAL_DETAILS],
+    ErrorGalleryRead => "error-gallery-read" [TECHNICAL_DETAILS],
+    ErrorPublishingFailed => "error-publishing-failed" [TECHNICAL_DETAILS],
+    ErrorPublishingStop => "error-publishing-stop" [TECHNICAL_DETAILS],
+    ErrorPublishingPauseBackup => "error-publishing-pause-backup" [TECHNICAL_DETAILS],
+    PublishingStopHint => "publishing-stop-hint" [],
+    PublishingProgress => "publishing-progress" ["done", "total"],
+    /// `seconds` is the raw remaining seconds.
+    PublishingContinuesIn => "publishing-continues-in" ["seconds"],
+    PublishingPublishing => "publishing-publishing" [],
+    PublishingHideMessage => "publishing-hide-message" [],
+
+    // Shared shell controls and Settings child pages in this increment.
+    ActionReset => "action-reset" [],
+    ActionExport => "action-export" [],
+    ActionImport => "action-import" [],
+    /// `name` is the freshly rendered section title, not a cached fragment.
+    SectionResetHint => "section-reset-hint" ["name"],
+    SettingsNameLabel => "settings-name-label" [],
+
+    // Appearance and theme settings. Theme names, paths, and file values are raw.
+    ThemeTitle => "theme-title" [],
+    ThemeSaveAs => "theme-save-as" [],
+    ThemeSaveAsHint => "theme-save-as-hint" [],
+    /// `name` is the raw built-in or user theme name.
+    ThemeResetHint => "theme-reset-hint" ["name"],
+    ThemeUpdate => "theme-update" [],
+    /// `name` is the raw built-in or user theme name.
+    ThemeUpdateHint => "theme-update-hint" ["name"],
+    ThemeRename => "theme-rename" [],
+    ThemeDeleteHint => "theme-delete-hint" [],
+    ThemeExportHint => "theme-export-hint" [],
+    ThemeImportHint => "theme-import-hint" [],
+    ThemeNameHint => "theme-name-hint" [],
+    ThemeSaveAnyway => "theme-save-anyway" [],
+    ThemeNameDisabledHint => "theme-name-disabled-hint" [],
+    ThemeFaintWarning => "theme-faint-warning" [],
+    /// `name` is the raw built-in or user theme name.
+    StatusThemeSaved => "status-theme-saved" ["name"],
+    /// `name` is the raw new theme name.
+    StatusThemeRenamed => "status-theme-renamed" ["name"],
+    /// `name` is the raw deleted theme name.
+    StatusThemeDeleted => "status-theme-deleted" ["name"],
+    ErrorThemesSave => "error-themes-save" [TECHNICAL_DETAILS],
+    /// `path` is the raw export destination.
+    StatusThemeExported => "status-theme-exported" ["path"],
+    ErrorThemeExport => "error-theme-export" [TECHNICAL_DETAILS],
+    ErrorThemeImport => "error-theme-import" [TECHNICAL_DETAILS],
+    /// `name` is the raw imported theme name.
+    StatusThemeImported => "status-theme-imported" ["name"],
+    ThemeFileFilter => "theme-file-filter" [],
+    ThemeAccentColor => "theme-accent-color" [],
+    ThemeChooseColorHint => "theme-choose-color-hint" [],
+    ThemeOtherColor => "theme-other-color" [],
+    ThemeAroundPhoto => "theme-around-photo" [],
+    ThemeAroundPhotoHint => "theme-around-photo-hint" [],
+    ThemeSpacing => "theme-spacing" [],
+    /// `density` is a stable select key, not display text.
+    ThemeDensity => "theme-density" ["density"],
+    ThemeTextSize => "theme-text-size" [],
+    /// `size` is the raw base-10 percentage, without locale-specific grouping.
+    ThemeTextSizeValue => "theme-text-size-value" ["size"],
+    /// `key` is the technical platform modifier token.
+    ThemeTextSizeShortcut => "theme-text-size-shortcut" ["key"],
+    ThemeLegibility => "theme-legibility" [],
+    /// `ratio` is pre-rounded by the app to preserve the legacy display exactly.
+    ThemeContrastRatio => "theme-contrast-ratio" ["ratio"],
+    ThemeContrastGood => "theme-contrast-good" [],
+    ThemeContrastTooFaint => "theme-contrast-too-faint" [],
+    ThemeContrastMinimum => "theme-contrast-minimum" [],
+    /// `accent` is a stable service descriptor key, not display text.
+    ThemeAccentName => "theme-accent-name" ["accent"],
+    /// `gray` is a stable app descriptor key, not display text.
+    ThemeGrayName => "theme-gray-name" ["gray"],
+    /// `contrast` is a stable service descriptor key, not display text.
+    ThemeContrastName => "theme-contrast-name" ["contrast"],
+
+    // Custom metadata fields and templates. Names, namespaces, and values are raw.
+    CustomFieldsDescription => "custom-fields-description" [],
+    CustomFieldsLibraryUnavailable => "custom-fields-library-unavailable" [],
+    CustomFieldNewNameHint => "custom-field-new-name-hint" [],
+    CustomFieldDeleteHint => "custom-field-delete-hint" [],
+    CustomFieldDeleteDisabledHint => "custom-field-delete-disabled-hint" [],
+    CustomFieldNotUsed => "custom-field-not-used" [],
+    /// `source` is the raw field namespace.
+    CustomFieldNotUsedFromSource => "custom-field-not-used-from-source" ["source"],
+    /// `count` is numeric and `source` is the raw field namespace.
+    CustomFieldUsedFromSource => "custom-field-used-from-source" ["count", "source"],
+    /// `id` is the raw stable custom-field identifier in a diagnostic.
+    ErrorCustomFieldNotFound => "error-custom-field-not-found" ["id"],
+    /// `id` is the raw stable custom-field identifier in a diagnostic.
+    ErrorCustomFieldInUse => "error-custom-field-in-use" ["id"],
+    /// `id` is the raw stable custom-template identifier in a diagnostic.
+    ErrorCustomTemplateNotFound => "error-custom-template-not-found" ["id"],
+    /// `name` is the raw conflicting custom-metadata name.
+    ErrorCustomMetadataNameExists => "error-custom-metadata-name-exists" ["name"],
+    /// Raw inner diagnostic from the structured invalid-metadata variant.
+    ErrorCustomMetadataInvalid => "error-custom-metadata-invalid" [TECHNICAL_DETAILS],
+    /// Compatibility for an unstructured error; the complete value is raw details.
+    ErrorCustomMetadataRaw => "error-custom-metadata-raw" [TECHNICAL_DETAILS],
+    CustomTemplatesDescription => "custom-templates-description" [],
+    CustomTemplatesAddFieldFirst => "custom-templates-add-field-first" [],
+    CustomTemplateNameHint => "custom-template-name-hint" [],
+    CustomTemplateValueHint => "custom-template-value-hint" [],
+    CustomTemplateSave => "custom-template-save" [],
+    CustomTemplateSaveDisabledHint => "custom-template-save-disabled-hint" [],
+    CustomTemplateEdit => "custom-template-edit" [],
+    CustomTemplateEditHint => "custom-template-edit-hint" [],
+    CustomTemplateDeleteHint => "custom-template-delete-hint" [],
+    CustomTemplateNew => "custom-template-new" [],
+
+    // Collaboration name editing. The persisted fallback attribution stays raw.
+    CollaborationNameDescription => "collaboration-name-description" [],
+    CollaborationNameTitle => "collaboration-name-title" [],
+    CollaborationSaveName => "collaboration-save-name" [],
+    CollaborationResetOsName => "collaboration-reset-os-name" [],
+    CollaborationResetOsNameHint => "collaboration-reset-os-name-hint" [],
+    StatusCollaborationNameOs => "status-collaboration-name-os" [],
+    StatusCollaborationNameSaved => "status-collaboration-name-saved" [],
+    CollaborationNameErrorEmpty => "collaboration-name-error-empty" [],
+    /// `max` is the raw Unicode-scalar limit from the core validation rule.
+    CollaborationNameErrorTooLong => "collaboration-name-error-too-long" ["max"],
+    CollaborationNameErrorControl => "collaboration-name-error-control" [],
+
+    // Shortcut settings. Action/category/context arguments are stable select keys.
+    /// `action` is a stable ShortcutAction key, never a translated label.
+    ShortcutActionName => "shortcut-action-name" ["action"],
+    /// `category` is a stable ShortcutCategory key, never a translated label.
+    ShortcutCategoryName => "shortcut-category-name" ["category"],
+    /// `context` is a stable shortcut-context key.
+    ShortcutContext => "shortcut-context" ["context"],
+    ShortcutSearch => "shortcut-search" [],
+    ShortcutResetAll => "shortcut-reset-all" [],
+    ShortcutExportHint => "shortcut-export-hint" [],
+    ShortcutSameKeyHint => "shortcut-same-key-hint" [],
+    ShortcutNothingFound => "shortcut-nothing-found" [],
+    ShortcutPressKey => "shortcut-press-key" [],
+    ShortcutNoKey => "shortcut-no-key" [],
+    ShortcutNoBinding => "shortcut-no-binding" [],
+    ShortcutChooseKeyHint => "shortcut-choose-key-hint" [],
+    /// `names` is rendered on demand from neutral actions by complete list messages.
+    ShortcutConflictAlsoUsed => "shortcut-conflict-also-used" ["names"],
+    /// `binding` is a technical key token; `names` is a freshly rendered list.
+    ShortcutConflictDescription => "shortcut-conflict-description" ["binding", "names"],
+    /// `names` is rendered on demand from neutral actions by complete list messages.
+    ShortcutConflictTakeHint => "shortcut-conflict-take-hint" ["names"],
+    /// `action` is the freshly rendered action label.
+    ShortcutConflictTake => "shortcut-conflict-take" ["action"],
+    ShortcutChooseAnotherKey => "shortcut-choose-another-key" [],
+    /// One quoted action name; `name` is freshly rendered, not cached.
+    ShortcutListOne => "shortcut-list-one" ["name"],
+    /// Two quoted action names; both values are freshly rendered, not cached.
+    ShortcutListTwo => "shortcut-list-two" ["first", "second"],
+    /// A complete recursive list message; `rest` is rendered on demand, not cached.
+    ShortcutListMany => "shortcut-list-many" ["first", "rest"],
+    ShortcutFileFilter => "shortcut-file-filter" [],
+    /// `path` is the raw export destination.
+    StatusShortcutsExported => "status-shortcuts-exported" ["path"],
+    ErrorShortcutsExport => "error-shortcuts-export" [TECHNICAL_DETAILS],
+    StatusShortcutsImported => "status-shortcuts-imported" [],
+    ErrorShortcutsImport => "error-shortcuts-import" [TECHNICAL_DETAILS],
+
+    // Screen colors on the Settings Color page. Color-space names, ICC file
+    // names, physical screen names, and screen IDs stay raw technical values.
+    SettingsScreenColorsAutomatic => "settings-screen-colors-automatic" [],
+    SettingsScreenColorsHint => "settings-screen-colors-hint" [],
+    SettingsScreenColorsProfileButton => "settings-screen-colors-profile-button" [],
+    SettingsScreenColorsProfileHint => "settings-screen-colors-profile-hint" [],
+    SettingsScreenColorsEachScreen => "settings-screen-colors-each-screen" [],
+    /// `kind` is a stable app-side key of where the screen colors come from.
+    SettingsScreenColorsNote => "settings-screen-colors-note" ["kind"],
+
+    // High dynamic range of a window. "HDR", "nits", and version numbers are
+    // technical tokens; `peak` and `headroom` are raw values formatted in Rust.
+    ScreensHdrButtonName => "screens-hdr-button-name" [],
+    ScreensHdrShowHighlights => "screens-hdr-show-highlights" [],
+    /// `kind` is a stable app-side key of why a window has no HDR.
+    ScreensHdrProblem => "screens-hdr-problem" ["kind"],
+    ScreensHdrPeakLabel => "screens-hdr-peak-label" [],
+    ScreensHdrPeakUnknown => "screens-hdr-peak-unknown" [],
+    /// `peak` is the raw base-10 brightness in nits, without locale grouping.
+    ScreensHdrPeakNits => "screens-hdr-peak-nits" ["peak"],
+    ScreensHdrPeakHint => "screens-hdr-peak-hint" [],
+    /// `headroom` is pre-rounded by the app to preserve the legacy display exactly.
+    ScreensHdrHeadroomNote => "screens-hdr-headroom-note" ["headroom"],
+
+    // The color profile of a screen.
+    ErrorScreenColorProfile => "error-screen-color-profile" [TECHNICAL_DETAILS],
+
+    // The screen of the second window. Screen names, connectors, and sizes are
+    // raw values; the app owns only their presentation.
+    ScreensSecondScreenDesktop => "screens-second-screen-desktop" [],
+    /// `screen` is the raw label of the chosen screen.
+    ScreensSecondScreenMissing => "screens-second-screen-missing" ["screen"],
+    /// `name` and `connector` are raw values of the physical screen.
+    ScreensSecondScreenLabel => "screens-second-screen-label" ["name", "connector"],
+    /// `screen` is the raw label; `width` and `height` are raw pixel counts.
+    ScreensSecondScreenSize => "screens-second-screen-size" ["screen", "width", "height"],
+    ScreensSecondScreenHint => "screens-second-screen-hint" [],
+    StatusSecondScreenDisconnected => "status-second-screen-disconnected" [],
+
+    // The second window. The button label reuses LibrarySecondWindow and the
+    // empty canvas reuses DevelopNoPhotoOpen; titles keep the product name raw.
+    ScreensSecondWindowButtonHint => "screens-second-window-button-hint" [],
+    /// `filename` is the raw file name of the open photo.
+    ScreensSecondWindowTitlePhoto => "screens-second-window-title-photo" ["filename"],
+    ScreensSecondWindowTitleNoPhoto => "screens-second-window-title-no-photo" [],
+    ErrorSecondWindowUpdate => "error-second-window-update" [TECHNICAL_DETAILS],
+    ScreensSecondWindowFullScreenHint => "screens-second-window-full-screen-hint" [],
+    ScreensSecondWindowFullScreen => "screens-second-window-full-screen" [],
+    ScreensSecondWindowLeaveFullScreen => "screens-second-window-leave-full-screen" [],
+
+    // Pen pressure and the Settings Pen page. PressureUse variants map through
+    // their stable `key()` at the app boundary; the services crate keeps only
+    // its neutral English `name()`. Device and tablet names stay raw.
+    /// `use` is a stable PressureUse key.
+    PenPressureUse => "pen-pressure-use" ["use"],
+    PenPressureUseHint => "pen-pressure-use-hint" [],
+    PenSettingsBrushTitle => "pen-settings-brush-title" [],
+    PenSettingsPressureChanges => "pen-settings-pressure-changes" [],
+    PenSettingsFeel => "pen-settings-feel" [],
+    PenSettingsFeelSoft => "pen-settings-feel-soft" [],
+    PenSettingsFeelFirm => "pen-settings-feel-firm" [],
+    PenSettingsFeelHint => "pen-settings-feel-hint" [],
+    PenSettingsSmallestSize => "pen-settings-smallest-size" [],
+    PenSettingsSmallestSizeHint => "pen-settings-smallest-size-hint" [],
+    PenSettingsSmallestSizeDisabled => "pen-settings-smallest-size-disabled" [],
+    PenSettingsSmallestStrength => "pen-settings-smallest-strength" [],
+    PenSettingsSmallestStrengthHint => "pen-settings-smallest-strength-hint" [],
+    PenSettingsSmallestStrengthDisabled => "pen-settings-smallest-strength-disabled" [],
+    PenSettingsSmoothStrokes => "pen-settings-smooth-strokes" [],
+    PenSettingsSmoothStrokesHint => "pen-settings-smooth-strokes-hint" [],
+    PenSettingsTryTitle => "pen-settings-try-title" [],
+    PenSettingsSecondWindowTitle => "pen-settings-second-window-title" [],
+    PenSettingsTouchTitle => "pen-settings-touch-title" [],
+    PenSettingsFingersMove => "pen-settings-fingers-move" [],
+    PenSettingsFingersMoveHint => "pen-settings-fingers-move-hint" [],
+    PenSettingsFoundTabletsTitle => "pen-settings-found-tablets-title" [],
+    PenSettingsTabletKeysTitle => "pen-settings-tablet-keys-title" [],
+
+    // The tablets and the current pen state. Device names are raw; the
+    // capability set and the pen-button names are app-owned display text.
+    /// `platform` is a stable key: windows, macos, or other.
+    PenNoTabletsHelp => "pen-no-tablets-help" ["platform"],
+    /// `capabilities` is a stable key of the reported capability set.
+    PenDeviceCapabilities => "pen-device-capabilities" ["capabilities"],
+    PenNowLabel => "pen-now-label" [],
+    PenNowAway => "pen-now-away" [],
+    PenNowTip => "pen-now-tip" [],
+    PenNowEraser => "pen-now-eraser" [],
+    /// `button` is a stable PenButton key.
+    PenButtonName => "pen-button-name" ["button"],
+    /// Held pen buttons, rendered as complete messages so Rust never joins
+    /// translated fragments. There are at most three buttons.
+    PenNowButtonsOne => "pen-now-buttons-one" ["first"],
+    PenNowButtonsTwo => "pen-now-buttons-two" ["first", "second"],
+    PenNowButtonsThree => "pen-now-buttons-three" ["first", "second", "third"],
+
+    // The field to try the pen. `percent` is pre-formatted in Rust to preserve
+    // the legacy display exactly, without locale grouping.
+    PenTrialDrawHere => "pen-trial-draw-here" [],
+    PenTrialClear => "pen-trial-clear" [],
+    PenTrialPressure => "pen-trial-pressure" ["percent"],
+    PenTrialNoPressure => "pen-trial-no-pressure" [],
+    /// `platform` is a stable key: windows, macos, or other.
+    PenNoPressureHelp => "pen-no-pressure-help" ["platform"],
+
+    // The tablet toolbar of the second window. The repair, undo, redo, and
+    // full-screen hints reuse DevelopToolRepairHelp, LibraryUndo, LibraryRedo,
+    // and ScreensSecondWindowFullScreen (same concept and exact English).
+    /// `tools` is a stable TabletTools key.
+    PenTabletTools => "pen-tablet-tools" ["tools"],
+    PenTabletMovePhotoHint => "pen-tablet-move-photo-hint" [],
+    PenTabletBrushHint => "pen-tablet-brush-hint" [],
+    PenTabletEraseHint => "pen-tablet-erase-hint" [],
+    PenTabletSliderSize => "pen-tablet-slider-size" [],
+    PenTabletSliderStrength => "pen-tablet-slider-strength" [],
+    PenTabletMaskHint => "pen-tablet-mask-hint" [],
+
+    // The second-window settings on the Pen page. Screen names stay raw.
+    PenSecondWindowDescription => "pen-second-window-description" [],
+    PenSecondWindowScreen => "pen-second-window-screen" [],
+    PenSecondWindowTools => "pen-second-window-tools" [],
+    PenSecondWindowToolsHint => "pen-second-window-tools-hint" [],
+    PenSecondWindowSideLabel => "pen-second-window-side-label" [],
+    PenSecondWindowSideLeft => "pen-second-window-side-left" [],
+    PenSecondWindowSideRight => "pen-second-window-side-right" [],
+    PenSecondWindowOpenWithApp => "pen-second-window-open-with-app" [],
+    PenSecondWindowOpenWithAppDisabled => "pen-second-window-open-with-app-disabled" [],
+    PenSecondWindowShowPen => "pen-second-window-show-pen" [],
+    PenSecondWindowMainFollows => "pen-second-window-main-follows" [],
+    PenSecondWindowMainFollowsHint => "pen-second-window-main-follows-hint" [],
+    PenSecondWindowClose => "pen-second-window-close" [],
+    PenSecondWindowOpen => "pen-second-window-open" [],
+
+    // The keys and dials of a tablet. Tablet names are raw and stay the
+    // serialization keys; only their display labels are app-owned. `number`
+    // is pre-formatted in Rust to preserve the legacy display exactly.
+    /// `use` is a stable DialUse key.
+    PenDialUse => "pen-dial-use" ["use"],
+    /// `platform` is a stable key: linux or other.
+    PenNoKeysHelp => "pen-no-keys-help" ["platform"],
+    PenTabletKeysShortcutsButton => "pen-tablet-keys-shortcuts-button" [],
+    PenTabletKeysHint => "pen-tablet-keys-hint" [],
+    /// Fallback label when the desktop reports an empty tablet name.
+    PenTabletFallbackName => "pen-tablet-fallback-name" [],
+    /// `kind` is a stable DialKind key: dial, ring, or strip.
+    PenDialKindName => "pen-dial-kind-name" ["kind"],
+    /// `kind` is a stable DialKind key; `number` is the raw 1-based count.
+    PenDialKindNameNumbered => "pen-dial-kind-name-numbered" ["kind", "number"],
+    /// `number` is the raw 1-based key number.
+    PenKeyName => "pen-key-name" ["number"],
+    PenKeyActionNothing => "pen-key-action-nothing" [],
+
+    // AI capabilities, provider settings, and app-boundary errors. Display
+    // keys are stable app-side values, never AiCapability routing/serde keys.
+    /// `capability` is a stable AiCapability::display_key value.
+    AiCapabilityName => "ai-capability-name" ["capability"],
+    AiFeatureSuggestKeywords => "ai-feature-suggest-keywords" [],
+    /// `provider` is a stable provider ID for the built-in choices.
+    AiProviderChoice => "ai-provider-choice" ["provider"],
+    AiProviderOff => "ai-provider-off" [],
+    AiSettingsEmptyHint => "ai-settings-empty-hint" [],
+    AiIntroductionOllama => "ai-introduction-ollama" [],
+    AiIntroductionMistral => "ai-introduction-mistral" [],
+    AiIntroductionAnthropic => "ai-introduction-anthropic" [],
+    AiIntroductionOpenAiCompatible => "ai-introduction-openai-compatible" [],
+    AiSettingsAddress => "ai-settings-address" [],
+    AiSettingsModel => "ai-settings-model" [],
+    AiSettingsEndpointHint => "ai-settings-endpoint-hint" [],
+    AiSettingsModelHint => "ai-settings-model-hint" [],
+    AiPermissionLocal => "ai-permission-local" [],
+    /// `server` is the raw provider origin.
+    AiPermissionRemote => "ai-permission-remote" ["server"],
+    AiPermissionExplanation => "ai-permission-explanation" [],
+    AiPermissionAllow => "ai-permission-allow" [],
+    AiPermissionAssistants => "ai-permission-assistants" [],
+    AiPermissionAssistantsHint => "ai-permission-assistants-hint" [],
+    AiApiKeyLabel => "ai-api-key-label" [],
+    AiApiKeyTemporary => "ai-api-key-temporary" [],
+    AiApiKeyKeychain => "ai-api-key-keychain" [],
+    AiApiKeyRemove => "ai-api-key-remove" [],
+    AiApiKeySave => "ai-api-key-save" [],
+    AiCheckConnection => "ai-check-connection" [],
+    AiCheckNoPhotoHint => "ai-check-no-photo-hint" [],
+    /// Complete health presentation. `works-kind` is healthy/unavailable and
+    /// `health-kind` is a stable ProviderHealthDisplay key. Raw fallback text
+    /// is identified as technical details; model/list/status values are raw.
+    AiCheckHealth => "ai-check-health" ["works-kind", "health-kind", "provider", "model", "installed-kind", "installed", "status", TECHNICAL_DETAILS],
+    AiChooseProviderFirst => "ai-choose-provider-first" [],
+    AiAllowPhotosFirst => "ai-allow-photos-first" [],
+    AiNoCatalogOpen => "ai-no-catalog-open" [],
+    /// The inner problem retains its own stable source and is reloaded.
+    AiKeywordsProviderError => "ai-keywords-provider-error" ["problem-kind", "problem"],
+    /// `kind` is a stable keychain key; `technical-details` is raw for the
+    /// raw/unknown branch and for a task-origin removal failure.
+    AiKeyRemoveFailed => "ai-key-remove-failed" ["kind", TECHNICAL_DETAILS],
+    /// Raw-only compatibility for an unstructured task diagnostic.
+    AiProblemRaw => "ai-problem-raw" [TECHNICAL_DETAILS],
+    /// Raw-only compatibility for an unstructured configuration diagnostic.
+    AiErrorNotConfigured => "ai-error-not-configured" [TECHNICAL_DETAILS],
+    AiConfigEnterAddress => "ai-config-enter-address" [],
+    AiConfigInvalidAddress => "ai-config-invalid-address" [],
+    /// `endpoint` is the raw rejected endpoint.
+    AiConfigInvalidEndpoint => "ai-config-invalid-endpoint" ["endpoint"],
+    AiConfigEnterModel => "ai-config-enter-model" [],
+    AiConfigInvalidModel => "ai-config-invalid-model" [],
+    AiConfigEnterApiKey => "ai-config-enter-api-key" [],
+    AiConfigInsecureApiKeyAddress => "ai-config-insecure-api-key-address" [],
+    AiConfigInvalidApiKeyCharacters => "ai-config-invalid-api-key-characters" [],
+    /// `provider` is the raw provider ID.
+    AiConfigProviderNotSetUp => "ai-config-provider-not-set-up" ["provider"],
+    AiKeychainMissing => "ai-keychain-missing" [],
+    AiKeychainLocked => "ai-keychain-locked" [],
+    AiKeychainNotWorking => "ai-keychain-not-working" [],
+    /// Raw-only compatibility for an unknown keychain diagnostic.
+    AiKeychainRaw => "ai-keychain-raw" [TECHNICAL_DETAILS],
+    AiErrorNoPhoto => "ai-error-no-photo" [],
+    /// Complete hosted/Ollama operation presentation. `kind` and
+    /// `detail-kind` are stable keys; all other values are raw diagnostics.
+    AiOperationError => "ai-operation-error" ["kind", "provider", "server", "endpoint", "model", "status", "detail-kind", TECHNICAL_DETAILS],
+    /// `provider` is raw; `capability` is a stable display key.
+    AiErrorUnsupportedCapability => "ai-error-unsupported-capability" ["provider", "capability"],
+    /// Raw-only compatibility for a provider diagnostic.
+    AiErrorProvider => "ai-error-provider" [TECHNICAL_DETAILS],
+    AiErrorNoKeywords => "ai-error-no-keywords" [],
+    /// Raw-only compatibility for an unusable-provider diagnostic.
+    AiErrorUnusable => "ai-error-unusable" [TECHNICAL_DETAILS],
+    AiErrorCancelled => "ai-error-cancelled" [],
+    /// Raw-only compatibility for a health-check diagnostic.
+    AiErrorHealthCheck => "ai-error-health-check" [TECHNICAL_DETAILS],
+    /// `capability` is a stable display key.
+    AiErrorNoProvider => "ai-error-no-provider" ["capability"],
+
+    // AI auto-tagging progress and its complete, re-renderable summary.
+    AiKeywordWait => "ai-keyword-wait" [],
+    /// `count` is numeric; `provider` is the raw provider display name.
+    AiKeywordStart => "ai-keyword-start" ["count", "provider"],
+    /// All summary punctuation and plurals belong to this one message.
+    /// `tagged-kind` is zero/nonzero, `stopped-kind` is running/stopped,
+    /// and `problem-kind` is none/present. `total` is pre-formatted raw text;
+    /// `tagged` and `failed` are numeric plural operands. The inner `problem`
+    /// is rendered from its own stable source on every rebuild.
+    AiTagSummary => "ai-tag-summary" ["tagged-kind", "tagged", "stopped-kind", "total", "failed", "problem-kind", "problem"],
+    /// `provider` is the raw provider display name.
+    AiKeywordProgressHint => "ai-keyword-progress-hint" ["provider"],
+    /// `done` and `total` are pre-formatted raw numbers.
+    AiKeywordProgressCount => "ai-keyword-progress-count" ["done", "total"],
+    /// `provider` is the raw provider display name.
+    AiKeywordCloudProvider => "ai-keyword-cloud-provider" ["provider"],
+    /// `server` is the raw provider origin.
+    AiKeywordCloudHint => "ai-keyword-cloud-hint" ["server"],
+
+    // The assistant audit-log window. Known tools and outcomes use stable
+    // keys; unknown tool/detail values remain raw MCP/audit contract data.
+    AssistantLogWindowTitle => "assistant-log-window-title" [],
+    AssistantLogDescription => "assistant-log-description" [],
+    /// Raw catalog read diagnostic, identified as technical details.
+    AssistantLogReadError => "assistant-log-read-error" [TECHNICAL_DETAILS],
+    AssistantLogEmpty => "assistant-log-empty" [],
+    /// `count` is the pre-formatted raw row limit.
+    AssistantLogOnlyLast => "assistant-log-only-last" ["count"],
+    /// `tool` is a stable known-tool key.
+    AssistantLogTitle => "assistant-log-title" ["tool"],
+    /// `tool` is a stable known-tool key; `value` is raw audit data.
+    AssistantLogTitleValue => "assistant-log-title-value" ["tool", "value"],
+    /// `outcome` is a stable AuditOutcome key.
+    AssistantLogOutcome => "assistant-log-outcome" ["outcome"],
+    /// `count` is numeric and uses the complete plural message.
+    AssistantLogPhotosMore => "assistant-log-photos-more" ["count"],
+    AssistantLogShow => "assistant-log-show" [],
+    AssistantLogShowHint => "assistant-log-show-hint" [],
+    AssistantLogDisabledImport => "assistant-log-disabled-import" [],
+    AssistantLogDisabledMissing => "assistant-log-disabled-missing" [],
+    AssistantLogNoPhotos => "assistant-log-no-photos" [],
+    /// Raw MCP/audit tool and detail values, separated by an escaped LF.
+    AssistantLogDetails => "assistant-log-details" ["tool", "detail"],
+
+    // Lumenark Hub settings, connection, setup, and recovery (ADR-056).
+    // Raw server addresses, versions, computer names, dates, codes, and
+    // unstructured diagnostics stay raw named values. Stable select keys are
+    // app-side values, never English display text.
+    HubSettingsTitle => "hub-settings-title" [],
+    HubSettingsDescription => "hub-settings-description" [],
+    HubSettingsToggle => "hub-settings-toggle" [],
+    HubStatusWaiting => "hub-status-waiting" [],
+    HubFieldServer => "hub-field-server" [],
+    HubFieldPort => "hub-field-port" [],
+    HubAddressHttpsHint => "hub-address-https-hint" [],
+    HubButtonConnect => "hub-button-connect" [],
+    /// `version` is the raw Hub version string.
+    HubSetupFound => "hub-setup-found" ["version"],
+    HubSetupKindFirst => "hub-setup-kind-first" [],
+    HubSetupKindAdd => "hub-setup-kind-add" [],
+    HubSetupKindJoin => "hub-setup-kind-join" [],
+    HubSetupKindRecover => "hub-setup-kind-recover" [],
+    HubSetupDescFirst => "hub-setup-desc-first" [],
+    HubSetupDescAdd => "hub-setup-desc-add" [],
+    HubSetupDescJoin => "hub-setup-desc-join" [],
+    HubSetupDescRecover => "hub-setup-desc-recover" [],
+    HubFieldRecoveryCode => "hub-field-recovery-code" [],
+    HubFieldCode => "hub-field-code" [],
+    HubFieldComputerName => "hub-field-computer-name" [],
+    HubFieldYourName => "hub-field-your-name" [],
+    HubFieldYourNameHint => "hub-field-your-name-hint" [],
+    HubButtonSetUp => "hub-button-set-up" [],
+    HubButtonConnectComputer => "hub-button-connect-computer" [],
+    HubButtonJoinProject => "hub-button-join-project" [],
+    HubButtonRecover => "hub-button-recover" [],
+    /// `server` is the raw Hub origin.
+    HubConnectedServer => "hub-connected-server" ["server"],
+    HubButtonChangeServer => "hub-button-change-server" [],
+    /// `version` is the raw Hub version string.
+    HubStatusConnected => "hub-status-connected" ["version"],
+    HubGuestDescription => "hub-guest-description" [],
+    HubComputersGuest => "hub-computers-guest" [],
+    HubComputersOwner => "hub-computers-owner" [],
+    /// `date` is the pre-formatted raw creation date.
+    HubComputerSince => "hub-computer-since" ["date"],
+    HubComputerThis => "hub-computer-this" [],
+    HubWarningLostCode => "hub-warning-lost-code" [],
+    HubButtonAddComputer => "hub-button-add-computer" [],
+    HubButtonAddComputerHint => "hub-button-add-computer-hint" [],
+    HubButtonNewRecoveryCode => "hub-button-new-recovery-code" [],
+    HubButtonNewRecoveryCodeHint => "hub-button-new-recovery-code-hint" [],
+    HubButtonDisconnect => "hub-button-disconnect" [],
+    HubButtonDisconnectLocal => "hub-button-disconnect-local" [],
+    HubButtonDisconnectLocalHint => "hub-button-disconnect-local-hint" [],
+    HubPairingCodeLabel => "hub-pairing-code-label" [],
+    /// `minutes` is the pre-formatted raw remaining minutes.
+    HubPairingCodeExpiry => "hub-pairing-code-expiry" ["minutes"],
+    HubPairingCodeWarning => "hub-pairing-code-warning" [],
+    /// `name` is the raw computer label.
+    HubQuestionRemoveTitle => "hub-question-remove-title" ["name"],
+    HubQuestionRemoveText => "hub-question-remove-text" [],
+    HubQuestionDisconnectTitle => "hub-question-disconnect-title" [],
+    /// `only-kind` is "only" when this is the last computer, else "other".
+    HubQuestionDisconnectText => "hub-question-disconnect-text" ["only-kind"],
+    HubQuestionChangeServerTitle => "hub-question-change-server-title" [],
+    HubQuestionChangeServerText => "hub-question-change-server-text" [],
+    HubQuestionNewRecoveryCodeTitle => "hub-question-new-recovery-code-title" [],
+    HubQuestionNewRecoveryCodeText => "hub-question-new-recovery-code-text" [],
+    HubButtonDisconnectConfirm => "hub-button-disconnect-confirm" [],
+    HubButtonCreateConfirm => "hub-button-create-confirm" [],
+    HubRecoveryCodeTitle => "hub-recovery-code-title" [],
+    HubRecoveryCodeDescription => "hub-recovery-code-description" [],
+    HubRecoveryCodeSavedToggle => "hub-recovery-code-saved-toggle" [],
+    HubButtonDone => "hub-button-done" [],
+    HubStatusDisconnected => "hub-status-disconnected" [],
+    HubStatusDisconnectedRemoval => "hub-status-disconnected-removal" [],
+    HubStatusConnectedSuccess => "hub-status-connected-success" [],
+    /// `problem` is the freshly rendered inner error, never a cached fragment.
+    HubProblemUncertainSetup => "hub-problem-uncertain-setup" ["problem"],
+    /// `problem` is the freshly rendered inner error, never a cached fragment.
+    HubProblemNameNotSaved => "hub-problem-name-not-saved" ["problem"],
+    HubProblemKeyRefusedAccessLost => "hub-problem-key-refused-access-lost" [],
+
+    // Structured HubError variants mapped at the app boundary. String
+    // payloads are classified by their production origin, never by matching
+    // English display text. Raw payloads stay technical details.
+    /// `kind` is a stable AddressProblem key; `server` and `host` are raw.
+    HubErrorAddress => "hub-error-address" ["kind", "server", "host"],
+    /// `kind` is a stable ConnectionProblem key; `server` is the raw origin.
+    HubErrorConnection => "hub-error-connection" ["kind", "server", TECHNICAL_DETAILS],
+    /// `server` is the raw Hub origin.
+    HubErrorNotAHub => "hub-error-not-a-hub" ["server"],
+    /// `version` is the raw Hub version.
+    HubErrorHubIsNewer => "hub-error-hub-is-newer" ["version"],
+    /// `version` is the raw Hub version.
+    HubErrorHubIsOlder => "hub-error-hub-is-older" ["version"],
+    HubErrorKeyRefused => "hub-error-key-refused" [],
+    HubErrorAlreadySetUp => "hub-error-already-set-up" [],
+    HubErrorInvalidCode => "hub-error-invalid-code" [],
+    HubErrorNotAllowed => "hub-error-not-allowed" [],
+    HubErrorNeedsHttps => "hub-error-needs-https" [],
+    /// `seconds` is the pre-formatted raw retry delay.
+    HubErrorBusy => "hub-error-busy" ["seconds"],
+    HubErrorNotFound => "hub-error-not-found" [],
+    HubErrorAccessEnded => "hub-error-access-ended" [],
+    HubErrorNotReady => "hub-error-not-ready" [],
+    HubErrorTooLarge => "hub-error-too-large" [],
+    /// Raw Hub refusal text, identified as technical details.
+    HubErrorRefused => "hub-error-refused" [TECHNICAL_DETAILS],
+    /// Raw Hub diagnostic, identified as technical details.
+    HubErrorHub => "hub-error-hub" [TECHNICAL_DETAILS],
+    /// Raw local diagnostic, identified as technical details.
+    HubErrorLocal => "hub-error-local" [TECHNICAL_DETAILS],
+
+    // App-owned Plugin window and effect chrome. Manifest and parameter
+    // values are raw named arguments, never messages to translate.
+    PluginSettingsHint => "plugin-settings-hint" [],
+    PluginInstall => "plugin-install" [],
+    PluginInstallHint => "plugin-install-hint" [],
+    PluginNoneInstalled => "plugin-none-installed" [],
+    /// `name` is the raw file name; the diagnostic stays technical details.
+    PluginFileProblem => "plugin-file-problem" ["name", TECHNICAL_DETAILS],
+    /// `name` is the raw manifest name supplied by the plugin.
+    PluginStatusInstalled => "plugin-status-installed" ["name"],
+    /// `name` is the raw manifest name supplied by the plugin.
+    PluginStatusUpdated => "plugin-status-updated" ["name"],
+    PluginEffectMenu => "plugin-effect-menu" [],
+    PluginEffectMenuEmpty => "plugin-effect-menu-empty" [],
+    /// The raw effect diagnostic is identified as technical details.
+    PluginEffectWarning => "plugin-effect-warning" [TECHNICAL_DETAILS],
+    /// `name` and `id` are the raw saved effect name and plugin ID.
+    PluginEffectMissing => "plugin-effect-missing" ["name", "id"],
+    PluginErrorChangeEffect => "plugin-error-change-effect" [TECHNICAL_DETAILS],
+    PluginEnabledHint => "plugin-enabled-hint" [],
+    PluginRemoveConfirmation => "plugin-remove-confirmation" [],
+    PluginRemoveConfirm => "plugin-remove-confirm" [],
+    /// `kind` selects the complete raw author/license/ID list layout. All
+    /// three values are plugin-provided and remain verbatim arguments.
+    PluginDetails => "plugin-details" ["kind", "author", "license", "id"],
+    PluginFileFilter => "plugin-file-filter" [],
+    /// A pass-through complete message lets the localized slider retain its
+    /// localized reset hint without translating the raw parameter name.
+    PluginParameterName => "plugin-parameter-name" ["name"],
+    /// An unstructured app/OS/task diagnostic, retained verbatim.
+    PluginErrorRaw => "plugin-error-raw" [TECHNICAL_DETAILS],
+    // Structured PluginError kinds mapped at the app boundary. String
+    // payloads, including runtime and plugin diagnostics, stay raw technical
+    // details; the stable kind, never English display text, selects the ID.
+    PluginErrorNotAPlugin => "plugin-error-not-a-plugin" [],
+    PluginErrorManifest => "plugin-error-manifest" [TECHNICAL_DETAILS],
+    PluginErrorTooNew => "plugin-error-too-new" [],
+    PluginErrorAccess => "plugin-error-access" [TECHNICAL_DETAILS],
+    PluginErrorIncomplete => "plugin-error-incomplete" [TECHNICAL_DETAILS],
+    PluginErrorDamaged => "plugin-error-damaged" [TECHNICAL_DETAILS],
+    PluginErrorTooSlow => "plugin-error-too-slow" [],
+    PluginErrorStopped => "plugin-error-stopped" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.
@@ -2614,5 +3776,1272 @@ mod tests {
         assert_eq!(borrowed.names().collect::<Vec<_>>(), vec!["name", "count"]);
         assert_eq!(borrowed.get("name"), Some(ArgValue::Text("photo")));
         assert_eq!(borrowed.get("count"), Some(ArgValue::Number(2.0)));
+    }
+
+    /// Format an arg-less message in the bootstrapped English catalog.
+    fn english_text(id: MessageId) -> String {
+        crate::localization::Localizer::bootstrap().text(id)
+    }
+
+    /// Format a select message with its stable key argument.
+    fn english_key(id: MessageId, name: &str, key: &str) -> String {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with(name, key);
+        localization.format(id, &args)
+    }
+
+    /// Format a count message with its numeric argument.
+    fn english_count(id: MessageId, name: &str, count: usize) -> String {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with(name, count);
+        localization.format(id, &args)
+    }
+
+    #[test]
+    fn print_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "none"),
+            "None"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "print-glossy"),
+            "Print glossy"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "print-matte"),
+            "Print matte"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "screen"),
+            "Screen"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintLayoutTemplate, "template", "single-image"),
+            "Single Image"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintLayoutTemplate, "template", "contact-sheet"),
+            "Contact Sheet"
+        );
+        assert_eq!(
+            english_key(
+                MessageId::PrintLayoutTemplate,
+                "template",
+                "picture-package"
+            ),
+            "Picture Package"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintAlignmentValue, "alignment", "center"),
+            "Center"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintAlignmentValue, "alignment", "top-left"),
+            "Top left"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintOrientationValue, "orientation", "portrait"),
+            "Portrait"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintOrientationValue, "orientation", "landscape"),
+            "Landscape"
+        );
+        for (key, expected) in [
+            ("top", "T "),
+            ("right", "R "),
+            ("bottom", "B "),
+            ("left", "L "),
+        ] {
+            assert_eq!(
+                english_key(MessageId::PrintMarginSide, "side", key),
+                expected
+            );
+        }
+        assert_eq!(english_text(MessageId::PrintRowsPrefix), "Rows: ");
+        assert_eq!(english_text(MessageId::PrintColumnsPrefix), "Columns: ");
+        assert_eq!(english_text(MessageId::PrintSpacingPrefix), "Spacing: ");
+        assert_eq!(english_text(MessageId::PrintDpiPrefix), "DPI: ");
+        let args = MessageArgs::new()
+            .with("width", 50_u64)
+            .with("height", 75_u64);
+        assert_eq!(
+            localization.format(MessageId::PrintCellSize, &args),
+            "50×75 mm"
+        );
+        let args = MessageArgs::new()
+            .with("current", 2_usize)
+            .with("total", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::PrintPageOf, &args),
+            "Page 2 of 5"
+        );
+        let args = MessageArgs::new().with("name", "Office");
+        assert_eq!(
+            localization.format(MessageId::PrintPrinterDefault, &args),
+            "Office (default)"
+        );
+        let args = MessageArgs::new().with("number", 3_usize);
+        assert_eq!(
+            localization.format(MessageId::PrintPhotoNumber, &args),
+            "Photo 3"
+        );
+        let args = MessageArgs::new().with("name", "Client");
+        assert_eq!(
+            localization.format(MessageId::PrintPresetChangedLabel, &args),
+            "* Client"
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetDeleted, &args),
+            "Deleted the print preset \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetSaved, &args),
+            "Saved the print preset \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetRenamed, &args),
+            "Renamed the print preset to \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::PrintPresetNewName, &args),
+            "New name of \"Client\""
+        );
+    }
+
+    #[test]
+    fn export_select_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        for (key, expected) in [
+            ("ask", "Ask"),
+            ("rename", "Rename"),
+            ("skip", "Skip"),
+            ("overwrite", "Overwrite"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::ExportOverwritePolicy, "policy", key),
+                expected
+            );
+        }
+        assert_eq!(
+            english_key(MessageId::ExportBitDepthValue, "depth", "bits-8"),
+            "8 bits"
+        );
+        assert_eq!(
+            english_key(MessageId::ExportBitDepthValue, "depth", "bits-16"),
+            "16 bits"
+        );
+        for (key, expected) in [
+            ("off", "Off"),
+            ("screen", "Screen"),
+            ("print-glossy", "Print glossy"),
+            ("print-matte", "Print matte"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::ExportSharpenPreset, "preset", key),
+                expected
+            );
+        }
+        for (key, expected) in [("all", "All"), ("none", "None"), ("custom", "Custom")] {
+            assert_eq!(
+                english_key(MessageId::ExportMetadataChoice, "choice", key),
+                expected
+            );
+        }
+        for (key, expected) in [
+            ("folder", "One folder"),
+            ("library-folders", "Folders like in the Library"),
+            ("originals", "Next to the originals"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::ExportDestination, "destination", key),
+                expected
+            );
+        }
+
+        // Resize labels: all five kinds with their exact previous text.
+        let resize = |kind: &str, pixels: u64, percent: u64| {
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("pixels", pixels)
+                .with("percent", percent);
+            localization.format(MessageId::ExportResizeLabel, &args)
+        };
+        assert_eq!(resize("full", 0, 0), "Full resolution");
+        assert_eq!(resize("long-edge", 2048, 0), "Long edge 2048 px");
+        assert_eq!(resize("width", 1920, 0), "Width 1920 px");
+        assert_eq!(resize("height", 1080, 0), "Height 1080 px");
+        assert_eq!(resize("percent", 0, 50), "50% of the size");
+    }
+
+    #[test]
+    fn export_queue_statuses_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let queued = |filename: &str, copy: u64, count: usize, project: &str| {
+            let args = MessageArgs::new()
+                .with("filename", filename)
+                .with("copy-kind", if copy == 0 { "zero" } else { "nonzero" })
+                .with("copy", copy)
+                .with("count", count)
+                .with("project-kind", project);
+            localization.format(MessageId::ExportStatusQueued, &args)
+        };
+        assert_eq!(
+            queued("a.jpg", 0, 1, "same"),
+            "a.jpg added to the export queue: 1 photo"
+        );
+        assert_eq!(
+            queued("a.jpg", 2, 3, "different"),
+            "a.jpg, copy 2 added to the export queue: 3 photos. The project of the first photo decides the watermark"
+        );
+        let already = |filename: &str, copy: u64| {
+            let args = MessageArgs::new()
+                .with("filename", filename)
+                .with("copy-kind", if copy == 0 { "zero" } else { "nonzero" })
+                .with("copy", copy);
+            localization.format(MessageId::ExportStatusQueuedAlready, &args)
+        };
+        assert_eq!(already("a.jpg", 0), "a.jpg is in the export queue already");
+        assert_eq!(
+            already("a.jpg", 2),
+            "a.jpg, copy 2 is in the export queue already"
+        );
+        let args = MessageArgs::new()
+            .with("filename", "a.jpg")
+            .with("number", 2_u64);
+        assert_eq!(
+            localization.format(MessageId::ExportQueuePhotoLabelCopy, &args),
+            "a.jpg, copy 2"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusDropped, "count", 1),
+            "1 photo from before, without a file yet: not queued any more"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusDropped, "count", 2),
+            "2 photos from before, without a file yet: not queued any more"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusLeftOver, "count", 1),
+            "1 photo left from the last export. Clear the queue to export others"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusLeftOver, "count", 3),
+            "3 photos left from the last export. Clear the queue to export others"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportQueueHeader, "count", 1),
+            "1 photo queued"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportQueueHeader, "count", 0),
+            "0 photos queued"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportQueueHeader, "count", 4),
+            "4 photos queued"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusExporting, "count", 1),
+            "Exporting 1 photo…"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusExporting, "count", 3),
+            "Exporting 3 photos…"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportLeftToExport, "count", 1),
+            "1 photo left to export"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportLeftToExport, "count", 2),
+            "2 photos left to export"
+        );
+    }
+
+    #[test]
+    fn export_run_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with("path", "/tmp/a.jpg");
+        assert_eq!(
+            localization.format(MessageId::ExportStateSkippedHint, &args),
+            "The file exists: /tmp/a.jpg"
+        );
+        assert_eq!(
+            localization.format(MessageId::ExportStatusExportedFile, &args),
+            "Exported: /tmp/a.jpg"
+        );
+        assert_eq!(
+            localization.format(MessageId::ExportStatusSkippedFile, &args),
+            "Not exported, file exists: /tmp/a.jpg"
+        );
+        let args = MessageArgs::new()
+            .with("done", 2_usize)
+            .with("total", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::ExportProgressPhotos, &args),
+            "2 of 5"
+        );
+        let args = args.with("percent", "40");
+        assert_eq!(
+            localization.format(MessageId::ExportProgressEnlarging, &args),
+            "2 of 5, enlarging 40%"
+        );
+        let summary =
+            |start: &str, written: usize, skipped: usize, failed: usize, remaining: usize| {
+                let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+                let args = MessageArgs::new()
+                    .with("start", start)
+                    .with("written", written)
+                    .with("skipped-kind", kind(skipped))
+                    .with("skipped", skipped)
+                    .with("failed-kind", kind(failed))
+                    .with("failed", failed)
+                    .with("remaining-kind", kind(remaining))
+                    .with("remaining", remaining);
+                localization.format(MessageId::ExportStatusSummary, &args)
+            };
+        assert_eq!(
+            summary("finished", 1, 0, 1, 0),
+            "Export finished: 1 exported, 1 failed"
+        );
+        assert_eq!(
+            summary("stopped", 1, 0, 1, 3),
+            "Export stopped: 1 exported, 1 failed, 3 not exported"
+        );
+        assert_eq!(
+            summary("finished", 0, 0, 0, 0),
+            "Export finished: 0 exported"
+        );
+        assert_eq!(
+            summary("finished", 2, 1, 0, 0),
+            "Export finished: 2 exported, 1 skipped"
+        );
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk full");
+        assert_eq!(
+            localization.format(MessageId::ErrorExportFailed, &args),
+            "Export failed: disk full"
+        );
+        let args = MessageArgs::new().with("path", "/media/usb");
+        assert_eq!(
+            localization.format(MessageId::ErrorExportFolderMissing, &args),
+            "Export failed: the folder /media/usb was not found. Connect its drive or choose another"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportRetryFailed, "count", 2),
+            "Retry 2 failed"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportRetryRemaining, "count", 3),
+            "Export the remaining 3"
+        );
+    }
+
+    #[test]
+    fn export_preset_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with("text", "© 2026 Henri");
+        assert_eq!(
+            localization.format(MessageId::ExportPresetSummaryWatermark, &args),
+            "Watermark: © 2026 Henri"
+        );
+        for (key, expected) in [
+            ("folder", "Save to: One folder"),
+            ("library-folders", "Save to: Folders like in the Library"),
+            ("originals", "Save to: Next to the originals"),
+        ] {
+            assert_eq!(
+                english_key(
+                    MessageId::ExportPresetSummaryDestination,
+                    "destination",
+                    key
+                ),
+                expected
+            );
+        }
+        let args = MessageArgs::new()
+            .with("destination", "folder")
+            .with("folder", "/tmp/out");
+        assert_eq!(
+            localization.format(MessageId::ExportPresetDestinationHover, &args),
+            "One folder: /tmp/out"
+        );
+        let args = MessageArgs::new().with("folder", "/tmp/out");
+        assert_eq!(
+            localization.format(MessageId::ExportPresetSummaryFolder, &args),
+            "Folder: /tmp/out"
+        );
+        let args = MessageArgs::new().with("name", "Client");
+        assert_eq!(
+            localization.format(MessageId::StatusExportPresetDeleted, &args),
+            "Deleted the export preset \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::ExportPresetChangedLabel, &args),
+            "* Client"
+        );
+    }
+
+    #[test]
+    fn gallery_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        for (key, expected) in [
+            ("week", "In 7 days"),
+            ("month", "In 30 days"),
+            ("three-months", "In 90 days"),
+            ("year", "In a year"),
+            ("date", "On a date"),
+        ] {
+            assert_eq!(english_key(MessageId::GalleryLinkEnd, "end", key), expected);
+        }
+        for (key, expected) in [
+            ("view", "View"),
+            ("comment", "Comment"),
+            ("comment-and-rate", "Comment and rate"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::GalleryRights, "rights", key),
+                expected
+            );
+        }
+        for (key, expected) in [("files", "Files"), ("gallery", "Gallery"), ("both", "Both")] {
+            assert_eq!(
+                english_key(MessageId::GalleryExportToChoice, "choice", key),
+                expected
+            );
+        }
+        assert_eq!(
+            english_count(MessageId::GalleryPublishHeading, "count", 1),
+            "Publish 1 photo"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryPublishHeading, "count", 3),
+            "Publish 3 photos"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryEstimateMinutes, "minutes", 1),
+            "This takes about a minute if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start."
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryEstimateMinutes, "minutes", 3),
+            "This takes about 3 minutes if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start."
+        );
+        let args = MessageArgs::new()
+            .with("rights", "comment")
+            .with("end", "2027-01-31");
+        assert_eq!(
+            localization.format(MessageId::GalleryExistingTerms, &args),
+            "Visitors may: Comment. The link ends on 2027-01-31."
+        );
+        let row = |photos: usize, rights: &str, feedback: usize| {
+            let args = MessageArgs::new()
+                .with("photos", photos)
+                .with("rights", rights)
+                .with(
+                    "feedback-kind",
+                    if feedback == 0 { "zero" } else { "nonzero" },
+                )
+                .with("feedback", feedback);
+            localization.format(MessageId::GalleryRowSummary, &args)
+        };
+        assert_eq!(
+            row(3, "comment-and-rate", 0),
+            "3 photos · Visitors may: Comment and rate"
+        );
+        assert_eq!(
+            row(1, "view", 1),
+            "1 photo · Visitors may: View · One comment or rating"
+        );
+        assert_eq!(
+            row(3, "comment-and-rate", 2),
+            "3 photos · Visitors may: Comment and rate · 2 comments and ratings"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryStatePublishing, "count", 1),
+            "Publishing, 1 photo left"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryStatePublishing, "count", 4),
+            "Publishing, 4 photos left"
+        );
+        let args = MessageArgs::new().with("end", "2027-01-31");
+        assert_eq!(
+            localization.format(MessageId::GalleryStateLinkEndedOn, &args),
+            "The link ended on 2027-01-31"
+        );
+        assert_eq!(
+            localization.format(MessageId::GalleryStateLinkWorksUntil, &args),
+            "The link works until 2027-01-31"
+        );
+        let args = MessageArgs::new()
+            .with("created", "2026-12-01")
+            .with("ends", "2026-12-31");
+        assert_eq!(
+            localization.format(MessageId::GalleryShareDates, &args),
+            "Created on 2026-12-01, ends on 2026-12-31"
+        );
+        let args = MessageArgs::new().with("server", "https://hub.example");
+        assert_eq!(
+            localization.format(MessageId::GalleryOnServer, &args),
+            "On https://hub.example"
+        );
+        let args = MessageArgs::new().with("name", "Trip");
+        assert_eq!(
+            localization.format(MessageId::GalleryQuestionEndTitle, &args),
+            "End “Trip”?"
+        );
+        let args = MessageArgs::new().with("text", "Trip");
+        assert_eq!(
+            localization.format(MessageId::GalleryWatermarkValue, &args),
+            "“Trip”"
+        );
+        let added = |count: usize| {
+            let args = MessageArgs::new().with("count", count).with("name", "Trip");
+            localization.format(MessageId::StatusGalleryAdded, &args)
+        };
+        assert_eq!(added(1), "1 photo added to the gallery “Trip”");
+        assert_eq!(added(2), "2 photos added to the gallery “Trip”");
+        assert_eq!(
+            english_count(MessageId::GalleryRetryFailed, "count", 2),
+            "Retry 2 failed"
+        );
+    }
+
+    #[test]
+    fn publishing_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with("name", "Trip");
+        assert_eq!(
+            localization.format(MessageId::PublishingNoticePublished, &args),
+            "“Trip” is published"
+        );
+        assert_eq!(
+            localization.format(MessageId::PublishingNoticeNotFinished, &args),
+            "“Trip” is not finished"
+        );
+        let args = MessageArgs::new()
+            .with("done", 2_usize)
+            .with("total", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::PublishingProgress, &args),
+            "2 of 5"
+        );
+        let args = MessageArgs::new().with("seconds", 30_u64);
+        assert_eq!(
+            localization.format(MessageId::PublishingContinuesIn, &args),
+            "Continues in 30 s"
+        );
+    }
+
+    #[test]
+    fn shell_settings_static_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let cases = [
+            (MessageId::ActionReset, "Reset"),
+            (MessageId::ActionExport, "Export…"),
+            (MessageId::ActionImport, "Import…"),
+            (MessageId::SettingsNameLabel, "Name"),
+            (MessageId::ThemeTitle, "Theme"),
+            (MessageId::ThemeSaveAs, "Save as…"),
+            (
+                MessageId::ThemeSaveAsHint,
+                "Save the current look under a name",
+            ),
+            (MessageId::ThemeUpdate, "Update"),
+            (MessageId::ThemeRename, "Rename…"),
+            (MessageId::ThemeDeleteHint, "The current look stays"),
+            (
+                MessageId::ThemeExportHint,
+                "Save the current look as a file for another computer",
+            ),
+            (
+                MessageId::ThemeImportHint,
+                "Add a theme from a file, and use it",
+            ),
+            (MessageId::ThemeNameHint, "Name"),
+            (MessageId::ThemeSaveAnyway, "Save anyway"),
+            (
+                MessageId::ThemeNameDisabledHint,
+                "Choose a name that no other theme has",
+            ),
+            (
+                MessageId::ThemeFaintWarning,
+                "⚠ Some text is too faint to read easily. See the list below.",
+            ),
+            (MessageId::ThemeFileFilter, "Themes"),
+            (MessageId::ThemeAccentColor, "Accent color"),
+            (MessageId::ThemeChooseColorHint, "Choose any color"),
+            (MessageId::ThemeOtherColor, "Other"),
+            (MessageId::ThemeAroundPhoto, "Around the photo"),
+            (
+                MessageId::ThemeAroundPhotoHint,
+                "Only gray, because a tint would change how you see the colors",
+            ),
+            (MessageId::ThemeSpacing, "Spacing"),
+            (MessageId::ThemeTextSize, "Text size"),
+            (MessageId::ThemeLegibility, "Legibility"),
+            (MessageId::ThemeContrastGood, "Good"),
+            (MessageId::ThemeContrastTooFaint, "⚠ Too faint"),
+            (
+                MessageId::ThemeContrastMinimum,
+                "The contrast should be at least 4.5 to 1.",
+            ),
+            (
+                MessageId::CustomFieldsDescription,
+                "Fields for information that has no other place, such as a client or a job number. Fill them in next to the photos in the Library. They are also part of XMP sidecars, and of exports with all metadata.",
+            ),
+            (
+                MessageId::CustomFieldsLibraryUnavailable,
+                "The library is not available.",
+            ),
+            (MessageId::CustomFieldNewNameHint, "Name of a new field"),
+            (MessageId::CustomFieldDeleteHint, "Delete this field"),
+            (
+                MessageId::CustomFieldDeleteDisabledHint,
+                "Photos or templates use this field, or did once. You can only rename it.",
+            ),
+            (MessageId::CustomFieldNotUsed, "Not used"),
+            (
+                MessageId::CustomTemplatesDescription,
+                "Texts that are often the same, such as those for one client. Use a template next to the photos in the Library, or when you import photos. It never replaces a value.",
+            ),
+            (
+                MessageId::CustomTemplatesAddFieldFirst,
+                "Add a custom field first.",
+            ),
+            (MessageId::CustomTemplateNameHint, "Client X"),
+            (MessageId::CustomTemplateValueHint, "Not filled in"),
+            (MessageId::CustomTemplateSave, "Save template"),
+            (
+                MessageId::CustomTemplateSaveDisabledHint,
+                "Enter a name, and a text for at least one field",
+            ),
+            (MessageId::CustomTemplateEdit, "Edit…"),
+            (
+                MessageId::CustomTemplateEditHint,
+                "Change this template. Photos keep their values",
+            ),
+            (
+                MessageId::CustomTemplateDeleteHint,
+                "Delete this template. Photos keep their values",
+            ),
+            (MessageId::CustomTemplateNew, "New template…"),
+            (
+                MessageId::CollaborationNameDescription,
+                "The display name that new comments are signed with. Changing it does not change existing comments. The name is local to this user and computer; settings profiles and exported profile files do not contain it. If you connect a Lumenark Hub, others see this name there.",
+            ),
+            (MessageId::CollaborationNameTitle, "Name for new comments"),
+            (MessageId::CollaborationSaveName, "Save name"),
+            (MessageId::CollaborationResetOsName, "Reset to OS name"),
+            (
+                MessageId::CollaborationResetOsNameHint,
+                "Use the name of this computer's user account again",
+            ),
+            (
+                MessageId::StatusCollaborationNameOs,
+                "The name is the OS account name again",
+            ),
+            (
+                MessageId::StatusCollaborationNameSaved,
+                "The collaboration name is saved",
+            ),
+            (
+                MessageId::CollaborationNameErrorEmpty,
+                "Invalid comment: a comment author cannot be empty",
+            ),
+            (
+                MessageId::CollaborationNameErrorControl,
+                "Invalid comment: a comment author contains an unsupported control character",
+            ),
+            (MessageId::ShortcutSearch, "Search"),
+            (MessageId::ShortcutResetAll, "Reset all"),
+            (
+                MessageId::ShortcutExportHint,
+                "Save the shortcuts as a file for another computer",
+            ),
+            (
+                MessageId::ShortcutSameKeyHint,
+                "The same key can do different things in Library and in Develop.",
+            ),
+            (MessageId::ShortcutNothingFound, "Nothing found"),
+            (MessageId::ShortcutPressKey, "Press a key…"),
+            (MessageId::ShortcutNoKey, "No key"),
+            (MessageId::ShortcutNoBinding, "None"),
+            (
+                MessageId::ShortcutChooseKeyHint,
+                "Click to choose another key",
+            ),
+            (MessageId::ShortcutChooseAnotherKey, "Choose another key"),
+            (MessageId::ShortcutFileFilter, "Keyboard shortcuts"),
+            (MessageId::StatusShortcutsImported, "Imported the shortcuts"),
+        ];
+        for (id, expected) in cases {
+            assert_eq!(localization.text(id), expected, "{}", id.as_str());
+        }
+    }
+
+    #[test]
+    fn shell_settings_theme_metadata_dynamic_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(MessageId::SectionResetHint, "name", "Title"),
+            "Undo the changes in Title"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeResetHint, "name", "Studio Pro"),
+            "Go back to “Studio Pro”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeUpdateHint, "name", "Mine"),
+            "Save the current look in “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeSaved, "name", "Mine"),
+            "Saved the theme “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeRenamed, "name", "Mine"),
+            "Renamed the theme to “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeDeleted, "name", "Mine"),
+            "Deleted the theme “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeImported, "name", "Mine"),
+            "Imported the theme “Mine”"
+        );
+        assert_eq!(
+            text_arg(MessageId::StatusThemeExported, "path", "/tmp/Mine.lumtheme"),
+            "Exported to /tmp/Mine.lumtheme"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorThemesSave,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to save the themes: disk failure"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorThemeExport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to export the theme: disk failure"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorThemeImport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to import the theme: disk failure"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeTextSizeValue, "size", "100"),
+            "100 %"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeTextSizeShortcut, "key", "Ctrl"),
+            "Or press Ctrl with +, −, or 0"
+        );
+        assert_eq!(
+            text_arg(MessageId::ThemeContrastRatio, "ratio", "4.5"),
+            "4.5 to 1"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::CustomFieldNotUsedFromSource,
+                "source",
+                "com.example"
+            ),
+            "Not used, from com.example"
+        );
+        assert_eq!(
+            text_arg(MessageId::CollaborationNameErrorTooLong, "max", "128"),
+            "Invalid comment: a comment author cannot exceed 128 characters"
+        );
+    }
+
+    #[test]
+    fn shell_settings_shortcut_dynamic_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(MessageId::ShortcutContext, "context", "everywhere"),
+            ""
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutContext, "context", "library"),
+            "in Library"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutContext, "context", "develop"),
+            "in Develop"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutConflictAlsoUsed, "names", "“Crop tool”"),
+            "Also used for “Crop tool”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutConflictTakeHint, "names", "“Crop tool”"),
+            "Then there is no key for “Crop tool”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutConflictTake, "action", "Grid"),
+            "Use it for “Grid”"
+        );
+        assert_eq!(
+            text_arg(MessageId::ShortcutListOne, "name", "Crop tool"),
+            "“Crop tool”"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::StatusShortcutsExported,
+                "path",
+                "/tmp/shortcuts.json"
+            ),
+            "Exported to /tmp/shortcuts.json"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorShortcutsExport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to export the shortcuts: disk failure"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::ErrorShortcutsImport,
+                TECHNICAL_DETAILS,
+                "disk failure"
+            ),
+            "Failed to import the shortcuts: disk failure"
+        );
+
+        let args = MessageArgs::new()
+            .with("binding", "C")
+            .with("names", "“Crop tool” and “Compare two photos”");
+        assert_eq!(
+            localization.format(MessageId::ShortcutConflictDescription, &args),
+            "C is already used for “Crop tool” and “Compare two photos”."
+        );
+        let args = MessageArgs::new()
+            .with("first", "Crop tool")
+            .with("second", "Compare two photos");
+        assert_eq!(
+            localization.format(MessageId::ShortcutListTwo, &args),
+            "“Crop tool” and “Compare two photos”"
+        );
+        let args = MessageArgs::new()
+            .with("first", "Crop tool")
+            .with("rest", "“Compare two photos” and “Undo”");
+        assert_eq!(
+            localization.format(MessageId::ShortcutListMany, &args),
+            "“Crop tool” and “Compare two photos” and “Undo”"
+        );
+        for (count, expected) in [
+            (1_usize, "1 photo, from com.example"),
+            (2_usize, "2 photos, from com.example"),
+            (1000_usize, "1000 photos, from com.example"),
+        ] {
+            let args = MessageArgs::new()
+                .with("count", count)
+                .with("source", "com.example");
+            assert_eq!(
+                localization.format(MessageId::CustomFieldUsedFromSource, &args),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn hub_settings_static_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let cases = [
+            (MessageId::HubSettingsTitle, "Lumenark Hub"),
+            (
+                MessageId::HubSettingsDescription,
+                "A server that you or somebody you know runs, for galleries and shared projects. Lumenark works fully without it.",
+            ),
+            (MessageId::HubSettingsToggle, "Use a Lumenark Hub"),
+            (MessageId::HubStatusWaiting, "Waiting for the Hub…"),
+            (MessageId::HubFieldServer, "Server"),
+            (MessageId::HubFieldPort, "Port"),
+            (
+                MessageId::HubAddressHttpsHint,
+                "Lumenark connects with HTTPS. Leave the port empty if you do not know it.",
+            ),
+            (MessageId::HubButtonConnect, "Connect"),
+            (MessageId::HubSetupKindFirst, "The Hub is new"),
+            (MessageId::HubSetupKindAdd, "I have another computer"),
+            (MessageId::HubSetupKindJoin, "I was invited"),
+            (MessageId::HubSetupKindRecover, "I lost my computers"),
+            (
+                MessageId::HubSetupDescFirst,
+                "This becomes the first computer of the Hub. You get a recovery code that you need to keep in a safe place.",
+            ),
+            (
+                MessageId::HubSetupDescAdd,
+                "Open this page on a computer that is connected already, choose “Add a computer”, and enter the code here. This computer then gets all of your rights.",
+            ),
+            (
+                MessageId::HubSetupDescJoin,
+                "Enter the code that somebody gave you for their project. Codes work once, and for 15 minutes.",
+            ),
+            (
+                MessageId::HubSetupDescRecover,
+                "Enter your recovery code. All your other computers lose their access. The code only works once, and you get a new one.",
+            ),
+            (MessageId::HubFieldRecoveryCode, "Recovery code"),
+            (MessageId::HubFieldCode, "Code"),
+            (MessageId::HubFieldComputerName, "Name of this computer"),
+            (MessageId::HubFieldYourName, "Your name"),
+            (MessageId::HubFieldYourNameHint, "Others see it"),
+            (MessageId::HubButtonSetUp, "Set up the Hub"),
+            (MessageId::HubButtonConnectComputer, "Connect this computer"),
+            (MessageId::HubButtonJoinProject, "Join the project"),
+            (MessageId::HubButtonRecover, "Recover access"),
+            (MessageId::HubButtonChangeServer, "Change…"),
+            (
+                MessageId::HubGuestDescription,
+                "This Hub belongs to somebody else. You can take part in their projects, but not share your own or publish galleries.",
+            ),
+            (MessageId::HubComputersGuest, "Your computers with access:"),
+            (MessageId::HubComputersOwner, "Computers with access:"),
+            (MessageId::HubComputerThis, "This computer"),
+            (
+                MessageId::HubWarningLostCode,
+                "You have no recovery code that works, because the answer of the Hub with it was lost. Create a new one, so that you do not lose your access.",
+            ),
+            (MessageId::HubButtonAddComputer, "Add a computer"),
+            (
+                MessageId::HubButtonAddComputerHint,
+                "For another person, share a project and invite them there",
+            ),
+            (MessageId::HubButtonNewRecoveryCode, "New recovery code…"),
+            (
+                MessageId::HubButtonNewRecoveryCodeHint,
+                "If you do not find yours, or somebody else has seen it",
+            ),
+            (MessageId::HubButtonDisconnect, "Disconnect this computer"),
+            (
+                MessageId::HubButtonDisconnectLocal,
+                "Disconnect without telling the Hub",
+            ),
+            (
+                MessageId::HubButtonDisconnectLocalHint,
+                "Deletes the key from this computer. The Hub still lists the computer until you remove it on another one",
+            ),
+            (
+                MessageId::HubPairingCodeLabel,
+                "Enter this code on the other computer:",
+            ),
+            (
+                MessageId::HubPairingCodeWarning,
+                "Only for your own computers: whoever has this code gets all of your rights.",
+            ),
+            (
+                MessageId::HubQuestionRemoveText,
+                "It loses its access to the Hub immediately. Its photos and edits stay on it.",
+            ),
+            (
+                MessageId::HubQuestionDisconnectTitle,
+                "Disconnect this computer?",
+            ),
+            (
+                MessageId::HubQuestionChangeServerTitle,
+                "Change the server?",
+            ),
+            (
+                MessageId::HubQuestionChangeServerText,
+                "Another server needs its own setup, and shared projects stop syncing. This computer keeps its access to the current one. If you do not want that, disconnect it first.",
+            ),
+            (
+                MessageId::HubQuestionNewRecoveryCodeTitle,
+                "Create a new recovery code?",
+            ),
+            (
+                MessageId::HubQuestionNewRecoveryCodeText,
+                "The one that you have now stops working immediately. All computers keep their access.",
+            ),
+            (MessageId::HubButtonDisconnectConfirm, "Disconnect"),
+            (MessageId::HubButtonCreateConfirm, "Create"),
+            (MessageId::HubRecoveryCodeTitle, "Save your recovery code"),
+            (
+                MessageId::HubRecoveryCodeDescription,
+                "If you ever lose all your computers, this code is the only way back to your Hub. Earlier ones do not work any more. It is not shown again, and Lumenark does not store it.",
+            ),
+            (
+                MessageId::HubRecoveryCodeSavedToggle,
+                "I saved the code in a safe place",
+            ),
+            (MessageId::HubButtonDone, "Done"),
+            (
+                MessageId::HubStatusDisconnected,
+                "This computer is disconnected from the Hub",
+            ),
+            (
+                MessageId::HubStatusDisconnectedRemoval,
+                "Disconnected. Remove this computer from the list on another one as well",
+            ),
+            (
+                MessageId::HubStatusConnectedSuccess,
+                "This computer is connected to the Hub",
+            ),
+            (
+                MessageId::HubProblemKeyRefusedAccessLost,
+                "The Hub does not accept the key of this computer any more. Connect it again. Your photos and edits are still here",
+            ),
+        ];
+        for (id, expected) in cases {
+            assert_eq!(localization.text(id), expected, "{}", id.as_str());
+        }
+    }
+
+    #[test]
+    fn hub_settings_dynamic_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(MessageId::HubSetupFound, "version", "0.1.1"),
+            "✔ Found Hub 0.1.1. How do you want to connect this computer?"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::HubConnectedServer,
+                "server",
+                "https://hub.example.com"
+            ),
+            "Server: https://hub.example.com"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubStatusConnected, "version", "0.1.1"),
+            "✔ Connected, version 0.1.1"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubComputerSince, "date", "2026-12-29"),
+            "since 2026-12-29"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubPairingCodeExpiry, "minutes", "10"),
+            "It works once, and for 10 more minutes."
+        );
+        assert_eq!(
+            text_arg(MessageId::HubQuestionRemoveTitle, "name", "Office"),
+            "Remove “Office”?"
+        );
+
+        // The disconnect question owns the conditional sentence and its space.
+        let args = MessageArgs::new().with("only-kind", "only");
+        assert_eq!(
+            localization.format(MessageId::HubQuestionDisconnectText, &args),
+            "This computer loses its access to the Hub. Your photos and edits stay here. It is the only computer with access, so you can only get back with the recovery code."
+        );
+        let args = MessageArgs::new().with("only-kind", "other");
+        assert_eq!(
+            localization.format(MessageId::HubQuestionDisconnectText, &args),
+            "This computer loses its access to the Hub. Your photos and edits stay here."
+        );
+
+        // Problem wrappers compose through complete Fluent messages.
+        assert_eq!(
+            text_arg(MessageId::HubProblemUncertainSetup, "problem", "Timeout"),
+            "Timeout. It may have worked anyway, so try again"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubProblemNameNotSaved, "problem", "Offline"),
+            "The Hub did not get your name. Save it again. Offline"
+        );
+    }
+
+    #[test]
+    fn hub_error_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+
+        // Simple variants without payloads.
+        let simple = [
+            (
+                MessageId::HubErrorKeyRefused,
+                "The Hub does not accept the key of this computer any more. Connect it again",
+            ),
+            (
+                MessageId::HubErrorAlreadySetUp,
+                "This Hub is already set up. Add this computer with a code from a connected one",
+            ),
+            (
+                MessageId::HubErrorInvalidCode,
+                "The code is wrong, was used, or has expired. Ask for a new one",
+            ),
+            (
+                MessageId::HubErrorNotAllowed,
+                "You do not have the permission to do this. Ask the owner of the Hub",
+            ),
+            (
+                MessageId::HubErrorNeedsHttps,
+                "The Hub does not accept connections without HTTPS",
+            ),
+            (
+                MessageId::HubErrorNotFound,
+                "The Hub does not have this any more",
+            ),
+            (
+                MessageId::HubErrorAccessEnded,
+                "You have no access to this project any more",
+            ),
+            (
+                MessageId::HubErrorNotReady,
+                "The file is not in the Hub yet",
+            ),
+            (
+                MessageId::HubErrorTooLarge,
+                "The Hub does not accept files of this size",
+            ),
+        ];
+        for (id, expected) in simple {
+            assert_eq!(localization.text(id), expected, "{}", id.as_str());
+        }
+
+        // Variants with raw payload arguments.
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(
+                MessageId::HubErrorNotAHub,
+                "server",
+                "https://hub.example.com"
+            ),
+            "There is no Lumenark Hub at https://hub.example.com. Check the address and the port"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorHubIsNewer, "version", "0.2.0"),
+            "This Hub is too new for this version of Lumenark. Update Lumenark (Hub 0.2.0)"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorHubIsOlder, "version", "0.1.0"),
+            "This Hub is too old for this version of Lumenark. Update the Hub (Hub 0.1.0)"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorBusy, "seconds", "60"),
+            "The Hub got too many requests. Try again in 60 seconds"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorRefused, TECHNICAL_DETAILS, "bad code"),
+            "The Hub could not do this: bad code"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorHub, TECHNICAL_DETAILS, "database error"),
+            "The Hub has a problem: database error"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::HubErrorLocal,
+                TECHNICAL_DETAILS,
+                "keychain locked"
+            ),
+            "keychain locked"
+        );
+    }
+
+    #[test]
+    fn hub_error_select_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+
+        // Address problems: every stable key maps to its exact English text.
+        let address_cases = [
+            ("empty", "", "", "Enter the address of the server"),
+            (
+                "invalid",
+                "two words",
+                "",
+                "“two words” is not the address of a server",
+            ),
+            (
+                "has-credentials",
+                "",
+                "",
+                "The address must not contain a user name or password",
+            ),
+            (
+                "has-extra",
+                "",
+                "hub.example.com",
+                "Enter only the server, like hub.example.com, without what comes after it",
+            ),
+            (
+                "needs-https",
+                "",
+                "",
+                "Lumenark only connects with HTTPS, because others in the network could read the key otherwise. The Hub needs a certificate",
+            ),
+            ("invalid-port", "", "", "The port must be from 1 to 65535"),
+        ];
+        for (kind, server, host, expected) in address_cases {
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("server", server)
+                .with("host", host);
+            assert_eq!(
+                localization.format(MessageId::HubErrorAddress, &args),
+                expected,
+                "kind={kind}"
+            );
+        }
+
+        // Connection problems: every stable key maps to its exact English text.
+        let connection_cases = [
+            (
+                "disconnected",
+                "https://hub.example.com",
+                "",
+                "https://hub.example.com has ended the connection",
+            ),
+            (
+                "certificate",
+                "https://hub.example.com",
+                "",
+                "This computer does not trust the certificate of https://hub.example.com. Install the certificate in the operating system, or check the address",
+            ),
+            (
+                "timeout",
+                "https://hub.example.com",
+                "",
+                "https://hub.example.com did not answer in time",
+            ),
+            (
+                "unreachable",
+                "https://hub.example.com",
+                "",
+                "https://hub.example.com cannot be reached. Check the address and the connection",
+            ),
+            ("raw", "", "Offline", "Offline"),
+        ];
+        for (kind, server, details, expected) in connection_cases {
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("server", server)
+                .with(TECHNICAL_DETAILS, details);
+            assert_eq!(
+                localization.format(MessageId::HubErrorConnection, &args),
+                expected,
+                "kind={kind}"
+            );
+        }
     }
 }

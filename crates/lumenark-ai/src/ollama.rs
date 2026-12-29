@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::address::{is_on_this_computer, origin};
 use crate::{
-    AiCapability, AiError, AiProvider, AiRequest, AiResponse, AiResult, ProviderConfig,
-    ProviderHealth, keywords,
+    AiCapability, AiConfigError, AiError, AiOperationError, AiProvider, AiRequest, AiResponse,
+    AiResult, ProviderConfig, ProviderHealth, ProviderHealthDisplay, keywords,
 };
 
 /// Default Ollama endpoint.
@@ -181,9 +181,8 @@ impl AiProvider for OllamaProvider {
         *self = Self::with_config(endpoint, model);
         match reqwest::Url::parse(&self.endpoint) {
             Ok(url) if matches!(url.scheme(), "http" | "https") => Ok(()),
-            _ => Err(AiError::NotConfigured(format!(
-                "{} is not an address",
-                self.endpoint
+            _ => Err(AiError::Configuration(AiConfigError::InvalidEndpoint(
+                self.endpoint.clone(),
             ))),
         }
     }
@@ -193,49 +192,57 @@ impl AiProvider for OllamaProvider {
         let url = format!("{}/api/tags", self.endpoint);
         let request = self.client().get(&url).timeout(CHECK_TIMEOUT);
         let response = request.send().await.map_err(|_| {
-            AiError::HealthCheck(format!(
-                "Cannot reach Ollama at {}. Install it from ollama.com and start it",
-                self.endpoint
-            ))
+            AiError::Operation(AiOperationError::OllamaHealthUnreachable {
+                endpoint: self.endpoint.clone(),
+            })
         })?;
 
         let latency = start.elapsed();
 
         if !response.status().is_success() {
+            let display = ProviderHealthDisplay::OllamaStatus {
+                status: response.status().to_string(),
+            };
+            let message = display.to_string();
             return Ok(ProviderHealth {
                 available: false,
                 latency: Some(latency),
-                message: format!("Ollama returned status {}", response.status()),
+                message,
+                display: Some(display),
             });
         }
 
-        let tags: OllamaTags = response
-            .json()
-            .await
-            .map_err(|e| AiError::HealthCheck(format!("Invalid response from Ollama: {e}")))?;
+        let tags: OllamaTags = response.json().await.map_err(|e| {
+            AiError::Operation(AiOperationError::OllamaHealthInvalidResponse {
+                details: e.to_string(),
+            })
+        })?;
 
         let model_names: Vec<String> = tags.models.iter().map(|m| m.name.clone()).collect();
         let model_found = model_names.iter().any(|name| self.is_model(name));
 
-        let message = if model_found {
-            format!("Ready to use the model {}", self.model)
+        let display = if model_found {
+            ProviderHealthDisplay::Ready {
+                model: self.model.clone(),
+            }
         } else {
             let installed = if model_names.is_empty() {
-                "none".to_string()
+                None
             } else {
-                model_names.join(", ")
+                Some(model_names.join(", "))
             };
-            format!(
-                "Ollama does not have the model {}. Install it with: ollama pull {}\n\
-                 Installed models: {installed}",
-                self.model, self.model
-            )
+            ProviderHealthDisplay::OllamaModelMissing {
+                model: self.model.clone(),
+                installed,
+            }
         };
+        let message = display.to_string();
 
         Ok(ProviderHealth {
             available: model_found,
             latency: Some(latency),
             message,
+            display: Some(display),
         })
     }
 
@@ -279,28 +286,37 @@ impl OllamaProvider {
             .send()
             .await
             .map_err(|e| {
-                AiError::Unusable(format!(
-                    "Failed to reach Ollama at {}: {e}. Is `ollama serve` running?",
-                    self.endpoint
-                ))
+                AiError::Operation(AiOperationError::OllamaGenerateUnreachable {
+                    endpoint: self.endpoint.clone(),
+                    details: e.to_string(),
+                })
             })?;
 
         if !response.status().is_success() {
-            let status = response.status();
+            let status_code = response.status();
             let text = response.text().await.unwrap_or_default();
-            let message = format!("Ollama error {status}: {text}");
+            let status = status_code.to_string();
             // It does not have the model.
-            return Err(if status == reqwest::StatusCode::NOT_FOUND {
-                AiError::Unusable(message)
-            } else {
-                AiError::Provider(message)
-            });
+            return Err(AiError::Operation(
+                if status_code == reqwest::StatusCode::NOT_FOUND {
+                    AiOperationError::OllamaModelMissing {
+                        status,
+                        details: text,
+                    }
+                } else {
+                    AiOperationError::OllamaProviderStatus {
+                        status,
+                        details: text,
+                    }
+                },
+            ));
         }
 
-        let result: OllamaGenerateResponse = response
-            .json()
-            .await
-            .map_err(|e| AiError::Provider(format!("Invalid JSON from Ollama: {e}")))?;
+        let result: OllamaGenerateResponse = response.json().await.map_err(|e| {
+            AiError::Operation(AiOperationError::OllamaInvalidJson {
+                details: e.to_string(),
+            })
+        })?;
 
         let ai_result = Self::parse_response(request.capability, &result.response);
 

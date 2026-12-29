@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumenark_ai::{
-    AiCapability, AiProvider, HostedKind, HostedProvider, OllamaProvider, ProviderConfig,
+    AiCapability, AiError, AiProvider, HostedKind, HostedProvider, OllamaProvider, ProviderConfig,
 };
 use serde::{Deserialize, Serialize};
 
@@ -64,20 +64,20 @@ impl AiSettings {
         self.routing.get(capability.key()).map(String::as_str)
     }
 
-    /// The provider with this ID, or why it cannot be used with these settings.
+    /// The provider with this ID, or the neutral reason it cannot be used with these settings.
     pub fn provider(
         &self,
         id: &str,
         keys: &Arc<ApiKeyStore>,
-    ) -> Result<Arc<dyn AiProvider>, String> {
+    ) -> Result<Arc<dyn AiProvider>, AiError> {
         let config = self.config(id);
         let Some(kind) = HostedKind::from_id(id) else {
             let mut ollama = OllamaProvider::new();
-            ollama.configure(&config).map_err(|e| e.to_string())?;
+            ollama.configure(&config)?;
             return Ok(Arc::new(ollama));
         };
         let keys = Arc::clone(keys);
-        let provider = HostedProvider::new(kind, &config, keys).map_err(|e| e.to_string())?;
+        let provider = HostedProvider::new(kind, &config, keys)?;
         Ok(Arc::new(provider))
     }
 
@@ -111,6 +111,8 @@ impl AiSettings {
 
 #[cfg(test)]
 mod tests {
+    use lumenark_ai::AiConfigError;
+
     use super::*;
 
     const OLLAMA: &str = AiSettings::OLLAMA;
@@ -126,7 +128,7 @@ mod tests {
         settings
     }
 
-    fn provider(settings: &AiSettings, id: &str) -> Result<Arc<dyn AiProvider>, String> {
+    fn provider(settings: &AiSettings, id: &str) -> Result<Arc<dyn AiProvider>, AiError> {
         // Does not open the keychain before a request needs a key.
         settings.provider(id, &Arc::new(ApiKeyStore::new()))
     }
@@ -183,7 +185,10 @@ mod tests {
     fn test_hosted_providers_need_a_key_and_permission() {
         let id = HostedKind::Mistral.id();
         let mut settings = with_routing(&[("auto_tagging", id)]);
-        assert!(provider(&settings, id).err().unwrap().contains("API key"));
+        assert!(matches!(
+            provider(&settings, id).err().unwrap(),
+            AiError::Configuration(AiConfigError::EnterApiKey)
+        ));
         let name = HostedProvider::key_name(HostedKind::Mistral, &ProviderConfig::default());
         let name = name.unwrap();
         let config = settings.providers.entry(id.into()).or_default();

@@ -330,7 +330,7 @@ impl LumenarkApp {
                     screens.push(self.second_window.screen.screen().clone());
                     screens.dedup_by(|a, b| a.id == b.id);
                 }
-                if self.settings.ui_screens(ui, &screens) {
+                if self.settings.ui_screens(ui, &screens, &self.localization) {
                     self.apply_screen();
                 }
                 next_title(ui, &self.localization.text(MessageId::SettingsColorHdr));

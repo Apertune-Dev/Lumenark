@@ -30,7 +30,7 @@ pub async fn suggest_keywords(
     };
     match provider.run(request).await?.result {
         AiResult::Tags(tags) => Ok(tags),
-        _ => Err(AiError::Provider("The answer has no keywords".into())),
+        _ => Err(AiError::NoKeywords),
     }
 }
 

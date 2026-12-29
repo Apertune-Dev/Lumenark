@@ -9,6 +9,6 @@ mod manifest;
 mod runtime;
 mod section;
 
-pub use error::PluginError;
+pub use error::{PluginError, PluginErrorKind};
 pub use manifest::{Manifest, Parameter, ParameterKind, Reach};
 pub use runtime::{Part, Plugin};

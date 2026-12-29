@@ -239,6 +239,7 @@ impl AiProvider for OnnxProvider {
                 available: false,
                 latency: Some(start.elapsed()),
                 message: "No model configured. Set the model path in AI settings.".to_string(),
+                display: None,
             });
         }
 
@@ -271,6 +272,7 @@ impl AiProvider for OnnxProvider {
             available,
             latency: Some(start.elapsed()),
             message,
+            display: None,
         })
     }
 

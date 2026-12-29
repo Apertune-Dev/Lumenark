@@ -7,7 +7,7 @@ use eframe::egui;
 use lumenark_catalog::RepairReport;
 use lumenark_services::{RepairOutcome, UsableBackup};
 
-use super::{Question, Updating, local_time, ui_progress};
+use super::{BackupErrorInfo, Question, QuestionName, Updating, local_time, ui_progress};
 use crate::app::LumenarkApp;
 use crate::library::sidebar::ui_confirm_localized;
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
@@ -32,7 +32,7 @@ enum Step {
     /// The catalog cannot be used, but not everything that causes this is damage. If it was found
     /// before an update, it failed for this reason.
     Checking {
-        failed_backup: Option<String>,
+        failed_backup: Option<BackupErrorInfo>,
     },
     /// Ask whether to repair it.
     Damaged,
@@ -100,7 +100,11 @@ impl LumenarkApp {
     }
 
     /// Find out whether the backup before an update failed because the catalog is damaged.
-    pub(super) fn check_after_failed_backup(&mut self, ctx: &egui::Context, reason: String) {
+    pub(super) fn check_after_failed_backup(
+        &mut self,
+        ctx: &egui::Context,
+        reason: BackupErrorInfo,
+    ) {
         self.backup_window.updating = Updating::No;
         let failed_backup = Some(reason);
         self.backup_window.recovery.step = Step::Checking { failed_backup };
@@ -271,7 +275,7 @@ impl LumenarkApp {
                 };
                 if let Some(backup) = backup {
                     let question = Question {
-                        name: local_time(backup.file.created),
+                        name: QuestionName::BackupTime(local_time(backup.file.created)),
                         path: backup.file.path,
                         // They are not in the damaged file.
                         with_settings: false,
@@ -282,7 +286,11 @@ impl LumenarkApp {
             Choice::ShowBackups => {
                 let window = &mut self.backup_window;
                 window.recovery.step = Step::No;
-                window.problem = window.recovery.damage.clone();
+                window.problem = window
+                    .recovery
+                    .damage
+                    .clone()
+                    .map(BackupErrorInfo::from_check);
                 self.open_backups();
             }
             Choice::AskToStartEmpty | Choice::Back => {

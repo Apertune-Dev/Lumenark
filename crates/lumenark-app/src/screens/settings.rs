@@ -8,6 +8,7 @@ use lumenark_image::{Display, ImageError, Profile};
 use lumenark_screen::{Colors, Screen};
 use serde::{Deserialize, Serialize};
 
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::Settings;
 
 /// How a screen shows colors.
@@ -112,7 +113,12 @@ impl Settings {
     }
 
     /// Render the choices for the screens that show a window. Returns whether one changed.
-    pub fn ui_screens(&mut self, ui: &mut egui::Ui, screens: &[Screen]) -> bool {
+    pub fn ui_screens(
+        &mut self,
+        ui: &mut egui::Ui,
+        screens: &[Screen],
+        localization: &Localizer,
+    ) -> bool {
         let mut is_changed = false;
         for screen in screens {
             ui.push_id(&screen.id, |ui| {
@@ -121,27 +127,25 @@ impl Settings {
                 }
                 // There are no names on macOS, because there is nothing to choose.
                 if !cfg!(target_os = "macos") {
-                    is_changed |= self.ui_screen(ui, screen);
+                    is_changed |= self.ui_screen(ui, screen, localization);
                 }
-                ui.weak(self.screen_note(screen));
+                let args = MessageArgs::new().with("kind", self.screen_note(screen));
+                ui.weak(localization.format(MessageId::SettingsScreenColorsNote, &args));
             });
             ui.add_space(4.0);
         }
         if screens.iter().any(|screen| !screen.name.is_empty()) {
-            ui.weak(
-                "Each screen has its own choice. For another one, move the window of Lumenark \
-                 there first.",
-            );
+            ui.weak(localization.text(MessageId::SettingsScreenColorsEachScreen));
         }
         is_changed
     }
 
-    fn ui_screen(&mut self, ui: &mut egui::Ui, screen: &Screen) -> bool {
+    fn ui_screen(&mut self, ui: &mut egui::Ui, screen: &Screen, localization: &Localizer) -> bool {
         let before = self.chosen_screen_colors(screen).cloned();
         let mut chosen = before.clone();
         let is_enabled = !is_converted(screen);
         ui.add_enabled_ui(is_enabled, |ui| {
-            ui.horizontal(|ui| ui_choice(ui, &mut chosen, is_enabled));
+            ui.horizontal(|ui| ui_choice(ui, &mut chosen, is_enabled, localization));
         });
         let is_changed = chosen != before;
         if is_changed {
@@ -150,50 +154,38 @@ impl Settings {
         is_changed
     }
 
-    /// Where the colors come from.
+    /// Where the colors come from, as a stable key of
+    /// [`MessageId::SettingsScreenColorsNote`]. The match order is the previous
+    /// one: an own choice wins over the automatic notes below it.
     fn screen_note(&self, screen: &Screen) -> &'static str {
         match &screen.colors {
-            Colors::FromDisplayP3 => {
-                "macOS converts the colors for each of your screens, so there is nothing to \
-                 choose. It gets them in Display P3, which contains more colors than sRGB."
-            }
-            Colors::FromSrgb if cfg!(target_os = "macos") => {
-                "macOS converts the colors for each of your screens, so there is nothing to choose."
-            }
-            Colors::FromSrgb => {
-                "HDR or automatic color management is on for this screen, so Windows converts the \
-                 colors. Your own choice is used again when both are off."
-            }
-            _ if self.chosen_screen_colors(screen).is_some() => {
-                "This is your own choice, whatever is set in the system."
-            }
-            Colors::ProbablyFromSrgb => {
-                "Your desktop converts the colors for the screen and expects sRGB. Only choose \
-                 something else if you know that yours does not do that."
-            }
-            Colors::Unchanged(None) => {
-                "No color profile is set for this screen in the system, so sRGB is used."
-            }
-            Colors::Unusable => {
-                "The color profile that is set in the system cannot be used, so sRGB is used."
-            }
-            Colors::Unchanged(Some(_)) => {
-                "The color profile that is set for this screen in the system is used."
-            }
+            Colors::FromDisplayP3 => "from-display-p3",
+            Colors::FromSrgb if cfg!(target_os = "macos") => "from-srgb-macos",
+            Colors::FromSrgb => "from-srgb",
+            _ if self.chosen_screen_colors(screen).is_some() => "own-choice",
+            Colors::ProbablyFromSrgb => "probably-from-srgb",
+            Colors::Unchanged(None) => "no-profile",
+            Colors::Unusable => "unusable",
+            Colors::Unchanged(Some(_)) => "system-profile",
         }
     }
 }
 
-fn ui_choice(ui: &mut egui::Ui, chosen: &mut Option<ScreenColors>, is_enabled: bool) {
-    const AUTOMATIC: &str = "Automatic";
+fn ui_choice(
+    ui: &mut egui::Ui,
+    chosen: &mut Option<ScreenColors>,
+    is_enabled: bool,
+    localization: &Localizer,
+) {
+    let automatic = localization.text(MessageId::SettingsScreenColorsAutomatic);
     let name = match chosen {
         Some(colors) if is_enabled => colors.name(),
-        _ => AUTOMATIC.to_string(),
+        _ => automatic.clone(),
     };
     egui::ComboBox::from_id_salt("screen")
         .selected_text(name)
         .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, AUTOMATIC);
+            ui.selectable_value(chosen, None, automatic);
             // Screens cannot show all colors of the larger ones.
             for color_space in [
                 ColorSpace::Srgb,
@@ -205,20 +197,23 @@ fn ui_choice(ui: &mut egui::Ui, chosen: &mut Option<ScreenColors>, is_enabled: b
             }
         })
         .response
-        .on_hover_text("The colors your screen can show");
-    let button = ui.button("Profile…");
+        .on_hover_text(localization.text(MessageId::SettingsScreenColorsHint));
+    let button = ui.button(localization.text(MessageId::SettingsScreenColorsProfileButton));
     if button
-        .on_hover_text("Use the profile of a calibrated screen (ICC file)")
+        .on_hover_text(localization.text(MessageId::SettingsScreenColorsProfileHint))
         .clicked()
-        && let Some(path) = pick_profile()
+        && let Some(path) = pick_profile(localization)
     {
         *chosen = Some(ScreenColors::Profile(path));
     }
 }
 
-fn pick_profile() -> Option<PathBuf> {
+fn pick_profile(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+        .add_filter(
+            localization.text(MessageId::FileFilterColorProfiles),
+            &["icc", "icm", "ICC", "ICM"],
+        )
         .pick_file()
 }
 
@@ -282,6 +277,117 @@ mod tests {
         let screen = checked(screen);
         let settings = Settings::default();
         assert!(settings.display_of(&screen).is_ok());
-        assert!(settings.screen_note(&screen).contains("cannot be used"));
+        assert_eq!(settings.screen_note(&screen), "unusable");
+    }
+
+    #[test]
+    fn screen_note_keys_cover_every_source_in_the_previous_order() {
+        let settings = Settings::default();
+        let note = |colors: Colors| settings.screen_note(&Screen::unknown("1", colors));
+        assert_eq!(note(Colors::FromDisplayP3), "from-display-p3");
+        assert_eq!(note(Colors::ProbablyFromSrgb), "probably-from-srgb");
+        assert_eq!(note(Colors::Unchanged(None)), "no-profile");
+        assert_eq!(note(Colors::Unusable), "unusable");
+        assert_eq!(
+            note(Colors::Unchanged(Some(vec![1; 200]))),
+            "system-profile"
+        );
+        if cfg!(target_os = "macos") {
+            assert_eq!(note(Colors::FromSrgb), "from-srgb-macos");
+        } else {
+            assert_eq!(note(Colors::FromSrgb), "from-srgb");
+        }
+        // An own choice wins over every automatic note except the macOS ones,
+        // exactly like the previous match order.
+        let mut settings = Settings::default();
+        let screen = Screen::unknown("1", Colors::ProbablyFromSrgb);
+        settings.choose_screen_colors(&screen, Some(ScreenColors::default()));
+        assert_eq!(settings.screen_note(&screen), "own-choice");
+        let screen = Screen::unknown("1", Colors::FromSrgb);
+        settings.choose_screen_colors(&screen, Some(ScreenColors::default()));
+        assert_eq!(
+            settings.screen_note(&screen),
+            if cfg!(target_os = "macos") {
+                "from-srgb-macos"
+            } else {
+                "from-srgb"
+            }
+        );
+    }
+
+    #[test]
+    fn exact_english_for_the_screen_color_messages() {
+        let localization = Localizer::bootstrap();
+        let note = |kind: &str| {
+            let args = MessageArgs::new().with("kind", kind);
+            localization.format(MessageId::SettingsScreenColorsNote, &args)
+        };
+        for (kind, expected) in [
+            (
+                "from-display-p3",
+                "macOS converts the colors for each of your screens, so there is nothing to choose. It gets them in Display P3, which contains more colors than sRGB.",
+            ),
+            (
+                "from-srgb-macos",
+                "macOS converts the colors for each of your screens, so there is nothing to choose.",
+            ),
+            (
+                "from-srgb",
+                "HDR or automatic color management is on for this screen, so Windows converts the colors. Your own choice is used again when both are off.",
+            ),
+            (
+                "own-choice",
+                "This is your own choice, whatever is set in the system.",
+            ),
+            (
+                "probably-from-srgb",
+                "Your desktop converts the colors for the screen and expects sRGB. Only choose something else if you know that yours does not do that.",
+            ),
+            (
+                "no-profile",
+                "No color profile is set for this screen in the system, so sRGB is used.",
+            ),
+            (
+                "unusable",
+                "The color profile that is set in the system cannot be used, so sRGB is used.",
+            ),
+            (
+                "system-profile",
+                "The color profile that is set for this screen in the system is used.",
+            ),
+        ] {
+            assert_eq!(note(kind), expected, "{kind}");
+        }
+        for (id, expected) in [
+            (MessageId::SettingsScreenColorsAutomatic, "Automatic"),
+            (
+                MessageId::SettingsScreenColorsHint,
+                "The colors your screen can show",
+            ),
+            (MessageId::SettingsScreenColorsProfileButton, "Profile…"),
+            (
+                MessageId::SettingsScreenColorsProfileHint,
+                "Use the profile of a calibrated screen (ICC file)",
+            ),
+            (
+                MessageId::SettingsScreenColorsEachScreen,
+                "Each screen has its own choice. For another one, move the window of Lumenark there first.",
+            ),
+            (MessageId::FileFilterColorProfiles, "Color profiles"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        // The raw values stay raw: color-space names and ICC file names.
+        assert_eq!(ScreenColors::default().name(), "sRGB");
+        assert_eq!(
+            ScreenColors::Standard(ColorSpace::DisplayP3).name(),
+            "Display P3"
+        );
+        assert_eq!(
+            ScreenColors::Standard(ColorSpace::AdobeRgb).name(),
+            "Adobe RGB (1998)"
+        );
+        let profile = ScreenColors::Profile("/a/screen.icc".into());
+        assert_eq!(profile.name(), "screen.icc");
     }
 }

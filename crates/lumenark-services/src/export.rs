@@ -40,7 +40,8 @@ pub use batch::{
 };
 pub use destination::{ExportDestination, ExportTargets};
 pub use preset::{
-    ExportPreset, builtin_presets, find_export_preset, rename_export_preset, was_lossless,
+    BuiltinExportPreset, BuiltinExportPresetKind, ExportPreset, builtin_preset_descriptors,
+    builtin_presets, find_export_preset, rename_export_preset, was_lossless,
 };
 pub use queue::{ExportFiles, ExportQueueFile, StoredPhoto, StoredQueue};
 

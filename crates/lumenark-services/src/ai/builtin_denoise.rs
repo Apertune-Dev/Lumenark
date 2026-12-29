@@ -66,6 +66,7 @@ impl AiProvider for BuiltinDenoiseProvider {
             available: true,
             latency: Some(std::time::Duration::from_millis(0)),
             message: "Built-in denoise is always available (no model needed)".to_string(),
+            display: None,
         })
     }
 

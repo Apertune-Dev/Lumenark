@@ -567,14 +567,25 @@ mod tests {
         use lumenark_services::ServiceError;
 
         // A structured service error inside a task error maps like a direct
-        // one; an unmapped variant keeps the wrapper with raw details.
+        // one. NoFaces is now mapped to its shared message, byte-identical to
+        // the previous raw Display output.
         let error: TaskError = Box::new(ServiceError::NoFaces);
         let (id, args) = task_error_message(MessageId::DevelopErrorRepairsFind, error.as_ref());
-        assert_eq!(id, MessageId::DevelopErrorRepairsFind);
+        assert_eq!(id, MessageId::ErrorNoFaces);
         let localization = Localizer::bootstrap();
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Failed to find repairs: No faces were found in the photo. They have to be big enough and visible"
+            "No faces were found in the photo. They have to be big enough and visible"
+        );
+        // A deferred variant keeps the wrapper with raw details.
+        let error: TaskError = Box::new(ServiceError::Template(
+            lumenark_core::CoreError::InvalidComment("bad comment".into()),
+        ));
+        let (id, args) = task_error_message(MessageId::DevelopErrorRepairsFind, error.as_ref());
+        assert_eq!(id, MessageId::DevelopErrorRepairsFind);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to find repairs: {}", error)
         );
         // A mapped variant keeps its shared mapping.
         let error: TaskError = Box::new(ServiceError::PhotoMissing);

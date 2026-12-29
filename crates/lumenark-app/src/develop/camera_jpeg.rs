@@ -259,16 +259,28 @@ mod tests {
         use lumenark_services::ServiceError;
 
         let localization = Localizer::bootstrap();
-        // An unmapped error keeps the operation's registered wrapper with the
+        // NoCameraJpeg is now mapped to its shared message, byte-identical to
+        // the previous raw Display output.
+        let error: TaskError = Box::new(ServiceError::NoCameraJpeg);
+        let (id, args) =
+            task_error_message(MessageId::DevelopErrorCameraJpegCannotShow, error.as_ref());
+        assert_eq!(id, MessageId::ErrorNoCameraJpeg);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "This photo has no JPEG of the camera"
+        );
+        // A deferred variant keeps the operation's registered wrapper with the
         // raw diagnostic as technical details, byte-identical to the previous
         // "The JPEG cannot be shown: {error}" text.
-        let error: TaskError = Box::new(ServiceError::NoCameraJpeg);
+        let error: TaskError = Box::new(ServiceError::Template(
+            lumenark_core::CoreError::InvalidComment("bad comment".into()),
+        ));
         let (id, args) =
             task_error_message(MessageId::DevelopErrorCameraJpegCannotShow, error.as_ref());
         assert_eq!(id, MessageId::DevelopErrorCameraJpegCannotShow);
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "The JPEG cannot be shown: This photo has no JPEG of the camera"
+            format!("The JPEG cannot be shown: {}", error)
         );
         // A mapped structured error keeps its shared mapping.
         let error: TaskError = Box::new(ServiceError::PhotoMissing);
