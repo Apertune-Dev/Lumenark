@@ -1,6 +1,6 @@
 # Proposal: Content Credentials (C2PA)
 
-**Status:** proposed. The project owner has not decided about it yet, see "Decisions" in `design.md`.
+**Status:** accepted by the project owner, with the decisions in `design.md`. Part 2 waits for the release of part 1.
 
 ## Why
 
@@ -36,7 +36,7 @@ Part 1 is points 1 and 2, needs no certificate, and is useful alone. Part 2 is p
 ## Impact
 
 - **Specs:** `library`, `export`, and `platform`
-- **Decisions:** a new ADR about what is signed, and with whose key
+- **Decisions:** ADR-065 about checking without a connection, and whose key signs
 - **Dependencies:** `c2pa` from crates.io (MIT OR Apache-2.0), with about 100 more crates, and the trust list of C2PA
   (CC BY 4.0). One of the crates needs an exception in `deny.toml`. See `design.md`
 - **Catalog:** none. Credentials are read from the file when they are shown

@@ -1,8 +1,8 @@
 # Tasks: Content Credentials (C2PA)
 
 ## 0. Before the start
-- [ ] The project owner decides the four points in `design.md`
-- [ ] ADR: what is signed, with whose key, and that nothing is asked on the internet for checking
+- [x] The project owner decides the four points in `design.md`
+- [x] ADR: what is signed, with whose key, and that nothing is asked on the internet for checking (ADR-065)
 - [ ] Use the newest release of `c2pa` from crates.io, and repeat the tests of `design.md` with it
 - [ ] `docs/dependencies.md`, `NOTICE`, and `deny.toml`, with the reason and the end of the exception
 - [ ] Measure how much larger the app gets, and how much longer builds take
@@ -17,6 +17,7 @@
 - [ ] Try files of real cameras and other programs, and note which ones
 
 ## 2. Certificate
+- [ ] Part 1 was released, and users asked for signing
 - [ ] Choose certificate and key, check them, and explain each reason for a refusal, such as RSA or an end in the past
 - [ ] Key in the keychain, and tests that it is not in profiles, backups, logs, and shared projects
 - [ ] Say before whether checking tools will recognize the signer

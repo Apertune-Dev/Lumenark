@@ -40,7 +40,7 @@ cannot be corrected later. If that is not possible, HDR exports as JPEG are not 
 of them: `rsa` 0.9 can reveal a private key by the time that its calculations take
 ([RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071)), and `c2pa` does not allow the corrected version yet.
 Checking a signature uses only public keys, so it is not affected. That is why this app would never sign with RSA keys,
-only with ECDSA (P-256, P-384, P-521) and Ed25519, and why an exception in `deny.toml` would be acceptable. It ends when `c2pa`
+only with ECDSA (P-256, P-384, P-521) and Ed25519, and why the exception in `deny.toml` is acceptable. It ends when `c2pa`
 uses `rsa` 0.10.
 
 **Size.** A program that only signs and reads has about 13 MB as a release build. In the app it is less, because it has some of the crates
@@ -145,15 +145,13 @@ part 2, and the settings must say it before somebody buys a certificate.
 | Signing with the key of a Hub | Its owner is not always the photographer, and it has the same problem with the trust list |
 | Only a note in XMP about edits and AI | Simple, but anybody can change it. It can be added independently |
 
-## Decisions
+## Decisions of the project owner
 
-The project owner decides these before the start:
-
-1. **Exception for `rsa` 0.9** in `deny.toml`, only for checking. Suggestion: yes. Otherwise this waits for a new version of `c2pa`
-2. **Trust list as a part of each release,** without downloading it. Suggestion: yes, because the app should not connect on its own
-3. **Leave out the credentials of the original** as soon as the user leaves out any metadata. Suggestion: yes
-4. **Start of part 2.** Suggestion: after part 1 was released, if users ask for signing. Its use is limited as long as checking tools
-   say "unknown signer"
+1. **There is an exception for `rsa` 0.9** in `deny.toml`, because it is only used for checking
+2. **The trust list is a part of each release.** It is not downloaded, because the app should not connect on its own
+3. **The credentials of the original are left out** as soon as the user leaves out any metadata
+4. **Part 2 starts after part 1 was released, if users ask for signing.** Its use is limited as long as checking tools say
+   "unknown signer"
 
 ## Risks
 
