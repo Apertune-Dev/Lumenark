@@ -476,6 +476,16 @@ define_messages! {
     ErrorTemplateSerialization => "error-template-serialization" [TECHNICAL_DETAILS],
     ErrorTemplateUnsupportedEditVersion => "error-template-unsupported-edit-version" ["found", "supported"],
 
+    // UI-displayed PeopleError variants mapped at the app boundary through the
+    // ServiceError::People delegation. PeopleError has a single variant,
+    // Model(String), whose outer structure maps here while the raw payload
+    // string stays an identified technical detail. Verified mapper-routed UI
+    // display paths: develop/people_tool.rs:261, develop/repair_search.rs:332,
+    // develop/area_tools.rs:428, develop/layer_templates.rs:460 (all via
+    // show_task_error). The services-side batch template path
+    // (develop/layer_template.rs:832-834) is log-only and stays raw.
+    ErrorPeopleModel => "error-people-model" [TECHNICAL_DETAILS],
+
     // Enlargement and progress of prints. Other parts of Print are not migrated yet.
     PrintEnlarge => "print-enlarge" [],
     PrintEnlargeHint => "print-enlarge-hint" [],

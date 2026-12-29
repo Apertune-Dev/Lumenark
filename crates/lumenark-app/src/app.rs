@@ -964,6 +964,22 @@ fn mixed_service_error_message(
                 (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
             }
         }
+        // UI-displayed PeopleError variants delegate to the focused people
+        // mapper. PeopleError has a single variant, Model(String), which is
+        // mapper-routed at develop/people_tool.rs:261,
+        // develop/repair_search.rs:332, develop/area_tools.rs:428, and
+        // develop/layer_templates.rs:460 via show_task_error. The
+        // services-side batch template path (develop/layer_template.rs:832-834)
+        // catches the error into a warn! log and a failed count, so it never
+        // reaches display and stays raw.
+        ServiceError::People(people_error) => {
+            if let Some(mapped) = people_error_message(people_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
         _ => {
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
@@ -1407,6 +1423,33 @@ fn core_error_template_message(
         // have no mapper-routed UI display path through ServiceError::Template
         // and keep the raw fallback.
         _ => None,
+    }
+}
+
+/// Map the UI-displayed PeopleError variants at the app boundary. PeopleError
+/// has a single variant, Model(String): the outer structure maps here while
+/// the raw payload string stays an identified technical detail, so the output
+/// stays byte-identical to the previous Display ("Searching the photo failed:
+/// {0}", lumenark-people lib.rs). Only variants with a verified mapper-routed
+/// UI display path are mapped (recorded with exact app file:line evidence in
+/// error-inventory.md); the services-side batch template path
+/// (develop/layer_template.rs:832-834) is log-only (warn!) and stays raw.
+/// Stable Rust variant identity is used; English strings are never matched.
+fn people_error_message(
+    error: &lumenark_services::PeopleError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_services::PeopleError;
+    match error {
+        // Mixed: raw payload string. Verified UI paths:
+        // develop/people_tool.rs:261 (DevelopErrorNothingSelected),
+        // develop/repair_search.rs:332 (DevelopErrorRepairsFind),
+        // develop/area_tools.rs:428 (DevelopErrorNothingSelected), and
+        // develop/layer_templates.rs:460 (DevelopErrorAddLayers), all via
+        // show_task_error -> task_error_message -> service_error_message.
+        PeopleError::Model(details) => Some((
+            MessageId::ErrorPeopleModel,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        )),
     }
 }
 
@@ -3181,13 +3224,15 @@ mod tests {
     }
 
     /// Deferred variants keep the operation wrapper with the raw Display as
-    /// technical details: the transparent wrappers whose target domain mappers
-    /// do not exist yet (MergeError is now partially mapped through the
-    /// ServiceError::Merge delegation — see the merge error tests),
-    /// Template(CoreError) whose CoreError mapper is planned
-    /// for the domain-mapper PR, and variants without a mapper-routed UI
-    /// display path (UI-only filter). None of them is claimed as mapped; their
-    /// raw Display and log output stay byte-identical.
+    /// technical details: the transparent wrappers and variants that still
+    /// keep the raw fallback — those whose target domain mappers do not exist
+    /// yet, those whose display paths bypass the mapper, and those without a
+    /// mapper-routed UI display path (UI-only filter). MergeError,
+    /// CatalogError, CoreError through Template, and PeopleError are now
+    /// partially or fully mapped through their delegation arms (see the
+    /// domain error tests); the cases below are the ones that still keep the
+    /// raw fallback. None of them is claimed as mapped; their raw Display and
+    /// log output stay byte-identical.
     #[test]
     fn deferred_service_error_wrappers_keep_raw_fallback() {
         let localization = Localizer::bootstrap();
@@ -3243,10 +3288,12 @@ mod tests {
                 "variant {error:?}"
             );
         }
-        // Xmp(XmpError) and People(PeopleError) share the same single fallback
-        // arm but their payload types are not re-exported to the app crate, so
-        // they cannot be constructed in app tests; error-inventory.md records
-        // them as deferred for the domain-mapper PR.
+        // Xmp(XmpError) shares the same single fallback arm, but its payload
+        // type is not re-exported to the app crate, so it cannot be
+        // constructed in app tests; error-inventory.md records it as excluded
+        // (all variants flattened or log-only before display). PeopleError is
+        // now re-exported by lumenark-services and mapped through the
+        // ServiceError::People delegation (see the people error tests).
     }
 
     /// Newly mapped mixed and multi-argument variants keep owned arguments so
@@ -4553,5 +4600,57 @@ mod tests {
         assert_eq!(status.text(), "Folder or keyword not found in catalog");
         status.reload(&localization);
         assert_eq!(status.text(), "Folder or keyword not found in catalog");
+    }
+
+    /// The included PeopleError variant maps to its registered message through
+    /// the ServiceError::People delegation, byte-identical to the previous
+    /// Display output. PeopleError has a single variant, Model(String), whose
+    /// verified mapper-routed UI display paths are develop/people_tool.rs:261,
+    /// develop/repair_search.rs:332, develop/area_tools.rs:428, and
+    /// develop/layer_templates.rs:460 (all via show_task_error); the raw
+    /// payload string stays an identified technical detail.
+    #[test]
+    fn people_errors_map_to_stable_messages_through_service_people() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 1] = [(
+            ServiceError::People(lumenark_services::PeopleError::Model(
+                "a calculation stopped unexpectedly".into(),
+            )),
+            MessageId::ErrorPeopleModel,
+            "Searching the photo failed: a calculation stopped unexpectedly",
+        )];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// The included PeopleError variant keeps owned arguments so a cached
+    /// status re-renders from its stable source after a language change, with
+    /// the raw payload preserved verbatim.
+    #[test]
+    fn people_errors_keep_owned_args_for_rerender() {
+        let localization = Localizer::bootstrap();
+        let error = ServiceError::People(lumenark_services::PeopleError::Model(
+            "unexpected results".into(),
+        ));
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorPeopleModel);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "Searching the photo failed: unexpected results";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
     }
 }
