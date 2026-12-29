@@ -23,7 +23,7 @@ Every displayed error is classified into exactly one of three origins:
 
 A fourth code `M` marks a **mixed** origin: a structured outer variant carrying a raw `String` payload. The outer variant maps structurally; the payload stays raw technical details.
 
-A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Display` to a wrapped error type owned by another crate. The wrapped type's own classification applies.
+A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Display` entirely to a wrapped error type owned by another crate, adding no app-owned prefix or context of its own (e.g., `#[error(transparent)]`). Variants that add an app-owned prefix around a wrapped error are classified `M` (mixed), not `T`.
 
 ## 1. Error type definitions by crate
 
@@ -31,7 +31,7 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 
 | Type | File:Line | Origin | Notes |
 |---|---|---|---|
-| `CoreError::Serialization` | `error.rs:8` | T | Wraps `serde_json::Error` (third-party) |
+| `CoreError::Serialization` | `error.rs:8` | M | Wraps `serde_json::Error` with app-owned "Serialization error: " prefix |
 | `CoreError::UnsupportedEditVersion { found, supported }` | `error.rs:11` | S | Structured numeric fields |
 | `CoreError::UnsupportedCaptureTimeVersion { found, supported }` | `error.rs:14` | S | Structured numeric fields |
 | `CoreError::InvalidCaptureTimeDetails` | `error.rs:17` | M | Raw `String` payload |
@@ -47,13 +47,13 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 
 | Type | File:Line | Origin | Notes |
 |---|---|---|---|
-| `ImageError::Decode { path, source }` | `error.rs:9` | T | Wraps `image::ImageError` (third-party) |
+| `ImageError::Decode { path, source }` | `error.rs:9` | M | Wraps `image::ImageError` with app-owned path + "Failed to decode image at ..." prefix |
 | `ImageError::Raw { path, message }` | `error.rs:16` | M | Structured path + raw message |
-| `ImageError::Heif { path, source }` | `error.rs:19` | T | Wraps `lumenark_heif::HeifError` |
+| `ImageError::Heif { path, source }` | `error.rs:19` | M | Wraps `lumenark_heif::HeifError` with app-owned path prefix |
 | `ImageError::MissingCodec { path, source }` | `error.rs:26` | S | Structured; exposes `missing_codec()` |
 | `ImageError::Codec { path, format, operation, message }` | `error.rs:33` | M | Structured fields + raw message |
-| `ImageError::Encode { path, source }` | `error.rs:41` | T | Wraps `image::ImageError` |
-| `ImageError::EncodeMemory { source }` | `error.rs:48` | T | Wraps `image::ImageError` |
+| `ImageError::Encode { path, source }` | `error.rs:41` | M | Wraps `image::ImageError` with app-owned path prefix |
+| `ImageError::EncodeMemory { source }` | `error.rs:48` | M | Wraps `image::ImageError` with app-owned prefix |
 | `ImageError::Video(PathBuf)` | `error.rs:54` | S | Typed path payload |
 | `ImageError::UnsupportedFormat` | `error.rs:57` | M | Raw `String` payload |
 | `ImageError::CmykFormat(ImageFormat)` | `error.rs:60` | S | Typed enum payload |
@@ -67,7 +67,7 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `ImageError::LookFile { name, message }` | `error.rs:84` | M | Raw name + raw message |
 | `ImageError::UnrenderableRepair { index }` | `error.rs:87` | S | Structured numeric field |
 | `ImageError::Gpu` | `error.rs:90` | M | Raw `String` payload |
-| `ImageError::Io` | `error.rs:93` | T | Wraps `std::io::Error` (OS) |
+| `ImageError::Io` | `error.rs:93` | M | Wraps `std::io::Error` (OS) with app-owned prefix |
 | `ImageError::InvalidDimensions { width, height }` | `error.rs:96` | S | Structured numeric fields |
 | `MergeError` (all variants) | `merge.rs:37` | S/T | Typed payloads (PathBuf, usize, nested errors); no raw String variants |
 | `ChartProblem` | `color_chart.rs:257` | S | Unit variants `NotFound`/`TooBright`/`TooDark`/`Unusable`; mapped in app via `chart_problem_key` |
@@ -115,9 +115,9 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `HubError::AccessEnded` | `error.rs:190` | S | Unit variant |
 | `HubError::NotReady` | `error.rs:193` | S | Unit variant |
 | `HubError::TooLarge` | `error.rs:195` | S | Unit variant |
-| `HubError::Refused` | `error.rs:198` | R | Raw `String` diagnostic from Hub |
-| `HubError::Hub` | `error.rs:201` | R | Raw `String` diagnostic from Hub |
-| `HubError::Local` | `error.rs:204` | R | Raw `String` local diagnostic |
+| `HubError::Refused` | `error.rs:198` | M | Raw `String` diagnostic from Hub with app-owned "The Hub could not do this: " prefix |
+| `HubError::Hub` | `error.rs:201` | M | Raw `String` diagnostic from Hub with app-owned "The Hub has a problem: " prefix |
+| `HubError::Local` | `error.rs:204` | R | Raw `String` local diagnostic; Display is the raw string only (no app-owned prefix) |
 | `AddressProblem` | `error.rs:10` | S/M | Has `key()`; `Invalid(String)` and `HasExtra(String)` carry raw payloads |
 | `ConnectionProblem` | `error.rs:83` | S/M | Has `key()`; all variants carry raw `server` Strings; `Raw(String)` is raw |
 
@@ -176,9 +176,9 @@ Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by o
 
 | Origin | Count | Examples |
 |---|---:|---|
-| `S` (structured) | ~55 | `StillShared`, `PhotoMissing`, `FileMissing(PathBuf)`, `FileChanged(PathBuf)`, `BackupMissing(PathBuf)`, `RestoreFromItself`, `NoCameraJpeg`, `WouldOverwriteOriginal(PathBuf)`, `DestinationExists(PathBuf)`, `DestinationRequired`, `DestinationOnCamera`, `FolderMissing(PathBuf)`, `CameraNotWatchable`, `RelativeDestination`, `DamagedCopy`, `CameraLocked`, `CameraInUse`, `CameraNotAllowed`, `CameraDisconnected`, `Camera(mtp_rs::Error)`, `NestedRule`, `FileOfOtherPhoto(PathBuf)`, `DifferentFile(PathBuf)`, `NothingToReplace(PathBuf)`, `DifferentKind(PathBuf)`, `NoRepairSource`, `RepairNotFound`, `SourceMissing(PathBuf)`, `DestinationMissing(PathBuf)`, `CopyChanged(PathBuf)`, `CameraNotRecorded`, `PhotoNotOnCamera`, `JobStore(io::Error)`, `JobMissing`, `JobRunning`, `JobNotStartable`, `JobVersion(u32)`, `TooLargeToEnlarge{width,height}`, `UnknownDenoiseNetwork`, `Cancelled`, `LayerNotFound(LayerId)`, `NotAGroup(LayerId)`, `NoSubject`, `NoPeople`, `NoFaces`, `NoSky`, `Template(CoreError)`, `LensProfileLibraryFull`, `NoLines`, `NothingToGroup`, `NotABrush(usize)`, `MaskIndexOutOfBounds(usize)`, `CannotExportDngFromNonRaw(PathBuf)`, `PreviewTooLarge{actual,limit}` |
-| `M` (mixed: structured outer + raw String) | ~15 | `MergedNotAdded{path,reason}`, `PresetMissing(String)`, `PrintPdf(String)`, `CameraMissing(String)`, `CameraAmbiguous(String)`, `CameraPhotosMissing(String)`, `JobDamaged(String)`, `Network(String)`, `TemplateFile(String)`, `Profile(String)`, `Theme(String)`, `LookFile{name,problem}`, `LensProfileFile{name,problem}`, `InvalidParameter(String)`, `CommentNotFound(String)`, `CommentConflict(String)` |
-| `T` (transparent wrapper) | ~12 | `Image(ImageError)`, `Merge(Box<MergeError>)`, `Catalog(CatalogError)`, `Io(io::Error)`, `Xmp(XmpError)`, `Print(PrintError)`, `Chart(ChartProblem)`, `People(PeopleError)`, `Plugin(PluginError)` |
+| `S` (structured) | ~54 | `StillShared`, `PhotoMissing`, `FileMissing(PathBuf)`, `FileChanged(PathBuf)`, `BackupMissing(PathBuf)`, `RestoreFromItself`, `NoCameraJpeg`, `WouldOverwriteOriginal(PathBuf)`, `DestinationExists(PathBuf)`, `DestinationRequired`, `DestinationOnCamera`, `FolderMissing(PathBuf)`, `CameraNotWatchable`, `RelativeDestination`, `DamagedCopy`, `CameraLocked`, `CameraInUse`, `CameraNotAllowed`, `CameraDisconnected`, `Camera(mtp_rs::Error)`, `NestedRule`, `FileOfOtherPhoto(PathBuf)`, `DifferentFile(PathBuf)`, `NothingToReplace(PathBuf)`, `DifferentKind(PathBuf)`, `NoRepairSource`, `RepairNotFound`, `SourceMissing(PathBuf)`, `DestinationMissing(PathBuf)`, `CopyChanged(PathBuf)`, `CameraNotRecorded`, `PhotoNotOnCamera`, `JobMissing`, `JobRunning`, `JobNotStartable`, `JobVersion(u32)`, `TooLargeToEnlarge{width,height}`, `UnknownDenoiseNetwork`, `Cancelled`, `LayerNotFound(LayerId)`, `NotAGroup(LayerId)`, `NoSubject`, `NoPeople`, `NoFaces`, `NoSky`, `LensProfileLibraryFull`, `NoLines`, `NothingToGroup`, `NotABrush(usize)`, `MaskIndexOutOfBounds(usize)`, `CannotExportDngFromNonRaw(PathBuf)`, `PreviewTooLarge{actual,limit}` |
+| `M` (mixed: app-owned wrapper + raw/wrapped payload) | ~17 | `MergedNotAdded{path,reason}`, `PresetMissing(String)`, `PrintPdf(String)`, `CameraMissing(String)`, `CameraAmbiguous(String)`, `CameraPhotosMissing(String)`, `JobDamaged(String)`, `JobStore(io::Error)`, `Network(String)`, `Template(CoreError)`, `TemplateFile(String)`, `Profile(String)`, `Theme(String)`, `Plugin(PluginError)`, `LookFile{name,problem}`, `LensProfileFile{name,problem}`, `InvalidParameter(String)`, `CommentNotFound(String)`, `CommentConflict(String)` |
+| `T` (transparent wrapper, `#[error(transparent)]`) | ~8 | `Image(ImageError)`, `Merge(Box<MergeError>)`, `Catalog(CatalogError)`, `Io(io::Error)`, `Xmp(XmpError)`, `Print(PrintError)`, `Chart(ChartProblem)`, `People(PeopleError)` |
 
 **Currently mapped in `service_error_message` (app.rs:578):** only `CatalogError::{EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound}` and `ServiceError::{FileMissing, PhotoMissing, FileChanged}`. All other ~75 variants fall through to raw `error.to_string()` as `TECHNICAL_DETAILS`.
 
@@ -287,18 +287,21 @@ Extensive lists in the svc-errors agent report. Categories include:
 
 | Call site | File:Line | Before | After |
 |---|---|---|---|
-| Shared-projects window problem | `library/shared_projects/window.rs:189` | `ProjectProblem::Raw(e.to_string())` | `ProjectProblem::Hub(e)` → `hub_error_message()` |
-| Shared-projects task error | `library/shared_projects/window.rs:272` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` |
-| Members window problem | `library/shared_projects/members.rs:344` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` |
+| Shared-projects window problem | `library/shared_projects/window.rs:189` | `ProjectProblem::Raw(e.to_string())` | `ProjectProblem::Hub(e)` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
+| Shared-projects task error | `library/shared_projects/window.rs:272` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
+| Members window problem | `library/shared_projects/members.rs:344` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
 | Gallery connection error | `export/gallery_window.rs:320` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
 | Gallery task error | `export/gallery_window.rs:384` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
-| Feedback visibility error | `library/feedback.rs:248` | `show_message_error(ErrorFeedbackChangeVisible, &e)` (flattens HubError) | `show_message_error_with_args(hub_error_message(&e))` |
+
+**Reverted after review:** The `library/feedback.rs` change (replacing `show_message_error(ErrorFeedbackChangeVisible, &e)` with `hub_error_message`) was reverted. It removed the operation wrapper and changed the stable log identifier, which requires explicit design authorization. The base behavior is retained.
 
 **Intended text changes (documented for review):**
 
-1. **Shared-projects/members/gallery Hub errors:** Previously displayed as raw English `HubError::Display` output wrapped in a generic "technical details" label. Now displayed as the structured Hub error message (e.g., `hub-error-key-refused` = "The Hub does not accept the key of this computer any more. Connect it again"). The English text for each HubError variant is byte-identical to the previous `Display` output — only the wrapper changes from raw to structured. This is the structured mapping the specification requires.
+1. **Shared-projects/members Hub errors (`project_problem_text`):** The base rendered `ProjectProblem::Raw(String)` via `MessageId::TechnicalDetails` ("Technical details: { $technical-details }"), where the stored string was `to_hub_error(e).to_string()` (the full `HubError::Display` output). The new code stores the structured `HubError` and renders via `hub_error_message()` for structured variants, producing the same English text without the redundant "Technical details:" prefix (e.g., `hub-error-key-refused` = "The Hub does not accept the key of this computer any more. Connect it again"). For raw-only variants (`HubError::Local`, `HubError::Connection` with `ConnectionProblem::Raw`), the render function retains the `MessageId::TechnicalDetails` wrapper, preserving the base English output byte-for-byte.
 
-2. **Feedback visibility error:** Previously displayed as "Failed to change feedback visibility: {raw HubError Display}" via `ErrorFeedbackChangeVisible`. Now displays the structured Hub error message directly (e.g., "The Hub does not accept the key of this computer any more. Connect it again"). The operation context ("change feedback visibility") is lost; the Hub error message provides its own context. `ErrorFeedbackChangeVisible` remains registered but is no longer called. This is an intended text change required by the structured mapping specification.
+2. **Gallery window Hub errors (`gallery_window.rs`):** The base used `StatusMessage::legacy(e.to_string())`, storing the raw `HubError::Display` string with no wrapper. The new code uses `StatusMessage::localized` with `hub_error_message()`, producing byte-identical English output for every variant. Structured variants gain re-rendering on language change; raw-only variants (`HubError::Local`, `ConnectionProblem::Raw`) format to the same raw string as before since their `hub-error-*` messages are `{ $technical-details }`.
+
+3. **Feedback visibility error (`feedback.rs`):** No change in this increment. The base `show_message_error(ErrorFeedbackChangeVisible, &e)` path is retained. Mapping this path to structured Hub messages would lose the operation wrapper ("Failed to change what visitors see") and change the stable log identifier, which requires explicit design authorization. Deferred.
 
 ### 3.3 Remaining raw display call sites (deferred)
 

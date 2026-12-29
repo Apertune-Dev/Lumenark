@@ -4,8 +4,8 @@ use eframe::egui;
 use lumenark_catalog::SharedProject;
 use lumenark_core::{FolderId, ImageId, MemberRights};
 use lumenark_services::{
-    DeletedPhotos, HubConnection, HubError, HubMember, HubProject, PairingCode, SystemTrash,
-    delete_received_photos, shared_settings,
+    ConnectionProblem, DeletedPhotos, HubConnection, HubError, HubMember, HubProject, PairingCode,
+    SystemTrash, delete_received_photos, shared_settings,
 };
 use uuid::Uuid;
 
@@ -101,8 +101,24 @@ pub(super) fn project_problem_text(problem: &ProjectProblem, localization: &Loca
     match problem {
         ProjectProblem::ConnectHub => localization.text(MessageId::LibraryConnectHub),
         ProjectProblem::Hub(error) => {
-            let (id, args) = hub_error_message(error);
-            localization.format(id, &args.as_args())
+            // Raw-only diagnostic variants keep the technical-details wrapper
+            // so the user can identify them as untranslated diagnostics.
+            // Structured variants map to their registered message.
+            let raw_details = match error {
+                HubError::Local(details) => Some(details.as_str()),
+                HubError::Connection {
+                    problem: ConnectionProblem::Raw(details),
+                    ..
+                } => Some(details.as_str()),
+                _ => None,
+            };
+            if let Some(details) = raw_details {
+                let args = MessageArgs::new().with(TECHNICAL_DETAILS, details);
+                localization.format(MessageId::TechnicalDetails, &args)
+            } else {
+                let (id, args) = hub_error_message(error);
+                localization.format(id, &args.as_args())
+            }
         }
     }
 }
