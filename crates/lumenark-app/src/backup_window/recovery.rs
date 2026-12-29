@@ -7,10 +7,12 @@ use eframe::egui;
 use lumenark_catalog::RepairReport;
 use lumenark_services::{RepairOutcome, UsableBackup};
 
-use super::{BackupErrorInfo, Question, QuestionName, Updating, local_time, ui_progress};
+use super::{
+    BackupErrorInfo, BackupOperation, Question, QuestionName, Updating, local_time, ui_progress,
+};
 use crate::app::LumenarkApp;
 use crate::library::sidebar::ui_confirm_localized;
-use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 
 /// How many files of lost photos to show. All of them can be copied.
@@ -43,7 +45,9 @@ enum Step {
         backup: Option<UsableBackup>,
     },
     Failed {
-        reason: String,
+        /// Why the step failed. Kept as a neutral descriptor and rendered
+        /// again in the active catalog, rather than cached as English text.
+        reason: BackupErrorInfo,
         backup: Option<UsableBackup>,
         /// Whether to ask before the library is empty.
         asks: bool,
@@ -165,8 +169,18 @@ impl LumenarkApp {
                 return;
             }
             Ok(RepairOutcome::Incomplete { report, backup }) => Step::Incomplete { report, backup },
-            Ok(RepairOutcome::Failed { reason, backup }) => failed(reason, backup),
-            Err(e) => failed(e.to_string(), None),
+            // Services already flattened this error into a raw string
+            // (services backup/recovery.rs `repair`), so only the raw branch
+            // of the kind table is possible here.
+            Ok(RepairOutcome::Failed { reason, backup }) => failed(raw_reason(reason), backup),
+            // Reachable only from task-infrastructure panic reporting: the
+            // repair closure always returns `Ok` (`move || Ok(backups.repair())`
+            // below), so this `TaskError` is a `JoinError` from `tasks.rs`
+            // `run`. Panic diagnostics are origin-R and stay raw.
+            Err(e) => failed(
+                BackupErrorInfo::raw(BackupOperation::Recovery, e.as_ref()),
+                None,
+            ),
         };
         self.backup_window.recovery.step = step;
     }
@@ -186,7 +200,14 @@ impl LumenarkApp {
                     self.show_message(MessageId::RecoveryStatusReplaced, &args);
                 }
             }
-            Err(e) => self.backup_window.recovery.step = failed(e.to_string(), None),
+            // The task error boxes the `ServiceError` of `use_repaired`/`start_empty`
+            // unflattened (tasks.rs `run` boxes it), so its variant identity is
+            // still available and routes through the backup kind table. A panic
+            // report (`JoinError`) does not downcast and keeps the raw branch.
+            Err(e) => {
+                let reason = BackupErrorInfo::from_task(BackupOperation::Recovery, e.as_ref());
+                self.backup_window.recovery.step = failed(reason, None);
+            }
         }
     }
 
@@ -307,12 +328,19 @@ impl LumenarkApp {
     }
 }
 
-fn failed(reason: String, backup: Option<UsableBackup>) -> Step {
+fn failed(reason: BackupErrorInfo, backup: Option<UsableBackup>) -> Step {
     Step::Failed {
         reason,
         backup,
         asks: false,
     }
+}
+
+/// Raw diagnostic text whose variant identity was lost before this boundary
+/// keeps the raw branch of the recovery kind table, byte-identical to the
+/// previous `Details: { $technical-details }` wrapper.
+fn raw_reason(details: String) -> BackupErrorInfo {
+    BackupErrorInfo::from_details(BackupOperation::Recovery, details)
 }
 
 fn path_text(path: Option<PathBuf>) -> String {
@@ -346,9 +374,8 @@ fn ui_question(
     chosen
 }
 
-fn ui_reason(ui: &mut egui::Ui, localization: &Localizer, reason: &str) {
-    let args = MessageArgs::new().with(TECHNICAL_DETAILS, reason);
-    ui.weak(localization.format(MessageId::RecoveryReason, &args));
+fn ui_reason(ui: &mut egui::Ui, localization: &Localizer, reason: &BackupErrorInfo) {
+    ui.weak(reason.text(localization));
 }
 
 fn ui_damaged(
@@ -378,7 +405,13 @@ fn ui_damaged(
             let color = ui.visuals().warn_fg_color;
             ui.colored_label(color, localization.text(MessageId::RecoveryWait));
         }
-        ui_reason(ui, localization, damage.unwrap_or_default());
+        // The damage text is a raw catalog diagnostic (origin R); it keeps
+        // the raw branch of the kind table.
+        ui_reason(
+            ui,
+            localization,
+            &raw_reason(damage.unwrap_or_default().to_string()),
+        );
     })
 }
 
@@ -464,7 +497,7 @@ fn ui_lost_files(ui: &mut egui::Ui, localization: &Localizer, files: &[PathBuf])
 fn ui_failed(
     ctx: &egui::Context,
     localization: &Localizer,
-    reason: &str,
+    reason: &BackupErrorInfo,
     backup: Option<&UsableBackup>,
 ) -> Option<Choice> {
     // An empty library is only for those without a backup.
@@ -485,4 +518,134 @@ fn ui_failed(
         ui.label(localization.text(MessageId::RecoveryKept));
         ui_reason(ui, localization, reason);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumenark_catalog::CatalogError;
+    use lumenark_services::ServiceError;
+
+    /// The previous display of a recovery failure: the old `recovery-reason`
+    /// pattern was exactly `Details: { $technical-details }` around the raw
+    /// `Display` of the task error.
+    fn previous_text(error: &dyn std::error::Error) -> String {
+        format!("Details: {error}")
+    }
+
+    #[test]
+    fn replacing_errors_route_through_the_kind_table_byte_identically() {
+        let localization = Localizer::bootstrap();
+        let cases: Vec<(TaskError, &str, &str)> = vec![
+            (
+                Box::new(ServiceError::RestoreFromItself),
+                "restore-from-itself",
+                "Details: This file is the catalog itself. Choose a backup",
+            ),
+            (
+                Box::new(ServiceError::BackupMissing(PathBuf::from(
+                    "/tmp/missing.lumcat",
+                ))),
+                "backup-missing",
+                "Details: The backup disappeared: /tmp/missing.lumcat",
+            ),
+            (
+                Box::new(ServiceError::DamagedCopy),
+                "damaged-copy",
+                "Details: The copy differs from the original file",
+            ),
+            (
+                Box::new(ServiceError::Catalog(CatalogError::UnsupportedVersion {
+                    found: 99,
+                    supported: 7,
+                })),
+                "catalog-unsupported-version",
+                "Details: Catalog schema version 99 is newer than supported version 7",
+            ),
+            (
+                Box::new(ServiceError::Catalog(CatalogError::NotFound(
+                    "/tmp/catalog.lumcat".into(),
+                ))),
+                "catalog-not-found",
+                "Details: Catalog not found at path: /tmp/catalog.lumcat",
+            ),
+            (
+                Box::new(ServiceError::Catalog(CatalogError::InUse)),
+                "catalog-in-use",
+                "Details: The catalog is in use",
+            ),
+            (
+                Box::new(ServiceError::Catalog(CatalogError::Damaged(
+                    "bad bytes".into(),
+                ))),
+                "catalog-damaged",
+                "Details: The catalog is damaged: bad bytes",
+            ),
+        ];
+        for (task_error, kind, expected) in cases {
+            // Boxed exactly like tasks.rs `run` boxes a ServiceError into a
+            // TaskError, so the downcast in from_task sees the variant.
+            let info = BackupErrorInfo::from_task(BackupOperation::Recovery, task_error.as_ref());
+            assert_eq!(
+                info.kind, kind,
+                "the variant identity must route structurally"
+            );
+            let text = info.text(&localization);
+            assert_eq!(text, expected);
+            assert_eq!(text, previous_text(task_error.as_ref()));
+        }
+    }
+
+    #[test]
+    fn unmapped_replacing_errors_keep_the_raw_fallback_byte_identically() {
+        let localization = Localizer::bootstrap();
+
+        // A ServiceError variant the kind table does not map keeps the raw branch.
+        let unmapped: TaskError = Box::new(ServiceError::Catalog(CatalogError::Io(
+            std::io::Error::other("disk full"),
+        )));
+        let info = BackupErrorInfo::from_task(BackupOperation::Recovery, unmapped.as_ref());
+        assert_eq!(info.kind, "raw");
+        let text = info.text(&localization);
+        assert_eq!(text, "Details: IO error: disk full");
+        assert_eq!(text, previous_text(unmapped.as_ref()));
+
+        // A top-level ServiceError variant outside the from_task match arms
+        // also keeps the raw branch through the wildcard arm.
+        let wildcard: TaskError = Box::new(ServiceError::PhotoMissing);
+        let info = BackupErrorInfo::from_task(BackupOperation::Recovery, wildcard.as_ref());
+        assert_eq!(info.kind, "raw");
+        let text = info.text(&localization);
+        assert_eq!(
+            text,
+            "Details: The photo is missing, or its drive is not connected"
+        );
+        assert_eq!(text, previous_text(wildcard.as_ref()));
+
+        // A task-infrastructure panic report does not downcast to ServiceError
+        // and stays raw through from_task's early return, like a JoinError
+        // arriving at finish_replacing.
+        let panic_report: TaskError = Box::new(std::io::Error::other("task panicked"));
+        let info = BackupErrorInfo::from_task(BackupOperation::Recovery, panic_report.as_ref());
+        assert_eq!(info.kind, "raw");
+        let text = info.text(&localization);
+        assert_eq!(text, "Details: task panicked");
+        assert_eq!(text, previous_text(panic_report.as_ref()));
+
+        // finish_repair's panic-only Err arm uses raw directly (no downcast).
+        let info = BackupErrorInfo::raw(BackupOperation::Recovery, panic_report.as_ref());
+        assert_eq!(info.kind, "raw");
+        assert_eq!(
+            info.text(&localization),
+            previous_text(panic_report.as_ref())
+        );
+
+        // A string already flattened in services (RepairOutcome::Failed reason)
+        // and the raw catalog damage text keep the raw branch byte-identically.
+        for details in ["flattened in services", ""] {
+            let info = raw_reason(details.to_string());
+            assert_eq!(info.kind, "raw");
+            assert_eq!(info.text(&localization), format!("Details: {details}"));
+        }
+    }
 }

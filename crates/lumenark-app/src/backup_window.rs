@@ -83,6 +83,8 @@ enum BackupOperation {
     Restore,
     CatalogOpenStatus,
     CatalogOpenProblem,
+    /// The failed step of the damaged-catalog recovery window.
+    Recovery,
 }
 
 /// Presentation-neutral backup error data. Structured service/catalog variants
@@ -110,16 +112,23 @@ impl BackupErrorInfo {
         }
     }
 
-    /// What a check of the whole catalog found.
-    fn from_check(details: String) -> Self {
+    /// Raw diagnostic text whose variant identity was already lost before this
+    /// boundary, for example a string flattened in services. It keeps the raw
+    /// branch of the operation's kind table.
+    fn from_details(operation: BackupOperation, details: String) -> Self {
         Self {
-            operation: BackupOperation::CatalogOpenProblem,
+            operation,
             kind: "raw",
             path: String::new(),
             found: String::new(),
             supported: String::new(),
             details,
         }
+    }
+
+    /// What a check of the whole catalog found.
+    fn from_check(details: String) -> Self {
+        Self::from_details(BackupOperation::CatalogOpenProblem, details)
     }
 
     fn from_task(
@@ -186,6 +195,7 @@ impl BackupErrorInfo {
             BackupOperation::Restore => MessageId::BackupErrorRestore,
             BackupOperation::CatalogOpenStatus => MessageId::BackupCatalogOpenStatus,
             BackupOperation::CatalogOpenProblem => MessageId::BackupCatalogOpenProblem,
+            BackupOperation::Recovery => MessageId::RecoveryReason,
         }
     }
 
