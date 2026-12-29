@@ -2175,6 +2175,362 @@ define_messages! {
     DevelopToolPeopleHelp => "develop-tool-people-help" ["command"],
     DevelopToolMaskHelp => "develop-tool-mask-help" ["shortcut"],
     DevelopToolMaskHelpNoShortcut => "develop-tool-mask-help-no-shortcut" [],
+
+    // Print module: views, presets, printer, layout, page setup, and output.
+    PrintNoPhotos => "print-no-photos" [],
+    PrintPhotosNotLoaded => "print-photos-not-loaded" [],
+    PrintPhotosToPrint => "print-photos-to-print" [],
+    /// `number` is the 1-based position of the photo in the filmstrip.
+    PrintPhotoNumber => "print-photo-number" ["number"],
+    PrintSaveAsPdf => "print-save-as-pdf" [],
+    PrintPrint => "print-print" [],
+    PrintPresetsTitle => "print-presets-title" [],
+    PrintMyPresets => "print-my-presets" [],
+    PrintSaveAsPreset => "print-save-as-preset" [],
+    PrintSaveAsPresetHint => "print-save-as-preset-hint" [],
+    /// `name` is the raw preset name, quoted in the message.
+    StatusPrintPresetDeleted => "status-print-preset-deleted" ["name"],
+    ErrorPrintPresetsSave => "error-print-presets-save" [TECHNICAL_DETAILS],
+    StatusPrintPresetSaved => "status-print-preset-saved" ["name"],
+    PrintPresetNewName => "print-preset-new-name" ["name"],
+    PrintPresetNameLabel => "print-preset-name-label" [],
+    PrintPresetNameTaken => "print-preset-name-taken" [],
+    StatusPrintPresetRenamed => "status-print-preset-renamed" ["name"],
+    PrintPrinter => "print-printer" [],
+    PrintNoPrinters => "print-no-printers" [],
+    PrintChoosePrinter => "print-choose-printer" [],
+    /// `name` is the raw operating-system printer name.
+    PrintPrinterDefault => "print-printer-default" ["name"],
+    PrintCopies => "print-copies" [],
+    PrintLayout => "print-layout" [],
+    PrintTemplate => "print-template" [],
+    /// Stable keys: single-image, contact-sheet, picture-package.
+    PrintLayoutTemplate => "print-layout-template" ["template"],
+    PrintRotateToFit => "print-rotate-to-fit" [],
+    PrintAlignment => "print-alignment" [],
+    /// Stable keys: center, top-left.
+    PrintAlignmentValue => "print-alignment-value" ["alignment"],
+    PrintRowsPrefix => "print-rows-prefix" [],
+    PrintColumnsPrefix => "print-columns-prefix" [],
+    PrintSpacingPrefix => "print-spacing-prefix" [],
+    PrintCells => "print-cells" [],
+    /// `width` and `height` are the raw cell dimensions in millimeters.
+    PrintCellSize => "print-cell-size" ["width", "height"],
+    PrintAddCell => "print-add-cell" [],
+    PrintPage => "print-page" [],
+    PrintPaper => "print-paper" [],
+    PrintPaperCustom => "print-paper-custom" [],
+    PrintOrientation => "print-orientation" [],
+    /// Stable keys: portrait, landscape.
+    PrintOrientationValue => "print-orientation-value" ["orientation"],
+    PrintMargins => "print-margins" [],
+    /// Stable keys: top, right, bottom, left; the variants are the raw
+    /// single-letter margin prefixes with their trailing space.
+    PrintMarginSide => "print-margin-side" ["side"],
+    PrintOutput => "print-output" [],
+    PrintDpiPrefix => "print-dpi-prefix" [],
+    PrintSharpening => "print-sharpening" [],
+    /// Stable keys: none, print-glossy, print-matte, screen.
+    PrintSharpeningValue => "print-sharpening-value" ["preset"],
+    PrintSharpeningAmount => "print-sharpening-amount" [],
+    PrintNothingToPreview => "print-nothing-to-preview" [],
+    PrintPageOf => "print-page-of" ["current", "total"],
+    PrintGuides => "print-guides" [],
+    PrintChoosePrinterFirst => "print-choose-printer-first" [],
+    PrintPrinterGone => "print-printer-gone" [],
+    PrintFileFilterPdf => "print-file-filter-pdf" [],
+    /// `name` is the raw preset name; the variant adds the changed marker.
+    PrintPresetChangedLabel => "print-preset-changed-label" ["name"],
+    PrintPresetUpdate => "print-preset-update" [],
+    PrintPresetRenameMenu => "print-preset-rename-menu" [],
+    PrintPresetChangedHint => "print-preset-changed-hint" [],
+    PrintPresetApplyHint => "print-preset-apply-hint" [],
+
+    // Export module: queue, file and color choices, size, metadata, and destination.
+    ExportFormatDng => "export-format-dng" [],
+    ExportFormatUnknown => "export-format-unknown" [],
+    /// Stable keys: ask, rename, skip, overwrite.
+    ExportOverwritePolicy => "export-overwrite-policy" ["policy"],
+    ExportStatusWaitFinished => "export-status-wait-finished" [],
+    ExportStatusDropped => "export-status-dropped" ["count"],
+    /// `name` is the raw preset name of the project.
+    ExportStatusPresetMissing => "export-status-preset-missing" ["name"],
+    /// `filename` is raw; `copy-kind` is zero/nonzero with the raw `copy`
+    /// variant number; `project-kind` is same/different.
+    ExportStatusQueued => "export-status-queued" ["filename", "copy-kind", "copy", "count", "project-kind"],
+    ExportStatusQueuedAlready => "export-status-queued-already" ["filename", "copy-kind", "copy"],
+    ExportStatusLeftOver => "export-status-left-over" ["count"],
+    ExportQueueHeader => "export-queue-header" ["count"],
+    ExportQueueClear => "export-queue-clear" [],
+    ExportQueueEmpty => "export-queue-empty" [],
+    ExportQueueRemoveHint => "export-queue-remove-hint" [],
+    /// `filename` is raw; `number` is the raw variant number of a virtual copy.
+    ExportQueuePhotoLabelCopy => "export-queue-photo-label-copy" ["filename", "number"],
+    ExportActionPublish => "export-action-publish" [],
+    ExportActionExportAndPublish => "export-action-export-and-publish" [],
+    ExportActionPublishHint => "export-action-publish-hint" [],
+    ExportActionNotReadyHint => "export-action-not-ready-hint" [],
+    ExportActionExport => "export-action-export" [],
+    ExportActionExportHint => "export-action-export-hint" [],
+    ExportCameraJpeg => "export-camera-jpeg" [],
+    ExportCameraJpegPublishHint => "export-camera-jpeg-publish-hint" [],
+    ExportCameraJpegHint => "export-camera-jpeg-hint" [],
+    ExportCameraJpegDisabledHint => "export-camera-jpeg-disabled-hint" [],
+    ExportWatermark => "export-watermark" [],
+    ExportFile => "export-file" [],
+    ExportFormat => "export-format" [],
+    ExportQuality => "export-quality" [],
+    ExportLossless => "export-lossless" [],
+    ExportLosslessHint => "export-lossless-hint" [],
+    ExportBitDepth => "export-bit-depth" [],
+    /// Stable keys: bits-8, bits-16.
+    ExportBitDepthValue => "export-bit-depth-value" ["depth"],
+    ExportHdrColorSpaceHint => "export-hdr-color-space-hint" [],
+    ExportHdrJpegHint => "export-hdr-jpeg-hint" [],
+    ExportHdrAvifHint => "export-hdr-avif-hint" [],
+    ExportHdr => "export-hdr" [],
+    ExportHdrDisabledHint => "export-hdr-disabled-hint" [],
+    ExportColorSpace => "export-color-space" [],
+    ExportProfile => "export-profile" [],
+    ExportProfileHint => "export-profile-hint" [],
+    ExportIntent => "export-intent" [],
+    ExportIntentHint => "export-intent-hint" [],
+    ExportStatusCmykProfile => "export-status-cmyk-profile" [],
+    ErrorExportProfile => "error-export-profile" [TECHNICAL_DETAILS],
+    ExportSize => "export-size" [],
+    ExportResize => "export-resize" [],
+    ExportEnlargeHint => "export-enlarge-hint" [],
+    ExportEnlargeNoSize => "export-enlarge-no-size" [],
+    ExportSharpenFor => "export-sharpen-for" [],
+    /// Stable keys: off, screen, print-glossy, print-matte.
+    ExportSharpenPreset => "export-sharpen-preset" ["preset"],
+    ExportAmount => "export-amount" [],
+    ExportMetadata => "export-metadata" [],
+    ExportMetadataCopyHint => "export-metadata-copy-hint" [],
+    ErrorExportMetadataFields => "error-export-metadata-fields" [TECHNICAL_DETAILS],
+    ExportMetadataInclude => "export-metadata-include" [],
+    /// Stable keys: all, none, custom.
+    ExportMetadataChoice => "export-metadata-choice" ["choice"],
+    ExportMetadataCamera => "export-metadata-camera" [],
+    ExportMetadataLocation => "export-metadata-location" [],
+    ExportMetadataDescription => "export-metadata-description" [],
+    ExportMetadataComments => "export-metadata-comments" [],
+    ExportMetadataCopyright => "export-metadata-copyright" [],
+    ExportMetadataKeywords => "export-metadata-keywords" [],
+    ExportMetadataRating => "export-metadata-rating" [],
+    ExportMetadataEdits => "export-metadata-edits" [],
+    ExportMetadataEditsHint => "export-metadata-edits-hint" [],
+    ExportMetadataCustomFields => "export-metadata-custom-fields" [],
+    ExportMetadataNoCustomFields => "export-metadata-no-custom-fields" [],
+    ExportMetadataSelectAll => "export-metadata-select-all" [],
+    ExportMetadataSelectNone => "export-metadata-select-none" [],
+    ExportWatermarkCopyHint => "export-watermark-copy-hint" [],
+    ExportWatermarkProjectHint => "export-watermark-project-hint" [],
+    ExportSaveTo => "export-save-to" [],
+    /// Stable keys: folder, library-folders, originals.
+    ExportDestination => "export-destination" ["destination"],
+    ExportDestinationLibraryFoldersHint => "export-destination-library-folders-hint" [],
+    ExportDestinationOriginalsHint => "export-destination-originals-hint" [],
+    ExportIfFileExists => "export-if-file-exists" [],
+    ExportFolder => "export-folder" [],
+    ExportChooseFolder => "export-choose-folder" [],
+    ExportNoFolderChosen => "export-no-folder-chosen" [],
+    /// Stable keys: full, long-edge, width, height, percent. `pixels` and
+    /// `percent` are raw numbers; unused ones are 0.
+    ExportResizeLabel => "export-resize-label" ["kind", "pixels", "percent"],
+    ExportOwnSizeLongEdge => "export-own-size-long-edge" [],
+    ExportOwnSizeWidth => "export-own-size-width" [],
+    ExportOwnSizeHeight => "export-own-size-height" [],
+    ExportOwnSizePercent => "export-own-size-percent" [],
+    ExportResizeDragHintEnlarged => "export-resize-drag-hint-enlarged" [],
+    ExportResizeDragHintNotEnlarged => "export-resize-drag-hint-not-enlarged" [],
+
+    // Export run: photo states, progress, summaries, and errors.
+    ExportStateWaiting => "export-state-waiting" [],
+    ExportStateNotExported => "export-state-not-exported" [],
+    ExportStateStoppedHint => "export-state-stopped-hint" [],
+    ExportStateExporting => "export-state-exporting" [],
+    ExportStateExported => "export-state-exported" [],
+    /// `path` is the raw path of the existing file.
+    ExportStateSkippedHint => "export-state-skipped-hint" ["path"],
+    ExportStateSkipped => "export-state-skipped" [],
+    ExportStateFailed => "export-state-failed" [],
+    /// `path` is the raw path of the written file.
+    ExportStatusExportedFile => "export-status-exported-file" ["path"],
+    ExportStatusSkippedFile => "export-status-skipped-file" ["path"],
+    /// `start` is stopped/finished; the `*-kind` arguments are zero/nonzero
+    /// and gate their raw count argument.
+    ExportStatusSummary => "export-status-summary" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining"],
+    ExportProgressPhotos => "export-progress-photos" ["done", "total"],
+    /// `percent` is the raw formatted enlargement percentage.
+    ExportProgressEnlarging => "export-progress-enlarging" ["done", "total", "percent"],
+    ErrorExportFailed => "error-export-failed" [TECHNICAL_DETAILS],
+    /// `path` is the raw path of the missing folder.
+    ErrorExportFolderMissing => "error-export-folder-missing" ["path"],
+    ExportStatusExporting => "export-status-exporting" ["count"],
+    ExportStopping => "export-stopping" [],
+    ExportStop => "export-stop" [],
+    ExportShow => "export-show" [],
+    ExportContinue => "export-continue" [],
+    ExportContinueHint => "export-continue-hint" [],
+    ExportLeftToExport => "export-left-to-export" ["count"],
+    ErrorExportQueueSave => "error-export-queue-save" [TECHNICAL_DETAILS],
+    ExportStoppingAfterCurrent => "export-stopping-after-current" [],
+    ExportCancelHint => "export-cancel-hint" [],
+    ExportRetryFailed => "export-retry-failed" ["count"],
+    ExportRetryRemaining => "export-retry-remaining" ["count"],
+    ExportRetryHint => "export-retry-hint" [],
+
+    // Export presets: list, dialog, and summary hover lines.
+    ExportPresetSummaryCameraJpeg => "export-preset-summary-camera-jpeg" [],
+    ExportPresetSummaryEnlarges => "export-preset-summary-enlarges" [],
+    /// `text` is the raw watermark text.
+    ExportPresetSummaryWatermark => "export-preset-summary-watermark" ["text"],
+    /// Stable keys: folder, library-folders, originals.
+    ExportPresetSummaryDestination => "export-preset-summary-destination" ["destination"],
+    /// `folder` is the raw folder path.
+    ExportPresetSummaryFolder => "export-preset-summary-folder" ["folder"],
+    ExportPresetsTitle => "export-presets-title" [],
+    ExportMyPresets => "export-my-presets" [],
+    ExportNoPresets => "export-no-presets" [],
+    ExportSaveAsPreset => "export-save-as-preset" [],
+    ExportSaveAsPresetHint => "export-save-as-preset-hint" [],
+    StatusExportPresetDeleted => "status-export-preset-deleted" ["name"],
+    ErrorExportPresetsSave => "error-export-presets-save" [TECHNICAL_DETAILS],
+    StatusExportPresetSaved => "status-export-preset-saved" ["name"],
+    ExportPresetNewName => "export-preset-new-name" ["name"],
+    ExportPresetNameLabel => "export-preset-name-label" [],
+    /// Stable keys: folder, library-folders, originals; `folder` is raw.
+    ExportPresetDestinationHover => "export-preset-destination-hover" ["destination", "folder"],
+    ExportPresetIncludeDestination => "export-preset-include-destination" [],
+    ExportPresetNameTaken => "export-preset-name-taken" [],
+    StatusExportPresetRenamed => "status-export-preset-renamed" ["name"],
+    ErrorExportPresetRename => "error-export-preset-rename" [TECHNICAL_DETAILS],
+    ExportPresetUpdate => "export-preset-update" [],
+    ExportPresetRenameMenu => "export-preset-rename-menu" [],
+    ExportPresetChangedLabel => "export-preset-changed-label" ["name"],
+    ExportPresetChangedHint => "export-preset-changed-hint" [],
+
+    // Galleries: terms, publish dialog, and picture settings.
+    /// Stable keys: week, month, three-months, year, date.
+    GalleryLinkEnd => "gallery-link-end" ["end"],
+    GalleryVisitorsMay => "gallery-visitors-may" [],
+    /// Stable keys: view, comment, comment-and-rate.
+    GalleryRights => "gallery-rights" ["rights"],
+    GalleryRightsViewHint => "gallery-rights-view-hint" [],
+    GalleryRightsCommentHint => "gallery-rights-comment-hint" [],
+    GalleryRightsCommentAndRateHint => "gallery-rights-comment-and-rate-hint" [],
+    GalleryBringBack => "gallery-bring-back" [],
+    GalleryBringBackComments => "gallery-bring-back-comments" [],
+    GalleryBringBackCommentsDisabled => "gallery-bring-back-comments-disabled" [],
+    GalleryBringBackRatings => "gallery-bring-back-ratings" [],
+    GalleryBringBackRatingsDisabled => "gallery-bring-back-ratings-disabled" [],
+    GalleryLinkEnds => "gallery-link-ends" [],
+    GalleryDateInvalid => "gallery-date-invalid" [],
+    GalleryPublishHeading => "gallery-publish-heading" ["count"],
+    /// `text` is the raw watermark text, quoted in the message.
+    GalleryWatermarkValue => "gallery-watermark-value" ["text"],
+    GalleryWatermarkNone => "gallery-watermark-none" [],
+    GalleryPublish => "gallery-publish" [],
+    GalleryPublishDisabledHint => "gallery-publish-disabled-hint" [],
+    GallerySection => "gallery-section" [],
+    GalleryNewGallery => "gallery-new-gallery" [],
+    GalleryName => "gallery-name" [],
+    GalleryNameHint => "gallery-name-hint" [],
+    GallerySendWith => "gallery-send-with" [],
+    GallerySendWithHint => "gallery-send-with-hint" [],
+    GalleryMetadataTitle => "gallery-metadata-title" [],
+    GalleryMetadataCaption => "gallery-metadata-caption" [],
+    GalleryMetadataCaptureTime => "gallery-metadata-capture-time" [],
+    GalleryMetadataCamera => "gallery-metadata-camera" [],
+    GalleryMetadataCopyright => "gallery-metadata-copyright" [],
+    GalleryMetadataCopyrightHint => "gallery-metadata-copyright-hint" [],
+    GalleryMetadataLocation => "gallery-metadata-location" [],
+    GalleryMetadataLocationHint => "gallery-metadata-location-hint" [],
+    /// `rights` is a stable key (view/comment/comment-and-rate); `end` is the
+    /// raw formatted end date.
+    GalleryExistingTerms => "gallery-existing-terms" ["rights", "end"],
+    GalleryExistingLocationShown => "gallery-existing-location-shown" [],
+    GalleryExistingLocationNotShown => "gallery-existing-location-not-shown" [],
+    GalleryExistingPhotosHint => "gallery-existing-photos-hint" [],
+    GalleryEstimateNow => "gallery-estimate-now" [],
+    GalleryEstimateMinutes => "gallery-estimate-minutes" ["minutes"],
+    GalleryExportTo => "gallery-export-to" [],
+    /// Stable keys: files, gallery, both.
+    GalleryExportToChoice => "gallery-export-to-choice" ["choice"],
+    GalleryShowGalleries => "gallery-show-galleries" [],
+    GalleryPictures => "gallery-pictures" [],
+    GalleryColorsHint => "gallery-colors-hint" [],
+    GalleryStatusWatermarkLocation => "gallery-status-watermark-location" [],
+    ErrorGalleryEditsSave => "error-gallery-edits-save" [TECHNICAL_DETAILS],
+    GalleryStatusConnectHub => "gallery-status-connect-hub" [],
+    ErrorGalleryPublish => "error-gallery-publish" [TECHNICAL_DETAILS],
+    /// `count` is the number of photos; `name` is the raw gallery name.
+    StatusGalleryAdded => "status-gallery-added" ["count", "name"],
+
+    // Gallery window: state text, rows, questions, and shares.
+    GalleryStatePublishing => "gallery-state-publishing" ["count"],
+    GalleryStateNotFinished => "gallery-state-not-finished" [],
+    GalleryStateEnded => "gallery-state-ended" [],
+    /// `end` is the raw formatted end date.
+    GalleryStateLinkEndedOn => "gallery-state-link-ended-on" ["end"],
+    GalleryStateLinkWorksUntil => "gallery-state-link-works-until" ["end"],
+    /// `photos` and `feedback` are raw counts; `rights` is a stable key;
+    /// `feedback-kind` is zero/nonzero.
+    GalleryRowSummary => "gallery-row-summary" ["photos", "rights", "feedback-kind", "feedback"],
+    GalleryCopyLink => "gallery-copy-link" [],
+    GalleryOpen => "gallery-open" [],
+    GalleryStopPublishing => "gallery-stop-publishing" [],
+    GalleryContinue => "gallery-continue" [],
+    GalleryChangeTerms => "gallery-change-terms" [],
+    GalleryChangeTermsHint => "gallery-change-terms-hint" [],
+    GalleryChangeTermsDisabledHint => "gallery-change-terms-disabled-hint" [],
+    GalleryEndLink => "gallery-end-link" [],
+    GalleryGiveUp => "gallery-give-up" [],
+    GalleryHidePhotos => "gallery-hide-photos" [],
+    GalleryPhotos => "gallery-photos" [],
+    GalleryRetryFailed => "gallery-retry-failed" ["count"],
+    GalleryRetryHint => "gallery-retry-hint" [],
+    GalleryTakeOut => "gallery-take-out" [],
+    GalleryTakeOutDisabledHint => "gallery-take-out-disabled-hint" [],
+    GalleryStatusEnded => "gallery-status-ended" [],
+    ErrorGalleryStoreChange => "error-gallery-store-change" [TECHNICAL_DETAILS],
+    GalleryWindowTitle => "gallery-window-title" [],
+    GalleryNoGalleries => "gallery-no-galleries" [],
+    GalleryNoGalleriesHint => "gallery-no-galleries-hint" [],
+    /// `server` is the raw Hub address.
+    GalleryOnServer => "gallery-on-server" ["server"],
+    GalleryOtherComputers => "gallery-other-computers" [],
+    GalleryOtherComputersHint => "gallery-other-computers-hint" [],
+    /// `created` and `ends` are raw formatted dates.
+    GalleryShareDates => "gallery-share-dates" ["created", "ends"],
+    /// `name` is the raw gallery name, quoted in the message.
+    GalleryQuestionEndTitle => "gallery-question-end-title" ["name"],
+    GalleryQuestionEndBody => "gallery-question-end-body" [],
+    GalleryQuestionEndAccept => "gallery-question-end-accept" [],
+    GalleryQuestionEndShareTitle => "gallery-question-end-share-title" [],
+    GalleryQuestionEndShareBody => "gallery-question-end-share-body" [],
+    GalleryQuestionEndShareAccept => "gallery-question-end-share-accept" [],
+    GalleryQuestionTakeOutTitle => "gallery-question-take-out-title" [],
+    GalleryQuestionTakeOutBody => "gallery-question-take-out-body" [],
+    GalleryQuestionTakeOutAccept => "gallery-question-take-out-accept" [],
+    GalleryChangeTitle => "gallery-change-title" [],
+
+    // Publishing: notices, progress, and errors.
+    /// `name` is the raw gallery name, quoted in the message.
+    PublishingNoticePublished => "publishing-notice-published" ["name"],
+    PublishingNoticeNotFinished => "publishing-notice-not-finished" ["name"],
+    ErrorGalleriesRead => "error-galleries-read" [TECHNICAL_DETAILS],
+    ErrorGalleryRead => "error-gallery-read" [TECHNICAL_DETAILS],
+    ErrorPublishingFailed => "error-publishing-failed" [TECHNICAL_DETAILS],
+    ErrorPublishingStop => "error-publishing-stop" [TECHNICAL_DETAILS],
+    ErrorPublishingPauseBackup => "error-publishing-pause-backup" [TECHNICAL_DETAILS],
+    PublishingStopHint => "publishing-stop-hint" [],
+    PublishingProgress => "publishing-progress" ["done", "total"],
+    /// `seconds` is the raw remaining seconds.
+    PublishingContinuesIn => "publishing-continues-in" ["seconds"],
+    PublishingPublishing => "publishing-publishing" [],
+    PublishingHideMessage => "publishing-hide-message" [],
 }
 
 /// One named argument value of a message request.
@@ -2547,5 +2903,561 @@ mod tests {
         assert_eq!(borrowed.names().collect::<Vec<_>>(), vec!["name", "count"]);
         assert_eq!(borrowed.get("name"), Some(ArgValue::Text("photo")));
         assert_eq!(borrowed.get("count"), Some(ArgValue::Number(2.0)));
+    }
+
+    /// Format an arg-less message in the bootstrapped English catalog.
+    fn english_text(id: MessageId) -> String {
+        crate::localization::Localizer::bootstrap().text(id)
+    }
+
+    /// Format a select message with its stable key argument.
+    fn english_key(id: MessageId, name: &str, key: &str) -> String {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with(name, key);
+        localization.format(id, &args)
+    }
+
+    /// Format a count message with its numeric argument.
+    fn english_count(id: MessageId, name: &str, count: usize) -> String {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with(name, count);
+        localization.format(id, &args)
+    }
+
+    #[test]
+    fn print_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "none"),
+            "None"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "print-glossy"),
+            "Print glossy"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "print-matte"),
+            "Print matte"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintSharpeningValue, "preset", "screen"),
+            "Screen"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintLayoutTemplate, "template", "single-image"),
+            "Single Image"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintLayoutTemplate, "template", "contact-sheet"),
+            "Contact Sheet"
+        );
+        assert_eq!(
+            english_key(
+                MessageId::PrintLayoutTemplate,
+                "template",
+                "picture-package"
+            ),
+            "Picture Package"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintAlignmentValue, "alignment", "center"),
+            "Center"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintAlignmentValue, "alignment", "top-left"),
+            "Top left"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintOrientationValue, "orientation", "portrait"),
+            "Portrait"
+        );
+        assert_eq!(
+            english_key(MessageId::PrintOrientationValue, "orientation", "landscape"),
+            "Landscape"
+        );
+        for (key, expected) in [
+            ("top", "T "),
+            ("right", "R "),
+            ("bottom", "B "),
+            ("left", "L "),
+        ] {
+            assert_eq!(
+                english_key(MessageId::PrintMarginSide, "side", key),
+                expected
+            );
+        }
+        assert_eq!(english_text(MessageId::PrintRowsPrefix), "Rows: ");
+        assert_eq!(english_text(MessageId::PrintColumnsPrefix), "Columns: ");
+        assert_eq!(english_text(MessageId::PrintSpacingPrefix), "Spacing: ");
+        assert_eq!(english_text(MessageId::PrintDpiPrefix), "DPI: ");
+        let args = MessageArgs::new()
+            .with("width", 50_u64)
+            .with("height", 75_u64);
+        assert_eq!(
+            localization.format(MessageId::PrintCellSize, &args),
+            "50×75 mm"
+        );
+        let args = MessageArgs::new()
+            .with("current", 2_usize)
+            .with("total", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::PrintPageOf, &args),
+            "Page 2 of 5"
+        );
+        let args = MessageArgs::new().with("name", "Office");
+        assert_eq!(
+            localization.format(MessageId::PrintPrinterDefault, &args),
+            "Office (default)"
+        );
+        let args = MessageArgs::new().with("number", 3_usize);
+        assert_eq!(
+            localization.format(MessageId::PrintPhotoNumber, &args),
+            "Photo 3"
+        );
+        let args = MessageArgs::new().with("name", "Client");
+        assert_eq!(
+            localization.format(MessageId::PrintPresetChangedLabel, &args),
+            "* Client"
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetDeleted, &args),
+            "Deleted the print preset \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetSaved, &args),
+            "Saved the print preset \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetRenamed, &args),
+            "Renamed the print preset to \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::PrintPresetNewName, &args),
+            "New name of \"Client\""
+        );
+    }
+
+    #[test]
+    fn export_select_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        for (key, expected) in [
+            ("ask", "Ask"),
+            ("rename", "Rename"),
+            ("skip", "Skip"),
+            ("overwrite", "Overwrite"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::ExportOverwritePolicy, "policy", key),
+                expected
+            );
+        }
+        assert_eq!(
+            english_key(MessageId::ExportBitDepthValue, "depth", "bits-8"),
+            "8 bits"
+        );
+        assert_eq!(
+            english_key(MessageId::ExportBitDepthValue, "depth", "bits-16"),
+            "16 bits"
+        );
+        for (key, expected) in [
+            ("off", "Off"),
+            ("screen", "Screen"),
+            ("print-glossy", "Print glossy"),
+            ("print-matte", "Print matte"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::ExportSharpenPreset, "preset", key),
+                expected
+            );
+        }
+        for (key, expected) in [("all", "All"), ("none", "None"), ("custom", "Custom")] {
+            assert_eq!(
+                english_key(MessageId::ExportMetadataChoice, "choice", key),
+                expected
+            );
+        }
+        for (key, expected) in [
+            ("folder", "One folder"),
+            ("library-folders", "Folders like in the Library"),
+            ("originals", "Next to the originals"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::ExportDestination, "destination", key),
+                expected
+            );
+        }
+
+        // Resize labels: all five kinds with their exact previous text.
+        let resize = |kind: &str, pixels: u64, percent: u64| {
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("pixels", pixels)
+                .with("percent", percent);
+            localization.format(MessageId::ExportResizeLabel, &args)
+        };
+        assert_eq!(resize("full", 0, 0), "Full resolution");
+        assert_eq!(resize("long-edge", 2048, 0), "Long edge 2048 px");
+        assert_eq!(resize("width", 1920, 0), "Width 1920 px");
+        assert_eq!(resize("height", 1080, 0), "Height 1080 px");
+        assert_eq!(resize("percent", 0, 50), "50% of the size");
+    }
+
+    #[test]
+    fn export_queue_statuses_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let queued = |filename: &str, copy: u64, count: usize, project: &str| {
+            let args = MessageArgs::new()
+                .with("filename", filename)
+                .with("copy-kind", if copy == 0 { "zero" } else { "nonzero" })
+                .with("copy", copy)
+                .with("count", count)
+                .with("project-kind", project);
+            localization.format(MessageId::ExportStatusQueued, &args)
+        };
+        assert_eq!(
+            queued("a.jpg", 0, 1, "same"),
+            "a.jpg added to the export queue: 1 photo"
+        );
+        assert_eq!(
+            queued("a.jpg", 2, 3, "different"),
+            "a.jpg, copy 2 added to the export queue: 3 photos. The project of the first photo decides the watermark"
+        );
+        let already = |filename: &str, copy: u64| {
+            let args = MessageArgs::new()
+                .with("filename", filename)
+                .with("copy-kind", if copy == 0 { "zero" } else { "nonzero" })
+                .with("copy", copy);
+            localization.format(MessageId::ExportStatusQueuedAlready, &args)
+        };
+        assert_eq!(already("a.jpg", 0), "a.jpg is in the export queue already");
+        assert_eq!(
+            already("a.jpg", 2),
+            "a.jpg, copy 2 is in the export queue already"
+        );
+        let args = MessageArgs::new()
+            .with("filename", "a.jpg")
+            .with("number", 2_u64);
+        assert_eq!(
+            localization.format(MessageId::ExportQueuePhotoLabelCopy, &args),
+            "a.jpg, copy 2"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusDropped, "count", 1),
+            "1 photo from before, without a file yet: not queued any more"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusDropped, "count", 2),
+            "2 photos from before, without a file yet: not queued any more"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusLeftOver, "count", 1),
+            "1 photo left from the last export. Clear the queue to export others"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusLeftOver, "count", 3),
+            "3 photos left from the last export. Clear the queue to export others"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportQueueHeader, "count", 1),
+            "1 photo queued"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportQueueHeader, "count", 0),
+            "0 photos queued"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportQueueHeader, "count", 4),
+            "4 photos queued"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusExporting, "count", 1),
+            "Exporting 1 photo…"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportStatusExporting, "count", 3),
+            "Exporting 3 photos…"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportLeftToExport, "count", 1),
+            "1 photo left to export"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportLeftToExport, "count", 2),
+            "2 photos left to export"
+        );
+    }
+
+    #[test]
+    fn export_run_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with("path", "/tmp/a.jpg");
+        assert_eq!(
+            localization.format(MessageId::ExportStateSkippedHint, &args),
+            "The file exists: /tmp/a.jpg"
+        );
+        assert_eq!(
+            localization.format(MessageId::ExportStatusExportedFile, &args),
+            "Exported: /tmp/a.jpg"
+        );
+        assert_eq!(
+            localization.format(MessageId::ExportStatusSkippedFile, &args),
+            "Not exported, file exists: /tmp/a.jpg"
+        );
+        let args = MessageArgs::new()
+            .with("done", 2_usize)
+            .with("total", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::ExportProgressPhotos, &args),
+            "2 of 5"
+        );
+        let args = args.with("percent", "40");
+        assert_eq!(
+            localization.format(MessageId::ExportProgressEnlarging, &args),
+            "2 of 5, enlarging 40%"
+        );
+        let summary =
+            |start: &str, written: usize, skipped: usize, failed: usize, remaining: usize| {
+                let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+                let args = MessageArgs::new()
+                    .with("start", start)
+                    .with("written", written)
+                    .with("skipped-kind", kind(skipped))
+                    .with("skipped", skipped)
+                    .with("failed-kind", kind(failed))
+                    .with("failed", failed)
+                    .with("remaining-kind", kind(remaining))
+                    .with("remaining", remaining);
+                localization.format(MessageId::ExportStatusSummary, &args)
+            };
+        assert_eq!(
+            summary("finished", 1, 0, 1, 0),
+            "Export finished: 1 exported, 1 failed"
+        );
+        assert_eq!(
+            summary("stopped", 1, 0, 1, 3),
+            "Export stopped: 1 exported, 1 failed, 3 not exported"
+        );
+        assert_eq!(
+            summary("finished", 0, 0, 0, 0),
+            "Export finished: 0 exported"
+        );
+        assert_eq!(
+            summary("finished", 2, 1, 0, 0),
+            "Export finished: 2 exported, 1 skipped"
+        );
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk full");
+        assert_eq!(
+            localization.format(MessageId::ErrorExportFailed, &args),
+            "Export failed: disk full"
+        );
+        let args = MessageArgs::new().with("path", "/media/usb");
+        assert_eq!(
+            localization.format(MessageId::ErrorExportFolderMissing, &args),
+            "Export failed: the folder /media/usb was not found. Connect its drive or choose another"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportRetryFailed, "count", 2),
+            "Retry 2 failed"
+        );
+        assert_eq!(
+            english_count(MessageId::ExportRetryRemaining, "count", 3),
+            "Export the remaining 3"
+        );
+    }
+
+    #[test]
+    fn export_preset_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with("text", "© 2026 Henri");
+        assert_eq!(
+            localization.format(MessageId::ExportPresetSummaryWatermark, &args),
+            "Watermark: © 2026 Henri"
+        );
+        for (key, expected) in [
+            ("folder", "Save to: One folder"),
+            ("library-folders", "Save to: Folders like in the Library"),
+            ("originals", "Save to: Next to the originals"),
+        ] {
+            assert_eq!(
+                english_key(
+                    MessageId::ExportPresetSummaryDestination,
+                    "destination",
+                    key
+                ),
+                expected
+            );
+        }
+        let args = MessageArgs::new()
+            .with("destination", "folder")
+            .with("folder", "/tmp/out");
+        assert_eq!(
+            localization.format(MessageId::ExportPresetDestinationHover, &args),
+            "One folder: /tmp/out"
+        );
+        let args = MessageArgs::new().with("folder", "/tmp/out");
+        assert_eq!(
+            localization.format(MessageId::ExportPresetSummaryFolder, &args),
+            "Folder: /tmp/out"
+        );
+        let args = MessageArgs::new().with("name", "Client");
+        assert_eq!(
+            localization.format(MessageId::StatusExportPresetDeleted, &args),
+            "Deleted the export preset \"Client\""
+        );
+        assert_eq!(
+            localization.format(MessageId::ExportPresetChangedLabel, &args),
+            "* Client"
+        );
+    }
+
+    #[test]
+    fn gallery_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        for (key, expected) in [
+            ("week", "In 7 days"),
+            ("month", "In 30 days"),
+            ("three-months", "In 90 days"),
+            ("year", "In a year"),
+            ("date", "On a date"),
+        ] {
+            assert_eq!(english_key(MessageId::GalleryLinkEnd, "end", key), expected);
+        }
+        for (key, expected) in [
+            ("view", "View"),
+            ("comment", "Comment"),
+            ("comment-and-rate", "Comment and rate"),
+        ] {
+            assert_eq!(
+                english_key(MessageId::GalleryRights, "rights", key),
+                expected
+            );
+        }
+        for (key, expected) in [("files", "Files"), ("gallery", "Gallery"), ("both", "Both")] {
+            assert_eq!(
+                english_key(MessageId::GalleryExportToChoice, "choice", key),
+                expected
+            );
+        }
+        assert_eq!(
+            english_count(MessageId::GalleryPublishHeading, "count", 1),
+            "Publish 1 photo"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryPublishHeading, "count", 3),
+            "Publish 3 photos"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryEstimateMinutes, "minutes", 1),
+            "This takes about a minute if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start."
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryEstimateMinutes, "minutes", 3),
+            "This takes about 3 minutes if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start."
+        );
+        let args = MessageArgs::new()
+            .with("rights", "comment")
+            .with("end", "2027-01-31");
+        assert_eq!(
+            localization.format(MessageId::GalleryExistingTerms, &args),
+            "Visitors may: Comment. The link ends on 2027-01-31."
+        );
+        let row = |photos: usize, rights: &str, feedback: usize| {
+            let args = MessageArgs::new()
+                .with("photos", photos)
+                .with("rights", rights)
+                .with(
+                    "feedback-kind",
+                    if feedback == 0 { "zero" } else { "nonzero" },
+                )
+                .with("feedback", feedback);
+            localization.format(MessageId::GalleryRowSummary, &args)
+        };
+        assert_eq!(
+            row(3, "comment-and-rate", 0),
+            "3 photos · Visitors may: Comment and rate"
+        );
+        assert_eq!(
+            row(1, "view", 1),
+            "1 photo · Visitors may: View · One comment or rating"
+        );
+        assert_eq!(
+            row(3, "comment-and-rate", 2),
+            "3 photos · Visitors may: Comment and rate · 2 comments and ratings"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryStatePublishing, "count", 1),
+            "Publishing, 1 photo left"
+        );
+        assert_eq!(
+            english_count(MessageId::GalleryStatePublishing, "count", 4),
+            "Publishing, 4 photos left"
+        );
+        let args = MessageArgs::new().with("end", "2027-01-31");
+        assert_eq!(
+            localization.format(MessageId::GalleryStateLinkEndedOn, &args),
+            "The link ended on 2027-01-31"
+        );
+        assert_eq!(
+            localization.format(MessageId::GalleryStateLinkWorksUntil, &args),
+            "The link works until 2027-01-31"
+        );
+        let args = MessageArgs::new()
+            .with("created", "2026-12-01")
+            .with("ends", "2026-12-31");
+        assert_eq!(
+            localization.format(MessageId::GalleryShareDates, &args),
+            "Created on 2026-12-01, ends on 2026-12-31"
+        );
+        let args = MessageArgs::new().with("server", "https://hub.example");
+        assert_eq!(
+            localization.format(MessageId::GalleryOnServer, &args),
+            "On https://hub.example"
+        );
+        let args = MessageArgs::new().with("name", "Trip");
+        assert_eq!(
+            localization.format(MessageId::GalleryQuestionEndTitle, &args),
+            "End “Trip”?"
+        );
+        let args = MessageArgs::new().with("text", "Trip");
+        assert_eq!(
+            localization.format(MessageId::GalleryWatermarkValue, &args),
+            "“Trip”"
+        );
+        let added = |count: usize| {
+            let args = MessageArgs::new().with("count", count).with("name", "Trip");
+            localization.format(MessageId::StatusGalleryAdded, &args)
+        };
+        assert_eq!(added(1), "1 photo added to the gallery “Trip”");
+        assert_eq!(added(2), "2 photos added to the gallery “Trip”");
+        assert_eq!(
+            english_count(MessageId::GalleryRetryFailed, "count", 2),
+            "Retry 2 failed"
+        );
+    }
+
+    #[test]
+    fn publishing_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let args = MessageArgs::new().with("name", "Trip");
+        assert_eq!(
+            localization.format(MessageId::PublishingNoticePublished, &args),
+            "“Trip” is published"
+        );
+        assert_eq!(
+            localization.format(MessageId::PublishingNoticeNotFinished, &args),
+            "“Trip” is not finished"
+        );
+        let args = MessageArgs::new()
+            .with("done", 2_usize)
+            .with("total", 5_usize);
+        assert_eq!(
+            localization.format(MessageId::PublishingProgress, &args),
+            "2 of 5"
+        );
+        let args = MessageArgs::new().with("seconds", 30_u64);
+        assert_eq!(
+            localization.format(MessageId::PublishingContinuesIn, &args),
+            "Continues in 30 s"
+        );
     }
 }

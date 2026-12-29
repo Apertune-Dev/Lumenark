@@ -3621,3 +3621,465 @@ develop-tool-mask-help = Color the mask of the selected layer red ({ $shortcut }
     Layers without any changes always show it.
 develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
     Layers without any changes always show it.
+
+# Print module. Product names, printer names, paper and photo size names,
+# units, and symbolic glyphs are not translated.
+print-no-photos = Select photos in the Library or open one in Develop to print.
+print-photos-not-loaded = Could not load the selected photos.
+print-photos-to-print = Photos to print:
+print-photo-number = Photo { $number }
+print-save-as-pdf = Save as PDF…
+print-print = Print
+print-presets-title = Presets
+print-my-presets = My presets
+print-save-as-preset = Save as preset…
+print-save-as-preset-hint = Save the current settings to use them again
+# { $name } is the raw preset name.
+status-print-preset-deleted = Deleted the print preset "{ $name }"
+error-print-presets-save = Failed to save presets: { $technical-details }
+status-print-preset-saved = Saved the print preset "{ $name }"
+print-preset-new-name = New name of "{ $name }"
+print-preset-name-label = Name of the preset
+print-preset-name-taken = Another preset has this name
+status-print-preset-renamed = Renamed the print preset to "{ $name }"
+print-printer = Printer
+print-no-printers = No printers found. Save as PDF instead.
+print-choose-printer = Choose a printer
+print-printer-default = { $name } (default)
+print-copies = Copies:
+print-layout = Layout
+print-template = Template
+print-layout-template = { $template ->
+    [single-image] Single Image
+    [contact-sheet] Contact Sheet
+   *[picture-package] Picture Package
+}
+print-rotate-to-fit = Rotate to fit
+print-alignment = Alignment
+print-alignment-value = { $alignment ->
+   *[center] Center
+    [top-left] Top left
+}
+# Widget prefixes keep their trailing space inside a string literal.
+print-rows-prefix = { "Rows: " }
+print-columns-prefix = { "Columns: " }
+print-spacing-prefix = { "Spacing: " }
+print-cells = Cells:
+print-cell-size = { $width }×{ $height } mm
+print-add-cell = + Add cell
+print-page = Page
+print-paper = Paper
+print-paper-custom = Custom
+print-orientation = Orientation
+print-orientation-value = { $orientation ->
+   *[portrait] Portrait
+    [landscape] Landscape
+}
+print-margins = Margins (mm):
+print-margin-side = { $side ->
+    [top] { "T " }
+    [right] { "R " }
+    [bottom] { "B " }
+   *[left] { "L " }
+}
+print-output = Output
+print-dpi-prefix = { "DPI: " }
+print-sharpening = Sharpening
+print-sharpening-value = { $preset ->
+    [none] None
+    [print-glossy] Print glossy
+    [print-matte] Print matte
+   *[screen] Screen
+}
+print-sharpening-amount = Amount
+print-nothing-to-preview = Nothing to preview.
+print-page-of = Page { $current } of { $total }
+print-guides = Guides
+print-choose-printer-first = Choose a printer first.
+print-printer-gone = The printer is gone. Choose another.
+print-file-filter-pdf = PDF
+print-preset-changed-label = { "* " }{ $name }
+print-preset-update = Update with current settings
+print-preset-rename-menu = Rename…
+print-preset-changed-hint = The settings changed since. Click to use the preset again.
+print-preset-apply-hint = Click to apply this preset
+
+# Export module. Format and color space names, paths, and units are not translated.
+export-format-dng = DNG (copy original)
+export-format-unknown = Unknown
+export-overwrite-policy = { $policy ->
+   *[ask] Ask
+    [rename] Rename
+    [skip] Skip
+    [overwrite] Overwrite
+}
+export-status-wait-finished = Wait until the current export is finished, or stop it
+export-status-dropped = { $count ->
+    [one] { $count } photo from before, without a file yet: not queued any more
+   *[other] { $count } photos from before, without a file yet: not queued any more
+}
+export-status-preset-missing = The export preset "{ $name }" of the project does not exist any more
+# { $filename } is raw. { $copy-kind } is zero or nonzero and gates the raw
+# { $copy } variant number. { $project-kind } is same or different.
+export-status-queued = { $filename }{ $copy-kind ->
+    [zero] { "" }
+   *[nonzero] , copy { $copy }
+} added to the export queue: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}{ $project-kind ->
+    [same] { "" }
+   *[different] . The project of the first photo decides the watermark
+}
+export-status-queued-already = { $filename }{ $copy-kind ->
+    [zero] { "" }
+   *[nonzero] , copy { $copy }
+} is in the export queue already
+export-status-left-over = { $count ->
+    [one] { $count } photo left from the last export. Clear the queue to export others
+   *[other] { $count } photos left from the last export. Clear the queue to export others
+}
+export-queue-header = { $count ->
+    [one] { $count } photo queued
+   *[other] { $count } photos queued
+}
+export-queue-clear = Clear
+export-queue-empty = No photos queued. Choose Export in Develop or the Library.
+export-queue-remove-hint = Remove from the queue. The photo stays in the library
+export-queue-photo-label-copy = { $filename }, copy { $number }
+export-action-publish = Publish…
+export-action-export-and-publish = Export and publish…
+export-action-publish-hint = Asks for the gallery and what visitors may do first
+export-action-not-ready-hint = Queue photos and choose where to save them first
+export-action-export = Export
+export-action-export-hint = Export the queued photos
+export-camera-jpeg = Camera JPEG of RAW+JPEG pairs
+export-camera-jpeg-publish-hint = Publishes the JPEG that the camera made, without your edits
+export-camera-jpeg-hint = Exports the JPEG that the camera made, without your edits, but with all settings below. Other photos are exported as usual.
+export-camera-jpeg-disabled-hint = Copies of the original are always the RAW file
+export-watermark = Watermark
+export-file = File
+export-format = Format
+export-quality = Quality
+export-lossless = Lossless
+export-lossless-hint = Keeps every pixel as it is. The files are much larger
+export-bit-depth = Bit depth
+export-bit-depth-value = { $depth ->
+    [bits-8] 8 bits
+   *[bits-16] 16 bits
+}
+export-hdr-color-space-hint = Color space: Rec. 2020, 10 bits
+export-hdr-jpeg-hint = The file also contains the usual photo, so it looks right everywhere. Apps and screens with HDR show the brighter highlights (Ultra HDR, ISO 21496-1).
+export-hdr-avif-hint = The file only contains the brighter photo (HDR10). Apps without HDR can show it too dark or too bright. JPEG files look right everywhere.
+export-hdr = HDR: highlights brighter than white
+export-hdr-disabled-hint = Choose a color space instead of your own profile first
+export-color-space = Color space
+export-profile = Profile…
+export-profile-hint = Use an ICC file for RGB or CMYK, for example the one of your print lab.
+export-intent = Intent
+export-intent-hint = What happens to colors that cannot be printed. Perceptual compresses all colors to make room for them, and relative colorimetric only cuts them off. Profiles without tables always do the latter.
+export-status-cmyk-profile = This profile is for CMYK. It works with JPEG and TIFF files
+error-export-profile = The profile cannot be used: { $technical-details }
+export-size = Size
+export-resize = Resize
+export-enlarge-hint = Photos that are smaller than the chosen size get new details from a network on this computer, up to four times the width. Takes seconds for each photo with a graphics card, and minutes without one
+export-enlarge-no-size = Choose a size to enlarge photos
+export-sharpen-for = Sharpen for
+export-sharpen-preset = { $preset ->
+    [off] Off
+    [screen] Screen
+    [print-glossy] Print glossy
+   *[print-matte] Print matte
+}
+export-amount = Amount
+export-metadata = Metadata
+export-metadata-copy-hint = A copy of the original keeps all of its metadata, including custom fields and location. Export metadata choices are not applied.
+error-export-metadata-fields = Failed to list custom metadata fields: { $technical-details }
+export-metadata-include = Include
+export-metadata-choice = { $choice ->
+   *[all] All
+    [none] None
+    [custom] Custom
+}
+export-metadata-camera = Camera, exposure, and date
+export-metadata-location = Location (GPS)
+export-metadata-description = Title and caption
+export-metadata-comments = Comments
+export-metadata-copyright = Copyright and creator
+export-metadata-keywords = Keywords
+export-metadata-rating = Rating and color label
+export-metadata-edits = Edits of Lumenark
+export-metadata-edits-hint = Others could see how you edited the photo
+export-metadata-custom-fields = Custom metadata fields
+export-metadata-no-custom-fields = There are no custom fields yet. You can add them in Settings, on the page Metadata.
+export-metadata-select-all = Select all
+export-metadata-select-none = Select none
+export-watermark-copy-hint = A copy of the original has no watermark.
+export-watermark-project-hint = The project of these photos has its own watermark, which is used instead.
+export-save-to = Save to
+export-destination = { $destination ->
+    [folder] One folder
+    [library-folders] Folders like in the Library
+   *[originals] Next to the originals
+}
+export-destination-library-folders-hint = Each photo goes into a folder like its virtual one, inside of the chosen folder. A photo in several virtual folders is exported once.
+export-destination-originals-hint = Each photo goes into the folder of its original. Files there are never replaced.
+export-if-file-exists = If the file exists
+export-folder = Folder
+export-choose-folder = Choose…
+export-no-folder-chosen = No folder chosen
+# { $kind } is full, long-edge, width, height, or percent. { $pixels } and
+# { $percent } are raw numbers; the unused one is 0.
+export-resize-label = { $kind ->
+    [full] Full resolution
+    [long-edge] Long edge { $pixels } px
+    [width] Width { $pixels } px
+    [height] Height { $pixels } px
+   *[percent] { $percent }% of the size
+}
+export-own-size-long-edge = Long edge…
+export-own-size-width = Width…
+export-own-size-height = Height…
+export-own-size-percent = Percentage…
+export-resize-drag-hint-enlarged = Click to enter a number, or drag. Smaller photos are enlarged with AI
+export-resize-drag-hint-not-enlarged = Click to enter a number, or drag. Smaller photos are not enlarged
+
+# Export run: photo states, progress, summaries, and errors. Paths and stored
+# failure reasons are raw data and are not translated.
+export-state-waiting = Waiting
+export-state-not-exported = Not exported
+export-state-stopped-hint = The export was stopped
+export-state-exporting = Exporting…
+export-state-exported = Exported
+export-state-skipped-hint = The file exists: { $path }
+export-state-skipped = Skipped
+export-state-failed = Failed
+export-status-exported-file = Exported: { $path }
+export-status-skipped-file = Not exported, file exists: { $path }
+# { $start } is stopped or finished. Each *-kind is zero or nonzero and gates
+# its raw count argument.
+export-status-summary = { $start ->
+    [stopped] Export stopped
+   *[finished] Export finished
+}: { $written } exported{ $skipped-kind ->
+    [zero] { "" }
+   *[nonzero] , { $skipped } skipped
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] , { $failed } failed
+}{ $remaining-kind ->
+    [zero] { "" }
+   *[nonzero] , { $remaining } not exported
+}
+export-progress-photos = { $done } of { $total }
+export-progress-enlarging = { $done } of { $total }, enlarging { $percent }%
+error-export-failed = Export failed: { $technical-details }
+error-export-folder-missing = Export failed: the folder { $path } was not found. Connect its drive or choose another
+export-status-exporting = { $count ->
+    [one] Exporting { $count } photo…
+   *[other] Exporting { $count } photos…
+}
+export-stopping = Stopping…
+export-stop = Stop export
+export-show = Show
+export-continue = Continue export
+export-continue-hint = Export the rest with the same settings and names
+export-left-to-export = { $count ->
+    [one] { $count } photo left to export
+   *[other] { $count } photos left to export
+}
+error-export-queue-save = Failed to keep the export queue: { $technical-details }
+export-stopping-after-current = Stopping after the current photo…
+export-cancel-hint = Stop after the current photo, or while it is enlarged. Files that are exported already stay
+export-retry-failed = Retry { $count } failed
+export-retry-remaining = Export the remaining { $count }
+export-retry-hint = Leaves out the photos that are finished. Uses the settings above
+
+# Export presets. Preset names, watermark text, and folder paths are raw data.
+export-preset-summary-camera-jpeg = JPEG of RAW+JPEG pairs
+export-preset-summary-enlarges = Smaller photos are enlarged with AI
+export-preset-summary-watermark = Watermark: { $text }
+export-preset-summary-destination = { $destination ->
+    [folder] Save to: One folder
+    [library-folders] Save to: Folders like in the Library
+   *[originals] Save to: Next to the originals
+}
+export-preset-summary-folder = Folder: { $folder }
+export-presets-title = Presets
+export-my-presets = My presets
+export-no-presets = None yet. Choose the settings on the right and save them.
+export-save-as-preset = Save as preset…
+export-save-as-preset-hint = Save the settings on the right to use them again
+status-export-preset-deleted = Deleted the export preset "{ $name }"
+error-export-presets-save = Failed to save presets: { $technical-details }
+status-export-preset-saved = Saved the export preset "{ $name }"
+export-preset-new-name = New name of "{ $name }"
+export-preset-name-label = Name of the preset
+export-preset-destination-hover = { $destination ->
+    [folder] One folder
+    [library-folders] Folders like in the Library
+   *[originals] Next to the originals
+}: { $folder }
+export-preset-include-destination = Include where to save
+export-preset-name-taken = Another preset has this name
+status-export-preset-renamed = Renamed the export preset to "{ $name }"
+error-export-preset-rename = Failed to rename the preset: { $technical-details }
+export-preset-update = Update with current settings
+export-preset-rename-menu = Rename…
+export-preset-changed-label = { "* " }{ $name }
+export-preset-changed-hint = The settings changed since. Click to use the preset again.
+
+# Galleries and publishing. Gallery names, Hub addresses, links, dates, and
+# watermark text are raw data and are not translated.
+gallery-link-end = { $end ->
+    [week] In 7 days
+    [month] In 30 days
+    [three-months] In 90 days
+    [year] In a year
+   *[date] On a date
+}
+gallery-visitors-may = Visitors may
+gallery-rights = { $rights ->
+   *[view] View
+    [comment] Comment
+    [comment-and-rate] Comment and rate
+}
+gallery-rights-view-hint = See the photos. Nobody can edit them.
+gallery-rights-comment-hint = See the photos and write comments. Nobody can edit them.
+gallery-rights-comment-and-rate-hint = See the photos, write comments, and give stars and color marks. Nobody can edit them.
+gallery-bring-back = Bring back into Lumenark
+gallery-bring-back-comments = Comments
+gallery-bring-back-comments-disabled = Visitors may not comment
+gallery-bring-back-ratings = Stars and colors
+gallery-bring-back-ratings-disabled = Visitors may not rate
+gallery-link-ends = The link ends
+gallery-date-invalid = Enter a day in the future, like 2027-01-31
+gallery-publish-heading = { $count ->
+    [one] Publish { $count } photo
+   *[other] Publish { $count } photos
+}
+gallery-watermark-value = “{ $text }”
+gallery-watermark-none = None. Visitors can download the pictures without one
+gallery-publish = Publish
+gallery-publish-disabled-hint = Enter a name and the end of the link first
+gallery-section = Gallery
+gallery-new-gallery = New gallery
+gallery-name = Name
+gallery-name-hint = Visitors see it
+gallery-send-with = Send with the photos
+gallery-send-with-hint = Everything else stays on this computer. This cannot be changed later.
+gallery-metadata-title = Title
+gallery-metadata-caption = Caption
+gallery-metadata-capture-time = Capture time
+gallery-metadata-camera = Camera and exposure
+gallery-metadata-copyright = Creator and copyright
+gallery-metadata-copyright-hint = Inside of the pictures. The gallery does not show it
+gallery-metadata-location = Location
+gallery-metadata-location-hint = Visitors can see where the photos were taken
+# { $rights } is a stable key: view, comment, or comment-and-rate. { $end } is
+# the raw formatted end date.
+gallery-existing-terms = Visitors may: { $rights ->
+    [view] View
+    [comment] Comment
+   *[comment-and-rate] Comment and rate
+}. The link ends on { $end }.
+gallery-existing-location-shown = This gallery shows the location of its photos.
+gallery-existing-location-not-shown = This gallery does not show the location of its photos.
+gallery-existing-photos-hint = Photos that are in this gallery already get their new picture and keep the comments. Titles and other metadata stay as they were published.
+gallery-estimate-now = You can go on working while the photos are sent.
+gallery-estimate-minutes = { $minutes ->
+    [one] This takes about a minute if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start.
+   *[other] This takes about { $minutes } minutes if the Hub has the usual limit of requests. You can go on working, and close Lumenark. It continues at the next start.
+}
+gallery-export-to = Export to
+gallery-export-to-choice = { $choice ->
+   *[files] Files
+    [gallery] Gallery
+    [both] Both
+}
+gallery-show-galleries = Show galleries
+gallery-pictures = Gallery pictures
+gallery-colors-hint = Colors are sRGB. Originals are never sent to a gallery.
+gallery-status-watermark-location = The watermark is in the Export module on the right
+error-gallery-edits-save = The photos were not published, because edits cannot be saved: { $technical-details }
+gallery-status-connect-hub = Connect to a Lumenark Hub first
+error-gallery-publish = The photos were not published: { $technical-details }
+status-gallery-added = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} added to the gallery “{ $name }”
+
+# Gallery window. Dates and server addresses are raw data.
+gallery-state-publishing = { $count ->
+    [one] Publishing, { $count } photo left
+   *[other] Publishing, { $count } photos left
+}
+gallery-state-not-finished = Not finished
+gallery-state-ended = The link was ended
+gallery-state-link-ended-on = The link ended on { $end }
+gallery-state-link-works-until = The link works until { $end }
+# { $photos } and { $feedback } are raw counts. { $rights } is a stable key:
+# view, comment, or comment-and-rate. { $feedback-kind } is zero or nonzero.
+gallery-row-summary = { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+} · Visitors may: { $rights ->
+    [view] View
+    [comment] Comment
+   *[comment-and-rate] Comment and rate
+}{ $feedback-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }{ $feedback ->
+        [one] One comment or rating
+       *[other] { $feedback } comments and ratings
+    }
+}
+gallery-copy-link = Copy link
+gallery-open = Open
+gallery-stop-publishing = Stop publishing
+gallery-continue = Continue
+gallery-change-terms = Change…
+gallery-change-terms-hint = What visitors may do, and when the link ends
+gallery-change-terms-disabled-hint = Possible once the link exists
+gallery-end-link = End link…
+gallery-give-up = Give up…
+gallery-hide-photos = Hide photos
+gallery-photos = Photos
+gallery-retry-failed = Retry { $count } failed
+gallery-retry-hint = Uses the current edits
+gallery-take-out = Take out…
+gallery-take-out-disabled-hint = Stop publishing first
+gallery-status-ended = The gallery was ended. Visitors cannot open it any more
+error-gallery-store-change = Failed to store a change of a gallery: { $technical-details }
+gallery-window-title = Galleries
+gallery-no-galleries = No galleries yet.
+gallery-no-galleries-hint = Choose “Gallery” in the Export module to publish photos.
+gallery-on-server = On { $server }
+gallery-other-computers = From other computers
+gallery-other-computers-hint = Their names, links, and photos are only known there.
+gallery-share-dates = Created on { $created }, ends on { $ends }
+gallery-question-end-title = End “{ $name }”?
+gallery-question-end-body = Visitors cannot open the gallery any more. This cannot be undone, but you can publish the photos again with a new link.
+gallery-question-end-accept = End
+gallery-question-end-share-title = End this link?
+gallery-question-end-share-body = Visitors cannot open the gallery any more. This cannot be undone.
+gallery-question-end-share-accept = End link
+gallery-question-take-out-title = Take this photo out of the gallery?
+gallery-question-take-out-body = Visitors do not see it any more. The photo stays in your library.
+gallery-question-take-out-accept = Take out
+gallery-change-title = Change the gallery
+
+# Publishing notices, progress, and errors. Gallery names and Hub reasons are
+# raw data.
+publishing-notice-published = “{ $name }” is published
+publishing-notice-not-finished = “{ $name }” is not finished
+error-galleries-read = Failed to read the galleries: { $technical-details }
+error-gallery-read = Failed to read a gallery: { $technical-details }
+error-publishing-failed = Publishing failed: { $technical-details }
+error-publishing-stop = Failed to stop publishing: { $technical-details }
+error-publishing-pause-backup = Failed to pause the galleries of the backup: { $technical-details }
+publishing-stop-hint = You can continue later, under “Galleries” in the menu
+publishing-progress = { $done } of { $total }
+publishing-continues-in = Continues in { $seconds } s
+publishing-publishing = Publishing
+publishing-hide-message = Hide this message

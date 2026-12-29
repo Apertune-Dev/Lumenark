@@ -15,15 +15,17 @@ use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
 use crate::export::presets::PresetDialog;
-use crate::library::view::{REJECT_COLOR, photo_count};
+use crate::library::view::REJECT_COLOR;
+use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs};
 use crate::tasks::{TaskError, TaskResult};
 
 /// A photo in the export queue.
 pub(crate) struct QueuedPhoto {
     pub id: ImageId,
-    filename: String,
-    /// What the user sees.
-    pub label: String,
+    /// The file name, raw. Also a status argument in the queue messages.
+    pub(crate) filename: String,
+    /// The virtual copy number, 0 for the first copy. Also a status argument.
+    pub(crate) variant: u32,
     /// Name of the exported file without extension, once the export was started.
     name: Option<String>,
     /// `None` before the first export.
@@ -32,15 +34,10 @@ pub(crate) struct QueuedPhoto {
 
 impl QueuedPhoto {
     pub fn new(image: &ImageRef) -> Self {
-        // Virtual copies have the same file name.
-        let label = match image.variant {
-            0 => image.filename.clone(),
-            number => format!("{}, copy {number}", image.filename),
-        };
         Self {
             id: image.id,
             filename: image.filename.clone(),
-            label,
+            variant: image.variant,
             name: None,
             state: None,
         }
@@ -51,9 +48,34 @@ impl QueuedPhoto {
         Self {
             id,
             filename: id.to_string(),
-            label: id.to_string(),
+            variant: 0,
             name: None,
             state: None,
+        }
+    }
+
+    /// What the user sees: the file name, with the copy number for virtual copies.
+    pub fn display_label(&self, localization: &Localizer) -> String {
+        if self.variant == 0 {
+            self.filename.clone()
+        } else {
+            let args = MessageArgs::new()
+                .with("filename", self.filename.as_str())
+                .with("number", self.variant as u64);
+            localization.format(MessageId::ExportQueuePhotoLabelCopy, &args)
+        }
+    }
+
+    /// The legacy English label, byte-identical to what earlier versions composed.
+    ///
+    /// This feeds the gallery photo labels that `publish_photos` persists in the
+    /// catalog (through [`ExportState::next_photos`]), so it must stay
+    /// byte-identical and is never shown in the UI.
+    pub fn stored_label(&self) -> String {
+        if self.variant == 0 {
+            self.filename.clone()
+        } else {
+            format!("{}, copy {number}", self.filename, number = self.variant)
         }
     }
 
@@ -188,13 +210,16 @@ impl ExportState {
         self.queue.iter().filter(|photo| !photo.is_finished())
     }
 
-    /// The photos that the next export contains, with their names for the user.
+    /// The photos that the next export contains, with their stored labels.
+    ///
+    /// The labels are persisted into the catalog by `publish_photos`, so they
+    /// come from [`QueuedPhoto::stored_label`] and must stay byte-identical.
     pub fn next_photos(&self) -> Vec<(ImageId, String)> {
         let has_added = self.queue.iter().any(|photo| photo.state.is_none());
         let photos = self.queue.iter();
         let photos = photos.filter(|photo| !has_added || !photo.is_finished());
         photos
-            .map(|photo| (photo.id, photo.label.clone()))
+            .map(|photo| (photo.id, photo.stored_label()))
             .collect()
     }
 
@@ -336,60 +361,100 @@ impl ExportState {
 pub(crate) fn describe(
     state: &PhotoExport,
     is_running: bool,
-) -> (&'static str, Color32, Option<String>) {
+    localization: &Localizer,
+) -> (String, Color32, Option<String>) {
     let weak = Color32::from_gray(180);
     match state {
-        PhotoExport::Waiting if is_running => ("Waiting", weak, None),
-        PhotoExport::Waiting => ("Not exported", weak, Some("The export was stopped".into())),
-        PhotoExport::Running => ("Exporting…", Color32::from_rgb(255, 170, 70), None),
+        PhotoExport::Waiting if is_running => {
+            (localization.text(MessageId::ExportStateWaiting), weak, None)
+        }
+        PhotoExport::Waiting => (
+            localization.text(MessageId::ExportStateNotExported),
+            weak,
+            Some(localization.text(MessageId::ExportStateStoppedHint)),
+        ),
+        PhotoExport::Running => (
+            localization.text(MessageId::ExportStateExporting),
+            Color32::from_rgb(255, 170, 70),
+            None,
+        ),
         PhotoExport::Written(path) => {
             let green = Color32::from_rgb(120, 210, 120);
-            ("Exported", green, Some(path.display().to_string()))
+            (
+                localization.text(MessageId::ExportStateExported),
+                green,
+                Some(path.display().to_string()),
+            )
         }
         PhotoExport::Skipped(path) => {
-            let details = format!("The file exists: {}", path.display());
-            ("Skipped", Color32::WHITE, Some(details))
+            let path = path.display().to_string();
+            let args = MessageArgs::new().with("path", path.as_str());
+            let details = localization.format(MessageId::ExportStateSkippedHint, &args);
+            (
+                localization.text(MessageId::ExportStateSkipped),
+                Color32::WHITE,
+                Some(details),
+            )
         }
-        PhotoExport::Failed(reason) => ("Failed", REJECT_COLOR, Some(reason.clone())),
+        PhotoExport::Failed(reason) => (
+            localization.text(MessageId::ExportStateFailed),
+            REJECT_COLOR,
+            Some(reason.clone()),
+        ),
     }
 }
 
-fn summary(report: &BatchExportReport) -> String {
+/// The message and arguments for the result of an export.
+///
+/// Formatting happens at the call site, so that a cached status renders again
+/// if the active catalog changes.
+fn summary(report: &BatchExportReport) -> (MessageId, OwnedMessageArgs) {
     match (&report.written[..], &report.skipped[..], &report.failed[..]) {
         ([path], [], []) if report.remaining == 0 => {
-            return format!("Exported: {}", path.display());
+            let path = path.display().to_string();
+            let args = MessageArgs::new().with("path", path.as_str());
+            return (MessageId::ExportStatusExportedFile, args.to_owned());
         }
         ([], [path], []) if report.remaining == 0 => {
-            return format!("Not exported, file exists: {}", path.display());
+            let path = path.display().to_string();
+            let args = MessageArgs::new().with("path", path.as_str());
+            return (MessageId::ExportStatusSkippedFile, args.to_owned());
         }
         _ => {}
     }
-    let mut parts = vec![format!("{} exported", report.written.len())];
-    for (count, text) in [
-        (report.skipped.len(), "skipped"),
-        (report.failed.len(), "failed"),
-        (report.remaining, "not exported"),
-    ] {
-        if count > 0 {
-            parts.push(format!("{count} {text}"));
-        }
-    }
+    let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
     let start = if report.remaining > 0 {
-        "Export stopped"
+        "stopped"
     } else {
-        "Export finished"
+        "finished"
     };
-    format!("{start}: {}", parts.join(", "))
+    let args = MessageArgs::new()
+        .with("start", start)
+        .with("written", report.written.len())
+        .with("skipped-kind", kind(report.skipped.len()))
+        .with("skipped", report.skipped.len())
+        .with("failed-kind", kind(report.failed.len()))
+        .with("failed", report.failed.len())
+        .with("remaining-kind", kind(report.remaining))
+        .with("remaining", report.remaining);
+    (MessageId::ExportStatusSummary, args.to_owned())
 }
 
 /// The bar and text for the progress of an export.
-pub(crate) fn progress_bar(progress: &ExportProgress) -> (egui::ProgressBar, String) {
+pub(crate) fn progress_bar(
+    progress: &ExportProgress,
+    localization: &Localizer,
+) -> (egui::ProgressBar, String) {
     let (done, total) = progress.photos();
     let part = progress.part();
-    let mut text = format!("{done} of {total}");
-    if part > 0.0 {
-        text += &format!(", enlarging {:.0}%", part * 100.0);
-    }
+    let args = MessageArgs::new().with("done", done).with("total", total);
+    let text = if part > 0.0 {
+        let percent = format!("{:.0}", part * 100.0);
+        let args = args.with("percent", percent.as_str());
+        localization.format(MessageId::ExportProgressEnlarging, &args)
+    } else {
+        localization.format(MessageId::ExportProgressPhotos, &args)
+    };
     let bar = egui::ProgressBar::new((done as f32 + part) / total.max(1) as f32);
     (bar, text)
 }
@@ -405,19 +470,22 @@ impl LumenarkApp {
         let folder = self.settings.export_folder.clone().unwrap_or_default();
         // It is remembered, so its drive may not be connected any more.
         if destination.needs_folder() && !folder.is_dir() {
-            let path = folder.display();
-            self.show_error(
-                "Export failed",
-                &std::io::Error::other(format!(
-                    "the folder {path} was not found. Connect its drive or choose another"
-                )),
+            let path = folder.display().to_string();
+            let io_error = std::io::Error::other(format!(
+                "the folder {path} was not found. Connect its drive or choose another"
+            ));
+            let args = MessageArgs::new().with("path", path.as_str());
+            self.show_message_error_with_args(
+                MessageId::ErrorExportFolderMissing,
+                &args,
+                &io_error,
             );
             return;
         }
         let options = match self.settings.encode_options() {
             Ok(options) => options,
             Err(e) => {
-                self.show_error("Export failed", &e);
+                self.show_message_error(MessageId::ErrorExportFailed, &e);
                 return;
             }
         };
@@ -449,13 +517,14 @@ impl LumenarkApp {
         if let Some(session) = &self.session
             && let Err(e) = batch.use_session(self.catalog.as_ref(), session)
         {
-            self.show_error("Export failed", &e);
+            self.show_message_error(MessageId::ErrorExportFailed, &e);
             return;
         }
 
         let progress = Arc::new(ExportProgress::default());
         self.export_state.running = Some(Arc::clone(&progress));
-        self.show_status(format!("Exporting {}…", photo_count(count)));
+        let args = MessageArgs::new().with("count", count);
+        self.show_message(MessageId::ExportStatusExporting, &args);
         let catalog = self.catalog.as_ref().map(|c| c.path().to_path_buf());
         let renderer = Arc::clone(&self.renderer);
         let work = move || {
@@ -469,8 +538,11 @@ impl LumenarkApp {
         let error = result.as_ref().err().map(ToString::to_string);
         self.export_state.finish(error.as_deref());
         match result {
-            Ok(report) => self.show_status(summary(&report)),
-            Err(e) => self.show_error("Export failed", e.as_ref()),
+            Ok(report) => {
+                let (id, args) = summary(&report);
+                self.show_message(id, &args.as_args());
+            }
+            Err(e) => self.show_task_error(MessageId::ErrorExportFailed, e.as_ref()),
         }
     }
 
@@ -481,11 +553,14 @@ impl LumenarkApp {
             return self.ui_left_over(ui);
         };
         if progress.is_cancelled() {
-            ui.label("Stopping…");
-        } else if ui.small_button("Stop export").clicked() {
+            ui.label(self.localization.text(MessageId::ExportStopping));
+        } else if ui
+            .small_button(self.localization.text(MessageId::ExportStop))
+            .clicked()
+        {
             progress.cancel();
         }
-        let (bar, text) = progress_bar(progress);
+        let (bar, text) = progress_bar(progress, &self.localization);
         ui.add(bar.desired_width(160.0));
         ui.label(text);
         ui.ctx().request_repaint_after(Duration::from_millis(200));
@@ -499,18 +574,25 @@ impl LumenarkApp {
         }
         let count = state.queue.len();
         let can_continue = state.is_rest() && self.settings.has_export_destination();
-        if ui.small_button("Show").clicked() {
+        if ui
+            .small_button(self.localization.text(MessageId::ExportShow))
+            .clicked()
+        {
             self.set_module(Module::Export);
         }
         if can_continue
             && ui
-                .small_button("Continue export")
-                .on_hover_text("Export the rest with the same settings and names")
+                .small_button(self.localization.text(MessageId::ExportContinue))
+                .on_hover_text(self.localization.text(MessageId::ExportContinueHint))
                 .clicked()
         {
             self.run_export(ui.ctx(), true);
         }
-        ui.label(format!("{} left to export", photo_count(count)));
+        let args = MessageArgs::new().with("count", count);
+        ui.label(
+            self.localization
+                .format(MessageId::ExportLeftToExport, &args),
+        );
     }
 
     /// Read the photos that were left over when the app closed. Needs the catalog.
@@ -533,7 +615,7 @@ impl LumenarkApp {
         }
         state.saved_at = now;
         if let Err(e) = state.save() {
-            self.show_error("Failed to keep the export queue", &e);
+            self.show_message_error(MessageId::ErrorExportQueueSave, &e);
         }
     }
 
@@ -563,15 +645,18 @@ impl LumenarkApp {
         let Some(progress) = &self.export_state.running else {
             return;
         };
-        let (bar, text) = progress_bar(progress);
+        let (bar, text) = progress_bar(progress, &self.localization);
         ui.label(text);
         ui.add(bar.desired_height(6.0));
         ui.add_space(4.0);
         if progress.is_cancelled() {
-            ui.weak("Stopping after the current photo…");
+            ui.weak(
+                self.localization
+                    .text(MessageId::ExportStoppingAfterCurrent),
+            );
         } else if ui
-            .button("Cancel")
-            .on_hover_text("Stop after the current photo, or while it is enlarged. Files that are exported already stay")
+            .button(self.localization.text(MessageId::DialogCancel))
+            .on_hover_text(self.localization.text(MessageId::ExportCancelHint))
             .clicked()
         {
             progress.cancel();
@@ -588,22 +673,26 @@ impl LumenarkApp {
         let mut failed = Vec::new();
         for photo in queue {
             if let Some(PhotoExport::Failed(reason)) = &photo.state {
-                failed.push((&photo.label, reason));
+                let label = photo.display_label(&self.localization);
+                failed.push((label, reason));
             }
         }
+        let localization = &self.localization;
         let text = if failed.len() == count {
-            format!("Retry {count} failed")
+            let args = MessageArgs::new().with("count", count);
+            localization.format(MessageId::ExportRetryFailed, &args)
         } else {
-            format!("Export the remaining {count}")
+            let args = MessageArgs::new().with("count", count);
+            localization.format(MessageId::ExportRetryRemaining, &args)
         };
         ui.add_space(4.0);
         let is_clicked = ui
             .add_enabled(is_ready, egui::Button::new(text))
-            .on_hover_text("Leaves out the photos that are finished. Uses the settings above")
+            .on_hover_text(localization.text(MessageId::ExportRetryHint))
             .clicked();
         if !failed.is_empty() {
             ui.add_space(8.0);
-            ui.strong("Failed");
+            ui.strong(localization.text(MessageId::ExportStateFailed));
             for (label, reason) in failed {
                 ui.label(label);
                 ui.weak(reason);
@@ -787,15 +876,20 @@ mod tests {
 
     #[test]
     fn test_summary() {
+        let localization = Localizer::bootstrap();
+        let text = |report: &BatchExportReport| {
+            let (id, args) = summary(report);
+            localization.format(id, &args.as_args())
+        };
         let mut report = BatchExportReport {
             written: vec!["a.jpg".into()],
             ..Default::default()
         };
-        assert_eq!(summary(&report), "Exported: a.jpg");
+        assert_eq!(text(&report), "Exported: a.jpg");
         report.failed = vec!["Disk full".into()];
-        assert_eq!(summary(&report), "Export finished: 1 exported, 1 failed");
+        assert_eq!(text(&report), "Export finished: 1 exported, 1 failed");
         report.remaining = 3;
         let expected = "Export stopped: 1 exported, 1 failed, 3 not exported";
-        assert_eq!(summary(&report), expected);
+        assert_eq!(text(&report), expected);
     }
 }

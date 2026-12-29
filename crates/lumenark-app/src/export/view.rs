@@ -20,20 +20,21 @@ use crate::export::gallery::ExportTo;
 use crate::export::run::{QueuedPhoto, describe};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec, paint_no_preview, paint_texture,
-    photo_count,
 };
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::ui_black_point;
 use crate::thumbnail_textures::ThumbnailFailure;
 use crate::toggle::ToggleUi;
 
-/// File formats offered in the Export module, with their labels.
-const FORMATS: [(ImageFormat, &str); 6] = [
+/// File formats offered in the Export module, with their raw names. The names
+/// stay the same in every catalog. The DNG copy is offered last; its label is
+/// localized in [`format_label`].
+const FORMATS: [(ImageFormat, &str); 5] = [
     (ImageFormat::Jpeg, "JPEG"),
     (ImageFormat::Png, "PNG"),
     (ImageFormat::Tiff, "TIFF"),
     (ImageFormat::Webp, "WebP"),
     (ImageFormat::Avif, "AVIF"),
-    (ImageFormat::Dng, "DNG (copy original)"),
 ];
 
 /// Common sizes of exported photos.
@@ -54,12 +55,12 @@ const ENLARGED_PERCENT: std::ops::RangeInclusive<u16> = 1..=400;
 /// Sizes for enlarged photos.
 const ENLARGED: [ResizeTarget; 2] = [ResizeTarget::Percent(200), ResizeTarget::Percent(400)];
 
-/// What to do when the destination file exists, with labels.
-const POLICIES: [(OverwritePolicy, &str); 4] = [
-    (OverwritePolicy::Error, "Ask"),
-    (OverwritePolicy::Rename, "Rename"),
-    (OverwritePolicy::Skip, "Skip"),
-    (OverwritePolicy::Overwrite, "Overwrite"),
+/// What to do when the destination file exists. The labels come from the catalog.
+const POLICIES: [OverwritePolicy; 4] = [
+    OverwritePolicy::Error,
+    OverwritePolicy::Rename,
+    OverwritePolicy::Skip,
+    OverwritePolicy::Overwrite,
 ];
 
 /// Width of a queued photo.
@@ -67,9 +68,12 @@ const PHOTO_WIDTH: f32 = 150.0;
 /// Height of the queue below the preview. Shows one row and the start of the next one.
 const QUEUE_HEIGHT: f32 = 210.0;
 
-fn pick_profile() -> Option<PathBuf> {
+fn pick_profile(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+        .add_filter(
+            localization.text(MessageId::FileFilterColorProfiles),
+            &["icc", "icm", "ICC", "ICM"],
+        )
         .pick_file()
 }
 
@@ -80,7 +84,7 @@ impl LumenarkApp {
     pub(crate) fn queue_export(&mut self, ids: Vec<ImageId>, preset: Option<&str>) {
         let ids = self.library.with_originals(ids);
         if self.export_state.is_running() {
-            self.show_status("Wait until the current export is finished, or stop it");
+            self.show_message(MessageId::ExportStatusWaitFinished, &MessageArgs::new());
             self.set_module(Module::Export);
             return;
         }
@@ -90,18 +94,15 @@ impl LumenarkApp {
         let (project, place) = self.export_place();
         self.export_state.set_queue(queue, project, place);
         if dropped > 0 {
-            let count = photo_count(dropped);
-            self.show_status(format!(
-                "{count} from before, without a file yet: not queued any more"
-            ));
+            let args = MessageArgs::new().with("count", dropped);
+            self.show_message(MessageId::ExportStatusDropped, &args);
         }
         self.set_module(Module::Export);
         if let Some(name) = preset
             && !self.apply_export_preset(name)
         {
-            self.show_status(format!(
-                "The export preset \"{name}\" of the project does not exist any more"
-            ));
+            let args = MessageArgs::new().with("name", name);
+            self.show_message(MessageId::ExportStatusPresetMissing, &args);
         }
     }
 
@@ -133,20 +134,31 @@ impl LumenarkApp {
             return;
         };
         let photo = self.queued_photo(session.image_ref().id);
-        let label = photo.label.clone();
+        let filename = photo.filename.clone();
+        let variant = photo.variant;
         let (project, place) = self.export_place();
-        let text = if self.export_state.add(photo, project, place) {
-            let count = photo_count(self.export_state.unfinished().count());
-            let note = if self.export_state.project == project {
-                ""
+        let copy_kind = if variant == 0 { "zero" } else { "nonzero" };
+        if self.export_state.add(photo, project, place) {
+            let count = self.export_state.unfinished().count();
+            let project_kind = if self.export_state.project == project {
+                "same"
             } else {
-                ". The project of the first photo decides the watermark"
+                "different"
             };
-            format!("{label} added to the export queue: {count}{note}")
+            let args = MessageArgs::new()
+                .with("filename", filename.as_str())
+                .with("copy-kind", copy_kind)
+                .with("copy", variant as u64)
+                .with("count", count)
+                .with("project-kind", project_kind);
+            self.show_message(MessageId::ExportStatusQueued, &args);
         } else {
-            format!("{label} is in the export queue already")
-        };
-        self.show_status(text);
+            let args = MessageArgs::new()
+                .with("filename", filename.as_str())
+                .with("copy-kind", copy_kind)
+                .with("copy", variant as u64);
+            self.show_message(MessageId::ExportStatusQueuedAlready, &args);
+        }
     }
 
     /// Whether there is anything to export: queued photos, or those that would be queued.
@@ -181,10 +193,8 @@ impl LumenarkApp {
         let left_over = self.export_state.left_over();
         if left_over > 0 {
             // The user may expect the selected photos instead.
-            self.show_status(format!(
-                "{} left from the last export. Clear the queue to export others",
-                photo_count(left_over)
-            ));
+            let args = MessageArgs::new().with("count", left_over);
+            self.show_message(MessageId::ExportStatusLeftOver, &args);
         }
         self.set_module(Module::Export);
     }
@@ -226,14 +236,14 @@ impl LumenarkApp {
 
     fn ui_export_queue(&mut self, ui: &mut egui::Ui) {
         let count = self.export_state.queue().len();
-        let header = if count == 1 {
-            "1 photo queued".to_string()
-        } else {
-            format!("{count} photos queued")
-        };
+        let args = MessageArgs::new().with("count", count);
+        let header = self
+            .localization
+            .format(MessageId::ExportQueueHeader, &args);
+        let clear = self.localization.text(MessageId::ExportQueueClear);
         ui.horizontal(|ui| {
             ui.strong(header);
-            let button = egui::Button::new("Clear");
+            let button = egui::Button::new(clear);
             let is_running = self.export_state.is_running();
             if count > 0 && ui.add_enabled(!is_running, button).clicked() {
                 self.export_state.clear();
@@ -243,7 +253,7 @@ impl LumenarkApp {
         // The button above may have removed all photos.
         let count = self.export_state.queue().len();
         if count == 0 {
-            ui.weak("No photos queued. Choose Export in Develop or the Library.");
+            ui.weak(self.localization.text(MessageId::ExportQueueEmpty));
             return;
         }
         let (mut shown, mut removed) = (Vec::new(), None);
@@ -283,21 +293,26 @@ impl LumenarkApp {
         } else if let Some(ThumbnailFailure::MissingCodec(missing)) = thumbnails.failure(id) {
             let hover = ui.scope_id().with((id, "missing_codec"));
             let weak = visuals.weak_text_color();
+            // The recovery guidance is provider-owned text shared with the
+            // Codecs settings page; it stays raw and byte-identical here until
+            // that area migrates (the localized variant would reword it).
             paint_missing_codec(ui, &painter, photo, weak, hover, missing);
         } else if thumbnails.has_failed(id) || self.catalog.is_none() {
             paint_no_preview(&painter, photo, visuals.weak_text_color());
         }
         let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER), rect.max);
-        let label = egui::Label::new(egui::RichText::new(&queued.label).size(12.0));
+        let label = egui::Label::new(
+            egui::RichText::new(queued.display_label(&self.localization)).size(12.0),
+        );
         // Shows the whole name when hovered if it is too long.
         let mut line = ui.new_child(egui::UiBuilder::new().max_rect(line.shrink2(vec2(8.0, 0.0))));
         line.horizontal_centered(|ui| ui.add(label.truncate()));
 
         let is_running = self.export_state.is_running();
         if let Some(state) = &queued.state {
-            let (text, color, details) = describe(state, is_running);
+            let (text, color, details) = describe(state, is_running, &self.localization);
             let (corner, align) = (photo.left_bottom(), Align2::LEFT_BOTTOM);
-            paint_badge(&painter, corner, align, text, color);
+            paint_badge(&painter, corner, align, &text, color);
             if let Some(details) = details {
                 let response = ui.interact(photo, ui.scope_id().with(id), Sense::hover());
                 response.on_hover_text(details);
@@ -313,7 +328,7 @@ impl LumenarkApp {
             .fill(Color32::from_black_alpha(190));
         ui.push_id(id, |ui| ui.put(corner, button))
             .inner
-            .on_hover_text("Remove from the queue. The photo stays in the library")
+            .on_hover_text(self.localization.text(MessageId::ExportQueueRemoveHint))
             .clicked()
     }
 
@@ -343,13 +358,17 @@ impl LumenarkApp {
             let ready = !self.export_state.queue().is_empty() && has_destination;
             if export_to != ExportTo::Files {
                 let text = match export_to {
-                    ExportTo::Gallery => "Publish…",
-                    _ => "Export and publish…",
+                    ExportTo::Gallery => self.localization.text(MessageId::ExportActionPublish),
+                    _ => self
+                        .localization
+                        .text(MessageId::ExportActionExportAndPublish),
                 };
-                let button = ui.add_enabled(ready, export_action_button(ui, text));
+                let button = ui.add_enabled(ready, export_action_button(ui, &text));
                 let button = button
-                    .on_hover_text("Asks for the gallery and what visitors may do first")
-                    .on_disabled_hover_text("Queue photos and choose where to save them first");
+                    .on_hover_text(self.localization.text(MessageId::ExportActionPublishHint))
+                    .on_disabled_hover_text(
+                        self.localization.text(MessageId::ExportActionNotReadyHint),
+                    );
                 if button.clicked() {
                     self.open_publish_dialog();
                 }
@@ -358,11 +377,12 @@ impl LumenarkApp {
                 }
                 return;
             }
-            let button = ui.add_enabled(ready, export_action_button(ui, "Export"));
+            let text = self.localization.text(MessageId::ExportActionExport);
+            let button = ui.add_enabled(ready, export_action_button(ui, &text));
             let button = if ready {
-                button.on_hover_text("Export the queued photos")
+                button.on_hover_text(self.localization.text(MessageId::ExportActionExportHint))
             } else {
-                button.on_hover_text("Queue photos and choose where to save them first")
+                button.on_hover_text(self.localization.text(MessageId::ExportActionNotReadyHint))
             };
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
@@ -394,23 +414,33 @@ impl LumenarkApp {
         self.ui_gallery_pictures(ui);
         ui.toggle(
             &mut self.settings.export_camera_jpeg,
-            "Camera JPEG of RAW+JPEG pairs",
+            self.localization.text(MessageId::ExportCameraJpeg),
         )
-        .on_hover_text("Publishes the JPEG that the camera made, without your edits");
+        .on_hover_text(
+            self.localization
+                .text(MessageId::ExportCameraJpegPublishHint),
+        );
         self.ui_export_sharpening(ui);
         ui_between_sections(ui);
-        ui.strong("Watermark");
+        ui.strong(self.localization.text(MessageId::ExportWatermark));
         self.ui_watermark_choice(ui);
     }
 
     fn ui_export_file_section(&mut self, ui: &mut egui::Ui) {
-        ui.strong("File");
+        ui.strong(self.localization.text(MessageId::ExportFile));
         ui.horizontal(|ui| {
-            ui.label("Format");
+            ui.label(self.localization.text(MessageId::ExportFormat));
             egui::ComboBox::from_id_salt("export format")
-                .selected_text(format_label(self.settings.export_format))
+                .selected_text(format_label(
+                    &self.localization,
+                    self.settings.export_format,
+                ))
                 .show_ui(ui, |ui| {
-                    ui_export_format_choices(ui, &mut self.settings.export_format);
+                    ui_export_format_choices(
+                        ui,
+                        &mut self.settings.export_format,
+                        &self.localization,
+                    );
                 });
         });
         if matches!(
@@ -419,33 +449,45 @@ impl LumenarkApp {
         ) {
             let is_webp = self.settings.export_format == ImageFormat::Webp;
             ui.horizontal(|ui| {
-                ui.label("Quality");
+                ui.label(self.localization.text(MessageId::ExportQuality));
                 let slider = egui::Slider::new(&mut self.settings.export_quality, 1..=100);
                 ui.add_enabled(!is_webp || !self.settings.export_lossless, slider);
             });
             if is_webp {
-                ui.toggle(&mut self.settings.export_lossless, "Lossless")
-                    .on_hover_text("Keeps every pixel as it is. The files are much larger");
+                ui.toggle(
+                    &mut self.settings.export_lossless,
+                    self.localization.text(MessageId::ExportLossless),
+                )
+                .on_hover_text(self.localization.text(MessageId::ExportLosslessHint));
             }
         }
         if matches!(
             self.settings.export_format,
             ImageFormat::Png | ImageFormat::Tiff
         ) {
-            let choices = [(false, "8 bits"), (true, "16 bits")];
-            choice_row(ui, "Bit depth", &mut self.settings.export_16_bits, &choices);
+            let bits_8 = self.localization.format(
+                MessageId::ExportBitDepthValue,
+                &MessageArgs::new().with("depth", "bits-8"),
+            );
+            let bits_16 = self.localization.format(
+                MessageId::ExportBitDepthValue,
+                &MessageArgs::new().with("depth", "bits-16"),
+            );
+            let choices = [(false, bits_8.as_str()), (true, bits_16.as_str())];
+            let name = self.localization.text(MessageId::ExportBitDepth);
+            choice_row(ui, &name, &mut self.settings.export_16_bits, &choices);
         }
         let is_encoded = self.settings.export_format != ImageFormat::Dng;
         ui.add_enabled_ui(is_encoded, |ui| {
             ui.toggle(
                 &mut self.settings.export_camera_jpeg,
-                "Camera JPEG of RAW+JPEG pairs",
+                self.localization.text(MessageId::ExportCameraJpeg),
             )
-            .on_hover_text(
-                "Exports the JPEG that the camera made, without your edits, but with all settings \
-                 below. Other photos are exported as usual.",
-            )
-            .on_disabled_hover_text("Copies of the original are always the RAW file");
+            .on_hover_text(self.localization.text(MessageId::ExportCameraJpegHint))
+            .on_disabled_hover_text(
+                self.localization
+                    .text(MessageId::ExportCameraJpegDisabledHint),
+            );
         });
         self.ui_export_hdr(ui);
         // The files with light instead of colors always have the same.
@@ -454,36 +496,30 @@ impl LumenarkApp {
         if has_choice {
             self.ui_export_color(ui);
         } else {
-            ui.weak("Color space: Rec. 2020, 10 bits");
+            ui.weak(self.localization.text(MessageId::ExportHdrColorSpaceHint));
         }
     }
 
     /// Whether highlights are brighter than white in the files.
     fn ui_export_hdr(&mut self, ui: &mut egui::Ui) {
         let hint = match self.settings.export_format {
-            ImageFormat::Jpeg => {
-                "The file also contains the usual photo, so it looks right everywhere. Apps and \
-                 screens with HDR show the brighter highlights (Ultra HDR, ISO 21496-1)."
-            }
-            ImageFormat::Avif => {
-                "The file only contains the brighter photo (HDR10). Apps without HDR can show it \
-                 too dark or too bright. JPEG files look right everywhere."
-            }
+            ImageFormat::Jpeg => self.localization.text(MessageId::ExportHdrJpegHint),
+            ImageFormat::Avif => self.localization.text(MessageId::ExportHdrAvifHint),
             _ => return,
         };
         let is_possible = self.settings.can_export_hdr();
         ui.add_enabled_ui(is_possible, |ui| {
-            let text = "HDR: highlights brighter than white";
+            let text = self.localization.text(MessageId::ExportHdr);
             ui.toggle(&mut self.settings.export_hdr, text)
                 .on_hover_text(hint)
-                .on_disabled_hover_text("Choose a color space instead of your own profile first");
+                .on_disabled_hover_text(self.localization.text(MessageId::ExportHdrDisabledHint));
         });
     }
 
     /// The color space of the files, or the user's own profile.
     fn ui_export_color(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("Color space");
+            ui.label(self.localization.text(MessageId::ExportColorSpace));
             let color = &mut self.settings.export_color_space;
             egui::ComboBox::from_id_salt("export color space")
                 .selected_text(color.name())
@@ -495,10 +531,8 @@ impl LumenarkApp {
                     }
                 });
             if ui
-                .button("Profile…")
-                .on_hover_text(
-                    "Use an ICC file for RGB or CMYK, for example the one of your print lab.",
-                )
+                .button(self.localization.text(MessageId::ExportProfile))
+                .on_hover_text(self.localization.text(MessageId::ExportProfileHint))
                 .clicked()
             {
                 self.choose_export_profile();
@@ -507,31 +541,28 @@ impl LumenarkApp {
         let ExportColor::Profile(profile) = &mut self.settings.export_color_space else {
             return;
         };
+        let localization = &self.localization;
         ui.horizontal(|ui| {
-            ui.label("Intent");
+            ui.label(localization.text(MessageId::ExportIntent));
             egui::ComboBox::from_id_salt("export intent")
-                .selected_text(profile.intent.name())
+                .selected_text(intent_label(localization, profile.intent))
                 .show_ui(ui, |ui| {
                     for intent in RenderingIntent::ALL {
-                        ui.selectable_value(&mut profile.intent, intent, intent.name());
+                        ui.selectable_value(
+                            &mut profile.intent,
+                            intent,
+                            intent_label(localization, intent),
+                        );
                     }
                 })
                 .response
-                .on_hover_text(
-                    "What happens to colors that cannot be printed. Perceptual compresses all \
-                     colors to make room for them, and relative colorimetric only cuts them \
-                     off. Profiles without tables always do the latter.",
-                );
+                .on_hover_text(localization.text(MessageId::ExportIntentHint));
         });
-        ui_black_point(
-            ui,
-            &mut profile.black_point_compensation,
-            &self.localization,
-        );
+        ui_black_point(ui, &mut profile.black_point_compensation, localization);
     }
 
     fn choose_export_profile(&mut self) {
-        let Some(path) = pick_profile() else {
+        let Some(path) = pick_profile(&self.localization) else {
             return;
         };
         // Another paper usually needs the same intent.
@@ -551,26 +582,32 @@ impl LumenarkApp {
             Ok(output) => {
                 self.settings.export_color_space = color;
                 if output.is_cmyk() {
-                    self.show_status("This profile is for CMYK. It works with JPEG and TIFF files");
+                    self.show_message(MessageId::ExportStatusCmykProfile, &MessageArgs::new());
                 }
             }
-            Err(e) => self.show_error("The profile cannot be used", &e),
+            Err(e) => self.show_message_error(MessageId::ErrorExportProfile, &e),
         }
     }
 
     fn ui_export_size_section(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Size");
+        ui.strong(self.localization.text(MessageId::ExportSize));
         ui.horizontal(|ui| {
-            ui.label("Resize");
+            ui.label(self.localization.text(MessageId::ExportResize));
             let enlarges = self.settings.export_enlarges;
-            ui_resize(ui, &mut self.settings.export_resize, enlarges);
+            ui_resize(
+                ui,
+                &mut self.settings.export_resize,
+                enlarges,
+                &self.localization,
+            );
         });
-        let toggle = ui.toggle(&mut self.settings.export_enlarges, "Enlarge with AI");
-        toggle.clone().on_hover_text(
-            "Photos that are smaller than the chosen size get new details from a network on this \
-             computer, up to four times the width. Takes seconds for each photo with a graphics card, and \
-             minutes without one",
+        let toggle = ui.toggle(
+            &mut self.settings.export_enlarges,
+            self.localization.text(MessageId::PrintEnlarge),
         );
+        toggle
+            .clone()
+            .on_hover_text(self.localization.text(MessageId::ExportEnlargeHint));
         if toggle.changed() {
             change_enlargement(
                 &mut self.settings.export_resize,
@@ -578,22 +615,25 @@ impl LumenarkApp {
             );
         }
         if self.settings.export_enlarges && self.settings.export_resize.is_none() {
-            ui.weak("Choose a size to enlarge photos");
+            ui.weak(self.localization.text(MessageId::ExportEnlargeNoSize));
         }
         self.ui_export_sharpening(ui);
     }
 
     fn ui_export_sharpening(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("Sharpen for");
+            ui.label(self.localization.text(MessageId::ExportSharpenFor));
             egui::ComboBox::from_id_salt("export sharpening")
-                .selected_text(
-                    self.settings
-                        .export_sharpen_preset
-                        .map_or("Off", SharpenPreset::name),
-                )
+                .selected_text(sharpen_label(
+                    &self.localization,
+                    self.settings.export_sharpen_preset,
+                ))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.settings.export_sharpen_preset, None, "Off");
+                    ui.selectable_value(
+                        &mut self.settings.export_sharpen_preset,
+                        None,
+                        sharpen_label(&self.localization, None),
+                    );
                     for preset in [
                         SharpenPreset::Screen,
                         SharpenPreset::PrintGlossy,
@@ -602,13 +642,13 @@ impl LumenarkApp {
                         ui.selectable_value(
                             &mut self.settings.export_sharpen_preset,
                             Some(preset),
-                            preset.name(),
+                            sharpen_label(&self.localization, Some(preset)),
                         );
                     }
                 });
         });
         ui.horizontal(|ui| {
-            ui.label("Amount");
+            ui.label(self.localization.text(MessageId::ExportAmount));
             ui.add_enabled(
                 self.settings.export_sharpen_preset.is_some(),
                 egui::Slider::new(&mut self.settings.export_sharpen_amount, 0.0..=100.0),
@@ -617,18 +657,16 @@ impl LumenarkApp {
     }
 
     fn ui_export_metadata_section(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Metadata");
+        ui.strong(self.localization.text(MessageId::ExportMetadata));
         if self.settings.export_format == ImageFormat::Dng {
-            ui.weak(
-                "A copy of the original keeps all of its metadata, including custom fields and location. Export metadata choices are not applied.",
-            );
+            ui.weak(self.localization.text(MessageId::ExportMetadataCopyHint));
             return;
         }
         let definitions = match &self.catalog {
             Some(catalog) => match catalog.custom_field_definitions() {
                 Ok(definitions) => definitions,
                 Err(error) => {
-                    self.show_error("Failed to list custom metadata fields", &error);
+                    self.show_message_error(MessageId::ErrorExportMetadataFields, &error);
                     return;
                 }
             },
@@ -636,12 +674,16 @@ impl LumenarkApp {
         };
         let metadata = &mut self.settings.export_metadata;
         ui.horizontal(|ui| {
-            ui.label("Include");
+            ui.label(self.localization.text(MessageId::ExportMetadataInclude));
             egui::ComboBox::from_id_salt("export metadata")
-                .selected_text(metadata.choice.name())
+                .selected_text(metadata_choice_label(&self.localization, metadata.choice))
                 .show_ui(ui, |ui| {
                     for choice in MetadataChoice::ALL {
-                        ui.selectable_value(&mut metadata.choice, choice, choice.name());
+                        ui.selectable_value(
+                            &mut metadata.choice,
+                            choice,
+                            metadata_choice_label(&self.localization, choice),
+                        );
                     }
                 });
         });
@@ -649,32 +691,66 @@ impl LumenarkApp {
             return;
         }
         let parts = &mut metadata.custom;
-        ui.toggle(&mut parts.camera, "Camera, exposure, and date");
-        ui.toggle(&mut parts.location, "Location (GPS)");
-        ui.toggle(&mut parts.description, "Title and caption");
-        ui.toggle(&mut parts.comments, "Comments");
-        ui.toggle(&mut parts.copyright, "Copyright and creator");
-        ui.toggle(&mut parts.keywords, "Keywords");
-        ui.toggle(&mut parts.rating, "Rating and color label");
-        ui.toggle(&mut parts.edits, "Edits of Lumenark")
-            .on_hover_text("Others could see how you edited the photo");
+        ui.toggle(
+            &mut parts.camera,
+            self.localization.text(MessageId::ExportMetadataCamera),
+        );
+        ui.toggle(
+            &mut parts.location,
+            self.localization.text(MessageId::ExportMetadataLocation),
+        );
+        ui.toggle(
+            &mut parts.description,
+            self.localization.text(MessageId::ExportMetadataDescription),
+        );
+        ui.toggle(
+            &mut parts.comments,
+            self.localization.text(MessageId::ExportMetadataComments),
+        );
+        ui.toggle(
+            &mut parts.copyright,
+            self.localization.text(MessageId::ExportMetadataCopyright),
+        );
+        ui.toggle(
+            &mut parts.keywords,
+            self.localization.text(MessageId::ExportMetadataKeywords),
+        );
+        ui.toggle(
+            &mut parts.rating,
+            self.localization.text(MessageId::ExportMetadataRating),
+        );
+        ui.toggle(
+            &mut parts.edits,
+            self.localization.text(MessageId::ExportMetadataEdits),
+        )
+        .on_hover_text(self.localization.text(MessageId::ExportMetadataEditsHint));
         ui.toggle(
             &mut metadata.custom_fields.include,
-            "Custom metadata fields",
+            self.localization
+                .text(MessageId::ExportMetadataCustomFields),
         );
         if !metadata.custom_fields.include {
             return;
         }
         if definitions.is_empty() {
-            ui.weak("There are no custom fields yet. You can add them in Settings, on the page Metadata.");
+            ui.weak(
+                self.localization
+                    .text(MessageId::ExportMetadataNoCustomFields),
+            );
             return;
         }
         ui.horizontal(|ui| {
-            if ui.button("Select all").clicked() {
+            if ui
+                .button(self.localization.text(MessageId::ExportMetadataSelectAll))
+                .clicked()
+            {
                 metadata.custom_fields.fields =
                     definitions.iter().map(|definition| definition.id).collect();
             }
-            if ui.button("Select none").clicked() {
+            if ui
+                .button(self.localization.text(MessageId::ExportMetadataSelectNone))
+                .clicked()
+            {
                 metadata.custom_fields.fields.clear();
             }
         });
@@ -696,9 +772,9 @@ impl LumenarkApp {
     }
 
     fn ui_export_watermark_section(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Watermark");
+        ui.strong(self.localization.text(MessageId::ExportWatermark));
         if self.settings.export_format == ImageFormat::Dng {
-            ui.weak("A copy of the original has no watermark.");
+            ui.weak(self.localization.text(MessageId::ExportWatermarkCopyHint));
         } else {
             self.ui_watermark_choice(ui);
         }
@@ -706,20 +782,27 @@ impl LumenarkApp {
 
     fn ui_watermark_choice(&mut self, ui: &mut egui::Ui) {
         if self.export_project_watermark().is_some() {
-            ui.weak("The project of these photos has its own watermark, which is used instead.");
+            ui.weak(
+                self.localization
+                    .text(MessageId::ExportWatermarkProjectHint),
+            );
         } else {
             self.settings.ui_watermark(ui, &self.localization);
         }
     }
 
     fn ui_export_save_section(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Save to");
+        ui.strong(self.localization.text(MessageId::ExportSaveTo));
         let destination = &mut self.settings.export_destination;
         egui::ComboBox::from_id_salt("export destination")
-            .selected_text(destination.name())
+            .selected_text(destination_label(&self.localization, *destination))
             .show_ui(ui, |ui| {
                 for choice in ExportDestination::ALL {
-                    ui.selectable_value(destination, choice, choice.name());
+                    ui.selectable_value(
+                        destination,
+                        choice,
+                        destination_label(&self.localization, choice),
+                    );
                 }
             });
         let destination = *destination;
@@ -727,14 +810,14 @@ impl LumenarkApp {
             ExportDestination::Folder => {}
             ExportDestination::LibraryFolders => {
                 ui.weak(
-                    "Each photo goes into a folder like its virtual one, inside of the chosen \
-                     folder. A photo in several virtual folders is exported once.",
+                    self.localization
+                        .text(MessageId::ExportDestinationLibraryFoldersHint),
                 );
             }
             ExportDestination::Originals => {
                 ui.weak(
-                    "Each photo goes into the folder of its original. Files there are never \
-                     replaced.",
+                    self.localization
+                        .text(MessageId::ExportDestinationOriginalsHint),
                 );
             }
         }
@@ -742,13 +825,14 @@ impl LumenarkApp {
             self.ui_export_folder(ui);
         }
         ui.horizontal(|ui| {
-            ui.label("If the file exists");
+            ui.label(self.localization.text(MessageId::ExportIfFileExists));
             let used = destination.policy(self.settings.export_overwrite_policy);
             egui::ComboBox::from_id_salt("export overwrite policy")
-                .selected_text(policy_label(used))
+                .selected_text(policy_label(&self.localization, used))
                 .show_ui(ui, |ui| {
-                    for (policy, label) in POLICIES {
+                    for policy in POLICIES {
                         let is_possible = destination.policy(policy) == policy;
+                        let label = policy_label(&self.localization, policy);
                         if is_possible && ui.selectable_label(used == policy, label).clicked() {
                             self.settings.export_overwrite_policy = policy;
                         }
@@ -759,8 +843,10 @@ impl LumenarkApp {
 
     fn ui_export_folder(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("Folder");
-            if ui.button("Choose…").clicked()
+            ui.label(self.localization.text(MessageId::ExportFolder));
+            if ui
+                .button(self.localization.text(MessageId::ExportChooseFolder))
+                .clicked()
                 && let Some(folder) = rfd::FileDialog::new().pick_folder()
             {
                 self.settings.export_folder = Some(folder);
@@ -771,25 +857,36 @@ impl LumenarkApp {
                 ui.label(path.display().to_string());
             }
             None => {
-                ui.weak("No folder chosen");
+                ui.weak(self.localization.text(MessageId::ExportNoFolderChosen));
             }
         }
     }
 }
 
-pub(crate) fn format_label(format: ImageFormat) -> &'static str {
-    FORMATS
-        .iter()
-        .find(|(f, _)| *f == format)
-        .map_or("Unknown", |(_, label)| *label)
+/// The label of a file format. The raw names of the encoded formats stay the
+/// same in every catalog; the DNG copy and formats without a row come from the
+/// catalog.
+pub(crate) fn format_label(localization: &Localizer, format: ImageFormat) -> String {
+    if format == ImageFormat::Dng {
+        return localization.text(MessageId::ExportFormatDng);
+    }
+    match FORMATS.iter().find(|(row, _)| *row == format) {
+        Some((_, name)) => (*name).to_string(),
+        None => localization.text(MessageId::ExportFormatUnknown),
+    }
 }
 
 /// The offered file formats. A format whose encoder is missing is disabled and shows the
 /// guidance from the codec registry on hover. Execution checks the availability again before
 /// writing a file.
-fn ui_export_format_choices(ui: &mut egui::Ui, chosen: &mut ImageFormat) {
+fn ui_export_format_choices(ui: &mut egui::Ui, chosen: &mut ImageFormat, localization: &Localizer) {
     let registry = lumenark_image::codec_registry();
-    for (format, label) in FORMATS {
+    for format in FORMATS
+        .map(|(format, _)| format)
+        .into_iter()
+        .chain([ImageFormat::Dng])
+    {
+        let label = format_label(localization, format);
         match export_encoder_missing(&registry, format) {
             None => {
                 ui.selectable_value(chosen, format, label);
@@ -844,18 +941,28 @@ fn export_encoder_missing(
     (!exporting.status.is_usable()).then_some(exporting.detail.as_str())
 }
 
-pub(crate) fn resize_label(target: Option<ResizeTarget>) -> String {
-    match target {
-        None => "Full resolution".to_string(),
-        Some(ResizeTarget::LongEdge(pixels)) => format!("Long edge {pixels} px"),
-        Some(ResizeTarget::Width(pixels)) => format!("Width {pixels} px"),
-        Some(ResizeTarget::Height(pixels)) => format!("Height {pixels} px"),
-        Some(ResizeTarget::Percent(percent)) => format!("{percent}% of the size"),
-    }
+/// The label of a size choice. The numbers and the " px" unit are raw; the
+/// wording comes from the catalog.
+pub(crate) fn resize_label(localization: &Localizer, target: Option<ResizeTarget>) -> String {
+    let (kind, pixels, percent) = match target {
+        None => ("full", 0, 0),
+        Some(ResizeTarget::LongEdge(pixels)) => ("long-edge", u64::from(pixels), 0),
+        Some(ResizeTarget::Width(pixels)) => ("width", u64::from(pixels), 0),
+        Some(ResizeTarget::Height(pixels)) => ("height", u64::from(pixels), 0),
+        Some(ResizeTarget::Percent(percent)) => ("percent", 0, u64::from(percent)),
+    };
+    let args = MessageArgs::new()
+        .with("kind", kind)
+        .with("pixels", pixels)
+        .with("percent", percent);
+    localization.format(MessageId::ExportResizeLabel, &args)
 }
 
 /// The ways to choose an own size, starting with the one that is chosen now.
-fn own_sizes(target: Option<ResizeTarget>) -> [(ResizeTarget, &'static str); 4] {
+fn own_sizes(
+    localization: &Localizer,
+    target: Option<ResizeTarget>,
+) -> [(ResizeTarget, String); 4] {
     use ResizeTarget::{Height, LongEdge, Percent, Width};
     let pixels = match target {
         Some(LongEdge(pixels) | Width(pixels) | Height(pixels)) => pixels,
@@ -866,10 +973,22 @@ fn own_sizes(target: Option<ResizeTarget>) -> [(ResizeTarget, &'static str); 4] 
         _ => 50,
     };
     [
-        (LongEdge(pixels), "Long edge…"),
-        (Width(pixels), "Width…"),
-        (Height(pixels), "Height…"),
-        (Percent(percent), "Percentage…"),
+        (
+            LongEdge(pixels),
+            localization.text(MessageId::ExportOwnSizeLongEdge),
+        ),
+        (
+            Width(pixels),
+            localization.text(MessageId::ExportOwnSizeWidth),
+        ),
+        (
+            Height(pixels),
+            localization.text(MessageId::ExportOwnSizeHeight),
+        ),
+        (
+            Percent(percent),
+            localization.text(MessageId::ExportOwnSizePercent),
+        ),
     ]
 }
 
@@ -886,22 +1005,27 @@ fn change_enlargement(target: &mut Option<ResizeTarget>, enlarges: bool) {
 }
 
 /// Render the choice of the size of exported photos.
-fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>, enlarges: bool) {
+fn ui_resize(
+    ui: &mut egui::Ui,
+    target: &mut Option<ResizeTarget>,
+    enlarges: bool,
+    localization: &Localizer,
+) {
     egui::ComboBox::from_id_salt("export resize")
-        .selected_text(resize_label(*target))
+        .selected_text(resize_label(localization, *target))
         // Show all choices without scrolling.
         .height(320.0)
         .show_ui(ui, |ui| {
             for choice in RESIZES {
-                ui.selectable_value(target, choice, resize_label(choice));
+                ui.selectable_value(target, choice, resize_label(localization, choice));
             }
             if enlarges {
                 for choice in ENLARGED.map(Some) {
-                    ui.selectable_value(target, choice, resize_label(choice));
+                    ui.selectable_value(target, choice, resize_label(localization, choice));
                 }
             }
             ui.separator();
-            for (choice, name) in own_sizes(*target) {
+            for (choice, name) in own_sizes(localization, *target) {
                 let is_common = RESIZES.contains(target)
                     || (enlarges && target.is_some_and(|target| ENLARGED.contains(&target)));
                 let is_chosen = *target == Some(choice) && !is_common;
@@ -927,18 +1051,89 @@ fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>, enlarges: boo
             })
             .suffix("%"),
     };
-    ui.add(field).on_hover_text(if enlarges {
-        "Click to enter a number, or drag. Smaller photos are enlarged with AI"
+    let hint = if enlarges {
+        localization.text(MessageId::ExportResizeDragHintEnlarged)
     } else {
-        "Click to enter a number, or drag. Smaller photos are not enlarged"
-    });
+        localization.text(MessageId::ExportResizeDragHintNotEnlarged)
+    };
+    ui.add(field).on_hover_text(hint);
 }
 
-fn policy_label(policy: OverwritePolicy) -> &'static str {
-    POLICIES
-        .iter()
-        .find(|(p, _)| *p == policy)
-        .map_or("Ask", |(_, label)| *label)
+/// The stable catalog key of a rendering intent.
+fn intent_key(intent: RenderingIntent) -> &'static str {
+    match intent {
+        RenderingIntent::Perceptual => "perceptual",
+        RenderingIntent::RelativeColorimetric => "relative-colorimetric",
+    }
+}
+
+/// The localized label of a rendering intent.
+fn intent_label(localization: &Localizer, intent: RenderingIntent) -> String {
+    let args = MessageArgs::new().with("intent", intent_key(intent));
+    localization.format(MessageId::RenderingIntent, &args)
+}
+
+/// The stable catalog key of a sharpening preset choice.
+fn sharpen_key(preset: Option<SharpenPreset>) -> &'static str {
+    match preset {
+        None => "off",
+        Some(SharpenPreset::Screen) => "screen",
+        Some(SharpenPreset::PrintGlossy) => "print-glossy",
+        Some(SharpenPreset::PrintMatte) => "print-matte",
+    }
+}
+
+/// The localized label of a sharpening preset choice.
+fn sharpen_label(localization: &Localizer, preset: Option<SharpenPreset>) -> String {
+    let args = MessageArgs::new().with("preset", sharpen_key(preset));
+    localization.format(MessageId::ExportSharpenPreset, &args)
+}
+
+/// The stable catalog key of a metadata choice.
+fn metadata_choice_key(choice: MetadataChoice) -> &'static str {
+    match choice {
+        MetadataChoice::All => "all",
+        MetadataChoice::None => "none",
+        MetadataChoice::Custom => "custom",
+    }
+}
+
+/// The localized label of a metadata choice.
+fn metadata_choice_label(localization: &Localizer, choice: MetadataChoice) -> String {
+    let args = MessageArgs::new().with("choice", metadata_choice_key(choice));
+    localization.format(MessageId::ExportMetadataChoice, &args)
+}
+
+/// The stable catalog key of an export destination.
+fn destination_key(destination: ExportDestination) -> &'static str {
+    match destination {
+        ExportDestination::Folder => "folder",
+        ExportDestination::LibraryFolders => "library-folders",
+        ExportDestination::Originals => "originals",
+    }
+}
+
+/// The localized label of an export destination.
+fn destination_label(localization: &Localizer, destination: ExportDestination) -> String {
+    let args = MessageArgs::new().with("destination", destination_key(destination));
+    localization.format(MessageId::ExportDestination, &args)
+}
+
+/// The stable catalog key of an overwrite policy. `Error` maps to `ask`, the
+/// default branch of the catalog message.
+fn policy_key(policy: OverwritePolicy) -> &'static str {
+    match policy {
+        OverwritePolicy::Error => "ask",
+        OverwritePolicy::Rename => "rename",
+        OverwritePolicy::Skip => "skip",
+        OverwritePolicy::Overwrite => "overwrite",
+    }
+}
+
+/// The localized label of an overwrite policy.
+fn policy_label(localization: &Localizer, policy: OverwritePolicy) -> String {
+    let args = MessageArgs::new().with("policy", policy_key(policy));
+    localization.format(MessageId::ExportOverwritePolicy, &args)
 }
 
 #[cfg(test)]
@@ -971,7 +1166,11 @@ mod tests {
 
     #[test]
     fn own_sizes_keep_the_number() {
-        let names = |target| own_sizes(target).map(|(size, _)| resize_label(Some(size)));
+        let localization = Localizer::bootstrap();
+        let names = |target| {
+            own_sizes(&localization, target)
+                .map(|(size, _)| resize_label(&localization, Some(size)))
+        };
         assert_eq!(
             names(Some(ResizeTarget::Width(1920))),
             [
@@ -983,6 +1182,104 @@ mod tests {
         );
         assert_eq!(names(Some(ResizeTarget::Percent(25)))[3], "25% of the size");
         assert_eq!(names(None)[0], "Long edge 2048 px");
+    }
+
+    #[test]
+    fn format_labels_keep_the_raw_names() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(format_label(&localization, ImageFormat::Jpeg), "JPEG");
+        assert_eq!(format_label(&localization, ImageFormat::Png), "PNG");
+        assert_eq!(format_label(&localization, ImageFormat::Tiff), "TIFF");
+        assert_eq!(format_label(&localization, ImageFormat::Webp), "WebP");
+        assert_eq!(format_label(&localization, ImageFormat::Avif), "AVIF");
+        assert_eq!(
+            format_label(&localization, ImageFormat::Dng),
+            "DNG (copy original)"
+        );
+        // A format without a row keeps the previous fallback.
+        assert_eq!(format_label(&localization, ImageFormat::Heic), "Unknown");
+    }
+
+    #[test]
+    fn resize_labels_format_through_the_catalog() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(resize_label(&localization, None), "Full resolution");
+        assert_eq!(
+            resize_label(&localization, Some(ResizeTarget::LongEdge(1024))),
+            "Long edge 1024 px"
+        );
+        assert_eq!(
+            resize_label(&localization, Some(ResizeTarget::Width(1920))),
+            "Width 1920 px"
+        );
+        assert_eq!(
+            resize_label(&localization, Some(ResizeTarget::Height(1080))),
+            "Height 1080 px"
+        );
+        assert_eq!(
+            resize_label(&localization, Some(ResizeTarget::Percent(50))),
+            "50% of the size"
+        );
+    }
+
+    #[test]
+    fn select_labels_come_from_the_catalog() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(policy_label(&localization, OverwritePolicy::Error), "Ask");
+        assert_eq!(
+            policy_label(&localization, OverwritePolicy::Rename),
+            "Rename"
+        );
+        assert_eq!(policy_label(&localization, OverwritePolicy::Skip), "Skip");
+        assert_eq!(
+            policy_label(&localization, OverwritePolicy::Overwrite),
+            "Overwrite"
+        );
+        assert_eq!(
+            intent_label(&localization, RenderingIntent::Perceptual),
+            "Perceptual"
+        );
+        assert_eq!(
+            intent_label(&localization, RenderingIntent::RelativeColorimetric),
+            "Relative colorimetric"
+        );
+        assert_eq!(sharpen_label(&localization, None), "Off");
+        assert_eq!(
+            sharpen_label(&localization, Some(SharpenPreset::Screen)),
+            "Screen"
+        );
+        assert_eq!(
+            sharpen_label(&localization, Some(SharpenPreset::PrintGlossy)),
+            "Print glossy"
+        );
+        assert_eq!(
+            sharpen_label(&localization, Some(SharpenPreset::PrintMatte)),
+            "Print matte"
+        );
+        assert_eq!(
+            metadata_choice_label(&localization, MetadataChoice::All),
+            "All"
+        );
+        assert_eq!(
+            metadata_choice_label(&localization, MetadataChoice::None),
+            "None"
+        );
+        assert_eq!(
+            metadata_choice_label(&localization, MetadataChoice::Custom),
+            "Custom"
+        );
+        assert_eq!(
+            destination_label(&localization, ExportDestination::Folder),
+            "One folder"
+        );
+        assert_eq!(
+            destination_label(&localization, ExportDestination::LibraryFolders),
+            "Folders like in the Library"
+        );
+        assert_eq!(
+            destination_label(&localization, ExportDestination::Originals),
+            "Next to the originals"
+        );
     }
 
     #[test]

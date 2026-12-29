@@ -406,7 +406,7 @@ impl LumenarkApp {
                     "Lumenark closes after the export"
                 }
                 .to_string(),
-                progress_bar(progress),
+                progress_bar(progress, localization),
                 "If you stop now, you can continue with the rest the next time.".to_string(),
             )
         } else if let Some(progress) = print {

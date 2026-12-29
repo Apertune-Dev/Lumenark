@@ -110,6 +110,72 @@ pub(crate) fn print_progress_bar(
     (bar, text)
 }
 
+/// Stable select key for a layout template; serialized enum names stay in services.
+fn layout_template_key(template: &LayoutTemplate) -> &'static str {
+    match template {
+        LayoutTemplate::SingleImage(_) => "single-image",
+        LayoutTemplate::ContactSheet(_) => "contact-sheet",
+        LayoutTemplate::PicturePackage(_) => "picture-package",
+    }
+}
+
+/// Display a layout template through the app catalog, not services' English name.
+fn layout_template_label(localization: &Localizer, template: &LayoutTemplate) -> String {
+    let args = MessageArgs::new().with("template", layout_template_key(template));
+    localization.format(MessageId::PrintLayoutTemplate, &args)
+}
+
+/// Stable select key for an alignment; serialized enum names stay in services.
+fn alignment_key(alignment: Alignment) -> &'static str {
+    match alignment {
+        Alignment::Center => "center",
+        Alignment::TopLeft => "top-left",
+    }
+}
+
+/// Display an alignment through the app catalog, not services' English name.
+fn alignment_label(localization: &Localizer, alignment: Alignment) -> String {
+    let args = MessageArgs::new().with("alignment", alignment_key(alignment));
+    localization.format(MessageId::PrintAlignmentValue, &args)
+}
+
+/// Stable select key for a paper orientation; serialized enum names stay in services.
+fn orientation_key(orientation: Orientation) -> &'static str {
+    match orientation {
+        Orientation::Portrait => "portrait",
+        Orientation::Landscape => "landscape",
+    }
+}
+
+/// Display an orientation through the app catalog, not services' English name.
+fn orientation_label(localization: &Localizer, orientation: Orientation) -> String {
+    let args = MessageArgs::new().with("orientation", orientation_key(orientation));
+    localization.format(MessageId::PrintOrientationValue, &args)
+}
+
+/// Stable select key for a sharpening preset; serialized enum names stay in core.
+fn sharpen_preset_key(preset: SharpenPreset) -> &'static str {
+    match preset {
+        SharpenPreset::Screen => "screen",
+        SharpenPreset::PrintGlossy => "print-glossy",
+        SharpenPreset::PrintMatte => "print-matte",
+    }
+}
+
+/// Stable select key for the sharpening choice, including no sharpening.
+fn sharpening_key(sharpening: Option<OutputSharpening>) -> &'static str {
+    match sharpening {
+        Some(sharpening) => sharpen_preset_key(sharpening.preset),
+        None => "none",
+    }
+}
+
+/// Display a sharpening choice through the app catalog, not core's English name.
+fn sharpening_label(localization: &Localizer, key: &str) -> String {
+    let args = MessageArgs::new().with("preset", key);
+    localization.format(MessageId::PrintSharpeningValue, &args)
+}
+
 impl PrintState {
     /// Show the status in a language that was just chosen.
     pub(crate) fn reload_status(&mut self, localization: &Localizer) {
@@ -230,9 +296,9 @@ impl LumenarkApp {
         if photos.is_empty() {
             ui.centered_and_justified(|ui| {
                 if self.print_state.photo_ids.is_empty() {
-                    ui.weak("Select photos in the Library or open one in Develop to print.");
+                    ui.weak(self.localization.text(MessageId::PrintNoPhotos));
                 } else {
-                    ui.weak("Could not load the selected photos.");
+                    ui.weak(self.localization.text(MessageId::PrintPhotosNotLoaded));
                 }
             });
             return;
@@ -264,7 +330,7 @@ impl LumenarkApp {
         }
 
         ui.horizontal(|ui| {
-            ui.strong("Photos to print:");
+            ui.strong(self.localization.text(MessageId::PrintPhotosToPrint));
             ui.label(format!("{}", ids.len()));
         });
         ui.add_space(4.0);
@@ -310,8 +376,10 @@ impl LumenarkApp {
                         }
                     }
                     if response.hovered() {
+                        let args = MessageArgs::new().with("number", index + 1);
+                        let text = self.localization.format(MessageId::PrintPhotoNumber, &args);
                         response.show_tooltip_ui(|ui| {
-                            ui.label(format!("Photo {}", index + 1));
+                            ui.label(text);
                         });
                     }
                 }
@@ -386,12 +454,18 @@ impl LumenarkApp {
 
     fn ui_print_buttons(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
         ui.horizontal(|ui| {
-            if ui.button("Save as PDF…").clicked() {
+            if ui
+                .button(self.localization.text(MessageId::PrintSaveAsPdf))
+                .clicked()
+            {
                 self.save_print_pdf(ui.ctx(), photos);
             }
             let can_print = self.print_state.selected_printer.is_some();
             if ui
-                .add_enabled(can_print, egui::Button::new("Print"))
+                .add_enabled(
+                    can_print,
+                    egui::Button::new(self.localization.text(MessageId::PrintPrint)),
+                )
                 .clicked()
             {
                 self.submit_print_job(ui.ctx(), photos);
@@ -444,7 +518,7 @@ impl LumenarkApp {
     /// Preset chooser: built-in presets and the user's own.
     fn ui_print_presets(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.strong("Presets");
+        ui.strong(self.localization.text(MessageId::PrintPresetsTitle));
         ui.add_space(4.0);
 
         let current = self.print_state.settings.clone();
@@ -464,7 +538,7 @@ impl LumenarkApp {
 
                 if !self.print_presets.presets().is_empty() {
                     ui.add_space(4.0);
-                    ui.strong("My presets");
+                    ui.strong(self.localization.text(MessageId::PrintMyPresets));
                     ui.add_space(4.0);
                 }
 
@@ -472,7 +546,9 @@ impl LumenarkApp {
                 for preset in self.print_presets.presets() {
                     let is_last = self.print_state.preset.as_ref() == Some(&preset.name);
                     let is_used = is_last && preset.is_used_in(&current);
-                    if let Some(action) = ui_own_print_preset(ui, preset, is_last, is_used) {
+                    if let Some(action) =
+                        ui_own_print_preset(ui, preset, is_last, is_used, &self.localization)
+                    {
                         chosen = Some((preset.name.clone(), action));
                     }
                     ui.add_space(2.0);
@@ -486,8 +562,8 @@ impl LumenarkApp {
         if self.print_state.preset_dialog.is_some() {
             changed |= self.ui_print_preset_dialog(ui);
         } else if ui
-            .button("Save as preset…")
-            .on_hover_text("Save the current settings to use them again")
+            .button(self.localization.text(MessageId::PrintSaveAsPreset))
+            .on_hover_text(self.localization.text(MessageId::PrintSaveAsPresetHint))
             .clicked()
         {
             self.print_state.preset_dialog = Some(PrintPresetDialog::default());
@@ -524,8 +600,11 @@ impl LumenarkApp {
                 self.print_presets.remove(name);
                 self.print_state.preset_dialog = None;
                 match self.print_presets.save() {
-                    Ok(()) => self.show_status(format!("Deleted the print preset \"{name}\"")),
-                    Err(e) => self.show_error("Failed to save presets", &e),
+                    Ok(()) => {
+                        let args = MessageArgs::new().with("name", name);
+                        self.show_message(MessageId::StatusPrintPresetDeleted, &args);
+                    }
+                    Err(e) => self.show_message_error(MessageId::ErrorPrintPresetsSave, &e),
                 }
                 false
             }
@@ -541,8 +620,11 @@ impl LumenarkApp {
         };
         self.print_presets.upsert(preset);
         match self.print_presets.save() {
-            Ok(()) => self.show_status(format!("Saved the print preset \"{name}\"")),
-            Err(e) => self.show_error("Failed to save presets", &e),
+            Ok(()) => {
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.show_message(MessageId::StatusPrintPresetSaved, &args);
+            }
+            Err(e) => self.show_message_error(MessageId::ErrorPrintPresetsSave, &e),
         }
         self.print_state.preset = Some(name);
     }
@@ -551,10 +633,15 @@ impl LumenarkApp {
         let Some(dialog) = &mut self.print_state.preset_dialog else {
             return false;
         };
-        ui.label(match &dialog.renamed {
-            Some(name) => format!("New name of \"{name}\""),
-            None => "Name of the preset".to_string(),
-        });
+        let title = match &dialog.renamed {
+            Some(name) => {
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.localization
+                    .format(MessageId::PrintPresetNewName, &args)
+            }
+            None => self.localization.text(MessageId::PrintPresetNameLabel),
+        };
+        ui.label(title);
         let edit = egui::TextEdit::singleline(&mut dialog.name).desired_width(f32::INFINITY);
         let field = ui.add(edit);
         if !dialog.is_shown {
@@ -569,18 +656,23 @@ impl LumenarkApp {
         let is_own = self.print_presets.find(&name).is_some();
         let is_same = dialog.renamed.as_ref() == Some(&name);
         if is_builtin || (is_rename && is_own && !is_same) {
-            ui.colored_label(ui.visuals().warn_fg_color, "Another preset has this name");
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                self.localization.text(MessageId::PrintPresetNameTaken),
+            );
         }
         let is_valid = !name.is_empty() && !is_builtin && !(is_rename && is_own && !is_same);
         let text = match (is_rename, is_own) {
-            (true, _) => "Rename",
-            (false, true) => "Replace",
-            (false, false) => "Save",
+            (true, _) => self.localization.text(MessageId::ActionRename),
+            (false, true) => self.localization.text(MessageId::ActionReplace),
+            (false, false) => self.localization.text(MessageId::ActionSave),
         };
         let (mut is_done, mut is_cancelled) = (false, false);
         ui.horizontal(|ui| {
             is_done = ui.add_enabled(is_valid, egui::Button::new(text)).clicked();
-            is_cancelled = ui.button("Cancel").clicked();
+            is_cancelled = ui
+                .button(self.localization.text(MessageId::DialogCancel))
+                .clicked();
         });
         is_done |= is_entered && is_valid && !is_own;
         if !is_done && !is_cancelled {
@@ -605,7 +697,8 @@ impl LumenarkApp {
             if self.print_state.preset.as_ref() == Some(&old_name) {
                 self.print_state.preset = Some(name.clone());
             }
-            self.show_status(format!("Renamed the print preset to \"{name}\""));
+            let args = MessageArgs::new().with("name", name.as_str());
+            self.show_message(MessageId::StatusPrintPresetRenamed, &args);
         }
         true
     }
@@ -638,11 +731,11 @@ impl LumenarkApp {
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(4.0);
-        ui.strong("Printer");
+        ui.strong(self.localization.text(MessageId::PrintPrinter));
         ui.add_space(4.0);
 
         if self.print_state.printers.is_empty() {
-            ui.weak("No printers found. Save as PDF instead.");
+            ui.weak(self.localization.text(MessageId::PrintNoPrinters));
             return;
         }
 
@@ -650,15 +743,17 @@ impl LumenarkApp {
             .print_state
             .selected_printer
             .and_then(|i| self.print_state.printers.get(i))
-            .map(|p| p.name.as_str())
-            .unwrap_or("Choose a printer");
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| self.localization.text(MessageId::PrintChoosePrinter));
 
-        egui::ComboBox::from_label("Printer")
+        egui::ComboBox::new("Printer", self.localization.text(MessageId::PrintPrinter))
             .selected_text(selected_name)
             .show_ui(ui, |ui| {
                 for (index, printer) in self.print_state.printers.iter().enumerate() {
                     let label = if printer.is_default {
-                        format!("{} (default)", printer.name)
+                        let args = MessageArgs::new().with("name", printer.name.as_str());
+                        self.localization
+                            .format(MessageId::PrintPrinterDefault, &args)
                     } else {
                         printer.name.clone()
                     };
@@ -671,8 +766,9 @@ impl LumenarkApp {
                 }
             });
 
+        let copies_label = self.localization.text(MessageId::PrintCopies);
         ui.horizontal(|ui| {
-            ui.label("Copies:");
+            ui.label(copies_label);
             ui.add(egui::DragValue::new(&mut self.print_state.copies).range(1..=99));
         });
     }
@@ -680,61 +776,48 @@ impl LumenarkApp {
     /// Layout template and its options. Returns whether anything changed.
     fn ui_print_layout(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.strong("Layout");
+        ui.strong(self.localization.text(MessageId::PrintLayout));
         ui.add_space(4.0);
 
-        let current_name = match &self.print_state.settings.template {
-            LayoutTemplate::SingleImage(_) => "Single Image",
-            LayoutTemplate::ContactSheet(_) => "Contact Sheet",
-            LayoutTemplate::PicturePackage(_) => "Picture Package",
-        };
-        egui::ComboBox::from_label("Template")
+        let localization = &self.localization;
+        let templates = [
+            LayoutTemplate::SingleImage(SingleImageOptions::default()),
+            LayoutTemplate::ContactSheet(ContactSheetOptions::default()),
+            LayoutTemplate::PicturePackage(PicturePackageOptions::default()),
+        ];
+        let current_name = layout_template_label(localization, &self.print_state.settings.template);
+        egui::ComboBox::new("Template", localization.text(MessageId::PrintTemplate))
             .selected_text(current_name)
             .show_ui(ui, |ui| {
-                changed |= ui
-                    .selectable_value(
-                        &mut self.print_state.settings.template,
-                        LayoutTemplate::SingleImage(SingleImageOptions::default()),
-                        "Single Image",
-                    )
-                    .changed();
-                changed |= ui
-                    .selectable_value(
-                        &mut self.print_state.settings.template,
-                        LayoutTemplate::ContactSheet(ContactSheetOptions::default()),
-                        "Contact Sheet",
-                    )
-                    .changed();
-                changed |= ui
-                    .selectable_value(
-                        &mut self.print_state.settings.template,
-                        LayoutTemplate::PicturePackage(PicturePackageOptions::default()),
-                        "Picture Package",
-                    )
-                    .changed();
+                for template in templates {
+                    let label = layout_template_label(localization, &template);
+                    changed |= ui
+                        .selectable_value(&mut self.print_state.settings.template, template, label)
+                        .changed();
+                }
             });
 
         match &mut self.print_state.settings.template {
             LayoutTemplate::SingleImage(options) => {
                 changed |= ui
-                    .toggle(&mut options.rotate_to_fit, "Rotate to fit")
+                    .toggle(
+                        &mut options.rotate_to_fit,
+                        localization.text(MessageId::PrintRotateToFit),
+                    )
                     .changed();
-                egui::ComboBox::from_label("Alignment")
-                    .selected_text(match options.alignment {
-                        Alignment::Center => "Center",
-                        Alignment::TopLeft => "Top left",
-                    })
+                let alignments = [Alignment::Center, Alignment::TopLeft];
+                let alignment_labels =
+                    alignments.map(|alignment| alignment_label(localization, alignment));
+                egui::ComboBox::new("Alignment", localization.text(MessageId::PrintAlignment))
+                    .selected_text(alignment_label(localization, options.alignment))
                     .show_ui(ui, |ui| {
-                        changed |= ui
-                            .selectable_value(&mut options.alignment, Alignment::Center, "Center")
-                            .changed();
-                        changed |= ui
-                            .selectable_value(
-                                &mut options.alignment,
-                                Alignment::TopLeft,
-                                "Top left",
-                            )
-                            .changed();
+                        for (alignment, label) in
+                            alignments.into_iter().zip(alignment_labels.iter())
+                        {
+                            changed |= ui
+                                .selectable_value(&mut options.alignment, alignment, label.as_str())
+                                .changed();
+                        }
                     });
             }
             LayoutTemplate::ContactSheet(options) => {
@@ -742,27 +825,27 @@ impl LumenarkApp {
                     .add(
                         egui::DragValue::new(&mut options.rows)
                             .range(1..=10)
-                            .prefix("Rows: "),
+                            .prefix(localization.text(MessageId::PrintRowsPrefix)),
                     )
                     .changed();
                 changed |= ui
                     .add(
                         egui::DragValue::new(&mut options.columns)
                             .range(1..=10)
-                            .prefix("Columns: "),
+                            .prefix(localization.text(MessageId::PrintColumnsPrefix)),
                     )
                     .changed();
                 changed |= ui
                     .add(
                         egui::DragValue::new(&mut options.spacing_mm)
                             .range(0.0..=50.0)
-                            .prefix("Spacing: ")
+                            .prefix(localization.text(MessageId::PrintSpacingPrefix))
                             .suffix(" mm"),
                     )
                     .changed();
             }
             LayoutTemplate::PicturePackage(options) => {
-                ui.label("Cells:");
+                ui.label(localization.text(MessageId::PrintCells));
                 let mut removed = None;
                 for (index, (size, count)) in options.cells.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
@@ -774,11 +857,13 @@ impl LumenarkApp {
                             })
                             .map(|(name, _)| *name)
                             .unwrap_or("Custom");
+                        // Keep the legacy saturating f64 -> u32 conversion so
+                        // deserialized preset values render exactly as before.
+                        let args = MessageArgs::new()
+                            .with("width", u64::from(size.width_mm as u32))
+                            .with("height", u64::from(size.height_mm as u32));
                         egui::ComboBox::from_id_salt(format!("pkg_size_{index}"))
-                            .selected_text(format!(
-                                "{}×{} mm",
-                                size.width_mm as u32, size.height_mm as u32
-                            ))
+                            .selected_text(localization.format(MessageId::PrintCellSize, &args))
                             .show_ui(ui, |ui| {
                                 for (name, standard) in PhotoSize::STANDARD {
                                     if ui.selectable_label(label == name, name).clicked() {
@@ -800,7 +885,10 @@ impl LumenarkApp {
                     options.cells.remove(index);
                     changed = true;
                 }
-                if ui.small_button("+ Add cell").clicked() {
+                if ui
+                    .small_button(localization.text(MessageId::PrintAddCell))
+                    .clicked()
+                {
                     options.cells.push((
                         PhotoSize {
                             width_mm: 50.0,
@@ -814,7 +902,7 @@ impl LumenarkApp {
                     .add(
                         egui::DragValue::new(&mut options.spacing_mm)
                             .range(0.0..=50.0)
-                            .prefix("Spacing: ")
+                            .prefix(localization.text(MessageId::PrintSpacingPrefix))
                             .suffix(" mm"),
                     )
                     .changed();
@@ -829,15 +917,15 @@ impl LumenarkApp {
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(4.0);
-        ui.strong("Page");
+        ui.strong(self.localization.text(MessageId::PrintPage));
         ui.add_space(4.0);
 
         let paper_name = PaperSize::BUILT_IN
             .iter()
             .find(|(_, size)| *size == self.print_state.settings.setup.paper)
-            .map(|(name, _)| *name)
-            .unwrap_or("Custom");
-        egui::ComboBox::from_label("Paper")
+            .map(|(name, _)| (*name).to_string())
+            .unwrap_or_else(|| self.localization.text(MessageId::PrintPaperCustom));
+        egui::ComboBox::new("Paper", self.localization.text(MessageId::PrintPaper))
             .selected_text(paper_name)
             .show_ui(ui, |ui| {
                 for (name, size) in PaperSize::BUILT_IN {
@@ -847,37 +935,40 @@ impl LumenarkApp {
                 }
             });
 
-        egui::ComboBox::from_label("Orientation")
-            .selected_text(match self.print_state.settings.setup.orientation {
-                Orientation::Portrait => "Portrait",
-                Orientation::Landscape => "Landscape",
-            })
-            .show_ui(ui, |ui| {
+        let orientations = [Orientation::Portrait, Orientation::Landscape];
+        let orientation_labels =
+            orientations.map(|orientation| orientation_label(&self.localization, orientation));
+        egui::ComboBox::new(
+            "Orientation",
+            self.localization.text(MessageId::PrintOrientation),
+        )
+        .selected_text(orientation_label(
+            &self.localization,
+            self.print_state.settings.setup.orientation,
+        ))
+        .show_ui(ui, |ui| {
+            for (orientation, label) in orientations.into_iter().zip(orientation_labels.iter()) {
                 changed |= ui
                     .selectable_value(
                         &mut self.print_state.settings.setup.orientation,
-                        Orientation::Portrait,
-                        "Portrait",
+                        orientation,
+                        label.as_str(),
                     )
                     .changed();
-                changed |= ui
-                    .selectable_value(
-                        &mut self.print_state.settings.setup.orientation,
-                        Orientation::Landscape,
-                        "Landscape",
-                    )
-                    .changed();
-            });
+            }
+        });
 
         let mut margins = self.print_state.settings.setup.margins_mm;
         ui.horizontal(|ui| {
-            ui.label("Margins (mm):");
-            for (index, prefix) in ["T ", "R ", "B ", "L "].iter().enumerate() {
+            ui.label(self.localization.text(MessageId::PrintMargins));
+            for (index, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                let args = MessageArgs::new().with("side", *side);
+                let prefix = self.localization.format(MessageId::PrintMarginSide, &args);
                 changed |= ui
                     .add(
                         egui::DragValue::new(&mut margins[index])
                             .range(0.0..=50.0)
-                            .prefix(*prefix),
+                            .prefix(prefix),
                     )
                     .changed();
             }
@@ -895,14 +986,14 @@ impl LumenarkApp {
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(4.0);
-        ui.strong("Output");
+        ui.strong(self.localization.text(MessageId::PrintOutput));
         ui.add_space(4.0);
 
         changed |= ui
             .add(
                 egui::DragValue::new(&mut self.print_state.settings.dpi)
                     .range(72.0..=600.0)
-                    .prefix("DPI: "),
+                    .prefix(self.localization.text(MessageId::PrintDpiPrefix)),
             )
             .changed();
 
@@ -931,28 +1022,32 @@ impl LumenarkApp {
     /// Print sharpening preset and amount. Returns whether anything changed.
     fn ui_print_sharpening(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        let current_label = match &self.print_state.settings.sharpening {
-            None => "None",
-            Some(s) if s.preset == SharpenPreset::PrintGlossy => "Print glossy",
-            Some(s) if s.preset == SharpenPreset::PrintMatte => "Print matte",
-            Some(_) => "Screen",
-        };
+        let localization = &self.localization;
+        let current_key = sharpening_key(self.print_state.settings.sharpening);
+        let presets = [SharpenPreset::PrintGlossy, SharpenPreset::PrintMatte];
+        let preset_labels =
+            presets.map(|preset| sharpening_label(localization, sharpen_preset_key(preset)));
 
-        egui::ComboBox::from_label("Sharpening")
-            .selected_text(current_label)
+        egui::ComboBox::new("Sharpening", localization.text(MessageId::PrintSharpening))
+            .selected_text(sharpening_label(localization, current_key))
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(current_label == "None", "None")
+                    .selectable_label(
+                        self.print_state.settings.sharpening.is_none(),
+                        sharpening_label(localization, "none"),
+                    )
                     .clicked()
                 {
                     self.print_state.settings.sharpening = None;
                     changed = true;
                 }
-                for (preset, label) in [
-                    (SharpenPreset::PrintGlossy, "Print glossy"),
-                    (SharpenPreset::PrintMatte, "Print matte"),
-                ] {
-                    if ui.selectable_label(current_label == label, label).clicked() {
+                for (preset, label) in presets.into_iter().zip(preset_labels.iter()) {
+                    let is_selected = self
+                        .print_state
+                        .settings
+                        .sharpening
+                        .is_some_and(|s| s.preset == preset);
+                    if ui.selectable_label(is_selected, label.as_str()).clicked() {
                         let amount = self
                             .print_state
                             .settings
@@ -969,7 +1064,10 @@ impl LumenarkApp {
 
         if let Some(sharpening) = &mut self.print_state.settings.sharpening {
             changed |= ui
-                .add(egui::Slider::new(&mut sharpening.amount, 0.0..=100.0).text("Amount"))
+                .add(
+                    egui::Slider::new(&mut sharpening.amount, 0.0..=100.0)
+                        .text(localization.text(MessageId::PrintSharpeningAmount)),
+                )
                 .changed();
         }
         changed
@@ -982,7 +1080,7 @@ impl LumenarkApp {
 
         if self.print_state.preview_textures.is_empty() {
             ui.centered_and_justified(|ui| {
-                ui.weak("Nothing to preview.");
+                ui.weak(self.localization.text(MessageId::PrintNothingToPreview));
             });
             return;
         }
@@ -996,11 +1094,10 @@ impl LumenarkApp {
                 {
                     self.print_state.current_page -= 1;
                 }
-                ui.label(format!(
-                    "Page {} of {}",
-                    self.print_state.current_page + 1,
-                    page_count
-                ));
+                let args = MessageArgs::new()
+                    .with("current", self.print_state.current_page + 1)
+                    .with("total", page_count);
+                ui.label(self.localization.format(MessageId::PrintPageOf, &args));
                 if ui
                     .add_enabled(
                         self.print_state.current_page + 1 < page_count,
@@ -1012,7 +1109,10 @@ impl LumenarkApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.toggle(&mut self.print_state.show_guides, "Guides");
+                ui.toggle(
+                    &mut self.print_state.show_guides,
+                    self.localization.text(MessageId::PrintGuides),
+                );
             });
         });
         ui.add_space(4.0);
@@ -1128,7 +1228,10 @@ impl LumenarkApp {
     fn save_print_pdf(&mut self, ctx: &egui::Context, photos: &[PrintPhoto]) {
         let Some(path) = rfd::FileDialog::new()
             .set_file_name("print.pdf")
-            .add_filter("PDF", &["pdf"])
+            .add_filter(
+                self.localization.text(MessageId::PrintFileFilterPdf),
+                &["pdf"],
+            )
             .save_file()
         else {
             return;
@@ -1142,17 +1245,19 @@ impl LumenarkApp {
     /// Send the pages at full print resolution to the selected printer.
     fn submit_print_job(&mut self, ctx: &egui::Context, photos: &[PrintPhoto]) {
         let Some(printer_index) = self.print_state.selected_printer else {
-            self.print_state.status = Some(StatusMessage::legacy(
+            self.print_state.status = Some(StatusMessage::localized(
                 &self.localization,
-                "Choose a printer first.".to_string(),
+                MessageId::PrintChoosePrinterFirst,
+                &MessageArgs::new(),
                 true,
             ));
             return;
         };
         let Some(printer) = self.print_state.printers.get(printer_index) else {
-            self.print_state.status = Some(StatusMessage::legacy(
+            self.print_state.status = Some(StatusMessage::localized(
                 &self.localization,
-                "The printer is gone. Choose another.".to_string(),
+                MessageId::PrintPrinterGone,
+                &MessageArgs::new(),
                 true,
             ));
             return;
@@ -1254,34 +1359,43 @@ fn ui_own_print_preset(
     preset: &PrintPreset,
     is_last: bool,
     is_used: bool,
+    localization: &Localizer,
 ) -> Option<PrintPresetAction> {
     let mut action = None;
     let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     ui.allocate_ui_with_layout(size, layout, |ui| {
         ui.menu_button("…", |ui| {
-            let update = egui::Button::new("Update with current settings");
+            let update = egui::Button::new(localization.text(MessageId::PrintPresetUpdate));
             if ui.add_enabled(!is_used, update).clicked() {
                 action = Some(PrintPresetAction::Update);
             }
-            if ui.button("Rename…").clicked() {
+            if ui
+                .button(localization.text(MessageId::PrintPresetRenameMenu))
+                .clicked()
+            {
                 action = Some(PrintPresetAction::Rename);
             }
-            if ui.button("Delete").clicked() {
+            if ui
+                .button(localization.text(MessageId::ActionDelete))
+                .clicked()
+            {
                 action = Some(PrintPresetAction::Delete);
             }
         });
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            let mut text = preset.name.clone();
-            if is_last && !is_used {
-                text.insert_str(0, "* ");
-            }
+            let text = if is_last && !is_used {
+                let args = MessageArgs::new().with("name", preset.name.as_str());
+                localization.format(MessageId::PrintPresetChangedLabel, &args)
+            } else {
+                preset.name.clone()
+            };
             let label = ui.add(egui::Button::selectable(is_used, text).truncate());
             if label
                 .on_hover_text(if is_last && !is_used {
-                    "The settings changed since. Click to use the preset again."
+                    localization.text(MessageId::PrintPresetChangedHint)
                 } else {
-                    "Click to apply this preset"
+                    localization.text(MessageId::PrintPresetApplyHint)
                 })
                 .clicked()
             {
@@ -1313,5 +1427,158 @@ mod tests {
             .with("percent", "40");
         let text = localization.format(MessageId::PrintProgressPhotoPart, &args);
         assert_eq!(text, "Photo 2 of 5, 40%");
+    }
+
+    #[test]
+    fn test_print_page_and_cell_messages_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new()
+            .with("current", 2usize)
+            .with("total", 5usize);
+        assert_eq!(
+            localization.format(MessageId::PrintPageOf, &args),
+            "Page 2 of 5"
+        );
+        let args = MessageArgs::new()
+            .with("width", 50u64)
+            .with("height", 75u64);
+        assert_eq!(
+            localization.format(MessageId::PrintCellSize, &args),
+            "50×75 mm"
+        );
+        let args = MessageArgs::new().with("number", 3usize);
+        assert_eq!(
+            localization.format(MessageId::PrintPhotoNumber, &args),
+            "Photo 3"
+        );
+        let args = MessageArgs::new().with("name", "Office printer");
+        assert_eq!(
+            localization.format(MessageId::PrintPrinterDefault, &args),
+            "Office printer (default)"
+        );
+    }
+
+    #[test]
+    fn test_layout_template_labels_cover_every_variant() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (
+                LayoutTemplate::SingleImage(SingleImageOptions::default()),
+                "single-image",
+                "Single Image",
+            ),
+            (
+                LayoutTemplate::ContactSheet(ContactSheetOptions::default()),
+                "contact-sheet",
+                "Contact Sheet",
+            ),
+            (
+                LayoutTemplate::PicturePackage(PicturePackageOptions::default()),
+                "picture-package",
+                "Picture Package",
+            ),
+        ];
+        for (template, key, label) in &cases {
+            assert_eq!(layout_template_key(template), *key);
+            assert_eq!(layout_template_label(&localization, template), *label);
+        }
+    }
+
+    #[test]
+    fn test_alignment_and_orientation_labels_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        for (alignment, key, label) in [
+            (Alignment::Center, "center", "Center"),
+            (Alignment::TopLeft, "top-left", "Top left"),
+        ] {
+            assert_eq!(alignment_key(alignment), key);
+            assert_eq!(alignment_label(&localization, alignment), label);
+        }
+        for (orientation, key, label) in [
+            (Orientation::Portrait, "portrait", "Portrait"),
+            (Orientation::Landscape, "landscape", "Landscape"),
+        ] {
+            assert_eq!(orientation_key(orientation), key);
+            assert_eq!(orientation_label(&localization, orientation), label);
+        }
+    }
+
+    #[test]
+    fn test_sharpening_labels_cover_every_choice() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (None, "none", "None"),
+            (
+                Some(OutputSharpening {
+                    preset: SharpenPreset::Screen,
+                    amount: 50.0,
+                }),
+                "screen",
+                "Screen",
+            ),
+            (
+                Some(OutputSharpening {
+                    preset: SharpenPreset::PrintGlossy,
+                    amount: 50.0,
+                }),
+                "print-glossy",
+                "Print glossy",
+            ),
+            (
+                Some(OutputSharpening {
+                    preset: SharpenPreset::PrintMatte,
+                    amount: 50.0,
+                }),
+                "print-matte",
+                "Print matte",
+            ),
+        ];
+        for (sharpening, key, label) in cases {
+            assert_eq!(sharpening_key(sharpening), key);
+            assert_eq!(sharpening_label(&localization, key), label);
+        }
+    }
+
+    #[test]
+    fn test_margin_side_prefixes_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        for (side, prefix) in [
+            ("top", "T "),
+            ("right", "R "),
+            ("bottom", "B "),
+            ("left", "L "),
+        ] {
+            let args = MessageArgs::new().with("side", side);
+            assert_eq!(
+                localization.format(MessageId::PrintMarginSide, &args),
+                prefix
+            );
+        }
+    }
+
+    #[test]
+    fn test_print_preset_messages_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with("name", "My preset");
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetDeleted, &args),
+            "Deleted the print preset \"My preset\""
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetSaved, &args),
+            "Saved the print preset \"My preset\""
+        );
+        assert_eq!(
+            localization.format(MessageId::StatusPrintPresetRenamed, &args),
+            "Renamed the print preset to \"My preset\""
+        );
+        assert_eq!(
+            localization.format(MessageId::PrintPresetNewName, &args),
+            "New name of \"My preset\""
+        );
+        assert_eq!(
+            localization.format(MessageId::PrintPresetChangedLabel, &args),
+            "* My preset"
+        );
     }
 }
