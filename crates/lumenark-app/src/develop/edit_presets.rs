@@ -826,7 +826,7 @@ library-capture-time-description = { $suffix-kind ->
     /// above, with the complete English source catalog as the fallback.
     pub(crate) fn synthetic_localizer() -> Localizer {
         let entry =
-            |tag: &str, autonym: &str, origin: Origin, review: Review, source: &'static str| {
+            |tag: &str, autonym: &str, origin: Origin, review: Review, source: &'static [u8]| {
                 CatalogEntry {
                     metadata: CatalogMetadata {
                         tag: tag.to_string(),
@@ -848,14 +848,14 @@ library-capture-time-description = { $suffix-kind ->
                 "English",
                 Origin::EnglishSource,
                 Review::Reviewed,
-                include_str!("../locales/en.ftl"),
+                include_bytes!("../locales/en.ftl"),
             ),
             entry(
                 "de",
                 "Synthetic",
                 Origin::AiAssisted,
                 Review::Unreviewed,
-                SYNTHETIC,
+                SYNTHETIC.as_bytes(),
             ),
         ])
         .unwrap();
