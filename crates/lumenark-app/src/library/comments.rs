@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::app::LumenarkApp;
 use crate::library::feedback::{FeedbackAction, VisitorEntry};
-use crate::localization::{Localizer, MessageArgs, MessageId};
+use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 
 /// The state of the comment editor. Everything in it belongs to the photo in `photo`;
 /// `None` means that nothing is loaded or that the state was invalidated.
@@ -148,10 +148,7 @@ impl CommentEditor {
     /// and the edit targets of the previous one; reloading the same photo keeps what the
     /// user is typing.
     fn load(&mut self, photo: ImageId, result: Result<Vec<PhotoComment>, ServiceError>) {
-        if !self.is_for(photo) {
-            *self = Self::default();
-            self.photo = Some(photo);
-        }
+        self.prepare_load(photo);
         match result {
             Ok(comments) => {
                 self.comments = comments;
@@ -159,6 +156,25 @@ impl CommentEditor {
             }
             Err(error) => self.error = Some(error.to_string()),
         }
+    }
+
+    /// Reset the editor when the photo changed, before a load or an app-created
+    /// error, so a draft, an error, or an edit target is never shown for another
+    /// photo.
+    fn prepare_load(&mut self, photo: ImageId) {
+        if !self.is_for(photo) {
+            *self = Self::default();
+            self.photo = Some(photo);
+        }
+    }
+
+    /// Show an error the app creates itself, already rendered through the message
+    /// registry at the app boundary. Like every error of this editor it is stored
+    /// as text and does not re-render on a language change; the state handling
+    /// matches `load`.
+    fn load_app_error(&mut self, photo: ImageId, message: String) {
+        self.prepare_load(photo);
+        self.error = Some(message);
     }
 
     /// Start editing the body of a comment of the loaded thread.
@@ -468,9 +484,19 @@ impl LumenarkApp {
         }
         let result = match self.catalog.as_ref() {
             Some(catalog) => lumenark_services::list_comments(catalog, photo),
-            None => Err(ServiceError::InvalidParameter(
-                "the catalog is not open".into(),
-            )),
+            None => {
+                // The one error the app creates itself: no catalog is open. It
+                // renders through the registered invalid-parameter wrapper with
+                // the raw literal as technical details, byte-identical to the
+                // previous ServiceError display. Errors from the services keep
+                // their raw display path in `load`.
+                let args = MessageArgs::new().with(TECHNICAL_DETAILS, "the catalog is not open");
+                let message = self
+                    .localization
+                    .format(MessageId::ErrorInvalidParameter, &args);
+                self.library.comments.load_app_error(photo, message);
+                return;
+            }
         };
         self.library.comments.load(photo, result);
     }
@@ -585,6 +611,44 @@ mod tests {
         );
         editor.load(photo, Ok(Vec::new()));
         assert!(editor.error.is_none());
+    }
+
+    #[test]
+    fn app_created_catalog_error_renders_byte_identically() {
+        // The app-created "no catalog is open" error renders through the
+        // registered invalid-parameter wrapper with the raw literal as technical
+        // details, byte-identical to the previous ServiceError display.
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "the catalog is not open");
+        let rendered = localization.format(MessageId::ErrorInvalidParameter, &args);
+        let previous = ServiceError::InvalidParameter("the catalog is not open".into()).to_string();
+        assert_eq!(rendered, "Invalid parameter: the catalog is not open");
+        assert_eq!(rendered, previous);
+    }
+
+    #[test]
+    fn app_error_is_keyed_by_photo_like_a_load() {
+        let photo = ImageId::new();
+        let other = ImageId::new();
+        let mut editor = CommentEditor::default();
+        editor.load_app_error(photo, "Invalid parameter: the catalog is not open".into());
+        assert!(editor.is_for(photo));
+        assert_eq!(
+            editor.error.as_deref(),
+            Some("Invalid parameter: the catalog is not open")
+        );
+
+        // Switching photos drops the error of the previous one.
+        editor.load_app_error(other, "another error".into());
+        assert!(editor.is_for(other));
+        assert!(!editor.is_for(photo));
+        assert_eq!(editor.error.as_deref(), Some("another error"));
+
+        // Reloading the same photo keeps what the user is typing, as with `load`.
+        editor.draft = "kept".into();
+        editor.load_app_error(other, "again".into());
+        assert_eq!(editor.draft, "kept");
+        assert_eq!(editor.error.as_deref(), Some("again"));
     }
 
     #[test]
