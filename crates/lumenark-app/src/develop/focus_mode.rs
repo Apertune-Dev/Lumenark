@@ -8,6 +8,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tool_bar::{Icon, view_button};
 use crate::library::filter::ui_stars;
+use crate::localization::{MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -97,18 +98,20 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_focus_mode_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
-        let text = "Show only the photo, without panels";
-        let hint = self
-            .settings
-            .shortcuts
-            .hint(text, ShortcutAction::ToggleFocusMode);
+        let localization = self.localization.clone();
+        let hint = self.settings.shortcuts.localized_hint(
+            &localization,
+            MessageId::LibraryFocusModeHint,
+            ShortcutAction::ToggleFocusMode,
+        );
+        let name = localization.text(MessageId::LibraryFocusMode);
         let button = ui.add_enabled_ui(self.can_focus(), |ui| {
-            view_button(ui, (Icon::WholeWindow, "Focus mode"), false, has_name)
+            view_button(ui, (Icon::WholeWindow, name.as_str()), false, has_name)
         });
         if button
             .inner
             .on_hover_text(hint)
-            .on_disabled_hover_text("Select a photo first")
+            .on_disabled_hover_text(localization.text(MessageId::LibrarySelectPhotoFirst))
             .clicked()
         {
             self.enter_focus_mode(ui.ctx());
@@ -237,19 +240,29 @@ impl LumenarkApp {
         if opacity <= 0.0 {
             return;
         }
+        let localization = self.localization.clone();
         let image = self
             .current_photo()
             .and_then(|id| self.library.library.image(id))
             .or(self.session.as_ref().map(ImageSession::image_ref));
-        let mut text = image
+        // The filename is a raw stored value and stays verbatim; the separator
+        // and the wording come from complete catalog messages.
+        let name = image
             .map(|image| image.filename.clone())
             .unwrap_or_default();
-        if self.opening.is_some() {
-            text += "  ·  Opening…";
+        let text = if self.opening.is_some() {
+            let args = MessageArgs::new().with("name", name.as_str());
+            localization.format(MessageId::DevelopFocusOpening, &args)
         } else if let Some(session) = &self.session {
             let size = session.size();
-            text += &format!("  ·  {}", self.canvas.zoom_text(ui.ctx(), area, size));
-        }
+            let zoom = self.canvas.zoom_text(&localization, ui.ctx(), area, size);
+            let args = MessageArgs::new()
+                .with("name", name.as_str())
+                .with("zoom", zoom.as_str());
+            localization.format(MessageId::DevelopFocusZoom, &args)
+        } else {
+            name
+        };
         let mut lines = vec![(text, Color32::WHITE)];
         if let Some(error) = self.shown_error() {
             lines.push((error.to_string(), Color32::from_rgb(255, 130, 130)));
@@ -288,11 +301,22 @@ impl LumenarkApp {
     }
 
     fn ui_focus_buttons(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
-        let hint = |text: &str, action| shortcuts.hint(text, action);
+        let hint = |id: MessageId, action| shortcuts.localized_hint(&localization, id, action);
         for (name, text, action, distance) in [
-            ("⏴", "Previous photo", ShortcutAction::PreviousPhoto, -1),
-            ("⏵", "Next photo", ShortcutAction::NextPhoto, 1),
+            (
+                "⏴",
+                MessageId::LibraryPreviousPhotoHint,
+                ShortcutAction::PreviousPhoto,
+                -1,
+            ),
+            (
+                "⏵",
+                MessageId::LibraryNextPhotoHint,
+                ShortcutAction::NextPhoto,
+                1,
+            ),
         ] {
             if ui.button(name).on_hover_text(hint(text, action)).clicked() {
                 self.open_neighbor(ui.ctx(), distance);
@@ -306,11 +330,20 @@ impl LumenarkApp {
                 self.change_library(|library, catalog| library.set_rating(catalog, &ids, rating));
             }
             for (flag, name, action) in [
-                (Flag::Pick, "Pick", ShortcutAction::FlagPick),
-                (Flag::Reject, "Reject", ShortcutAction::FlagReject),
+                (
+                    Flag::Pick,
+                    MessageId::LibraryFlagPick,
+                    ShortcutAction::FlagPick,
+                ),
+                (
+                    Flag::Reject,
+                    MessageId::LibraryFlagReject,
+                    ShortcutAction::FlagReject,
+                ),
             ] {
                 let is_on = old_flag == flag;
-                let button = ui.selectable_label(is_on, name);
+                let label = localization.text(name);
+                let button = ui.selectable_label(is_on, label);
                 if button.on_hover_text(hint(name, action)).clicked() {
                     let flag = if is_on { Flag::None } else { flag };
                     self.change_library(|library, catalog| library.set_flag(catalog, &ids, flag));
@@ -318,14 +351,24 @@ impl LumenarkApp {
             }
         }
         ui.separator();
-        let before = ui.selectable_label(self.show_before, "Before");
-        let text = hint("Show the photo without edits", ShortcutAction::ShowBefore);
+        let before = ui.selectable_label(
+            self.show_before,
+            localization.text(MessageId::DevelopFocusBefore),
+        );
+        let text = hint(
+            MessageId::DevelopFocusBeforeHint,
+            ShortcutAction::ShowBefore,
+        );
         if before.on_hover_text(text).clicked() {
             self.toggle_before();
         }
         let is_comparing = self.canvas.compare_position.is_some();
-        let compare = ui.selectable_label(is_comparing, "Compare");
-        let text = hint("Unedited left, edited right", ShortcutAction::ToggleCompare);
+        let compare =
+            ui.selectable_label(is_comparing, localization.text(MessageId::LibraryCompare));
+        let text = hint(
+            MessageId::DevelopFocusCompareHint,
+            ShortcutAction::ToggleCompare,
+        );
         if compare.on_hover_text(text).clicked() {
             self.toggle_compare();
         }
@@ -338,13 +381,106 @@ impl LumenarkApp {
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             let place = vec2(132.0, ui.available_height());
             ui.allocate_ui_with_layout(place, layout, |ui| {
-                self.canvas.ui_zoom_buttons(ui, area, size);
+                self.canvas
+                    .ui_zoom_buttons_localized(ui, &localization, area, size);
             });
             ui.separator();
         }
-        let text = hint("Show the panels again", ShortcutAction::ToggleFocusMode);
-        if ui.button("Exit").on_hover_text(text + " or Esc").clicked() {
+        // The complete hint with its shortcut, plus the always-working Escape,
+        // comes from one catalog message instead of Rust concatenation.
+        let hint = hint(
+            MessageId::DevelopFocusShowPanels,
+            ShortcutAction::ToggleFocusMode,
+        );
+        let args = MessageArgs::new().with("hint", hint.as_str());
+        let text = localization.format(MessageId::DevelopFocusExitHint, &args);
+        if ui
+            .button(localization.text(MessageId::DevelopFocusExit))
+            .on_hover_text(text)
+            .clicked()
+        {
             self.leave_focus_mode(ui.ctx());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::Localizer;
+
+    #[test]
+    fn exact_english_for_the_focus_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopFocusBefore, "Before"),
+            (
+                MessageId::DevelopFocusBeforeHint,
+                "Show the photo without edits",
+            ),
+            (
+                MessageId::DevelopFocusCompareHint,
+                "Unedited left, edited right",
+            ),
+            (MessageId::DevelopFocusShowPanels, "Show the panels again"),
+            (MessageId::DevelopFocusExit, "Exit"),
+            // Reused shared messages keep their previous text.
+            (
+                MessageId::LibraryFocusModeHint,
+                "Show only the photo, without panels",
+            ),
+            (MessageId::LibraryFocusMode, "Focus mode"),
+            (MessageId::LibrarySelectPhotoFirst, "Select a photo first"),
+            (MessageId::LibraryPreviousPhotoHint, "Previous photo"),
+            (MessageId::LibraryNextPhotoHint, "Next photo"),
+            (MessageId::LibraryFlagPick, "Pick"),
+            (MessageId::LibraryFlagReject, "Reject"),
+            (MessageId::LibraryCompare, "Compare"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn focus_info_messages_keep_the_raw_filename_and_separator() {
+        let localization = Localizer::bootstrap();
+        // The raw filename stays verbatim, and the previous "  ·  " separator
+        // survives in the catalog message.
+        let args = MessageArgs::new().with("name", "photo.jpg");
+        assert_eq!(
+            localization.format(MessageId::DevelopFocusOpening, &args),
+            "photo.jpg  ·  Opening…"
+        );
+        let args = MessageArgs::new()
+            .with("name", "photo.jpg")
+            .with("zoom", "Fit 11%");
+        assert_eq!(
+            localization.format(MessageId::DevelopFocusZoom, &args),
+            "photo.jpg  ·  Fit 11%"
+        );
+        // Without a photo name, only the wording remains.
+        let args = MessageArgs::new().with("name", "");
+        assert_eq!(
+            localization.format(MessageId::DevelopFocusOpening, &args),
+            "  ·  Opening…"
+        );
+    }
+
+    #[test]
+    fn exit_hint_wraps_the_complete_shortcut_hint() {
+        let localization = Localizer::bootstrap();
+        // With a bound shortcut, byte-identical to the previous
+        // hint(text, action) + " or Esc" concatenation.
+        let args = MessageArgs::new().with("hint", "Show the panels again (F)");
+        assert_eq!(
+            localization.format(MessageId::DevelopFocusExitHint, &args),
+            "Show the panels again (F) or Esc"
+        );
+        // Without a binding, the hint is the plain action text.
+        let args = MessageArgs::new().with("hint", "Show the panels again");
+        assert_eq!(
+            localization.format(MessageId::DevelopFocusExitHint, &args),
+            "Show the panels again or Esc"
+        );
     }
 }

@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use lumenark_image::View;
 
 use crate::develop::preview::Frame;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::pen;
 use crate::theme;
 
@@ -73,17 +74,18 @@ impl ImageCanvas {
     }
 
     /// Show the canvas without an image. Returns whether the user wants to choose one.
-    pub fn ui_empty(ui: &mut egui::Ui) -> bool {
+    pub fn ui_empty(ui: &mut egui::Ui, localization: &Localizer) -> bool {
         let area = ui.available_rect_before_wrap();
         ui.painter()
             .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         ui.vertical_centered(|ui| {
             ui.add_space(area.height() * 0.4);
             let color = theme::canvas_text_color(ui.ctx());
-            let text = egui::RichText::new("No photo is open");
+            let text = egui::RichText::new(localization.text(MessageId::DevelopNoPhotoOpen));
             ui.label(text.color(color).size(16.0));
             ui.add_space(8.0);
-            ui.button("Choose one in the library").clicked()
+            ui.button(localization.text(MessageId::DevelopCanvasChooseInLibrary))
+                .clicked()
         })
         .inner
     }
@@ -228,7 +230,34 @@ impl ImageCanvas {
 
     /// Show the zoom and buttons to change it in a corner of the canvas. Call this
     /// last, so that nothing on the canvas takes the clicks.
+    ///
+    /// Raw-label compatibility variant, kept unchanged for unmigrated call
+    /// sites (the second window, the library loupe, and import duplicates).
+    /// Migrated call sites, including the Develop editor, use
+    /// [`Self::ui_zoom_localized`].
     pub fn ui_zoom(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
+        self.ui_zoom_impl(ui, area, image_size, None);
+    }
+
+    /// Localized variant of [`Self::ui_zoom`]: the button hints and the zoom
+    /// wording come from the active catalog.
+    pub fn ui_zoom_localized(
+        &mut self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        area: Rect,
+        image_size: [u32; 2],
+    ) {
+        self.ui_zoom_impl(ui, area, image_size, Some(localization));
+    }
+
+    fn ui_zoom_impl(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        image_size: [u32; 2],
+        localization: Option<&Localizer>,
+    ) {
         let corner = Rect::from_min_max(area.right_bottom() - vec2(150.0, 32.0), area.max);
         // Buttons only take clicks, so that the brush below would paint while they are pressed.
         let id = ui.scope_id().with("below zoom");
@@ -237,42 +266,91 @@ impl ImageCanvas {
         let builder = egui::UiBuilder::new()
             .max_rect(corner.shrink(6.0))
             .layout(layout);
-        ui.scope_builder(builder, |ui| self.ui_zoom_buttons(ui, area, image_size));
+        ui.scope_builder(builder, |ui| {
+            self.ui_zoom_buttons_impl(ui, area, image_size, localization)
+        });
     }
 
-    /// Add the buttons from right to left.
-    pub fn ui_zoom_buttons(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
-        let label = self.zoom_text(ui.ctx(), area, image_size);
+    /// Localized variant of [`Self::ui_zoom_buttons_impl`], for migrated call
+    /// sites. The raw-label compatibility path is [`Self::ui_zoom`], whose
+    /// unmigrated callers keep the previous English labels.
+    pub fn ui_zoom_buttons_localized(
+        &mut self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        area: Rect,
+        image_size: [u32; 2],
+    ) {
+        self.ui_zoom_buttons_impl(ui, area, image_size, Some(localization));
+    }
+
+    fn ui_zoom_buttons_impl(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        image_size: [u32; 2],
+        localization: Option<&Localizer>,
+    ) {
+        let (label, zoom_in, fit, zoom_out) = match localization {
+            Some(localization) => (
+                self.zoom_text(localization, ui.ctx(), area, image_size),
+                localization.text(MessageId::DevelopCanvasZoomInHint),
+                localization.text(MessageId::DevelopCanvasFitHint),
+                localization.text(MessageId::DevelopCanvasZoomOutHint),
+            ),
+            // The raw labels of the compatibility variant, byte-identical to
+            // the previous literals.
+            None => (
+                zoom_label_raw(
+                    self.zoom_scale(ui.ctx(), area, image_size),
+                    self.zoom == 1.0,
+                ),
+                "Zoom in (scroll wheel)".to_string(),
+                "Fit to window (double-click the photo)".to_string(),
+                "Zoom out (scroll wheel)".to_string(),
+            ),
+        };
         let (min, max) = (*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
         let button = |text| egui::Button::new(text).min_size(vec2(22.0, 0.0));
         if ui
             .add_enabled(self.zoom < max, button("+"))
-            .on_hover_text("Zoom in (scroll wheel)")
+            .on_hover_text(zoom_in)
             .clicked()
         {
             self.zoom_by(ZOOM_STEP);
         }
         let text = egui::RichText::new(label).monospace();
-        if ui
-            .button(text)
-            .on_hover_text("Fit to window (double-click the photo)")
-            .clicked()
-        {
+        if ui.button(text).on_hover_text(fit).clicked() {
             self.reset_view();
         }
         if ui
             .add_enabled(self.zoom > min, button("−"))
-            .on_hover_text("Zoom out (scroll wheel)")
+            .on_hover_text(zoom_out)
             .clicked()
         {
             self.zoom_by(1.0 / ZOOM_STEP);
         }
     }
 
-    /// The zoom as it is shown to the user.
-    pub fn zoom_text(&self, ctx: &egui::Context, area: Rect, image_size: [u32; 2]) -> String {
+    /// The zoom as it is shown to the user, in the active catalog.
+    pub fn zoom_text(
+        &self,
+        localization: &Localizer,
+        ctx: &egui::Context,
+        area: Rect,
+        image_size: [u32; 2],
+    ) -> String {
+        zoom_label_localized(
+            localization,
+            self.zoom_scale(ctx, area, image_size),
+            self.zoom == 1.0,
+        )
+    }
+
+    /// Screen pixels per image pixel at the current zoom.
+    fn zoom_scale(&self, ctx: &egui::Context, area: Rect, image_size: [u32; 2]) -> f32 {
         let pixels = self.image_rect(area, image_size).width() * ctx.pixels_per_point();
-        zoom_label(pixels / image_size[0] as f32, self.zoom == 1.0)
+        pixels / image_size[0] as f32
     }
 
     /// Change the zoom level. What is in the middle of the canvas stays there.
@@ -424,8 +502,22 @@ fn visible_part(
     Some((Rect::from_min_max(min, max) / pixels_per_point, view))
 }
 
-/// Text for the current zoom. `scale` is screen pixels per image pixel.
-fn zoom_label(scale: f32, is_fit: bool) -> String {
+/// Text for the current zoom, in the active catalog. `scale` is screen pixels
+/// per image pixel. The numeric readout is formatted in Rust and passed as a
+/// raw argument, so it stays byte-identical; the catalog supplies the wording.
+fn zoom_label_localized(localization: &Localizer, scale: f32, is_fit: bool) -> String {
+    let percent = format!("{:.0}", scale * 100.0);
+    let kind = if is_fit { "fit" } else { "scale" };
+    let args = MessageArgs::new()
+        .with("kind", kind)
+        .with("percent", percent.as_str());
+    localization.format(MessageId::DevelopCanvasZoom, &args)
+}
+
+/// Raw-label compatibility variant of [`zoom_label_localized`], byte-identical
+/// to the previous literals. Kept for the unmigrated call sites of
+/// [`ImageCanvas::ui_zoom`].
+fn zoom_label_raw(scale: f32, is_fit: bool) -> String {
     let percent = scale * 100.0;
     if is_fit {
         format!("Fit {percent:.0}%")
@@ -628,8 +720,82 @@ mod tests {
 
     #[test]
     fn test_zoom_label_shows_real_scale() {
-        assert_eq!(zoom_label(0.11, true), "Fit 11%");
-        assert_eq!(zoom_label(1.0, false), "100%");
+        let localization = Localizer::bootstrap();
+        // The localized wording is byte-identical to the previous raw labels.
+        assert_eq!(zoom_label_localized(&localization, 0.11, true), "Fit 11%");
+        assert_eq!(zoom_label_localized(&localization, 1.0, false), "100%");
+        assert_eq!(zoom_label_raw(0.11, true), "Fit 11%");
+        assert_eq!(zoom_label_raw(1.0, false), "100%");
+        // The numeric readout keeps its previous rounding, also at .5.
+        assert_eq!(zoom_label_localized(&localization, 0.125, false), "12%");
+        assert_eq!(zoom_label_raw(0.125, false), "12%");
+    }
+
+    #[test]
+    fn exact_english_for_the_zoom_hints() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopCanvasZoomInHint, "Zoom in (scroll wheel)"),
+            (
+                MessageId::DevelopCanvasFitHint,
+                "Fit to window (double-click the photo)",
+            ),
+            (
+                MessageId::DevelopCanvasZoomOutHint,
+                "Zoom out (scroll wheel)",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn exact_english_for_the_empty_canvas() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.text(MessageId::DevelopNoPhotoOpen),
+            "No photo is open"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopCanvasChooseInLibrary),
+            "Choose one in the library"
+        );
+    }
+
+    #[test]
+    fn test_empty_canvas_draws_and_offers_the_library() {
+        let ctx = egui::Context::default();
+        let localization = Localizer::bootstrap();
+        let input = egui::RawInput {
+            screen_rect: Some(AREA),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                // Without a click, the user does not want to choose a photo.
+                assert!(!ImageCanvas::ui_empty(ui, &localization));
+            });
+        });
+        output.textures_delta.clear(); // `egui` panics if they are dropped unused
+    }
+
+    #[test]
+    fn test_localized_zoom_buttons_run() {
+        // The path the Develop editor uses for its zoom buttons.
+        let ctx = egui::Context::default();
+        let localization = Localizer::bootstrap();
+        let mut canvas = ImageCanvas::default();
+        let input = egui::RawInput {
+            screen_rect: Some(AREA),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                canvas.ui_zoom_localized(ui, &localization, AREA, IMAGE);
+            });
+        });
+        output.textures_delta.clear(); // `egui` panics if they are dropped unused
+        assert_eq!(canvas.zoom, 1.0);
     }
 
     #[test]

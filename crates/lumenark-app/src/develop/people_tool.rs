@@ -9,55 +9,77 @@ use lumenark_services::{FoundPeople, Retouch, set_mask_component_shape};
 use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tabs::DevelopTab;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 
 /// Side of the pictures of faces, in points.
 const PORTRAIT: f32 = 40.0;
 
-/// Groups of parts with their names and what they include.
-const PARTS: [&[(PersonPart, &str, &str)]; 3] = [
+/// Groups of parts for the menus. The display names and hints come from the
+/// catalog through `part_key`; `part_stored_name` keeps the raw functional
+/// names that stored layer names use.
+const PARTS: [&[PersonPart]; 3] = [
     &[
-        (
-            PersonPart::Person,
-            "Whole person",
-            "With clothes and what they hold",
-        ),
-        (
-            PersonPart::Head,
-            "Head",
-            "Hair, face, hats, and glasses, without the neck",
-        ),
-        (PersonPart::Hair, "Hair", "Also beards, if they are long"),
-        (PersonPart::Clothes, "Clothes", "Everything they wear"),
+        PersonPart::Person,
+        PersonPart::Head,
+        PersonPart::Hair,
+        PersonPart::Clothes,
     ],
+    &[PersonPart::FaceSkin, PersonPart::BodySkin],
     &[
-        (
-            PersonPart::FaceSkin,
-            "Face skin",
-            "Without eyes, eyebrows, and the mouth, for example to smooth it",
-        ),
-        (
-            PersonPart::BodySkin,
-            "Body skin",
-            "Neck, arms, hands, and legs",
-        ),
-    ],
-    &[
-        (
-            PersonPart::Eyes,
-            "Eyes",
-            "Everything between the eyelids of both eyes",
-        ),
-        (
-            PersonPart::Irises,
-            "Irises",
-            "The colored part of both eyes, with the pupils",
-        ),
-        (PersonPart::Eyebrows, "Eyebrows", "Both eyebrows"),
-        (PersonPart::Lips, "Lips", "Without the inside of the mouth"),
-        (PersonPart::Teeth, "Teeth", "The inside of an open mouth"),
+        PersonPart::Eyes,
+        PersonPart::Irises,
+        PersonPart::Eyebrows,
+        PersonPart::Lips,
+        PersonPart::Teeth,
     ],
 ];
+
+/// The raw functional name of a part, used for stored layer names through
+/// [`parts_name`]. Never localized: stored values stay byte-identical.
+fn part_stored_name(part: PersonPart) -> &'static str {
+    match part {
+        PersonPart::Person => "Whole person",
+        PersonPart::Head => "Head",
+        PersonPart::Hair => "Hair",
+        PersonPart::Clothes => "Clothes",
+        PersonPart::FaceSkin => "Face skin",
+        PersonPart::BodySkin => "Body skin",
+        PersonPart::Eyes => "Eyes",
+        PersonPart::Irises => "Irises",
+        PersonPart::Eyebrows => "Eyebrows",
+        PersonPart::Lips => "Lips",
+        PersonPart::Teeth => "Teeth",
+    }
+}
+
+/// The stable select key of a part for the app messages. This is a stable
+/// identifier, not display text.
+fn part_key(part: PersonPart) -> &'static str {
+    match part {
+        PersonPart::Person => "person",
+        PersonPart::Head => "head",
+        PersonPart::Hair => "hair",
+        PersonPart::Clothes => "clothes",
+        PersonPart::FaceSkin => "face-skin",
+        PersonPart::BodySkin => "body-skin",
+        PersonPart::Eyes => "eyes",
+        PersonPart::Irises => "irises",
+        PersonPart::Eyebrows => "eyebrows",
+        PersonPart::Lips => "lips",
+        PersonPart::Teeth => "teeth",
+    }
+}
+
+/// The stable select key of a retouch for the app messages. [`Retouch::name`]
+/// keeps the raw stored layer name; this is presentation only.
+fn retouch_key(retouch: Retouch) -> &'static str {
+    match retouch {
+        Retouch::SmoothSkin => "smooth-skin",
+        Retouch::BrightenEyes => "brighten-eyes",
+        Retouch::WhitenTeeth => "whiten-teeth",
+    }
+}
 
 /// What the user wants, once the people in the photo are known.
 #[derive(Debug, Clone)]
@@ -87,26 +109,39 @@ pub struct PeopleTool {
     wish: Option<Wish>,
 }
 
-/// The name of a part, or of several ones.
+/// The name of a part, or of several ones. This is the raw functional name
+/// that stored layer names use; it is never localized.
 pub fn parts_name(parts: &[PersonPart]) -> &'static str {
     let [part] = parts else {
         return "People";
     };
-    let mut known = PARTS.iter().copied().flatten();
-    let found = known.find(|(known, ..)| known == part);
-    found.map_or("People", |(_, name, _)| name)
+    part_stored_name(*part)
+}
+
+/// The display name of a part, or of several ones, in the active catalog.
+/// Presentation only: [`parts_name`] keeps the raw stored functional name.
+pub(crate) fn parts_display_name(localization: &Localizer, parts: &[PersonPart]) -> String {
+    let [part] = parts else {
+        return localization.text(MessageId::DevelopPeopleName);
+    };
+    let args = MessageArgs::new().with("part", part_key(*part));
+    localization.format(MessageId::DevelopPersonPartName, &args)
 }
 
 impl LumenarkApp {
     /// Let the user choose what to select, in a menu.
     pub(crate) fn ui_people_menu(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let mut chosen = None;
         for (index, parts) in PARTS.iter().enumerate() {
             if index > 0 {
                 ui.separator();
             }
-            for (part, name, help) in *parts {
-                if ui.button(*name).on_hover_text(*help).clicked() {
+            for part in *parts {
+                let args = MessageArgs::new().with("part", part_key(*part));
+                let name = localization.format(MessageId::DevelopPersonPartName, &args);
+                let help = localization.format(MessageId::DevelopPersonPartHint, &args);
+                if ui.button(name).on_hover_text(help).clicked() {
                     chosen = Some(*part);
                 }
             }
@@ -130,24 +165,22 @@ impl LumenarkApp {
 
     /// Let the user improve portraits with one click, in a menu.
     pub(crate) fn ui_retouch_menu(&mut self, ui: &mut egui::Ui) {
-        ui.weak("Retouch");
-        let find = ui.button("Remove blemishes").on_hover_text(
-            "Repair pimples and small spots on faces. Then you can change each repair",
-        );
+        let localization = self.localization.clone();
+        ui.weak(localization.text(MessageId::DevelopPeopleRetouchLabel));
+        let find = ui
+            .button(localization.text(MessageId::DevelopPeopleRemoveBlemishes))
+            .on_hover_text(localization.text(MessageId::DevelopPeopleRemoveBlemishesHint));
         let eyes = ui
-            .button("Remove red eyes")
-            .on_hover_text("Make pupils dark that are red from a flash");
+            .button(localization.text(MessageId::DevelopPeopleRemoveRedEyes))
+            .on_hover_text(localization.text(MessageId::DevelopPeopleRemoveRedEyesHint));
         let mut chosen = None;
         for retouch in Retouch::ALL {
-            let help = match retouch {
-                Retouch::SmoothSkin => {
-                    "Add a layer that makes skin more even and keeps its pores. Change it in the \
-                     Detail tab"
-                }
-                Retouch::BrightenEyes => "Add a layer that makes all eyes brighter and clearer",
-                Retouch::WhitenTeeth => "Add a layer that makes teeth brighter and less yellow",
-            };
-            if ui.button(retouch.name()).on_hover_text(help).clicked() {
+            // The display name comes from the catalog; Retouch::name keeps
+            // the raw stored layer name unchanged.
+            let args = MessageArgs::new().with("retouch", retouch_key(retouch));
+            let name = localization.format(MessageId::DevelopRetouchName, &args);
+            let help = localization.format(MessageId::DevelopRetouchHint, &args);
+            if ui.button(name).on_hover_text(help).clicked() {
                 chosen = Some(retouch);
             }
         }
@@ -197,7 +230,10 @@ impl LumenarkApp {
         }
         self.people.searched = Some(image);
         let search = session.people_search();
-        self.show_status("Looking for people…");
+        self.show_message(
+            MessageId::DevelopStatusLookingForPeople,
+            &MessageArgs::new(),
+        );
         self.tasks.run(
             ctx,
             move || search.run().map(Arc::new),
@@ -222,13 +258,14 @@ impl LumenarkApp {
         let found = match result {
             Ok(found) => found,
             Err(e) => {
-                self.show_error("Nothing selected", e.as_ref());
+                self.show_task_error(MessageId::DevelopErrorNothingSelected, e.as_ref());
                 return;
             }
         };
         let portraits = found.portraits().into_iter().enumerate();
         let portraits = portraits.map(|(number, portrait)| {
             let picture = ColorImage::from_rgb([portrait.side; 2], &portrait.pixels);
+            // The texture identifier is a raw technical key and stays unchanged.
             ctx.load_texture(format!("person {number}"), picture, Default::default())
         });
         self.people.portraits = portraits.collect();
@@ -237,11 +274,18 @@ impl LumenarkApp {
         match (wish, self.known_people()) {
             (Some(wish), Some(found)) => self.apply_people(&found, wish),
             (Some(wish), None) => self.select_people(ctx, wish),
-            (None, _) => self.show_status(match self.people.portraits.len() {
-                0 => "No faces found".to_string(),
-                1 => "One face found".to_string(),
-                count => format!("{count} faces found"),
-            }),
+            (None, _) => {
+                let count = self.people.portraits.len();
+                let found_kind = match count {
+                    0 => "none",
+                    1 => "one",
+                    _ => "many",
+                };
+                let args = MessageArgs::new()
+                    .with("found-kind", found_kind)
+                    .with("count", count);
+                self.show_message(MessageId::DevelopStatusFacesFound, &args);
+            }
         }
     }
 
@@ -262,7 +306,7 @@ impl LumenarkApp {
                     Retouch::BrightenEyes | Retouch::WhitenTeeth => DevelopTab::Light,
                 };
             }
-            Err(e) => self.show_error("Nothing changed", &e),
+            Err(e) => self.show_service_error(MessageId::DevelopErrorNothingChanged, &e),
         }
     }
 
@@ -275,16 +319,17 @@ impl LumenarkApp {
         let shape = match found.mask(wish.parts, wish.people) {
             Ok(shape) => shape,
             Err(e) => {
-                self.show_error("Nothing selected", &e);
+                self.show_service_error(MessageId::DevelopErrorNothingSelected, &e);
                 return;
             }
         };
+        // The raw stored name stays verbatim in the status argument.
         let name = match &shape {
             MaskShape::People { parts, .. } => parts_name(parts),
             _ => return,
         };
         if let (Some(layer), Some(index)) = (wish.layer, wish.component) {
-            self.edit("Failed to change mask", |session| {
+            self.edit_localized(MessageId::DevelopErrorMaskChange, |session| {
                 set_mask_component_shape(session, layer, index, shape)
             });
             return;
@@ -294,11 +339,12 @@ impl LumenarkApp {
                 self.select_layers(vec![layer]);
             }
             self.settings.develop_tab = DevelopTab::Mask;
-            self.show_status(if self.people.portraits.is_empty() {
-                "No face was found. Check whether the right things are selected".to_string()
+            if self.people.portraits.is_empty() {
+                self.show_message(MessageId::DevelopStatusNoFaceFound, &MessageArgs::new());
             } else {
-                format!("Selected: {name}. Choose more parts on the right")
-            });
+                let args = MessageArgs::new().with("name", name);
+                self.show_message(MessageId::DevelopStatusPartsSelected, &args);
+            }
         }
     }
 
@@ -309,20 +355,21 @@ impl LumenarkApp {
         layer: LayerId,
         (parts, people): (&[PersonPart], &[[f32; 2]]),
     ) {
+        let localization = self.localization.clone();
         let image = self.session.as_ref().map(|session| session.image_ref().id);
         let is_searching = image.is_some() && self.people.searched == image;
         let mut new_parts = parts.to_vec();
         let new_people = if is_searching {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Looking for people…");
+                ui.label(localization.text(MessageId::DevelopStatusLookingForPeople));
             });
             None
         } else if let Some(found) = self.known_people() {
             self.ui_portraits(ui, &found, people)
         } else {
-            let button = ui.button("Choose people…");
-            let help = "Find the people in this photo again, to select only some of them";
+            let button = ui.button(localization.text(MessageId::DevelopPeopleChoose));
+            let help = localization.text(MessageId::DevelopPeopleChooseHint);
             if button.on_hover_text(help).clicked() {
                 self.search_people(ui.ctx());
             }
@@ -331,11 +378,13 @@ impl LumenarkApp {
         ui.add_enabled_ui(!is_searching, |ui| {
             for (group, choices) in PARTS.iter().enumerate() {
                 ui.push_id(group, |ui| {
-                    ui.horizontal_wrapped(|ui| ui_parts(ui, choices, &mut new_parts));
+                    ui.horizontal_wrapped(|ui| {
+                        ui_parts(ui, &localization, choices, &mut new_parts)
+                    });
                 });
             }
         });
-        ui.weak("If something is missing or too much, add a brush.");
+        ui.weak(localization.text(MessageId::DevelopLayersSkyNote));
         if new_parts != parts || new_people.is_some() {
             let wish = MaskWish {
                 layer: Some(layer),
@@ -354,6 +403,7 @@ impl LumenarkApp {
         found: &FoundPeople,
         people: &[[f32; 2]],
     ) -> Option<Vec<[f32; 2]>> {
+        let localization = self.localization.clone();
         if self.people.portraits.len() < 2 {
             return None;
         }
@@ -361,8 +411,11 @@ impl LumenarkApp {
         let mut chosen = found.chosen(people);
         let mut changed = None;
         if ui
-            .selectable_label(chosen.is_empty(), "Everyone")
-            .on_hover_text("Select these parts of all people")
+            .selectable_label(
+                chosen.is_empty(),
+                localization.text(MessageId::DevelopPeopleEveryone),
+            )
+            .on_hover_text(localization.text(MessageId::DevelopPeopleEveryoneHint))
             .clicked()
         {
             changed = Some(Vec::new());
@@ -379,7 +432,8 @@ impl LumenarkApp {
                 };
                 let button = ui.add(picture.tint(tint).sense(egui::Sense::click()));
                 button.widget_info(|| {
-                    let name = format!("Person {}", number + 1);
+                    let args = MessageArgs::new().with("number", number + 1);
+                    let name = localization.format(MessageId::DevelopPeoplePersonNumber, &args);
                     egui::WidgetInfo::selected(egui::Role::Button, true, is_chosen, name)
                 });
                 if is_chosen || button.hovered() {
@@ -387,7 +441,7 @@ impl LumenarkApp {
                     ui.painter()
                         .rect_stroke(button.rect, 2.0, stroke, StrokeKind::Inside);
                 }
-                let help = "Select only this person. Click on others to add them";
+                let help = localization.text(MessageId::DevelopPeoplePersonHint);
                 if button.on_hover_text(help).clicked() {
                     if is_chosen {
                         chosen.retain(|other| *other != number);
@@ -409,12 +463,20 @@ impl LumenarkApp {
 }
 
 /// Switches for some parts. The last one stays on, because nothing would be left.
-fn ui_parts(ui: &mut egui::Ui, choices: &[(PersonPart, &str, &str)], parts: &mut Vec<PersonPart>) {
-    for (part, name, help) in choices {
+fn ui_parts(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    choices: &[PersonPart],
+    parts: &mut Vec<PersonPart>,
+) {
+    for part in choices {
+        let args = MessageArgs::new().with("part", part_key(*part));
+        let name = localization.format(MessageId::DevelopPersonPartName, &args);
+        let help = localization.format(MessageId::DevelopPersonPartHint, &args);
         let is_chosen = parts.contains(part);
-        let button = egui::Button::selectable(is_chosen, *name);
+        let button = egui::Button::selectable(is_chosen, name);
         let button = ui.add(button.wrap_mode(egui::TextWrapMode::Extend));
-        if button.on_hover_text(*help).clicked() {
+        if button.on_hover_text(help).clicked() {
             if !is_chosen {
                 parts.push(*part);
             } else if parts.len() > 1 {
@@ -427,10 +489,191 @@ fn ui_parts(ui: &mut egui::Ui, choices: &[(PersonPart, &str, &str)], parts: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::localization::StatusMessage;
+
+    const ALL_PARTS: [PersonPart; 11] = [
+        PersonPart::Person,
+        PersonPart::Head,
+        PersonPart::Hair,
+        PersonPart::Clothes,
+        PersonPart::FaceSkin,
+        PersonPart::BodySkin,
+        PersonPart::Eyes,
+        PersonPart::Irises,
+        PersonPart::Eyebrows,
+        PersonPart::Lips,
+        PersonPart::Teeth,
+    ];
 
     #[test]
     fn test_names() {
         assert_eq!(parts_name(&[PersonPart::Hair]), "Hair");
         assert_eq!(parts_name(&[PersonPart::Hair, PersonPart::Lips]), "People");
+    }
+
+    #[test]
+    fn part_display_matches_the_previous_literals() {
+        let localization = Localizer::bootstrap();
+        // Display names and hints are byte-identical to the previous literals.
+        for (part, (name, hint)) in ALL_PARTS.into_iter().zip([
+            ("Whole person", "With clothes and what they hold"),
+            ("Head", "Hair, face, hats, and glasses, without the neck"),
+            ("Hair", "Also beards, if they are long"),
+            ("Clothes", "Everything they wear"),
+            (
+                "Face skin",
+                "Without eyes, eyebrows, and the mouth, for example to smooth it",
+            ),
+            ("Body skin", "Neck, arms, hands, and legs"),
+            ("Eyes", "Everything between the eyelids of both eyes"),
+            ("Irises", "The colored part of both eyes, with the pupils"),
+            ("Eyebrows", "Both eyebrows"),
+            ("Lips", "Without the inside of the mouth"),
+            ("Teeth", "The inside of an open mouth"),
+        ]) {
+            assert_eq!(part_stored_name(part), name, "{part:?}");
+            let args = MessageArgs::new().with("part", part_key(part));
+            assert_eq!(
+                localization.format(MessageId::DevelopPersonPartName, &args),
+                name,
+                "{part:?}"
+            );
+            assert_eq!(
+                localization.format(MessageId::DevelopPersonPartHint, &args),
+                hint,
+                "{part:?}"
+            );
+            // The display name of a single part equals its stored raw name.
+            assert_eq!(parts_display_name(&localization, &[part]), name, "{part:?}");
+        }
+        // Several parts keep the shared raw "People" name, displayed through
+        // the catalog.
+        assert_eq!(parts_name(&[PersonPart::Hair, PersonPart::Lips]), "People");
+        assert_eq!(
+            parts_display_name(&localization, &[PersonPart::Hair, PersonPart::Lips]),
+            "People"
+        );
+    }
+
+    #[test]
+    fn retouch_display_matches_the_previous_literals() {
+        let localization = Localizer::bootstrap();
+        for (retouch, hint) in [
+            (
+                Retouch::SmoothSkin,
+                "Add a layer that makes skin more even and keeps its pores. Change it in the Detail tab",
+            ),
+            (
+                Retouch::BrightenEyes,
+                "Add a layer that makes all eyes brighter and clearer",
+            ),
+            (
+                Retouch::WhitenTeeth,
+                "Add a layer that makes teeth brighter and less yellow",
+            ),
+        ] {
+            let args = MessageArgs::new().with("retouch", retouch_key(retouch));
+            // The English display name is byte-identical to the stored
+            // Retouch::name, which stays raw.
+            assert_eq!(
+                localization.format(MessageId::DevelopRetouchName, &args),
+                retouch.name(),
+                "{retouch:?}"
+            );
+            assert_eq!(
+                localization.format(MessageId::DevelopRetouchHint, &args),
+                hint,
+                "{retouch:?}"
+            );
+        }
+        assert_eq!(Retouch::SmoothSkin.name(), "Smooth skin");
+        assert_eq!(Retouch::BrightenEyes.name(), "Brighten eyes");
+        assert_eq!(Retouch::WhitenTeeth.name(), "Whiten teeth");
+    }
+
+    #[test]
+    fn exact_english_for_the_people_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopPeopleName, "People"),
+            (MessageId::DevelopPeopleRetouchLabel, "Retouch"),
+            (MessageId::DevelopPeopleRemoveBlemishes, "Remove blemishes"),
+            (
+                MessageId::DevelopPeopleRemoveBlemishesHint,
+                "Repair pimples and small spots on faces. Then you can change each repair",
+            ),
+            (MessageId::DevelopPeopleRemoveRedEyes, "Remove red eyes"),
+            (
+                MessageId::DevelopPeopleRemoveRedEyesHint,
+                "Make pupils dark that are red from a flash",
+            ),
+            (MessageId::DevelopPeopleChoose, "Choose people…"),
+            (
+                MessageId::DevelopPeopleChooseHint,
+                "Find the people in this photo again, to select only some of them",
+            ),
+            (MessageId::DevelopPeopleEveryone, "Everyone"),
+            (
+                MessageId::DevelopPeopleEveryoneHint,
+                "Select these parts of all people",
+            ),
+            (
+                MessageId::DevelopPeoplePersonHint,
+                "Select only this person. Click on others to add them",
+            ),
+            (
+                MessageId::DevelopStatusLookingForPeople,
+                "Looking for people…",
+            ),
+            (
+                MessageId::DevelopStatusNoFaceFound,
+                "No face was found. Check whether the right things are selected",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        // Widget info: raw 1-based index as a named argument.
+        let args = MessageArgs::new().with("number", 2_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopPeoplePersonNumber, &args),
+            "Person 2"
+        );
+    }
+
+    #[test]
+    fn exact_english_for_the_people_statuses() {
+        let localization = Localizer::bootstrap();
+        let found = |kind: &str, count: usize| {
+            let args = MessageArgs::new()
+                .with("found-kind", kind)
+                .with("count", count);
+            localization.format(MessageId::DevelopStatusFacesFound, &args)
+        };
+        assert_eq!(found("none", 0), "No faces found");
+        assert_eq!(found("one", 1), "One face found");
+        assert_eq!(found("many", 3), "3 faces found");
+        // The raw stored parts name stays verbatim in its argument.
+        let args = MessageArgs::new().with("name", "Hair");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusPartsSelected, &args),
+            "Selected: Hair. Choose more parts on the right"
+        );
+    }
+
+    #[test]
+    fn the_people_status_keeps_its_source_and_raw_arguments() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new()
+            .with("found-kind", "many")
+            .with("count", 3_usize);
+        let mut status = StatusMessage::localized(
+            &localization,
+            MessageId::DevelopStatusFacesFound,
+            &args,
+            false,
+        );
+        assert_eq!(status.text(), "3 faces found");
+        status.reload(&localization);
+        assert_eq!(status.text(), "3 faces found");
     }
 }

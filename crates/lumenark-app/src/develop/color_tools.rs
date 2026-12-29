@@ -4,8 +4,11 @@ use eframe::egui::{self, Color32, Mesh, Pos2, Sense, Shape, Stroke, Vec2, vec2};
 use lumenark_core::{BlackWhite, ColorGrading, ColorMixer, MixerColor, STRENGTH_RANGE, ToneTint};
 use lumenark_image::hue_color;
 
-use crate::develop::adjustments_panel::{percentage, slider, strength};
+use crate::develop::adjustments_panel::{
+    percentage_localized, slider_localized, strength_localized,
+};
 use crate::develop::mask_tools::CanvasTool;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::toggle::ToggleUi;
 
 const SWATCH: f32 = 20.0;
@@ -14,6 +17,45 @@ const LARGEST_WHEEL: f32 = 110.0;
 const WHEEL_SPACING: f32 = 6.0;
 /// Triangles around a color wheel.
 const SEGMENTS: u32 = 72;
+
+/// The stable select key of a mixer color for the app messages, so the color
+/// labels, the accessibility text, and the picked-color status are localized.
+/// This is a stable identifier, not display text. Shared with the editor.
+pub(crate) fn mixer_color_key(color: MixerColor) -> &'static str {
+    match color {
+        MixerColor::Red => "red",
+        MixerColor::Orange => "orange",
+        MixerColor::Yellow => "yellow",
+        MixerColor::Green => "green",
+        MixerColor::Aqua => "aqua",
+        MixerColor::Blue => "blue",
+        MixerColor::Purple => "purple",
+        MixerColor::Magenta => "magenta",
+    }
+}
+
+/// The stable select key of a black-and-white filter for the app messages,
+/// derived from its core name. An unknown name maps to `other`, whose branch
+/// shows the raw name verbatim instead of mislabeling it as a known filter.
+fn bw_filter_key(name: &str) -> &'static str {
+    match name {
+        "None" => "none",
+        "Yellow" => "yellow",
+        "Orange" => "orange",
+        "Red" => "red",
+        "Green" => "green",
+        "Blue" => "blue",
+        _ => "other",
+    }
+}
+
+/// The localized name of a mixer color.
+fn mixer_color_name(localization: &Localizer, color: MixerColor) -> String {
+    localization.format(
+        MessageId::DevelopMixerColorName,
+        &MessageArgs::new().with("color", mixer_color_key(color)),
+    )
+}
 
 /// What is chosen in these controls. It is not part of the edits.
 pub struct ColorTools {
@@ -40,11 +82,13 @@ enum Tone {
 impl Tone {
     const ALL: [Self; 3] = [Self::Shadows, Self::Midtones, Self::Highlights];
 
-    fn name(self) -> &'static str {
+    /// The stable select key of the tone for the app messages. This is a stable
+    /// identifier, not display text.
+    fn key(self) -> &'static str {
         match self {
-            Self::Shadows => "Shadows",
-            Self::Midtones => "Midtones",
-            Self::Highlights => "Highlights",
+            Self::Shadows => "shadows",
+            Self::Midtones => "midtones",
+            Self::Highlights => "highlights",
         }
     }
 
@@ -62,6 +106,7 @@ impl ColorTools {
     pub fn mixer(
         &mut self,
         ui: &mut egui::Ui,
+        localization: &Localizer,
         mixer: &mut ColorMixer,
         tool: &mut CanvasTool,
     ) -> bool {
@@ -71,17 +116,28 @@ impl ColorTools {
             ui.spacing_mut().item_spacing.x = (free / (count - 1.0)).clamp(2.0, 12.0);
             for color in MixerColor::ALL {
                 let is_edited = mixer.get(color) != Default::default();
-                if swatch(ui, color, color == self.mixer_color, is_edited).clicked() {
+                if swatch(
+                    ui,
+                    localization,
+                    color,
+                    color == self.mixer_color,
+                    is_edited,
+                )
+                .clicked()
+                {
                     self.mixer_color = color;
                 }
             }
         });
         ui.horizontal(|ui| {
-            ui.strong(self.mixer_color.name());
+            ui.strong(mixer_color_name(localization, self.mixer_color));
             let is_picking = *tool == CanvasTool::PickMixerColor;
             if ui
-                .selectable_label(is_picking, "Pick from photo")
-                .on_hover_text("Click on a color in the photo to choose it here")
+                .selectable_label(
+                    is_picking,
+                    localization.text(MessageId::DevelopPickFromPhoto),
+                )
+                .on_hover_text(localization.text(MessageId::DevelopMixerPickHint))
                 .clicked()
             {
                 *tool = if is_picking {
@@ -92,21 +148,48 @@ impl ColorTools {
             }
         });
 
-        let [before, after] = self.mixer_color.neighbors().map(MixerColor::name);
+        let [before, after] = self.mixer_color.neighbors();
         let change = mixer.get_mut(self.mixer_color);
-        let hue = ui.scope(|ui| percentage(ui, "Hue", &mut change.hue));
-        hue.response.on_hover_text(format!(
-            "Left: more {}. Right: more {}.",
-            before.to_lowercase(),
-            after.to_lowercase()
-        ));
+        let hue = ui.scope(|ui| {
+            percentage_localized(
+                ui,
+                localization,
+                MessageId::DevelopMixerHue,
+                &MessageArgs::new(),
+                &mut change.hue,
+            )
+        });
+        // The neighboring colors are stable select keys, so the whole hint is
+        // one complete message and never assembled from fragments.
+        let hint_args = MessageArgs::new()
+            .with("before", mixer_color_key(before))
+            .with("after", mixer_color_key(after));
+        hue.response
+            .on_hover_text(localization.format(MessageId::DevelopMixerHueHint, &hint_args));
         hue.inner
-            | percentage(ui, "Saturation", &mut change.saturation)
-            | percentage(ui, "Luminance", &mut change.luminance)
+            | percentage_localized(
+                ui,
+                localization,
+                MessageId::DevelopMixerSaturation,
+                &MessageArgs::new(),
+                &mut change.saturation,
+            )
+            | percentage_localized(
+                ui,
+                localization,
+                MessageId::DevelopMixerLuminance,
+                &MessageArgs::new(),
+                &mut change.luminance,
+            )
     }
 
     /// Show the color wheels. Returns whether something changed.
-    pub fn grading(&mut self, ui: &mut egui::Ui, grading: &mut ColorGrading) -> bool {
+    pub fn grading(
+        &mut self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        grading: &mut ColorGrading,
+    ) -> bool {
         let mut changed = false;
         let count = Tone::ALL.len() as f32;
         let width = (ui.available_width() - WHEEL_SPACING * (count - 1.0)) / count;
@@ -118,9 +201,13 @@ impl ColorTools {
                     ui.set_width(size.x);
                     ui.vertical_centered(|ui| {
                         let is_selected = tone == self.tone;
-                        let label = ui.selectable_label(is_selected, tone.name()).on_hover_text(
-                            "Drag in the wheel to add a color. Double-click removes it",
+                        let tone_name = localization.format(
+                            MessageId::DevelopToneName,
+                            &MessageArgs::new().with("tone", tone.key()),
                         );
+                        let label = ui
+                            .selectable_label(is_selected, tone_name)
+                            .on_hover_text(localization.text(MessageId::DevelopGradingWheelHint));
                         if label.clicked() {
                             self.tone = tone;
                         }
@@ -136,57 +223,115 @@ impl ColorTools {
         ui.add_space(4.0);
 
         let tint = self.tone.tint(grading);
-        changed |= slider(ui, "Hue", &mut tint.hue, (0.0..=360.0, 0.0), 1.0, |value| {
-            format!("{value:.0}°")
-        });
-        changed |= strength(ui, "Saturation", &mut tint.saturation, 0.0);
-        changed |= percentage(ui, "Luminance", &mut tint.luminance);
+        // The "°" suffix is a raw unit.
+        changed |= slider_localized(
+            ui,
+            localization,
+            MessageId::DevelopGradingHue,
+            &MessageArgs::new(),
+            &mut tint.hue,
+            (0.0..=360.0, 0.0),
+            1.0,
+            |value| format!("{value:.0}°"),
+        );
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopGradingSaturation,
+            &MessageArgs::new(),
+            &mut tint.saturation,
+            0.0,
+        );
+        changed |= percentage_localized(
+            ui,
+            localization,
+            MessageId::DevelopGradingLuminance,
+            &MessageArgs::new(),
+            &mut tint.luminance,
+        );
 
         ui.separator();
         let is_neutral = grading.is_neutral();
         let default = ColorGrading::default();
         ui.add_enabled_ui(!is_neutral, |ui| {
-            changed |= strength(ui, "Blending", &mut grading.blending, default.blending);
-            changed |= percentage(ui, "Balance", &mut grading.balance);
+            changed |= strength_localized(
+                ui,
+                localization,
+                MessageId::DevelopGradingBlending,
+                &MessageArgs::new(),
+                &mut grading.blending,
+                default.blending,
+            );
+            changed |= percentage_localized(
+                ui,
+                localization,
+                MessageId::DevelopGradingBalance,
+                &MessageArgs::new(),
+                &mut grading.balance,
+            );
         })
         .response
-        .on_hover_text(
-            "Blending: how far the tones overlap. Balance: left counts more tones as shadows, \
-             right as highlights.",
-        );
+        .on_hover_text(localization.text(MessageId::DevelopGradingHint));
         changed
     }
 }
 
 /// Show the settings for black and white. Returns whether they changed.
-pub fn black_white(ui: &mut egui::Ui, values: &mut BlackWhite) -> bool {
+pub fn black_white(ui: &mut egui::Ui, localization: &Localizer, values: &mut BlackWhite) -> bool {
     let mut changed = false;
     changed |= ui
-        .toggle(&mut values.enabled, "Remove color")
-        .on_hover_text("Color grading still works, for example for sepia")
+        .toggle(
+            &mut values.enabled,
+            localization.text(MessageId::DevelopBwRemoveColor),
+        )
+        .on_hover_text(localization.text(MessageId::DevelopBwRemoveColorHint))
         .changed();
     if values.enabled {
         ui.horizontal(|ui| {
-            ui.label("Filter");
+            ui.label(localization.text(MessageId::DevelopBwFilter));
+            // A custom (edited) filter shows the localized "Custom"; a known
+            // filter shows its localized name; an unknown future filter shows
+            // its raw name through the `other` branch, never mislabeled.
+            let selected = match values.filter_name() {
+                Some(name) => {
+                    let args = MessageArgs::new()
+                        .with("filter", bw_filter_key(name))
+                        .with("name", name);
+                    localization.format(MessageId::DevelopBwFilterName, &args)
+                }
+                None => localization.text(MessageId::DevelopBwFilterCustom),
+            };
             egui::ComboBox::from_id_salt("black and white filter")
                 .width(76.0)
-                .selected_text(values.filter_name().unwrap_or("Custom"))
+                .selected_text(selected)
                 .show_ui(ui, |ui| {
-                    for (index, (name, _)) in BlackWhite::FILTERS.iter().enumerate() {
+                    for (index, filter) in BlackWhite::FILTERS.iter().enumerate() {
+                        let name = filter.0;
+                        let args = MessageArgs::new()
+                            .with("filter", bw_filter_key(name))
+                            .with("name", name);
+                        let label = localization.format(MessageId::DevelopBwFilterName, &args);
                         let is_current = values.filter_name() == Some(name);
-                        if ui.selectable_label(is_current, *name).clicked() {
+                        if ui.selectable_label(is_current, label).clicked() {
                             values.set_filter(index);
                             changed = true;
                         }
                     }
                 })
                 .response
-                .on_hover_text("Like a colored filter in front of the lens");
+                .on_hover_text(localization.text(MessageId::DevelopBwFilterHint));
         });
     }
     if values.enabled {
         for color in MixerColor::ALL {
-            changed |= percentage(ui, color.name(), values.get_mut(color));
+            let args = MessageArgs::new().with("color", mixer_color_key(color));
+            changed |= percentage_localized(
+                ui,
+                localization,
+                MessageId::DevelopMixerColorName,
+                &args,
+                values.get_mut(color),
+            );
         }
     }
     changed
@@ -195,14 +340,16 @@ pub fn black_white(ui: &mut egui::Ui, values: &mut BlackWhite) -> bool {
 /// A button to choose a color. A dot marks changed ones.
 fn swatch(
     ui: &mut egui::Ui,
+    localization: &Localizer,
     color: MixerColor,
     is_selected: bool,
     is_edited: bool,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(SWATCH, SWATCH + 6.0), Sense::click());
+    let name = mixer_color_name(localization, color);
     response.widget_info(|| {
         let enabled = ui.is_enabled();
-        egui::WidgetInfo::selected(egui::Role::Button, enabled, is_selected, color.name())
+        egui::WidgetInfo::selected(egui::Role::Button, enabled, is_selected, name.as_str())
     });
     let visuals = ui.visuals();
     let center = rect.center_top() + vec2(0.0, SWATCH / 2.0);
@@ -220,7 +367,7 @@ fn swatch(
         let dot = rect.center_bottom() - vec2(0.0, 2.0);
         painter.circle_filled(dot, 2.0, visuals.text_color());
     }
-    response.on_hover_text(color.name())
+    response.on_hover_text(name)
 }
 
 fn swatch_color(color: MixerColor) -> Color32 {
@@ -322,5 +469,77 @@ mod tests {
         }
         // Outside the wheel. The hue still follows the pointer.
         assert_eq!(wheel_value(vec2(0.0, -7.0)), [90.0, 100.0]);
+    }
+
+    #[test]
+    fn every_mixer_color_keeps_its_exact_english_name() {
+        let localization = Localizer::bootstrap();
+        for color in MixerColor::ALL {
+            let args = MessageArgs::new().with("color", mixer_color_key(color));
+            let text = localization.format(MessageId::DevelopMixerColorName, &args);
+            // Byte-identical to the previous MixerColor::name() labels, and the
+            // select key is stable regardless of the display text.
+            assert_eq!(text, color.name(), "{color:?}");
+        }
+        assert_eq!(mixer_color_key(MixerColor::Red), "red");
+        assert_eq!(mixer_color_key(MixerColor::Magenta), "magenta");
+    }
+
+    #[test]
+    fn mixer_hue_hint_is_one_complete_message() {
+        let localization = Localizer::bootstrap();
+        // Red's neighbors are Magenta (before) and Orange (after); English
+        // lowercases the color names inside this hint.
+        let args = MessageArgs::new()
+            .with("before", mixer_color_key(MixerColor::Magenta))
+            .with("after", mixer_color_key(MixerColor::Orange));
+        assert_eq!(
+            localization.format(MessageId::DevelopMixerHueHint, &args),
+            "Left: more magenta. Right: more orange."
+        );
+    }
+
+    #[test]
+    fn grading_tones_keep_exact_english_names() {
+        let localization = Localizer::bootstrap();
+        for (tone, expected) in [
+            (Tone::Shadows, "Shadows"),
+            (Tone::Midtones, "Midtones"),
+            (Tone::Highlights, "Highlights"),
+        ] {
+            let args = MessageArgs::new().with("tone", tone.key());
+            assert_eq!(
+                localization.format(MessageId::DevelopToneName, &args),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn black_white_filter_keys_never_mislabel() {
+        let localization = Localizer::bootstrap();
+        for name in ["None", "Yellow", "Orange", "Red", "Green", "Blue"] {
+            let args = MessageArgs::new()
+                .with("filter", bw_filter_key(name))
+                .with("name", name);
+            // Each built-in filter keeps its exact English name.
+            assert_eq!(
+                localization.format(MessageId::DevelopBwFilterName, &args),
+                name
+            );
+        }
+        // An unknown future filter shows its raw name, never a known filter.
+        assert_eq!(bw_filter_key("Sepia"), "other");
+        let args = MessageArgs::new()
+            .with("filter", bw_filter_key("Sepia"))
+            .with("name", "Sepia");
+        assert_eq!(
+            localization.format(MessageId::DevelopBwFilterName, &args),
+            "Sepia"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopBwFilterCustom),
+            "Custom"
+        );
     }
 }

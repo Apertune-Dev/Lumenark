@@ -17,8 +17,9 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::controls::rail;
 use crate::develop::mask_tools::{BrushSettings, CanvasTool};
-use crate::develop::people_tool::parts_name;
+use crate::develop::people_tool::{parts_display_name, parts_name};
 use crate::develop::tabs::DevelopTab;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::toggle::ToggleUi;
 
@@ -40,15 +41,16 @@ const BLEND_MODES: [BlendMode; 13] = [
     BlendMode::DarkerColor,
 ];
 
-/// Tools that choose the area of a layer.
+/// Tools that choose the area of a layer, with their stable select keys for
+/// the shared shape-name message.
 const AREA_TOOLS: [(CanvasTool, &str); 7] = [
-    (CanvasTool::Brush, "Brush"),
-    (CanvasTool::DrawLinear, "Linear gradient"),
-    (CanvasTool::DrawRadial, "Radial gradient"),
-    (CanvasTool::PickLuminance, "Brightness range"),
-    (CanvasTool::PickRangeColor, "Color range"),
-    (CanvasTool::PickHue, "Color wheel"),
-    (CanvasTool::DrawSubject, "Subject"),
+    (CanvasTool::Brush, "brush"),
+    (CanvasTool::DrawLinear, "linear-gradient"),
+    (CanvasTool::DrawRadial, "radial-gradient"),
+    (CanvasTool::PickLuminance, "brightness-range"),
+    (CanvasTool::PickRangeColor, "color-range"),
+    (CanvasTool::PickHue, "color-wheel"),
+    (CanvasTool::DrawSubject, "subject"),
 ];
 
 /// Space for the name of a layer, and for each value behind it.
@@ -163,14 +165,80 @@ pub(crate) fn tag_color(tag: Option<ColorTag>) -> Option<Color32> {
     })
 }
 
-fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
+/// The stable select key of a blend mode for the app messages. This is a
+/// stable identifier, not display text. Shared with the node view summary.
+pub(crate) fn blend_mode_key(mode: BlendMode) -> &'static str {
+    match mode {
+        BlendMode::Normal => "normal",
+        BlendMode::Multiply => "multiply",
+        BlendMode::Screen => "screen",
+        BlendMode::Overlay => "overlay",
+        BlendMode::SoftLight => "soft-light",
+        BlendMode::HardLight => "hard-light",
+        BlendMode::Color => "color",
+        BlendMode::Luminosity => "luminosity",
+        BlendMode::Hue => "hue",
+        BlendMode::Saturation => "saturation",
+        BlendMode::Difference => "difference",
+        BlendMode::LighterColor => "lighter-color",
+        BlendMode::DarkerColor => "darker-color",
+    }
+}
+
+/// The stable select key of a mask combine mode for the app messages.
+fn combine_key(combine: MaskCombine) -> &'static str {
+    match combine {
+        MaskCombine::Add => "add",
+        MaskCombine::Subtract => "subtract",
+        MaskCombine::Intersect => "intersect",
+    }
+}
+
+/// The stable select key of a mask shape for the app messages. This is a
+/// stable identifier, not display text.
+fn shape_key(shape: &MaskShape) -> &'static str {
+    match shape {
+        MaskShape::LinearGradient { .. } => "linear-gradient",
+        MaskShape::RadialGradient { .. } => "radial-gradient",
+        MaskShape::LuminanceRange { .. } => "brightness-range",
+        MaskShape::ColorRange { .. } => "color-range",
+        MaskShape::HueRange { .. } => "color-wheel",
+        MaskShape::Brush { .. } => "brush",
+        MaskShape::Subject { .. } => "subject",
+        MaskShape::People { .. } => "people",
+        MaskShape::Sky { .. } => "sky",
+        MaskShape::AiSubject { .. } => "ai-subject",
+        MaskShape::AiSky { .. } => "ai-sky",
+    }
+}
+
+/// The display name of a mask shape in the active catalog. Presentation
+/// only: [`shape_name`] keeps the raw functional name that stored layer
+/// names use, and this never changes stored values.
+pub(crate) fn shape_display_name(localization: &Localizer, shape: &MaskShape) -> String {
+    let parts = match shape {
+        MaskShape::People { parts, .. } => parts_display_name(localization, parts),
+        _ => String::new(),
+    };
+    let args = MessageArgs::new()
+        .with("shape", shape_key(shape))
+        .with("parts", parts.as_str());
+    localization.format(MessageId::DevelopMaskShapeName, &args)
+}
+
+/// The display name of an area tool button, which reuses the shape names.
+fn area_name(localization: &Localizer, key: &str) -> String {
+    let args = MessageArgs::new().with("shape", key).with("parts", "");
+    localization.format(MessageId::DevelopMaskShapeName, &args)
 }
 
 impl LumenarkApp {
     // ─── Operations ────────────────────────────────────────────────────
 
     /// Change the session. Shows an error with `context` if that fails.
+    ///
+    /// Raw-context compatibility wrapper, kept for the unmigrated call site
+    /// in plugin_window.rs. Migrated calls use [`Self::edit_localized`].
     pub(crate) fn edit<T>(
         &mut self,
         context: &str,
@@ -180,6 +248,20 @@ impl LumenarkApp {
         // An edit of several layers can fail after changing some of them.
         self.mark_edits_dirty();
         result.inspect_err(|e| self.show_error(context, e)).ok()
+    }
+
+    /// Change the session, showing the registered error message if that
+    /// fails. Structured service errors map at the app boundary; unmapped
+    /// diagnostics stay raw technical details.
+    pub(crate) fn edit_localized<T>(
+        &mut self,
+        id: MessageId,
+        edit: impl FnOnce(&mut ImageSession) -> Result<T, ServiceError>,
+    ) -> Option<T> {
+        let result = edit(self.session.as_mut()?);
+        // An edit of several layers can fail after changing some of them.
+        self.mark_edits_dirty();
+        result.inspect_err(|e| self.show_service_error(id, e)).ok()
     }
 
     pub(crate) fn select_layers(&mut self, layers: Vec<LayerId>) {
@@ -215,14 +297,14 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
-        let deleted = self.edit("Failed to delete layers", |session| {
+        let deleted = self.edit_localized(MessageId::DevelopErrorLayersDelete, |session| {
             ids.iter()
                 .try_for_each(|id| remove_layer(session, *id).map(drop))
         });
         self.select_layers(Vec::new());
         if deleted.is_some() {
-            let count = ids.len();
-            self.show_status(format!("Deleted {count} layer{}", plural(count)));
+            let args = MessageArgs::new().with("count", ids.len());
+            self.show_message(MessageId::DevelopStatusLayersDeleted, &args);
         }
     }
 
@@ -231,7 +313,7 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
-        let copies = self.edit("Failed to duplicate layers", |session| {
+        let copies = self.edit_localized(MessageId::DevelopErrorLayersDuplicate, |session| {
             ids.iter()
                 .map(|id| duplicate_layer(session, *id))
                 .collect::<Result<Vec<_>, _>>()
@@ -239,7 +321,8 @@ impl LumenarkApp {
         if let Some(copies) = copies {
             let count = copies.len();
             self.select_layers(copies);
-            self.show_status(format!("Duplicated {count} layer{}", plural(count)));
+            let args = MessageArgs::new().with("count", count);
+            self.show_message(MessageId::DevelopStatusLayersDuplicated, &args);
         }
     }
 
@@ -252,7 +335,7 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
-        self.edit("Failed to toggle layers", |session| {
+        self.edit_localized(MessageId::DevelopErrorLayersToggle, |session| {
             for id in &ids {
                 set_layer_enabled(session, *id, is_enabled)?;
             }
@@ -265,12 +348,14 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
-        let group = self.edit("Failed to group layers", |session| {
+        // The default group name is a stored functional name and stays raw.
+        let group = self.edit_localized(MessageId::DevelopErrorLayersGroup, |session| {
             group_layers(session, &ids, "Group")
         });
         if let Some(group) = group {
             self.select_layers(vec![group]);
-            self.show_status(format!("Grouped {} layer{}", ids.len(), plural(ids.len())));
+            let args = MessageArgs::new().with("count", ids.len());
+            self.show_message(MessageId::DevelopStatusLayersGrouped, &args);
         }
     }
 
@@ -289,7 +374,7 @@ impl LumenarkApp {
         if groups.is_empty() {
             return;
         }
-        let released = self.edit("Failed to ungroup", |session| {
+        let released = self.edit_localized(MessageId::DevelopErrorLayersUngroup, |session| {
             let mut released = Vec::new();
             for group in groups {
                 released.extend(ungroup_layers(session, group)?);
@@ -298,7 +383,7 @@ impl LumenarkApp {
         });
         if let Some(released) = released {
             self.select_layers(released);
-            self.show_status("Group dissolved");
+            self.show_message(MessageId::DevelopStatusGroupDissolved, &MessageArgs::new());
         }
     }
 
@@ -306,12 +391,13 @@ impl LumenarkApp {
 
     /// Render the Layers panel — the layer stack for the current image.
     pub(crate) fn ui_layers_panel(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         ui.add_space(4.0);
         ui.add_enabled_ui(self.session.is_some(), |ui| self.ui_layer_toolbar(ui));
         ui.separator();
 
         let Some(session) = &self.session else {
-            ui.label("No photo is open");
+            ui.label(localization.text(MessageId::DevelopNoPhotoOpen));
             return;
         };
 
@@ -340,8 +426,11 @@ impl LumenarkApp {
                     self.ui_layer_thumbnail(ui, LayerId::nil(), 0);
                     let is_selected = self.selection.layers.is_empty();
                     if ui
-                        .selectable_label(is_selected, "Background")
-                        .on_hover_text("Adjust the whole photo")
+                        .selectable_label(
+                            is_selected,
+                            localization.text(MessageId::DevelopBackgroundTitle),
+                        )
+                        .on_hover_text(localization.text(MessageId::DevelopLayersBackgroundHint))
                         .clicked()
                     {
                         self.select_layers(Vec::new());
@@ -354,20 +443,25 @@ impl LumenarkApp {
     }
 
     fn ui_layer_toolbar(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
-        let whole_photo = shortcuts.hint("Whole photo", ShortcutAction::NewLayer);
+        let whole_photo = shortcuts.localized_hint(
+            &localization,
+            MessageId::DevelopLayersWholePhoto,
+            ShortcutAction::NewLayer,
+        );
         ui.horizontal_wrapped(|ui| {
-            ui.menu_button("+ Layer", |ui| {
-                ui.weak("Which area should it change?");
+            ui.menu_button(localization.text(MessageId::DevelopLayersAddMenu), |ui| {
+                ui.weak(localization.text(MessageId::DevelopLayersAddQuestion));
                 if ui
-                    .button("Whole photo")
+                    .button(localization.text(MessageId::DevelopLayersWholePhoto))
                     .on_hover_text(whole_photo)
                     .clicked()
                 {
                     self.add_whole_layer();
                 }
-                for (tool, name) in AREA_TOOLS {
-                    if ui.button(name).clicked() {
+                for (tool, key) in AREA_TOOLS {
+                    if ui.button(area_name(&localization, key)).clicked() {
                         // Not to the mask of the selected layer.
                         self.select_layers(Vec::new());
                         self.choose_tool(tool);
@@ -376,30 +470,47 @@ impl LumenarkApp {
                 self.ui_effect_menu(ui);
             })
             .response
-            .on_hover_text("Add a layer with all adjustments, for the whole photo or a part of it");
+            .on_hover_text(localization.text(MessageId::DevelopLayersAddMenuHint));
 
             let has_selection = !self.selection.layers.is_empty();
-            let button = |ui: &mut egui::Ui, name: &str, action| {
-                let help = format!("{name} the selected layers");
-                ui.add_enabled(has_selection, egui::Button::new(name).small())
-                    .on_hover_text(shortcuts.hint(&help, action))
-                    .on_disabled_hover_text("Select a layer first")
+            let button = |ui: &mut egui::Ui, label: String, hint: MessageId, action| {
+                ui.add_enabled(has_selection, egui::Button::new(label).small())
+                    .on_hover_text(shortcuts.localized_hint(&localization, hint, action))
+                    .on_disabled_hover_text(
+                        localization.text(MessageId::DevelopLayersSelectFirstHint),
+                    )
                     .clicked()
             };
-            if button(ui, "Group", ShortcutAction::GroupLayers) {
+            if button(
+                ui,
+                localization.text(MessageId::DevelopLayersActionGroup),
+                MessageId::DevelopLayersGroupHint,
+                ShortcutAction::GroupLayers,
+            ) {
                 self.group_selected_layers();
             }
-            if button(ui, "Duplicate", ShortcutAction::DuplicateLayer) {
+            if button(
+                ui,
+                localization.text(MessageId::DevelopLayersActionDuplicate),
+                MessageId::DevelopLayersDuplicateHint,
+                ShortcutAction::DuplicateLayer,
+            ) {
                 self.duplicate_selected_layers();
             }
-            if button(ui, "Delete", ShortcutAction::Delete) {
+            if button(
+                ui,
+                localization.text(MessageId::DevelopActionDelete),
+                MessageId::DevelopLayersDeleteHint,
+                ShortcutAction::Delete,
+            ) {
                 self.delete_selected_layers();
             }
             self.ui_template_menu(ui);
-            ui.toggle_value(&mut self.node_view_open, "Nodes")
-                .on_hover_text(
-                    "Show the layers and masks as connected nodes, to move masks between layers",
-                );
+            ui.toggle_value(
+                &mut self.node_view_open,
+                localization.text(MessageId::DevelopLayersNodesToggle),
+            )
+            .on_hover_text(localization.text(MessageId::DevelopLayersNodesToggleHint));
         });
     }
 
@@ -446,7 +557,12 @@ impl LumenarkApp {
                 .dnd_set_drag_payload(layer.id);
 
             let shortcuts = &self.settings.shortcuts;
-            let eye_hint = shortcuts.hint("Show or hide", ShortcutAction::ToggleLayer);
+            let localization = self.localization.clone();
+            let eye_hint = shortcuts.localized_hint(
+                &localization,
+                MessageId::DevelopLayersShowHide,
+                ShortcutAction::ToggleLayer,
+            );
             let eye =
                 egui::Button::selectable(layer.enabled, if layer.enabled { "👁" } else { "–" });
             if ui
@@ -454,7 +570,7 @@ impl LumenarkApp {
                 .on_hover_text(eye_hint)
                 .clicked()
             {
-                self.edit("Failed to toggle layer", |session| {
+                self.edit_localized(MessageId::DevelopErrorLayerToggle, |session| {
                     set_layer_enabled(session, layer.id, !layer.enabled)
                 });
             }
@@ -491,7 +607,7 @@ impl LumenarkApp {
             if ui.input(|i| i.pointer.any_released())
                 && let Some(dragged) = egui::DragAndDrop::take_payload::<LayerId>(ui.ctx())
             {
-                self.edit("Failed to move layer", |session| {
+                self.edit_localized(MessageId::DevelopErrorLayerMove, |session| {
                     move_layer_to(session, *dragged, layer.id)
                 });
             }
@@ -500,13 +616,19 @@ impl LumenarkApp {
 
     /// Arrow that hides or shows the content of a group.
     fn ui_collapse_button(&mut self, ui: &mut egui::Ui, group: LayerId) {
+        let localization = self.localization.clone();
         let collapsed = &mut self.selection.collapsed;
         let is_collapsed = collapsed.contains(&group);
-        let (arrow, help) = if is_collapsed {
-            ("⏵", "Show the layers in this group")
-        } else {
-            ("⏷", "Hide the layers in this group")
-        };
+        let arrow = if is_collapsed { "⏵" } else { "⏷" };
+        let args = MessageArgs::new().with(
+            "collapsed-kind",
+            if is_collapsed {
+                "collapsed"
+            } else {
+                "expanded"
+            },
+        );
+        let help = localization.format(MessageId::DevelopLayersGroupVisibilityHint, &args);
         let button = egui::Button::new(arrow).frame(false);
         if ui.add(button).on_hover_text(help).clicked() {
             if is_collapsed {
@@ -521,15 +643,19 @@ impl LumenarkApp {
 
     /// Dot with the layer's color. A click chooses the next one.
     fn ui_color_tag(&mut self, ui: &mut egui::Ui, layer: &Layer) {
+        let localization = self.localization.clone();
         let line = ui.visuals().widgets.noninteractive.bg_stroke.color;
         let color = tag_color(layer.color_tag).unwrap_or(line);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
         ui.painter()
             .circle(rect.center(), 5.0, color, egui::Stroke::new(1.0_f32, line));
-        if response.on_hover_text("Change color").clicked() {
+        if response
+            .on_hover_text(localization.text(MessageId::DevelopLayersColorTagHint))
+            .clicked()
+        {
             let current = COLOR_TAGS.iter().position(|tag| *tag == layer.color_tag);
             let next = COLOR_TAGS[(current.unwrap_or(0) + 1) % COLOR_TAGS.len()];
-            self.edit("Failed to set color tag", |session| {
+            self.edit_localized(MessageId::DevelopErrorLayerColorTag, |session| {
                 set_layer_color_tag(session, layer.id, next)
             });
         }
@@ -556,7 +682,7 @@ impl LumenarkApp {
         ) {
             Ok(texture) => texture,
             Err(e) => {
-                self.show_error("Failed to render layer thumbnail", &*e);
+                self.show_task_error(MessageId::DevelopErrorLayerThumbnail, e.as_ref());
                 None
             }
         };
@@ -573,15 +699,24 @@ impl LumenarkApp {
 
     /// Setting of the layer and the buttons to move it, from right to left.
     fn ui_layer_row_end(&mut self, ui: &mut egui::Ui, layer: &Layer, index: usize) {
+        let localization = self.localization.clone();
         let mut target = None;
-        if ui.small_button("▼").on_hover_text("Move down").clicked() {
+        if ui
+            .small_button("▼")
+            .on_hover_text(localization.text(MessageId::DevelopLayersMoveDownHint))
+            .clicked()
+        {
             target = index.checked_sub(1);
         }
-        if ui.small_button("▲").on_hover_text("Move up").clicked() {
+        if ui
+            .small_button("▲")
+            .on_hover_text(localization.text(MessageId::DevelopLayersMoveUpHint))
+            .clicked()
+        {
             target = Some(index + 1);
         }
         if let Some(target) = target {
-            self.edit("Failed to move layer", |session| {
+            self.edit_localized(MessageId::DevelopErrorLayerMove, |session| {
                 reorder_layer(session, layer.id, target)
             });
         }
@@ -602,6 +737,7 @@ impl LumenarkApp {
     }
 
     fn ui_layer_name(&mut self, ui: &mut egui::Ui, layer: &Layer, order: &[LayerId]) {
+        let localization = self.localization.clone();
         if let Some(renaming) = &mut self.selection.renaming
             && renaming.layer == layer.id
         {
@@ -614,7 +750,7 @@ impl LumenarkApp {
                 let name = renaming.name.trim().to_string();
                 self.selection.renaming = None;
                 if !is_cancelled && !name.is_empty() {
-                    self.edit("Failed to rename layer", |session| {
+                    self.edit_localized(MessageId::DevelopErrorLayerRename, |session| {
                         rename_layer(session, layer.id, &name)
                     });
                 }
@@ -625,13 +761,13 @@ impl LumenarkApp {
         let is_group = matches!(layer.layer_type, LayerType::Group { .. });
         let label = format!("{}{}", if is_group { "📁 " } else { "" }, layer.name);
         let is_selected = self.selection.layers.contains(&layer.id);
+        // The raw formatted command modifier stays verbatim in its argument.
+        let modifiers = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
+        let args = MessageArgs::new().with("modifiers", modifiers.as_str());
+        let hint = localization.format(MessageId::DevelopLayersNameHint, &args);
         let response = ui
             .add(egui::Button::selectable(is_selected, label).truncate())
-            .on_hover_text(format!(
-                "Double-click to rename, right-click for more.\n\
-                 {}+click and Shift+click select several layers.",
-                ui.ctx().format_modifiers(egui::Modifiers::COMMAND)
-            ));
+            .on_hover_text(hint);
         if response.secondary_clicked() && !is_selected {
             // The menu acts on the selection.
             self.select_layers(vec![layer.id]);
@@ -659,6 +795,7 @@ impl LumenarkApp {
     /// Right-click menu of a layer. Except for renaming, it acts on all selected
     /// layers.
     pub(crate) fn ui_layer_menu(&mut self, ui: &mut egui::Ui, layer: &Layer) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
         let shortcut = |action| {
             let binding = shortcuts.get(action);
@@ -668,28 +805,54 @@ impl LumenarkApp {
         let group = shortcut(ShortcutAction::GroupLayers);
         let ungroup = shortcut(ShortcutAction::UngroupLayers);
         let delete = shortcut(ShortcutAction::Delete);
-        let item = |ui: &mut egui::Ui, name: &str, shortcut: String| {
+        let item = |ui: &mut egui::Ui, name: String, shortcut: String| {
             ui.add(egui::Button::new(name).shortcut_text(shortcut))
                 .clicked()
         };
 
-        if item(ui, "Rename", String::new()) {
+        if item(
+            ui,
+            localization.text(MessageId::DevelopActionRename),
+            String::new(),
+        ) {
             self.start_renaming(layer);
         }
-        if item(ui, "Duplicate", duplicate) {
+        if item(
+            ui,
+            localization.text(MessageId::DevelopLayersActionDuplicate),
+            duplicate,
+        ) {
             self.duplicate_selected_layers();
         }
-        if item(ui, "Group", group) {
+        if item(
+            ui,
+            localization.text(MessageId::DevelopLayersActionGroup),
+            group,
+        ) {
             self.group_selected_layers();
         }
-        if matches!(layer.layer_type, LayerType::Group { .. }) && item(ui, "Ungroup", ungroup) {
+        if matches!(layer.layer_type, LayerType::Group { .. })
+            && item(
+                ui,
+                localization.text(MessageId::DevelopLayersActionUngroup),
+                ungroup,
+            )
+        {
             self.ungroup_selected_layers();
         }
-        if item(ui, "Save as template…", String::new()) {
+        if item(
+            ui,
+            localization.text(MessageId::DevelopLayersSaveAsTemplate),
+            String::new(),
+        ) {
             self.ask_to_save_template(true);
         }
         ui.separator();
-        if item(ui, "Delete", delete) {
+        if item(
+            ui,
+            localization.text(MessageId::DevelopActionDelete),
+            delete,
+        ) {
             self.delete_selected_layers();
         }
     }
@@ -698,6 +861,7 @@ impl LumenarkApp {
 
     /// Render the settings of the selected layer. Returns `false` if none is selected.
     pub(crate) fn ui_layer_settings(&mut self, ui: &mut egui::Ui) -> bool {
+        let localization = self.localization.clone();
         let layer = self
             .session
             .as_ref()
@@ -714,15 +878,26 @@ impl LumenarkApp {
         let tab = self.develop_tab();
         if tab == DevelopTab::Mask {
             self.ui_dodge_burn(ui);
-            if let Some(opacity) = slider(ui, "Opacity", layer.opacity) {
-                self.edit("Failed to set opacity", |session| {
+            if let Some(opacity) = slider_localized(
+                ui,
+                &localization,
+                MessageId::DevelopLayersOpacity,
+                layer.opacity,
+            ) {
+                self.edit_localized(MessageId::DevelopErrorLayerOpacity, |session| {
                     set_layer_opacity(session, id, opacity)
                 });
             }
             ui.horizontal(|ui| {
-                ui.label("Blend mode");
-                if let Some(mode) = choice(ui, "blend_mode", layer.blend_mode, &BLEND_MODES) {
-                    self.edit("Failed to set blend mode", |session| {
+                ui.label(localization.text(MessageId::DevelopLayersBlendMode));
+                let blend_text = |mode: BlendMode| {
+                    let args = MessageArgs::new().with("mode", blend_mode_key(mode));
+                    localization.format(MessageId::DevelopBlendModeName, &args)
+                };
+                if let Some(mode) =
+                    choice(ui, "blend_mode", layer.blend_mode, &BLEND_MODES, blend_text)
+                {
+                    self.edit_localized(MessageId::DevelopErrorLayerBlendMode, |session| {
                         set_layer_blend_mode(session, id, mode)
                     });
                 }
@@ -739,17 +914,27 @@ impl LumenarkApp {
                 let values = (&mut adjustments, &Adjustments::default());
                 let tool = &mut self.mask_tools.tool;
                 let kinds = tab.layer_adjustments(&layer);
-                if self.adjustment_tools.ui(ui, Some(id), &kinds, values, tool) {
-                    self.edit("Failed to change adjustments", |session| {
+                if self.adjustment_tools.ui_localized(
+                    ui,
+                    &localization,
+                    Some(id),
+                    &kinds,
+                    values,
+                    tool,
+                ) {
+                    self.edit_localized(MessageId::DevelopErrorLayerAdjustments, |session| {
                         set_layer_adjustments(session, id, adjustments)
                     });
                 }
             }
             LayerType::Effect(effect) => self.ui_effect_settings(ui, id, effect),
             LayerType::Group { layers } => {
-                let count = layers.len();
-                ui.label(format!("Group with {count} layer{}", plural(count)));
-                if ui.small_button("Ungroup").clicked() {
+                let args = MessageArgs::new().with("count", layers.len());
+                ui.label(localization.format(MessageId::DevelopLayersGroupCount, &args));
+                if ui
+                    .small_button(localization.text(MessageId::DevelopLayersActionUngroup))
+                    .clicked()
+                {
                     self.select_layers(vec![id]);
                     self.ungroup_selected_layers();
                 }
@@ -760,48 +945,63 @@ impl LumenarkApp {
 
     /// The background has no mask, so offer layers that have one.
     pub(crate) fn ui_background_mask(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         ui.add_space(8.0);
-        ui.label("Add a layer for");
+        ui.label(localization.text(MessageId::DevelopLayersAddFor));
         ui.horizontal_wrapped(|ui| {
-            for (tool, name) in AREA_TOOLS {
-                if ui.button(name).clicked() {
+            for (tool, key) in AREA_TOOLS {
+                if ui.button(area_name(&localization, key)).clicked() {
                     self.choose_tool(tool);
                 }
             }
-            if ui.button("Sky").clicked() {
+            if ui.button(area_name(&localization, "sky")).clicked() {
                 self.select_sky(ui.ctx());
             }
-            ui.menu_button("People", |ui| self.ui_people_menu(ui));
+            ui.menu_button(localization.text(MessageId::DevelopPeopleName), |ui| {
+                self.ui_people_menu(ui)
+            });
         });
     }
 
     /// Render the mask of a layer, or just the button to add one.
     fn ui_mask_section(&mut self, ui: &mut egui::Ui, layer: LayerId, mask: Option<&Mask>) {
+        let localization = self.localization.clone();
         ui.horizontal(|ui| {
-            ui.menu_button("+ Area", |ui| {
-                for (tool, name) in AREA_TOOLS {
-                    if ui.button(name).clicked() {
-                        self.choose_tool(tool);
+            ui.menu_button(
+                localization.text(MessageId::DevelopLayersAddAreaMenu),
+                |ui| {
+                    for (tool, key) in AREA_TOOLS {
+                        if ui.button(area_name(&localization, key)).clicked() {
+                            self.choose_tool(tool);
+                        }
                     }
-                }
-                if ui.button("Sky").clicked() {
-                    self.select_sky(ui.ctx());
-                }
-                ui.menu_button("People", |ui| self.ui_people_menu(ui));
-            })
+                    if ui.button(area_name(&localization, "sky")).clicked() {
+                        self.select_sky(ui.ctx());
+                    }
+                    ui.menu_button(localization.text(MessageId::DevelopPeopleName), |ui| {
+                        self.ui_people_menu(ui)
+                    });
+                },
+            )
             .response
-            .on_hover_text("Add an area to the mask of this layer");
+            .on_hover_text(localization.text(MessageId::DevelopLayersAddAreaHint));
             if mask.is_some() {
-                let hint = "Color the masked area red. Layers without any changes always show it";
                 let shortcuts = &self.settings.shortcuts;
-                let hint = shortcuts.hint(hint, ShortcutAction::ToggleMaskOverlay);
-                ui.toggle_value(&mut self.mask_tools.show_mask, "Show mask")
-                    .on_hover_text(hint);
+                let hint = shortcuts.localized_hint(
+                    &localization,
+                    MessageId::DevelopLayersShowMaskHint,
+                    ShortcutAction::ToggleMaskOverlay,
+                );
+                ui.toggle_value(
+                    &mut self.mask_tools.show_mask,
+                    localization.text(MessageId::DevelopLayersShowMask),
+                )
+                .on_hover_text(hint);
             }
         });
 
         let Some(mask) = mask else {
-            ui.weak("The layer changes the whole photo.");
+            ui.weak(localization.text(MessageId::DevelopLayersWholePhotoMaskNote));
             return;
         };
 
@@ -810,8 +1010,11 @@ impl LumenarkApp {
             ui.horizontal(|ui| {
                 let is_edited = self.mask_tools.component == index;
                 if ui
-                    .selectable_label(is_edited, shape_name(&component.shape))
-                    .on_hover_text("Edit this mask")
+                    .selectable_label(
+                        is_edited,
+                        shape_display_name(&localization, &component.shape),
+                    )
+                    .on_hover_text(localization.text(MessageId::DevelopLayersEditMaskHint))
                     .clicked()
                 {
                     self.mask_tools.select(index);
@@ -822,13 +1025,21 @@ impl LumenarkApp {
                     MaskCombine::Subtract,
                     MaskCombine::Intersect,
                 ];
-                if let Some(mode) = choice(ui, ("combine", index), combine, &modes) {
-                    self.edit("Failed to set combine mode", |session| {
+                let combine_text = |mode: MaskCombine| {
+                    let args = MessageArgs::new().with("combine", combine_key(mode));
+                    localization.format(MessageId::DevelopMaskCombineName, &args)
+                };
+                if let Some(mode) = choice(ui, ("combine", index), combine, &modes, combine_text) {
+                    self.edit_localized(MessageId::DevelopErrorMaskCombine, |session| {
                         set_mask_component_combine(session, layer, index, mode)
                     });
                 }
-                if ui.small_button("✕").on_hover_text("Remove").clicked() {
-                    self.edit("Failed to remove mask", |session| {
+                if ui
+                    .small_button("✕")
+                    .on_hover_text(localization.text(MessageId::DevelopLayersRemoveHint))
+                    .clicked()
+                {
+                    self.edit_localized(MessageId::DevelopErrorMaskRemove, |session| {
                         remove_mask_component(session, layer, index)
                     });
                     self.mask_tools.select(0);
@@ -842,30 +1053,53 @@ impl LumenarkApp {
         }
 
         ui.add_space(4.0);
-        if let Some(feather) = slider(ui, "Feather", mask.feather) {
-            self.edit("Failed to set feather", |session| {
+        if let Some(feather) = slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopLayersFeather,
+            mask.feather,
+        ) {
+            self.edit_localized(MessageId::DevelopErrorMaskFeather, |session| {
                 set_mask_feather(session, layer, feather)
             });
         }
         if mask.has_ranges() {
-            let smoothness = ui.scope(|ui| slider(ui, "Edge smoothness", mask.edge_smoothness));
+            let smoothness = ui.scope(|ui| {
+                slider_localized(
+                    ui,
+                    &localization,
+                    MessageId::DevelopLayersEdgeSmoothness,
+                    mask.edge_smoothness,
+                )
+            });
             smoothness
                 .response
-                .on_hover_text("Ignore noise and fine texture in brightness and color ranges");
+                .on_hover_text(localization.text(MessageId::DevelopLayersEdgeSmoothnessHint));
             if let Some(smoothness) = smoothness.inner {
-                self.edit("Failed to set edge smoothness", |session| {
+                self.edit_localized(MessageId::DevelopErrorMaskEdgeSmoothness, |session| {
                     set_mask_edge_smoothness(session, layer, smoothness)
                 });
             }
         }
-        if let Some(density) = slider(ui, "Density", mask.density) {
-            self.edit("Failed to set density", |session| {
+        if let Some(density) = slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopLayersDensity,
+            mask.density,
+        ) {
+            self.edit_localized(MessageId::DevelopErrorMaskDensity, |session| {
                 set_mask_density(session, layer, density)
             });
         }
         let mut inverted = mask.inverted;
-        if ui.toggle(&mut inverted, "Invert").changed() {
-            self.edit("Failed to invert mask", |session| {
+        if ui
+            .toggle(
+                &mut inverted,
+                localization.text(MessageId::DevelopLayersInvert),
+            )
+            .changed()
+        {
+            self.edit_localized(MessageId::DevelopErrorMaskInvert, |session| {
                 set_mask_inverted(session, layer, inverted)
             });
         }
@@ -873,12 +1107,13 @@ impl LumenarkApp {
 
     /// Render the settings of the edited mask component.
     fn ui_mask_shape(&mut self, ui: &mut egui::Ui, layer: LayerId, shape: &MaskShape) {
+        let localization = self.localization.clone();
         match shape {
             MaskShape::LinearGradient { .. } => {
-                ui.weak("Drag the handles on the photo. Full effect starts at green.");
+                ui.weak(localization.text(MessageId::DevelopLayersLinearGradientNote));
             }
             MaskShape::RadialGradient { .. } => {
-                ui.weak("Drag the handles on the photo: green moves, red resizes, blue rotates.");
+                ui.weak(localization.text(MessageId::DevelopLayersRadialGradientNote));
             }
             MaskShape::Brush { .. } => self.ui_brush(ui, layer),
             MaskShape::LuminanceRange {
@@ -887,14 +1122,22 @@ impl LumenarkApp {
                 smoothness,
             } => {
                 let changed = [
-                    slider(ui, "Darkest", *min),
-                    slider(ui, "Brightest", *max),
-                    slider(ui, "Smoothness", *smoothness),
+                    slider_localized(ui, &localization, MessageId::DevelopLayersDarkest, *min),
+                    slider_localized(ui, &localization, MessageId::DevelopLayersBrightest, *max),
+                    slider_localized(
+                        ui,
+                        &localization,
+                        MessageId::DevelopLayersSmoothness,
+                        *smoothness,
+                    ),
                 ];
                 let is_picking = self.mask_tools.tool == CanvasTool::PickLuminance;
                 if ui
-                    .selectable_label(is_picking, "Pick from photo")
-                    .on_hover_text("Click on the photo to select its brightness there")
+                    .selectable_label(
+                        is_picking,
+                        localization.text(MessageId::DevelopLayersPickFromPhoto),
+                    )
+                    .on_hover_text(localization.text(MessageId::DevelopLayersPickLuminanceHint))
                     .clicked()
                 {
                     self.mask_tools.tool = if is_picking {
@@ -912,22 +1155,19 @@ impl LumenarkApp {
                         smoothness: changed[2].unwrap_or(*smoothness),
                     };
                     let index = self.mask_tools.component;
-                    self.edit("Failed to change mask", |session| {
+                    self.edit_localized(MessageId::DevelopErrorMaskChange, |session| {
                         set_mask_component_shape(session, layer, index, shape)
                     });
                 }
             }
             MaskShape::Subject { .. } => {
-                ui.weak(
-                    "Selected by color. If something is missing, draw another box with the \
-                     Subject tool, or paint with the brush.",
-                );
+                ui.weak(localization.text(MessageId::DevelopLayersSubjectNote));
             }
             MaskShape::People { parts, people, .. } => {
                 self.ui_people_mask(ui, layer, (parts, people));
             }
             MaskShape::Sky { .. } => {
-                ui.weak("If something is missing or too much, add a brush.");
+                ui.weak(localization.text(MessageId::DevelopLayersSkyNote));
             }
             MaskShape::ColorRange { .. } => self.ui_color_range(ui, layer, shape),
             MaskShape::HueRange { .. } => self.ui_hue_range(ui, layer, shape),
@@ -936,13 +1176,18 @@ impl LumenarkApp {
     }
 
     fn ui_brush(&mut self, ui: &mut egui::Ui, layer: LayerId) {
+        let localization = self.localization.clone();
         let is_painting = self.mask_tools.tool == CanvasTool::Brush;
         ui.horizontal(|ui| {
             for (name, help, erase) in [
-                ("Paint", "Add to the mask", false),
                 (
-                    "Erase",
-                    "Remove from the mask (or hold Alt while painting)",
+                    localization.text(MessageId::DevelopLayersBrushPaint),
+                    localization.text(MessageId::DevelopLayersBrushPaintHint),
+                    false,
+                ),
+                (
+                    localization.text(MessageId::DevelopLayersBrushErase),
+                    localization.text(MessageId::DevelopLayersBrushEraseHint),
                     true,
                 ),
             ] {
@@ -960,9 +1205,12 @@ impl LumenarkApp {
                     };
                 }
             }
-            if ui.small_button("Clear").clicked() {
+            if ui
+                .small_button(localization.text(MessageId::DevelopLayersBrushClear))
+                .clicked()
+            {
                 let index = self.mask_tools.component;
-                self.edit("Failed to clear strokes", |session| {
+                self.edit_localized(MessageId::DevelopErrorMaskClearStrokes, |session| {
                     clear_brush_strokes(session, layer, index)
                 });
             }
@@ -974,36 +1222,55 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_brush_settings(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let brush = &mut self.mask_tools.brush;
         ui.horizontal(|ui| {
-            ui.label("Size");
+            ui.label(localization.text(MessageId::DevelopLayersBrushSize));
             let range = BrushSettings::SIZE_RANGE;
             ui.add(egui::Slider::new(&mut brush.size, range).step_by(0.01));
         });
-        if let Some(hardness) = slider(ui, "Hardness", brush.hardness) {
+        if let Some(hardness) = slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopLayersBrushHardness,
+            brush.hardness,
+        ) {
             brush.hardness = hardness;
         }
-        if let Some(strength) = slider(ui, "Strength", brush.strength) {
+        if let Some(strength) = slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopLayersBrushStrength,
+            brush.strength,
+        ) {
             brush.strength = strength;
         }
         if crate::pen::was_pressure_seen(ui.ctx()) {
             ui.horizontal(|ui| {
-                ui.label("Pen pressure");
+                ui.label(localization.text(MessageId::DevelopLayersPenPressure));
                 crate::pen::settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
             });
         }
-        ui.weak("Drag on the photo to paint. [ and ] change the size.");
+        ui.weak(localization.text(MessageId::DevelopLayersBrushNote));
     }
 }
 
-/// A slider from 0 to 1. Returns the new value if the user changed it.
-pub(crate) fn slider(ui: &mut egui::Ui, name: &str, mut value: f32) -> Option<f32> {
+/// A slider from 0 to 1 whose label comes from the active catalog. Returns
+/// the new value if the user changed it.
+pub(crate) fn slider_localized(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    id: MessageId,
+    value: f32,
+) -> Option<f32> {
+    let name = localization.text(id);
+    let mut value = value;
     ui.horizontal(|ui| {
         let size = egui::vec2(LABEL_WIDTH, ui.spacing().interact_size.y);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(size, layout, |ui| {
             ui.set_min_width(LABEL_WIDTH);
-            ui.label(name);
+            ui.label(name.as_str());
         });
         let is_changed = rail(ui, &mut value, 0.0..=1.0, 0.01, |value| {
             format!("{value:.2}")
@@ -1014,18 +1281,21 @@ pub(crate) fn slider(ui: &mut egui::Ui, name: &str, mut value: f32) -> Option<f3
 }
 
 /// A dropdown list. Returns the new value if the user chose another one.
-fn choice<T: Copy + PartialEq + std::fmt::Debug>(
+/// `text` formats each value for the active catalog; the combo identity uses
+/// the stable `id` salt, never the display text.
+fn choice<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     current: T,
     values: &[T],
+    text: impl Fn(T) -> String,
 ) -> Option<T> {
     let mut chosen = current;
     egui::ComboBox::from_id_salt(id)
-        .selected_text(format!("{current:?}"))
+        .selected_text(text(current))
         .show_ui(ui, |ui| {
             for value in values {
-                ui.selectable_value(&mut chosen, *value, format!("{value:?}"));
+                ui.selectable_value(&mut chosen, *value, text(*value));
             }
         });
     (chosen != current).then_some(chosen)
@@ -1050,6 +1320,8 @@ pub fn shape_name(shape: &MaskShape) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::service_error_message;
+    use crate::localization::{StatusMessage, TECHNICAL_DETAILS};
 
     #[test]
     fn test_selecting_layers() {
@@ -1074,5 +1346,472 @@ mod tests {
         assert_eq!(selection.primary(), Some(group));
         selection.click(bottom, false, false, &order);
         assert_eq!(selection.layers, [bottom]);
+    }
+
+    #[test]
+    fn shape_display_matches_the_stored_functional_names() {
+        let localization = Localizer::bootstrap();
+        let shapes = [
+            MaskShape::LinearGradient {
+                start: [0.0; 2],
+                end: [1.0; 2],
+            },
+            MaskShape::RadialGradient {
+                center: [0.5; 2],
+                radius: [0.5; 2],
+                rotation_degrees: 0.0,
+            },
+            MaskShape::LuminanceRange {
+                min: 0.2,
+                max: 0.8,
+                smoothness: 0.1,
+            },
+            MaskShape::ColorRange {
+                colors: vec![[1.0, 0.0, 0.0]],
+                tolerance: 0.2,
+                smoothness: 0.2,
+            },
+            MaskShape::HueRange {
+                hue: 120.0,
+                width: 30.0,
+                saturation: [0.0, 1.0],
+                smoothness: 0.1,
+            },
+            MaskShape::Brush {
+                strokes: Vec::new(),
+            },
+            MaskShape::AiSubject {
+                model: "m".to_string(),
+                confidence_threshold: 0.5,
+            },
+            MaskShape::AiSky {
+                model: "m".to_string(),
+            },
+        ];
+        for shape in shapes {
+            assert_eq!(
+                shape_display_name(&localization, &shape),
+                shape_name(&shape),
+                "{shape:?}"
+            );
+        }
+        // Every select branch is byte-identical to the previous literal.
+        for (key, expected) in [
+            ("linear-gradient", "Linear gradient"),
+            ("radial-gradient", "Radial gradient"),
+            ("brightness-range", "Brightness range"),
+            ("color-range", "Color range"),
+            ("color-wheel", "Color wheel"),
+            ("brush", "Brush"),
+            ("subject", "Subject"),
+            ("sky", "Sky"),
+            ("ai-subject", "AI Subject"),
+            ("ai-sky", "AI Sky"),
+        ] {
+            assert_eq!(area_name(&localization, key), expected, "{key}");
+        }
+        // The people branch takes the display name of its parts.
+        let args = MessageArgs::new()
+            .with("shape", "people")
+            .with("parts", "Hair");
+        assert_eq!(
+            localization.format(MessageId::DevelopMaskShapeName, &args),
+            "Hair"
+        );
+    }
+
+    #[test]
+    fn area_tool_names_match_the_previous_literals() {
+        let localization = Localizer::bootstrap();
+        let expected = [
+            "Brush",
+            "Linear gradient",
+            "Radial gradient",
+            "Brightness range",
+            "Color range",
+            "Color wheel",
+            "Subject",
+        ];
+        for ((_, key), expected) in AREA_TOOLS.iter().zip(expected) {
+            assert_eq!(area_name(&localization, key), expected, "{key}");
+        }
+    }
+
+    #[test]
+    fn blend_mode_display_matches_the_previous_debug_text() {
+        let localization = Localizer::bootstrap();
+        for mode in BLEND_MODES {
+            let args = MessageArgs::new().with("mode", blend_mode_key(mode));
+            assert_eq!(
+                localization.format(MessageId::DevelopBlendModeName, &args),
+                format!("{mode:?}"),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn combine_display_matches_the_previous_debug_text() {
+        let localization = Localizer::bootstrap();
+        for combine in [
+            MaskCombine::Add,
+            MaskCombine::Subtract,
+            MaskCombine::Intersect,
+        ] {
+            let args = MessageArgs::new().with("combine", combine_key(combine));
+            assert_eq!(
+                localization.format(MessageId::DevelopMaskCombineName, &args),
+                format!("{combine:?}"),
+                "{combine:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_english_for_the_layer_statuses() {
+        let localization = Localizer::bootstrap();
+        let count = |id: MessageId, count: usize| {
+            let args = MessageArgs::new().with("count", count);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            count(MessageId::DevelopStatusLayersDeleted, 1),
+            "Deleted 1 layer"
+        );
+        assert_eq!(
+            count(MessageId::DevelopStatusLayersDeleted, 3),
+            "Deleted 3 layers"
+        );
+        assert_eq!(
+            count(MessageId::DevelopStatusLayersDuplicated, 1),
+            "Duplicated 1 layer"
+        );
+        assert_eq!(
+            count(MessageId::DevelopStatusLayersDuplicated, 2),
+            "Duplicated 2 layers"
+        );
+        assert_eq!(
+            count(MessageId::DevelopStatusLayersGrouped, 1),
+            "Grouped 1 layer"
+        );
+        assert_eq!(
+            count(MessageId::DevelopStatusLayersGrouped, 4),
+            "Grouped 4 layers"
+        );
+        assert_eq!(
+            count(MessageId::DevelopLayersGroupCount, 1),
+            "Group with 1 layer"
+        );
+        assert_eq!(
+            count(MessageId::DevelopLayersGroupCount, 3),
+            "Group with 3 layers"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopStatusGroupDissolved),
+            "Group dissolved"
+        );
+        // The raw layer name stays verbatim in its argument.
+        let args = MessageArgs::new().with("name", "My Layer");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusLayerAdded, &args),
+            "Added layer: My Layer"
+        );
+    }
+
+    #[test]
+    fn exact_english_for_the_layer_hints() {
+        let localization = Localizer::bootstrap();
+        // The newline and the raw modifier stay byte-identical.
+        let args = MessageArgs::new().with("modifiers", "Ctrl");
+        assert_eq!(
+            localization.format(MessageId::DevelopLayersNameHint, &args),
+            "Double-click to rename, right-click for more.\nCtrl+click and Shift+click select several layers."
+        );
+        let collapsed = MessageArgs::new().with("collapsed-kind", "collapsed");
+        assert_eq!(
+            localization.format(MessageId::DevelopLayersGroupVisibilityHint, &collapsed),
+            "Show the layers in this group"
+        );
+        let expanded = MessageArgs::new().with("collapsed-kind", "expanded");
+        assert_eq!(
+            localization.format(MessageId::DevelopLayersGroupVisibilityHint, &expanded),
+            "Hide the layers in this group"
+        );
+        for (id, expected) in [
+            (MessageId::DevelopLayersAddMenu, "+ Layer"),
+            (
+                MessageId::DevelopLayersAddQuestion,
+                "Which area should it change?",
+            ),
+            (MessageId::DevelopLayersWholePhoto, "Whole photo"),
+            (
+                MessageId::DevelopLayersAddMenuHint,
+                "Add a layer with all adjustments, for the whole photo or a part of it",
+            ),
+            (MessageId::DevelopLayersActionGroup, "Group"),
+            (MessageId::DevelopLayersActionDuplicate, "Duplicate"),
+            (MessageId::DevelopLayersActionUngroup, "Ungroup"),
+            (MessageId::DevelopLayersSaveAsTemplate, "Save as template…"),
+            (
+                MessageId::DevelopLayersGroupHint,
+                "Group the selected layers",
+            ),
+            (
+                MessageId::DevelopLayersDuplicateHint,
+                "Duplicate the selected layers",
+            ),
+            (
+                MessageId::DevelopLayersDeleteHint,
+                "Delete the selected layers",
+            ),
+            (
+                MessageId::DevelopLayersSelectFirstHint,
+                "Select a layer first",
+            ),
+            (MessageId::DevelopLayersNodesToggle, "Nodes"),
+            (
+                MessageId::DevelopLayersNodesToggleHint,
+                "Show the layers and masks as connected nodes, to move masks between layers",
+            ),
+            (
+                MessageId::DevelopLayersBackgroundHint,
+                "Adjust the whole photo",
+            ),
+            (MessageId::DevelopLayersShowHide, "Show or hide"),
+            (MessageId::DevelopLayersColorTagHint, "Change color"),
+            (MessageId::DevelopLayersMoveDownHint, "Move down"),
+            (MessageId::DevelopLayersMoveUpHint, "Move up"),
+            (MessageId::DevelopLayersOpacity, "Opacity"),
+            (MessageId::DevelopLayersBlendMode, "Blend mode"),
+            (MessageId::DevelopLayersAddFor, "Add a layer for"),
+            (MessageId::DevelopLayersAddAreaMenu, "+ Area"),
+            (
+                MessageId::DevelopLayersAddAreaHint,
+                "Add an area to the mask of this layer",
+            ),
+            (MessageId::DevelopLayersShowMask, "Show mask"),
+            (
+                MessageId::DevelopLayersShowMaskHint,
+                "Color the masked area red. Layers without any changes always show it",
+            ),
+            (
+                MessageId::DevelopLayersWholePhotoMaskNote,
+                "The layer changes the whole photo.",
+            ),
+            (MessageId::DevelopLayersEditMaskHint, "Edit this mask"),
+            (MessageId::DevelopLayersRemoveHint, "Remove"),
+            (MessageId::DevelopLayersFeather, "Feather"),
+            (MessageId::DevelopLayersEdgeSmoothness, "Edge smoothness"),
+            (
+                MessageId::DevelopLayersEdgeSmoothnessHint,
+                "Ignore noise and fine texture in brightness and color ranges",
+            ),
+            (MessageId::DevelopLayersDensity, "Density"),
+            (MessageId::DevelopLayersInvert, "Invert"),
+            (
+                MessageId::DevelopLayersLinearGradientNote,
+                "Drag the handles on the photo. Full effect starts at green.",
+            ),
+            (
+                MessageId::DevelopLayersRadialGradientNote,
+                "Drag the handles on the photo: green moves, red resizes, blue rotates.",
+            ),
+            (MessageId::DevelopLayersBrushPaint, "Paint"),
+            (MessageId::DevelopLayersBrushPaintHint, "Add to the mask"),
+            (MessageId::DevelopLayersBrushErase, "Erase"),
+            (
+                MessageId::DevelopLayersBrushEraseHint,
+                "Remove from the mask (or hold Alt while painting)",
+            ),
+            (MessageId::DevelopLayersBrushClear, "Clear"),
+            (MessageId::DevelopLayersDarkest, "Darkest"),
+            (MessageId::DevelopLayersBrightest, "Brightest"),
+            (MessageId::DevelopLayersSmoothness, "Smoothness"),
+            (MessageId::DevelopLayersPickFromPhoto, "Pick from photo"),
+            (
+                MessageId::DevelopLayersPickLuminanceHint,
+                "Click on the photo to select its brightness there",
+            ),
+            (
+                MessageId::DevelopLayersSubjectNote,
+                "Selected by color. If something is missing, draw another box with the Subject tool, or paint with the brush.",
+            ),
+            (
+                MessageId::DevelopLayersSkyNote,
+                "If something is missing or too much, add a brush.",
+            ),
+            (MessageId::DevelopLayersBrushSize, "Size"),
+            (MessageId::DevelopLayersBrushHardness, "Hardness"),
+            (MessageId::DevelopLayersBrushStrength, "Strength"),
+            (MessageId::DevelopLayersPenPressure, "Pen pressure"),
+            (
+                MessageId::DevelopLayersBrushNote,
+                "Drag on the photo to paint. [ and ] change the size.",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn exact_english_for_the_layer_errors() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        for (id, expected) in [
+            (
+                MessageId::DevelopErrorLayersDelete,
+                "Failed to delete layers: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayersDuplicate,
+                "Failed to duplicate layers: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayersToggle,
+                "Failed to toggle layers: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayersGroup,
+                "Failed to group layers: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayersUngroup,
+                "Failed to ungroup: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerToggle,
+                "Failed to toggle layer: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerMove,
+                "Failed to move layer: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerColorTag,
+                "Failed to set color tag: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerThumbnail,
+                "Failed to render layer thumbnail: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerRename,
+                "Failed to rename layer: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerOpacity,
+                "Failed to set opacity: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerBlendMode,
+                "Failed to set blend mode: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerAdjustments,
+                "Failed to change adjustments: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskCombine,
+                "Failed to set combine mode: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskRemove,
+                "Failed to remove mask: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskFeather,
+                "Failed to set feather: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskEdgeSmoothness,
+                "Failed to set edge smoothness: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskDensity,
+                "Failed to set density: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskInvert,
+                "Failed to invert mask: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskChange,
+                "Failed to change mask: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskClearStrokes,
+                "Failed to clear strokes: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskAdd,
+                "Failed to add mask: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorLayerAdd,
+                "Failed to add layer: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorRangeColorPick,
+                "Failed to pick a range color: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorNothingSelected,
+                "Nothing selected: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorNothingChanged,
+                "Nothing changed: disk failure",
+            ),
+            (
+                MessageId::DevelopErrorMaskMove,
+                "Failed to move the mask: disk failure",
+            ),
+        ] {
+            assert_eq!(localization.format(id, &args), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn structured_errors_map_and_keep_their_fallback() {
+        // An unmapped error keeps the operation's registered wrapper with the
+        // raw diagnostic as technical details, byte-identical to the old
+        // context text.
+        let (id, args) =
+            service_error_message(MessageId::DevelopErrorMaskChange, &ServiceError::NoPeople);
+        assert_eq!(id, MessageId::DevelopErrorMaskChange);
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "Failed to change mask: This was not found in the photo. People have to be big enough and visible"
+        );
+        // A mapped structured error keeps its shared mapping.
+        let (id, _) = service_error_message(
+            MessageId::DevelopErrorMaskChange,
+            &ServiceError::PhotoMissing,
+        );
+        assert_eq!(id, MessageId::ErrorPhotoMissing);
+    }
+
+    #[test]
+    fn the_layer_status_keeps_its_source_and_raw_arguments() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with("count", 2_usize);
+        let mut status = StatusMessage::localized(
+            &localization,
+            MessageId::DevelopStatusLayersDeleted,
+            &args,
+            false,
+        );
+        assert_eq!(status.text(), "Deleted 2 layers");
+        status.reload(&localization);
+        assert_eq!(status.text(), "Deleted 2 layers");
+        let args = MessageArgs::new().with("name", "My Layer");
+        let status = StatusMessage::localized(
+            &localization,
+            MessageId::DevelopStatusLayerAdded,
+            &args,
+            false,
+        );
+        assert_eq!(status.text(), "Added layer: My Layer");
     }
 }

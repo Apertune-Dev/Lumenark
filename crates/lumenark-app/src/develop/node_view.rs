@@ -8,8 +8,9 @@ use lumenark_core::{BlendMode, EditGraph, Layer, LayerId, LayerType, Mask};
 use lumenark_services::{move_layer_to, move_mask, set_layer_enabled};
 
 use crate::app::{LumenarkApp, Module};
-use crate::develop::layers_panel::{exposure_label, shape_name, tag_color};
+use crate::develop::layers_panel::{blend_mode_key, exposure_label, shape_display_name, tag_color};
 use crate::develop::tabs::DevelopTab;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 const NODE: Vec2 = vec2(150.0, 48.0);
 /// Nodes that cannot be changed.
@@ -103,34 +104,68 @@ fn bounds(layers: &[PlacedLayer]) -> Rect {
     })
 }
 
-/// Opacity, blend mode, and exposure if they are special.
-fn summary(layer: &Layer) -> String {
+/// Opacity, blend mode, and exposure if they are special. Each part is a
+/// complete message or a raw value; the summary wrappers join the parts in
+/// the catalog, so translations reorder them instead of assembling
+/// fragments in Rust.
+fn summary(localization: &Localizer, layer: &Layer) -> String {
     let mut parts = Vec::new();
     match &layer.layer_type {
-        LayerType::Group { layers } => parts.push(match layers.len() {
-            1 => "1 layer".to_string(),
-            count => format!("{count} layers"),
-        }),
+        LayerType::Group { layers } => {
+            let args = MessageArgs::new().with("count", layers.len());
+            parts.push(localization.format(MessageId::DevelopNodesLayerCount, &args));
+        }
         LayerType::Adjustments(adjustments) => {
+            // The exposure readout is a raw numeric value and stays verbatim.
             parts.push(exposure_label(adjustments.light.exposure));
         }
+        // The effect name is a raw stored value and stays verbatim.
         LayerType::Effect(effect) => parts.push(effect.name.clone()),
     }
     if layer.opacity < 1.0 {
+        // The opacity readout is a raw numeric value and stays verbatim.
         parts.push(format!("{:.0}%", layer.opacity * 100.0));
     }
     if layer.blend_mode != BlendMode::Normal {
-        parts.push(format!("{:?}", layer.blend_mode));
+        let args = MessageArgs::new().with("mode", blend_mode_key(layer.blend_mode));
+        parts.push(localization.format(MessageId::DevelopBlendModeName, &args));
     }
     parts.retain(|part| !part.is_empty());
-    parts.join(" · ")
+    match parts.as_slice() {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => {
+            let args = MessageArgs::new()
+                .with("first", first.as_str())
+                .with("second", second.as_str());
+            localization.format(MessageId::DevelopNodesSummaryTwo, &args)
+        }
+        [first, second, third] => {
+            let args = MessageArgs::new()
+                .with("first", first.as_str())
+                .with("second", second.as_str())
+                .with("third", third.as_str());
+            localization.format(MessageId::DevelopNodesSummaryThree, &args)
+        }
+        // Unreachable: a layer has at most three summary parts by
+        // construction. Keep every value visible rather than panic.
+        _ => parts.join(" · "),
+    }
 }
 
-fn mask_summary(mask: &Mask) -> String {
+fn mask_summary(localization: &Localizer, mask: &Mask) -> String {
     match mask.components.as_slice() {
-        [] => "Empty".to_string(),
-        [only] => shape_name(&only.shape).to_string(),
-        [first, others @ ..] => format!("{} + {}", shape_name(&first.shape), others.len()),
+        [] => localization.text(MessageId::DevelopNodesMaskEmpty),
+        [only] => shape_display_name(localization, &only.shape),
+        [first, others @ ..] => {
+            // The shape name is a complete message in a named argument; the
+            // count is numeric, so translations control the order.
+            let shape = shape_display_name(localization, &first.shape);
+            let args = MessageArgs::new()
+                .with("shape", shape.as_str())
+                .with("count", others.len());
+            localization.format(MessageId::DevelopNodesMaskSummary, &args)
+        }
     }
 }
 
@@ -240,6 +275,7 @@ impl NodeView<'_> {
     }
 
     fn ui_layer(&mut self, ui: &mut Ui, placed: &PlacedLayer) {
+        let localization = self.app.localization.clone();
         let layer = placed.layer;
         let id = layer.id;
         let node = ui.scope_id().with(("node", id));
@@ -251,14 +287,26 @@ impl NodeView<'_> {
             is_frame: !placed.children.is_empty(),
             tag: tag_color(layer.color_tag),
         };
-        paint_node(ui, placed.rect, &layer.name, &summary(layer), 38.0, &look);
+        // The layer name is a raw stored value and stays verbatim.
+        paint_node(
+            ui,
+            placed.rect,
+            &layer.name,
+            &summary(&localization, layer),
+            38.0,
+            &look,
+        );
 
         let eye = Rect::from_center_size(
             placed.rect.right_top() + vec2(-20.0, 16.0),
             vec2(20.0, 18.0),
         );
         let button = egui::Button::selectable(layer.enabled, if layer.enabled { "👁" } else { "–" });
-        if ui.put(eye, button).on_hover_text("Show or hide").clicked() {
+        if ui
+            .put(eye, button)
+            .on_hover_text(localization.text(MessageId::DevelopLayersShowHide))
+            .clicked()
+        {
             self.action = Some(NodeAction::Toggle(id, !layer.enabled));
         }
 
@@ -267,7 +315,7 @@ impl NodeView<'_> {
         }
         self.select_by_click(ui, &response, layer);
         if self.dragged.is_none() {
-            response.on_hover_text("Drag it onto another layer to change the order");
+            response.on_hover_text(localization.text(MessageId::DevelopNodesDragLayerHint));
         }
 
         if let (Some(first), Some(last)) = (placed.children.first(), placed.children.last()) {
@@ -299,6 +347,7 @@ impl NodeView<'_> {
     }
 
     fn ui_mask(&mut self, ui: &mut Ui, placed: &PlacedLayer, mask: &Mask, rect: Rect) {
+        let localization = self.app.localization.clone();
         let id = placed.layer.id;
         let response = ui.interact(
             rect,
@@ -313,7 +362,14 @@ impl NodeView<'_> {
             is_frame: false,
             tag: None,
         };
-        paint_node(ui, rect, "Mask", &mask_summary(mask), 0.0, &look);
+        paint_node(
+            ui,
+            rect,
+            &localization.text(MessageId::DevelopNodesMask),
+            &mask_summary(&localization, mask),
+            0.0,
+            &look,
+        );
         // The end of the wire follows the pointer.
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let end = pointer.filter(|_| is_dragged);
@@ -330,14 +386,13 @@ impl NodeView<'_> {
             self.action = Some(NodeAction::ShowMask(id));
         }
         if self.dragged.is_none() {
-            response.on_hover_text(
-                "Drag it onto another layer to use it there. If that has a mask, they are exchanged",
-            );
+            response.on_hover_text(localization.text(MessageId::DevelopNodesDragMaskHint));
         }
     }
 
     /// Render everything from the photo to the result.
     fn ui(&mut self, ui: &mut Ui, graph: &EditGraph) {
+        let localization = self.app.localization.clone();
         let layers = &graph.layers;
         // Placed from zero first, to know how much space is needed.
         let start = vec2(MARGIN + 2.0 * (END_NODE.x + GAP.x), MARGIN);
@@ -373,14 +428,31 @@ impl NodeView<'_> {
             tag: None,
         };
         let photo = Rect::from_min_size(origin + Vec2::splat(MARGIN), END_NODE);
-        paint_node(ui, photo, "Photo", "", 0.0, &look(false));
+        paint_node(
+            ui,
+            photo,
+            &localization.text(MessageId::DevelopNodesPhoto),
+            "",
+            0.0,
+            &look(false),
+        );
         let background = photo.translate(vec2(END_NODE.x + GAP.x, 0.0));
         paint_line(ui, photo.right_center(), background.left_center());
         let response = ui.interact(background, ui.scope_id().with("background"), Sense::click());
         let text = exposure_label(graph.base.light.exposure);
         let is_selected = self.app.selection.primary().is_none();
-        paint_node(ui, background, "Background", &text, 0.0, &look(is_selected));
-        if response.on_hover_text("Adjust the whole photo").clicked() {
+        paint_node(
+            ui,
+            background,
+            &localization.text(MessageId::DevelopBackgroundTitle),
+            &text,
+            0.0,
+            &look(is_selected),
+        );
+        if response
+            .on_hover_text(localization.text(MessageId::DevelopLayersBackgroundHint))
+            .clicked()
+        {
             self.action = Some(NodeAction::SelectBackground);
         }
 
@@ -388,12 +460,27 @@ impl NodeView<'_> {
         if let Some(chosen) = &graph.look {
             let rect = Rect::from_min_size(origin + vec2(look_x, MARGIN), END_NODE);
             paint_line(ui, end, rect.left_center());
-            paint_node(ui, rect, "Look", &chosen.name, 0.0, &look(false));
+            // The look name is a raw stored value and stays verbatim.
+            paint_node(
+                ui,
+                rect,
+                &localization.text(MessageId::DevelopNodesLook),
+                &chosen.name,
+                0.0,
+                &look(false),
+            );
             end = rect.right_center();
         }
         let result = Rect::from_min_size(origin + vec2(end_x, MARGIN), END_NODE);
         paint_line(ui, end, result.left_center());
-        paint_node(ui, result, "Result", "", 0.0, &look(false));
+        paint_node(
+            ui,
+            result,
+            &localization.text(MessageId::DevelopNodesResult),
+            "",
+            0.0,
+            &look(false),
+        );
 
         if self.dragged.is_some() && ui.input(|i| i.pointer.any_released()) {
             egui::DragAndDrop::clear_payload(ui.ctx());
@@ -414,15 +501,21 @@ impl LumenarkApp {
         if !self.node_view_open || self.module != Module::Develop || self.is_focused() {
             return;
         }
+        let localization = self.localization.clone();
         let mut is_open = true;
-        egui::Window::new("Nodes")
+        egui::Window::new(localization.text(MessageId::DevelopNodesTitle))
+            // The title is display-only; this permanent salt preserves the
+            // window identity (position and state) when its translation
+            // changes. It matches the legacy English title that egui used as
+            // the identity source.
+            .id(egui::Id::unique("Nodes"))
             .open(&mut is_open)
             .default_pos([40.0, 420.0])
             .default_size([820.0, 260.0])
             .min_size([320.0, 140.0])
             .show(ctx, |ui| {
                 let Some(session) = &self.session else {
-                    ui.weak("No photo is open");
+                    ui.weak(localization.text(MessageId::DevelopNoPhotoOpen));
                     return;
                 };
                 let graph = session.graph().clone();
@@ -453,27 +546,27 @@ impl LumenarkApp {
                 self.settings.develop_tab = DevelopTab::Mask;
             }
             NodeAction::Toggle(id, is_enabled) => {
-                self.edit("Failed to toggle layer", |session| {
+                self.edit_localized(MessageId::DevelopErrorLayerToggle, |session| {
                     set_layer_enabled(session, id, is_enabled)
                 });
             }
             NodeAction::MoveLayer(id, target) => {
-                self.edit("Failed to move layer", |session| {
+                self.edit_localized(MessageId::DevelopErrorLayerMove, |session| {
                     move_layer_to(session, id, target)
                 });
             }
             NodeAction::MoveMask(from, to) => {
-                let moved = self.edit("Failed to move the mask", |session| {
+                let moved = self.edit_localized(MessageId::DevelopErrorMaskMove, |session| {
                     move_mask(session, from, to)
                 });
                 let Some(was_exchanged) = moved else { return };
                 self.layer_templates.exchange_doubts(from, to);
                 self.select_layers(vec![to]);
-                self.show_status(if was_exchanged {
-                    "Exchanged the masks of both layers"
-                } else {
-                    "Moved the mask to the other layer"
-                });
+                let args = MessageArgs::new().with(
+                    "moved-kind",
+                    if was_exchanged { "exchanged" } else { "moved" },
+                );
+                self.show_message(MessageId::DevelopStatusMaskMoved, &args);
             }
         }
     }
@@ -481,7 +574,7 @@ impl LumenarkApp {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::Adjustments;
+    use lumenark_core::{Adjustments, MaskCombine, MaskComponent, MaskShape, PluginEffect};
 
     use super::*;
 
@@ -532,5 +625,113 @@ mod tests {
         assert_eq!(find(mask.center()), Some(deepest.layer.id));
         assert_eq!(find(placed[1].input()), Some(layers[1].id));
         assert_eq!(find(pos2(-5.0, 0.0)), None);
+    }
+
+    fn component(shape: MaskShape) -> MaskComponent {
+        MaskComponent {
+            combine: MaskCombine::Add,
+            shape,
+        }
+    }
+
+    fn brush() -> MaskShape {
+        MaskShape::Brush {
+            strokes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn summary_matches_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        // A plain layer without special values has an empty summary.
+        assert_eq!(summary(&localization, &layer("plain")), "");
+        // The group count uses the catalog plural.
+        let one = Layer::group("g", vec![layer("a")]);
+        assert_eq!(summary(&localization, &one), "1 layer");
+        let three = Layer::group("g", vec![layer("a"), layer("b"), layer("c")]);
+        assert_eq!(summary(&localization, &three), "3 layers");
+        // Raw numeric readouts stay verbatim.
+        let mut exposed = layer("exposed");
+        let LayerType::Adjustments(adjustments) = &mut exposed.layer_type else {
+            unreachable!()
+        };
+        adjustments.light.exposure = 1.5;
+        assert_eq!(summary(&localization, &exposed), "+1.50 EV");
+        let mut faint = layer("faint");
+        faint.opacity = 0.5;
+        assert_eq!(summary(&localization, &faint), "50%");
+        // The blend mode display equals the previous Debug text.
+        let mut multiplied = layer("multiplied");
+        multiplied.blend_mode = BlendMode::Multiply;
+        assert_eq!(summary(&localization, &multiplied), "Multiply");
+        // Two and three parts go through the catalog wrappers, which join
+        // them with the previous separator.
+        let mut two = Layer::group("g", vec![layer("a"), layer("b")]);
+        two.opacity = 0.5;
+        assert_eq!(summary(&localization, &two), "2 layers · 50%");
+        let mut all = layer("all");
+        let LayerType::Adjustments(adjustments) = &mut all.layer_type else {
+            unreachable!()
+        };
+        adjustments.light.exposure = -0.5;
+        all.opacity = 0.25;
+        all.blend_mode = BlendMode::Screen;
+        assert_eq!(summary(&localization, &all), "-0.50 EV · 25% · Screen");
+        // The effect name is a raw stored value and stays verbatim.
+        let effect = Layer::effect(PluginEffect {
+            plugin: "org.example.glow".to_string(),
+            name: "Glow".to_string(),
+            values: Default::default(),
+        });
+        assert_eq!(summary(&localization, &effect), "Glow");
+    }
+
+    #[test]
+    fn mask_summary_matches_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(mask_summary(&localization, &Mask::new(Vec::new())), "Empty");
+        let one = Mask::new(vec![component(brush())]);
+        assert_eq!(mask_summary(&localization, &one), "Brush");
+        let two = Mask::new(vec![component(brush()), component(brush())]);
+        assert_eq!(mask_summary(&localization, &two), "Brush + 1");
+        let three = Mask::new(vec![
+            component(brush()),
+            component(brush()),
+            component(brush()),
+        ]);
+        assert_eq!(mask_summary(&localization, &three), "Brush + 2");
+    }
+
+    #[test]
+    fn exact_english_for_the_node_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            // The window title keeps the legacy English identity salt.
+            (MessageId::DevelopNodesTitle, "Nodes"),
+            (MessageId::DevelopNodesPhoto, "Photo"),
+            (MessageId::DevelopNodesLook, "Look"),
+            (MessageId::DevelopNodesResult, "Result"),
+            (MessageId::DevelopNodesMask, "Mask"),
+            (
+                MessageId::DevelopNodesDragLayerHint,
+                "Drag it onto another layer to change the order",
+            ),
+            (
+                MessageId::DevelopNodesDragMaskHint,
+                "Drag it onto another layer to use it there. If that has a mask, they are exchanged",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        let exchanged = MessageArgs::new().with("moved-kind", "exchanged");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusMaskMoved, &exchanged),
+            "Exchanged the masks of both layers"
+        );
+        let moved = MessageArgs::new().with("moved-kind", "moved");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusMaskMoved, &moved),
+            "Moved the mask to the other layer"
+        );
     }
 }

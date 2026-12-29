@@ -3,6 +3,8 @@
 use eframe::egui;
 use lumenark_services::{Preset, PresetStore};
 
+use crate::localization::{Localizer, MessageId};
+
 /// What the user chose in the list.
 pub(crate) enum PresetChange {
     Rename { from: String, to: String },
@@ -13,13 +15,14 @@ pub(crate) enum PresetChange {
 /// `note` is shown beside the name.
 pub(crate) fn ui_manage_presets<P: Preset>(
     ui: &mut egui::Ui,
+    localization: &Localizer,
     store: &PresetStore<P>,
     renamed: &mut Option<(String, String)>,
     note: impl Fn(&P) -> String,
 ) -> Option<PresetChange> {
     let mut change = None;
     if store.presets().is_empty() {
-        ui.weak("Nothing is saved");
+        ui.weak(localization.text(MessageId::DevelopManageEmpty));
     }
     egui::ScrollArea::vertical()
         .max_height(300.0)
@@ -41,8 +44,15 @@ pub(crate) fn ui_manage_presets<P: Preset>(
                         let name = to.trim();
                         let is_free = !name.is_empty() && store.find(name).is_none();
                         let button = ui
-                            .add_enabled(is_free, egui::Button::new("Rename"))
-                            .on_disabled_hover_text("Enter a name that is not used yet");
+                            .add_enabled(
+                                is_free,
+                                egui::Button::new(
+                                    localization.text(MessageId::DevelopActionRename),
+                                ),
+                            )
+                            .on_disabled_hover_text(
+                                localization.text(MessageId::DevelopRenameDisabledHint),
+                            );
                         if button.clicked() || (enter && is_free) {
                             change = Some(PresetChange::Rename {
                                 from: from.clone(),
@@ -50,7 +60,9 @@ pub(crate) fn ui_manage_presets<P: Preset>(
                             });
                             is_done = true;
                         }
-                        is_done |= ui.button("Cancel").clicked();
+                        is_done |= ui
+                            .button(localization.text(MessageId::DialogCancel))
+                            .clicked();
                     });
                     if is_done {
                         *renamed = None;
@@ -59,10 +71,16 @@ pub(crate) fn ui_manage_presets<P: Preset>(
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Delete").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::DevelopActionDelete))
+                            .clicked()
+                        {
                             change = Some(PresetChange::Delete(preset.name().to_string()));
                         }
-                        if ui.button("Rename").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::DevelopActionRename))
+                            .clicked()
+                        {
                             let name = preset.name().to_string();
                             *renamed = Some((name.clone(), name));
                         }
