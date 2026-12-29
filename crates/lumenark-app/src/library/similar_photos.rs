@@ -14,6 +14,7 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
+use crate::labeled_progress::labeled_progress;
 use crate::library::similar_review::SimilarReview;
 use crate::localization::{MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
@@ -180,10 +181,9 @@ impl LumenarkApp {
         }
         let (done, total) = progress.files();
         let args = MessageArgs::new().with("done", done).with("total", total);
-        let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-            .desired_width(160.0)
-            .text(localization.format(MessageId::LibraryProgressOf, &args));
-        ui.add(bar)
+        let share = done as f32 / total.max(1) as f32;
+        let text = localization.format(MessageId::LibraryProgressOf, &args);
+        labeled_progress(ui, share, 160.0, text)
             .on_hover_text(localization.text(MessageId::LibrarySimilarProgressHint));
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }

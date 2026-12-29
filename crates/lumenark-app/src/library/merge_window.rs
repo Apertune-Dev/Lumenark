@@ -11,6 +11,7 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
+use crate::labeled_progress::labeled_progress;
 use crate::library::view::{LibraryView, PhotoAction};
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
@@ -242,10 +243,8 @@ impl LumenarkApp {
         {
             progress.cancel();
         }
-        let bar = egui::ProgressBar::new(progress.done())
-            .desired_width(160.0)
-            .text(localization.text(MessageId::LibraryMergeProgress));
-        ui.add(bar);
+        let text = localization.text(MessageId::LibraryMergeProgress);
+        labeled_progress(ui, progress.done(), 160.0, text);
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
 }
