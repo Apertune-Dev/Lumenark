@@ -4,8 +4,6 @@
 
 - [x] Define translatable app-owned UI text, language selection, OS matching, final English fallback, catalog validation, and layout requirements
 - [x] Review and approve the proposal and deltas for implementation
-- [x] Limit the European list to official/de facto national languages; exclude regional/minority-only languages, dependent territories, constructed languages, and unlisted dialects or script variants
-- [x] Rank the non-European top 15 by total speakers using the current Ethnologue (2026) table republished by Wikipedia; treat Turkish and Russian as European and count each language once
 - [x] Allow unreviewed AI-assisted catalogs only with the visible **AI draft** label; after native review retain permanent AI origin with **AI-assisted · reviewed**, and never falsely claim review or production readiness
 - [x] Include RTL layout and bidirectional text work before affected catalogs are presented as supported, while preserving fixed docks, module-switcher geometry, and switch knob/text placement
 - [x] Separate permanent catalog origin, current native-review status, and technical availability; technically validated AI drafts may be visible before native review, with post-review labels defined
@@ -15,81 +13,6 @@
 - [x] Record that **Reset interface** restores **System default**, with direct re-resolution in the reset path and persistence after restart
 - [x] Record that OS matching is refreshed at startup or when **System default** is selected again
 - [x] Record that native/toolkit/plugin-owned text and locale-specific number/date formats are outside this change
-
-## Approved catalog scope
-
-The country set follows the sovereign-state table in [Nations Online — European Languages by Countries](https://www.nationsonline.org/oneworld/european_languages.htm): Albania, Andorra, Austria, Belarus, Belgium, Bosnia and Herzegovina, Bulgaria, Croatia, Cyprus, Czech Republic, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Iceland, Ireland, Italy, Latvia, Liechtenstein, Lithuania, Luxembourg, North Macedonia, Malta, Moldova, Monaco, Montenegro, Netherlands, Norway, Poland, Portugal, Romania, Russia, San Marino, Serbia, Slovakia, Slovenia, Spain, Sweden, Switzerland, Turkey, Ukraine, United Kingdom, and Vatican City. Dependent territories and regional-only official languages are excluded. Kosovo is not in that table, but Albanian and Serbian are already included. Caucasus countries and Kazakhstan are not in the cited table and are not silently added.
-
-The non-European ranking uses the current [Ethnologue (2026) table republished by Wikipedia](https://en.wikipedia.org/wiki/List_of_languages_by_total_number_of_speakers), which cautions that language/dialect boundaries and second-language counts affect rankings. European national languages are removed, Turkish is treated as European, and each language is counted once. All non-English catalogs below have status **AI draft — unreviewed**. English is the complete source catalog.
-
-### European national catalogs (40 catalogs, 39 languages)
-
-| Tag | Language / autonym | Unicode script / variant / direction | Notes |
-|---|---|---|---|
-| `sq` | Albanian / Shqip | Latn / LTR | AI draft |
-| `ca` | Catalan / Català | Latn / LTR | AI draft; national in Andorra |
-| `de` | German / Deutsch | Latn / LTR | AI draft |
-| `be` | Belarusian / Беларуская | Cyrl / LTR | AI draft |
-| `ru` | Russian / Русский | Cyrl / LTR | AI draft |
-| `nl` | Dutch / Nederlands | Latn / LTR | AI draft |
-| `fr` | French / Français | Latn / LTR | AI draft |
-| `bs` | Bosnian / Bosanski | Latn / LTR | AI draft |
-| `hr` | Croatian / Hrvatski | Latn / LTR | AI draft |
-| `sr` | Serbian / Српски | Cyrl / LTR | AI draft; script variants need review |
-| `bg` | Bulgarian / Български | Cyrl / LTR | AI draft |
-| `el` | Greek / Ελληνικά | Grek / LTR | AI draft |
-| `tr` | Turkish / Türkçe | Latn / LTR | AI draft; treated as European |
-| `en` | English / English | Latn / LTR | **Source**; origin `english-source`, review `reviewed`, technical `validated`; label **Source** |
-| `cs` | Czech / Čeština | Latn / LTR | AI draft |
-| `da` | Danish / Dansk | Latn / LTR | AI draft |
-| `et` | Estonian / Eesti | Latn / LTR | AI draft |
-| `fi` | Finnish / Suomi | Latn / LTR | AI draft |
-| `sv` | Swedish / Svenska | Latn / LTR | AI draft |
-| `hu` | Hungarian / Magyar | Latn / LTR | AI draft |
-| `is` | Icelandic / Íslenska | Latn / LTR | AI draft |
-| `ga` | Irish / Gaeilge | Latn / LTR | AI draft |
-| `it` | Italian / Italiano | Latn / LTR | AI draft |
-| `lv` | Latvian / Latviešu | Latn / LTR | AI draft |
-| `lt` | Lithuanian / Lietuvių | Latn / LTR | AI draft |
-| `lb` | Luxembourgish / Lëtzebuergesch | Latn / LTR | AI draft |
-| `mk` | Macedonian / Македонски | Cyrl / LTR | AI draft |
-| `mt` | Maltese / Malti | Latn / LTR | AI draft |
-| `ro` | Romanian/Moldovan / Română | Latn / LTR | AI draft; `ro-MD` and `mo` use this catalog |
-| `cnr` | Montenegrin / Crnogorski | Latn / LTR | AI draft |
-| `nb` | Norwegian Bokmål / Norsk bokmål | Latn / LTR | AI draft; `no` aliases to `nb` |
-| `nn` | Norwegian Nynorsk / Nynorsk | Latn / LTR | AI draft |
-| `pl` | Polish / Polski | Latn / LTR | AI draft |
-| `pt` | Portuguese / Português | Latn / LTR | AI draft |
-| `sk` | Slovak / Slovenčina | Latn / LTR | AI draft |
-| `sl` | Slovenian / Slovenščina | Latn / LTR | AI draft |
-| `es` | Spanish / Español | Latn / LTR | AI draft; regional languages not added for Spain |
-| `rm` | Romansh / Rumantsch | Latn / LTR | AI draft |
-| `uk` | Ukrainian / Українська | Cyrl / LTR | AI draft |
-| `la` | Latin / Latina | Latn / LTR | AI draft; Vatican |
-
-### Top 15 non-European catalogs by total speakers
-
-| Outside rank | World rank | Tag | Language / autonym | Unicode script / variant / direction | Total speakers (millions) |
-|---|---:|---|---|---|---:|
-| 1 | 2 | `zh-hans`, `zh-hant` | Mandarin Chinese / 简体中文, 繁體中文 | Hans and Hant / LTR | 1,183 |
-| 2 | 3 | `hi` | Hindi / हिन्दी | Deva / LTR | 611 |
-| 3 | 5 | `ar` | Modern Standard Arabic / العربية | Arab / RTL | 335 |
-| 4 | 7 | `bn` | Bengali / বাংলা | Beng / LTR | 274 |
-| 5 | 9 | `id` | Indonesian / Bahasa Indonesia | Latn / LTR | 255 |
-| 6 | 10 | `ur` | Urdu / اردو | Arab / RTL | 246 |
-| 7 | 13 | `ja` | Japanese / 日本語 | Jpan / LTR | 126 |
-| 8 | 14 | `pcm` | Nigerian Pidgin / Naijá | Latn / LTR | 121 |
-| 9 | 15 | `arz` | Egyptian Arabic / مصرى | Arab / RTL | 118 |
-| 10 | 16 | `mr` | Marathi / मराठी | Deva / LTR | 99 |
-| 11 | 17 | `vi` | Vietnamese / Tiếng Việt | Latn / LTR | 97 |
-| 12 | 18 | `te` | Telugu / తెలుగు | Telu / LTR | 96 |
-| 13 | 19 | `sw` | Swahili / Kiswahili | Latn / LTR | 95 |
-| 14 | 20 | `ha` | Hausa / Harshen Hausa | Latn / LTR | 94 |
-| 15 | 22 | `pnb` | Western Punjabi / پنجابی (Shahmukhi) | Arab / Shahmukhi / RTL | 90 |
-
-Every entry in this second table is an **AI draft — unreviewed**. Mandarin uses Simplified Chinese, Hausa uses Latin rather than Ajami, and Western Punjabi uses Shahmukhi rather than Eastern Punjabi/Gurmukhi. These initial script choices require native review and do not claim to cover every variety.
-
-**Total: 54 languages in 55 catalogs — 40 European catalogs including English and two Norwegian written standards, plus 15 non-European catalogs. There are 54 AI-assisted draft catalogs and one English source catalog.**
 
 ## 1. Message infrastructure
 
@@ -183,16 +106,11 @@ The project owner replaced the approval steps on 2026-12-29 (ADR-066).
 Other languages follow when somebody wants them.
 
 - [x] German (`de`)
-- [ ] Other European Latin-script drafts
-- [ ] European Cyrillic and Greek drafts
-- [ ] Non-European left-to-right drafts
-- [ ] Arabic, Urdu, Egyptian Arabic, and Shahmukhi Punjabi RTL drafts after RTL validation
-- [ ] Full 55-catalog registry, metadata, and fallback audit
 
 ## 8. Verification and documentation
 
 - [x] Add or update contributor documentation for message IDs, translator context, catalog structure, placeholder rules, structured descriptors, draft labeling, and adding a reviewed language
-- [ ] Verify all 55 approved registry entries and that selector labels match origin, review status, and technical status; hide unvalidated catalogs and never represent an unreviewed catalog as reviewed or production-ready
+- [ ] Verify all registry entries and that selector labels match origin, review status, and technical status; hide unvalidated catalogs and never represent an unreviewed catalog as reviewed or production-ready
 - [ ] Test visible history, status text, structured and unstructured errors, Settings navigation, and scroll state after a language change
 - [ ] Test RTL layout and mixed-direction input with Arabic, Urdu, Egyptian Arabic, and Shahmukhi Punjabi, and verify that photo content and edit coordinates are not mirrored
 - [ ] Test app-owned startup/native labels and English bootstrap failure behavior
