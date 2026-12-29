@@ -247,7 +247,7 @@ settings-import-description = 匯入相片時的建議選項。您每次都可�
 settings-import-photos = 匯入相片
 settings-new-raw = 新的 RAW 相片
 settings-sharpen-new-raw = 預設套用銳利化和減少雜訊
-settings-sharpen-new-raw-hint = 相機對其 JPEG 相片也會這樣處理。減少雜訊強度取決於 ISO 值。圖庫中已有的相片不會改變。
+settings-sharpen-new-raw-hint = 相機對其 JPEG 相片也會這樣處理。降噪強度取決於 ISO 值。圖庫中已有的相片不會改變。
 settings-correct-lens-new-raw = 預設套用鏡頭校正
 settings-correct-lens-new-raw-hint = 使用鏡頭資料庫，或相機儲存在相片中的資料。圖庫中已有的相片不會改變。
 settings-watched-folder = 監看的資料夾
@@ -439,7 +439,7 @@ error-relative-destination = 目標資料夾需要完整路徑
 error-nested-rule = 智慧資料夾不能基於另一個智慧資料夾
 error-no-repair-source = 相片中沒有其他足夠大的區域。請使用較小的尺寸
 error-repair-not-found = 該修復已不存在
-error-unknown-denoise-network = 這張相片的減少雜訊由更新版本的應用程式完成
+error-unknown-denoise-network = 這張相片的降噪由更新版本的應用程式完成
 error-cancelled = 已取消
 error-no-subject = 那裡沒有突出的主體。請將框畫得更貼近主體，或使用筆刷
 error-no-people = 相片中未找到所選內容。人物必須足夠大且清晰可見
@@ -565,7 +565,7 @@ error-catalog-not-found = 在此路徑未找到目錄：{ $path }
 error-catalog-unsupported-version = 目錄的架構版本 { $found } 高於支援的版本 { $supported }
 error-catalog-name-exists = 此處已使用名稱 { $name }
 error-catalog-entry-not-found = 目錄中未找到該資料夾或關鍵字
-error-catalog-inside-itself = 不能將專案移動到其自身之中
+error-catalog-inside-itself = 不能將任何內容移動到其自身之中
 error-catalog-smart-folder = 智慧資料夾只包含符合其規則的相片
 error-catalog-project-nesting = 專案必須位於頂層，不能移動到資料夾中
 error-catalog-rule = 無法讀取或寫入智慧資料夾的規則：{ $technical-details }
@@ -2591,7 +2591,7 @@ develop-info-cropped = 裁切後
 develop-info-hdr = HDR
 
 # { $stops } is the raw number of stops, formatted by the app.
-develop-info-hdr-value = 亮部最高比白色高 { $stops } 檔
+develop-info-hdr-value = 亮部最高比白色高 { $stops } 級
 develop-info-taken = 拍攝時間
 develop-info-camera = 相機
 develop-info-lens = 鏡頭
@@ -2887,7 +2887,7 @@ develop-grey-hint-click = 點選以變為灰色
 develop-histogram-hint = 點選可在顏色和亮度之間切換
 
 # { $stops } is the raw number of stops above white.
-develop-histogram-hint-hdr = 點選可在顏色和亮度之間切換{ "\u000A" }亮線右側：比白色更亮的亮部，最高 { $stops } 檔
+develop-histogram-hint-hdr = 點選可在顏色和亮度之間切換{ "\u000A" }亮線右側：比白色更亮的亮部，最高 { $stops } 級
 
 # { $kind } is a stable select key (shadows/highlights); { $percent } is the raw
 # formatted percentage or dash.
@@ -2909,7 +2909,7 @@ develop-denoise-amount = 數量
 # { $percent } is the raw formatted progress percentage.
 develop-denoise-progress = 正在減少雜訊… { $percent }%
 develop-error-denoise = 無法減少雜訊：{ $technical-details }
-develop-status-denoise-fallback = 已在不使用顯示卡的情況下完成減少雜訊，速度較慢（{ $technical-details }）
+develop-status-denoise-fallback = 已在不使用顯示卡的情況下完成降噪，速度較慢（{ $technical-details }）
 
 # Dodge and burn choices. The stored layer names are raw persisted values and
 # are never localized; only the choice labels are.
@@ -3459,7 +3459,7 @@ develop-layers-move-up-hint = 上移
 
 # { $modifiers } is the raw formatted command modifier of the platform. The
 # newline is byte-identical to the previous literal.
-develop-layers-name-hint = 按兩下可重新命名，右鍵點選可檢視更多選項。{ "\u000A" }{ $modifiers }+點選和 Shift+點選可選擇多個圖層。
+develop-layers-name-hint = 按兩下可重新命名，按右鍵可檢視更多選項。{ "\u000A" }{ $modifiers }+點選和 Shift+點選可選擇多個圖層。
 develop-layers-opacity = 不透明度
 develop-layers-blend-mode = 混合模式
 
@@ -3724,7 +3724,7 @@ develop-status-mask-moved =
 develop-error-layers-delete = 無法刪除圖層：{ $technical-details }
 develop-error-layers-duplicate = 無法複製圖層：{ $technical-details }
 develop-error-layers-toggle = 無法顯示或隱藏圖層：{ $technical-details }
-develop-error-layers-group = 無法將群組圖層：{ $technical-details }
+develop-error-layers-group = 無法群組圖層：{ $technical-details }
 develop-error-layers-ungroup = 無法取消群組：{ $technical-details }
 
 # Shared by the layers panel and the node view.
@@ -3866,7 +3866,7 @@ develop-repair-search-red-eyes-hint = 將因閃光燈而變紅的瞳孔變暗。
 develop-repair-search-find-red-eyes = 尋找紅眼
 develop-repair-search-all = 所有修復
 develop-repair-search-copy = 複製
-develop-repair-search-copy-hint = 用於有相同灰塵的其他相片。如要貼上到多張相片，請在圖庫中選擇它們，然後右鍵點選其中一張
+develop-repair-search-copy-hint = 用於有相同灰塵的其他相片。如要貼上到多張相片，請在圖庫中選擇它們，然後以右鍵點選其中一張
 develop-repair-search-paste = 貼上
 develop-repair-search-paste-hint = 在這張相片中修復相機感測器上的相同位置
 develop-status-looking-for-dust = 正在尋找灰塵…
@@ -4957,7 +4957,7 @@ pen-now-buttons-three = （{ $first }、{ $second }、{ $third }）
 pen-trial-draw-here = 請在此處繪製。不會變更任何相片。
 pen-trial-clear = 清除
 pen-trial-pressure = 筆壓 { $percent }%
-pen-trial-no-pressure = 未檢測到筆壓
+pen-trial-no-pressure = 未偵測到筆壓
 pen-no-pressure-help =
     { $platform ->
         [windows] 這是滑鼠，或沒有筆壓的手寫筆。如果是手寫筆，請在繪圖板驅動程式的設定中開啟「Windows Ink」。
@@ -5354,7 +5354,7 @@ hub-button-add-computer = 新增電腦
 hub-button-add-computer-hint = 如果是其他人，請共享專案並在專案中邀請對方
 hub-button-new-recovery-code = 新的復原碼…
 hub-button-new-recovery-code-hint = 用於您找不到復原碼，或他人已看到復原碼的情況
-hub-button-disconnect = 中斷這台電腦
+hub-button-disconnect = 中斷這台電腦的連線
 hub-button-disconnect-local = 中斷連線而不通知 Hub
 hub-button-disconnect-local-hint = 從這台電腦刪除金鑰。Hub 仍會列出這台電腦，直到您在另一台電腦上將其移除
 hub-pairing-code-label = 請在另一台電腦上輸入此代碼：
@@ -5362,7 +5362,7 @@ hub-pairing-code-expiry = 只能使用一次，{ $minutes } 分鐘內有效。
 hub-pairing-code-warning = 僅用於您自己的電腦：任何擁有此代碼的人都會獲得您的所有權限。
 hub-question-remove-title = 要移除「{ $name }」嗎？
 hub-question-remove-text = 它會立即失去對 Hub 的存取權限。其中的相片和編輯會保留。
-hub-question-disconnect-title = 要中斷這台電腦嗎？
+hub-question-disconnect-title = 要中斷這台電腦的連線嗎？
 
 # The only-kind select owns the conditional sentence and its leading space.
 hub-question-disconnect-text =
