@@ -233,7 +233,9 @@ fn with_line(text: &str, message: &str) -> String {
 mod tests {
     use super::*;
     use crate::localization::messages::{MessageArgs, MessageShape, app_message_registry};
-    use crate::localization::{Localizer, MatchKind, app_catalog_registry, load_catalog};
+    use crate::localization::{
+        CatalogIndex, Localizer, MatchKind, app_catalog_registry, load_catalog, resolve_catalog,
+    };
 
     fn messages() -> MessageRegistry {
         MessageRegistry::new([
@@ -400,7 +402,7 @@ mod tests {
         }
     }
 
-    /// Loads the shipped languages with one language preference.
+    /// Loads the shipped languages with one language preference. This takes seconds.
     fn shipped(tag: &str) -> Localizer {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/locales");
         Localizer::load_with_folders(
@@ -435,11 +437,15 @@ mod tests {
             "zh-Hant-HK",
             "yue-Hant-HK",
         ];
+        // Only the names of the languages matter, and loading them for each tag is slow.
+        let available = ["en", "zh-hans", "zh-hant"].map(String::from).to_vec();
+        let aliases = aliases(&available);
+        let index = CatalogIndex::new(available, aliases).unwrap();
         for tag in simplified {
-            assert_eq!(shipped(tag).active_tag(), "zh-hans", "{tag}");
+            assert_eq!(resolve_catalog(&[tag], &index).tag, "zh-hans", "{tag}");
         }
         for tag in traditional {
-            assert_eq!(shipped(tag).active_tag(), "zh-hant", "{tag}");
+            assert_eq!(resolve_catalog(&[tag], &index).tag, "zh-hant", "{tag}");
         }
     }
 }
