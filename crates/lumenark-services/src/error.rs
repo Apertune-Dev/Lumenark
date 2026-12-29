@@ -71,6 +71,21 @@ pub enum ServiceError {
     #[error("The destination folder is on a camera or memory card")]
     DestinationOnCamera,
 
+    #[error("The folder is the one of the project “{project}”, inside of it, or around it")]
+    ProjectFolderUsed { project: String },
+
+    #[error("The subfolders of a project need two different names that are valid for folders")]
+    ProjectFolderNames,
+
+    #[error("The folder {0} and the one around it do not exist, or their drive is not connected")]
+    ProjectFolderMissing(PathBuf),
+
+    #[error(
+        "The folder of the project “{project}” was not found: {}. Connect its drive, or choose another folder in the project settings",
+        path.display()
+    )]
+    ProjectFolderNotFound { project: String, path: PathBuf },
+
     #[error("This folder does not exist: {0}")]
     FolderMissing(PathBuf),
 

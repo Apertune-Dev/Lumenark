@@ -14,6 +14,7 @@ pub(crate) mod history;
 mod layer_template;
 mod layers;
 mod mask_moves;
+mod mask_search;
 pub(crate) mod network;
 mod pen_pressure;
 mod people;
@@ -54,6 +55,7 @@ pub use layers::{
     set_mask_component_combine, set_mask_component_shape, set_mask_density,
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
+pub use mask_search::{FoundMask, MaskSearch, WantedMask, add_found_mask};
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch, Retouch};
 pub use photo_merge::{MergeProgress, MergedPhoto, merge_photos_to_hdr, merge_photos_to_panorama};

@@ -16,6 +16,7 @@ use lumenark_core::{
 };
 
 use crate::error::ServiceError;
+use crate::import::AddedByImport;
 use crate::library::custom_fields::CustomFields;
 use crate::library::steps::{Steps, description_changes};
 
@@ -30,7 +31,9 @@ mod keywords;
 mod missing_files;
 pub(crate) mod pairs;
 mod perceptual_hashes;
+mod project_folders;
 mod query;
+mod sharpest_photos;
 pub(crate) mod similar_photos;
 mod steps;
 #[cfg(test)]
@@ -48,7 +51,13 @@ pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
+pub(crate) use project_folders::is_inside;
+pub use project_folders::{
+    ProjectFolderCheck, ProjectPlace, check_project_folder, export_folders_inside,
+    prepare_new_files,
+};
 pub use query::parse_library_query;
+pub use sharpest_photos::sharpest_photos;
 pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
 };
@@ -148,6 +157,25 @@ impl Library {
         self.steps.kind_of_redo()
     }
 
+    /// The photos that [`Self::undo`] would take out of the library, if it would undo an import. The
+    /// user must confirm that.
+    pub fn import_to_undo(&self) -> Option<Vec<ImageId>> {
+        Some(self.with_copies(self.steps.import_to_undo()?))
+    }
+
+    /// Make what an import added a step that can be undone. The photos do not have to be in memory
+    /// yet.
+    pub fn record_import(&mut self, catalog: &Catalog, added: AddedByImport) {
+        let AddedByImport { photos, nodes } = added;
+        if photos.is_empty() {
+            return;
+        }
+        // Undone from the last to the first: folders must be empty to disappear.
+        let mut changes: Vec<_> = nodes.into_iter().map(LibraryChange::Nodes).collect();
+        changes.push(LibraryChange::Added(photos));
+        self.record(catalog, LibraryStepKind::Import, changes);
+    }
+
     /// Clear undo and redo after a filesystem operation that bypasses the catalog's
     /// removal journal.
     pub fn clear_undo(&mut self, catalog: &Catalog) {
@@ -156,6 +184,11 @@ impl Library {
 
     /// Undo the last change of photos. Returns `None` if there is none.
     pub fn undo(&mut self, catalog: &Catalog) -> Result<Option<UndoneStep>, ServiceError> {
+        // Virtual copies of imported photos would keep their files in the library.
+        if let Some(added) = self.steps.import_to_undo() {
+            let copies = self.with_copies(added);
+            self.steps.add_to_import(copies);
+        }
         let step = self.steps.undo(catalog)?;
         self.read_changes(catalog, step)
     }

@@ -38,7 +38,7 @@ Lumenark was called Apertune until December 2026.
 - **AI assistance** — keyword suggestions with Ollama, noise removal,
   enlargement, and masks of people and the sky run on *your* hardware. Hosted keyword suggestions from Mistral, Claude, and
   OpenAI-compatible providers are opt-in and configured per feature
-- **MCP server** — a growing set of catalog, library, and develop tools for AI
+- **MCP server** — catalog, library, import, develop, and AI tools for AI
   agents and automation via the Model Context Protocol, with read-only mode
   and audited writes
 - **Photos of phones** — opens HEIC, AVIF, and Apple ProRAW, with their HDR

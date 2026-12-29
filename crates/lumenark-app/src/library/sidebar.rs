@@ -11,12 +11,10 @@ use lumenark_services::Library;
 use uuid::Uuid;
 
 use crate::app::LumenarkApp;
-use crate::export::presets::builtin_preset_name;
 use crate::library::shared_projects::{SIGN_SIZE, ui_sign};
-use crate::library::view::{DraggedPhotos, LibraryView, ProjectSettingsDialog};
+use crate::library::view::{DraggedPhotos, LibraryView};
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::theme;
-use crate::toggle::ToggleUi;
 
 /// A folder or a keyword.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -357,7 +355,7 @@ impl LumenarkApp {
             Action::Import(folder) => self.open_import_view(ctx, folder),
             Action::Watch => self.open_watch_dialog(),
             Action::EditRule(id) => view.start_editing_rule(id),
-            Action::ProjectSettings(id) => self.start_editing_project_settings(id),
+            Action::ProjectSettings(id) => self.start_editing_project_settings(ctx, id),
             Action::Share(id) => self.ask_to_share(id),
             Action::OpenShared(id) => self.open_shared_project(ctx, id),
             Action::Members(id) => self.open_members(ctx, id),
@@ -392,160 +390,6 @@ impl LumenarkApp {
             && let Some(parent) = parent
         {
             self.library.closed_nodes.remove(&parent);
-        }
-    }
-
-    /// Open the settings dialog of a project.
-    fn start_editing_project_settings(&mut self, id: FolderId) {
-        let Some(catalog) = &self.catalog else {
-            return;
-        };
-        let settings = self
-            .library
-            .library
-            .project_settings(catalog, id)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        // Parse the stored watermark JSON into editable fields.
-        let watermark = settings
-            .watermark
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<lumenark_core::WatermarkConfig>(json).ok());
-        let watermark = watermark.unwrap_or_default();
-        self.library.project_settings_dialog = Some(ProjectSettingsDialog {
-            folder_id: id,
-            develop_preset: settings.default_develop_preset.unwrap_or_default(),
-            export_preset: settings.export_preset.unwrap_or_default(),
-            watermark_enabled: !watermark.is_empty(),
-            watermark,
-        });
-    }
-
-    /// Render the project settings dialog.
-    pub(crate) fn ui_project_settings_dialog(&mut self, ctx: &egui::Context) {
-        if self.library.project_settings_dialog.is_none() {
-            return;
-        }
-        // Collect the choices before borrowing the dialog state. Values remain
-        // raw persisted names; only their display labels are localized.
-        let develop_presets: Vec<OptionalChoice> = self
-            .preset_store
-            .presets()
-            .iter()
-            .map(|preset| OptionalChoice {
-                value: preset.name.clone(),
-                label: preset.name.clone(),
-            })
-            .collect();
-        let localization = self.localization.clone();
-        let mut export_presets: Vec<OptionalChoice> =
-            lumenark_services::builtin_preset_descriptors()
-                .into_iter()
-                .map(|builtin| OptionalChoice {
-                    value: builtin.preset.name.clone(),
-                    label: builtin_preset_name(&localization, &builtin),
-                })
-                .collect();
-        export_presets.extend(
-            self.export_presets
-                .presets()
-                .iter()
-                .map(|preset| OptionalChoice {
-                    value: preset.name.clone(),
-                    label: preset.name.clone(),
-                }),
-        );
-
-        let mut open = true;
-        let mut save = false;
-        let mut cancel = false;
-
-        {
-            let Some(dialog) = &mut self.library.project_settings_dialog else {
-                return;
-            };
-            egui::Window::new(localization.text(MessageId::LibraryProjectSettingsTitle))
-                // The title is display-only; this salt preserves the window
-                // identity when its translation changes.
-                .id(egui::Id::unique("Project settings"))
-                .collapsible(false)
-                .resizable(false)
-                .open(&mut open)
-                .show(ctx, |ui| {
-                    ui.label(localization.text(MessageId::LibraryDefaultDevelopPreset));
-                    ui_optional_choice(
-                        ui,
-                        "develop_preset",
-                        &mut dialog.develop_preset,
-                        &develop_presets,
-                        &localization,
-                    )
-                    .on_hover_text(localization.text(MessageId::LibraryDefaultDevelopPresetHint));
-                    ui.label(localization.text(MessageId::LibraryExportPreset));
-                    ui_optional_choice(
-                        ui,
-                        "export_preset",
-                        &mut dialog.export_preset,
-                        &export_presets,
-                        &localization,
-                    )
-                    .on_hover_text(localization.text(MessageId::LibraryExportPresetHint));
-
-                    ui.separator();
-                    ui.toggle(
-                        &mut dialog.watermark_enabled,
-                        localization.text(MessageId::SettingsWatermarkEnabled),
-                    );
-                    if dialog.watermark_enabled {
-                        crate::settings::ui_watermark_fields(
-                            ui,
-                            "project_watermark",
-                            &mut dialog.watermark,
-                            &localization,
-                        );
-                    }
-
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(localization.text(MessageId::ActionSave))
-                            .clicked()
-                        {
-                            save = true;
-                        }
-                        if ui
-                            .button(localization.text(MessageId::DialogCancel))
-                            .clicked()
-                        {
-                            cancel = true;
-                        }
-                    });
-                });
-        }
-
-        if save {
-            let Some(dialog) = self.library.project_settings_dialog.take() else {
-                return;
-            };
-            // Serialize the watermark to JSON when enabled with text.
-            let watermark = if dialog.watermark_enabled && !dialog.watermark.is_empty() {
-                serde_json::to_string(&dialog.watermark).ok()
-            } else {
-                None
-            };
-            let cleaned = lumenark_core::ProjectSettings {
-                default_develop_preset: (!dialog.develop_preset.is_empty())
-                    .then_some(dialog.develop_preset),
-                export_preset: (!dialog.export_preset.is_empty()).then_some(dialog.export_preset),
-                watermark,
-            };
-            self.change_library(|library, catalog| {
-                library.set_project_settings(catalog, dialog.folder_id, &cleaned)
-            });
-        }
-        if !open || save || cancel {
-            self.library.project_settings_dialog = None;
         }
     }
 
@@ -1009,43 +853,6 @@ fn paint_target(ui: &egui::Ui, rect: Rect) {
     ui.painter().rect_stroke(rect, 3.0, stroke, inside);
 }
 
-/// A raw persisted choice and its display label. Keeping these separate lets
-/// built-in preset names be localized without translating the stored value.
-#[derive(Debug, Clone)]
-struct OptionalChoice {
-    value: String,
-    label: String,
-}
-
-/// A dropdown with a "none" choice (empty string) and one entry per name.
-fn ui_optional_choice(
-    ui: &mut egui::Ui,
-    id: &str,
-    value: &mut String,
-    choices: &[OptionalChoice],
-    localization: &Localizer,
-) -> egui::Response {
-    let none = localization.text(MessageId::LibraryNoneChoice);
-    let text = if value.is_empty() {
-        none.clone()
-    } else {
-        choices
-            .iter()
-            .find(|choice| choice.value == *value)
-            .map(|choice| choice.label.clone())
-            .unwrap_or_else(|| value.clone())
-    };
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(text)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(value, String::new(), none);
-            for choice in choices {
-                ui.selectable_value(value, choice.value.clone(), choice.label.clone());
-            }
-        })
-        .response
-}
-
 /// `is_locked` for a folder that nothing can be added to.
 fn ui_node_menu(
     ui: &mut egui::Ui,
@@ -1223,6 +1030,17 @@ pub(crate) fn ui_confirm_with(
     ui_more: impl FnOnce(&mut egui::Ui),
 ) -> Option<bool> {
     ui_confirm_impl(ctx, title, text, accept, "Cancel", ui_more)
+}
+
+/// Ask the user for a confirmation, where "Cancel" could be misunderstood. Closing it declines.
+pub(crate) fn ui_choose(
+    ctx: &egui::Context,
+    title: &str,
+    text: &str,
+    accept: &str,
+    decline: &str,
+) -> Option<bool> {
+    ui_confirm_impl(ctx, title, text, accept, decline, |_| {})
 }
 
 /// Ask the user for a confirmation, with the buttons in the active catalog.

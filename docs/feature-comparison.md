@@ -42,6 +42,11 @@ from RawTherapee, and **[AP]** are proposed as Lumenark differentiators.
 | Virtual copies / variants | ✅ | ✅ | ✅ (duplicate) | ❌ | Multiple edits of one image |
 | **Version control for edits [AP]** | ❌ | ❌ | ❌ | ❌ | Git-like history branching |
 
+**Sessions of Capture One and projects of Lumenark:** both can keep the photos and exports of a job in one folder on disk. A
+session has a library file of its own in that folder, and sorts files into folders for selects and trash. A project
+is a part of the one library, so search, keywords, and backups include all jobs. Its folder only decides where new files
+go, picks and rejects are flags, and a copy of the folder does not contain the edits.
+
 ## 3. Develop / Editing (Global Adjustments)
 
 | Feature | C1 | Lr | dt | RT | Notes |

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    CodecDetail, ColorSpace, ExportColor, FolderId, ImageFormat, ImageId, MetadataChoice, Place,
+    CodecDetail, ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, Place,
     PrinterProfile, RenderingIntent, ResizeTarget, SharpenPreset,
 };
 use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
@@ -17,7 +17,7 @@ use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 use crate::app::{LumenarkApp, Module};
 use crate::controls::choice_row;
 use crate::export::gallery::ExportTo;
-use crate::export::run::{QueuedPhoto, describe};
+use crate::export::run::{QueueOrigin, QueuedPhoto, describe};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview, paint_texture,
 };
@@ -91,8 +91,8 @@ impl LumenarkApp {
         let is_dropped = |photo: &&QueuedPhoto| !ids.contains(&photo.id);
         let dropped = self.export_state.unfinished().filter(is_dropped).count();
         let queue = ids.iter().map(|id| self.queued_photo(*id)).collect();
-        let (project, place) = self.export_place();
-        self.export_state.set_queue(queue, project, place);
+        let origin = self.export_origin();
+        self.export_state.set_queue(queue, origin);
         if dropped > 0 {
             let args = MessageArgs::new().with("count", dropped);
             self.show_message(MessageId::ExportStatusDropped, &args);
@@ -118,14 +118,19 @@ impl LumenarkApp {
     }
 
     /// The project and the virtual folder that photos are queued from.
-    fn export_place(&self) -> (Option<FolderId>, Option<FolderId>) {
+    fn export_origin(&self) -> QueueOrigin {
         let library = &self.library;
         let project = library.library.project_for_place(&library.place);
         let place = match library.place {
             Place::Folder(id) => Some(id),
             _ => None,
         };
-        (project.map(|project| project.id), place)
+        let project = project.map(|project| project.id);
+        QueueOrigin {
+            project,
+            place,
+            files: project.and_then(|project| self.project_export_files(project)),
+        }
     }
 
     /// Add the photo that is open in Develop to the queue, and stay there.
@@ -136,12 +141,15 @@ impl LumenarkApp {
         let photo = self.queued_photo(session.image_ref().id);
         let filename = photo.filename.clone();
         let variant = photo.variant;
-        let (project, place) = self.export_place();
+        let origin = self.export_origin();
+        let project = origin.project;
         let copy_kind = if variant == 0 { "zero" } else { "nonzero" };
-        if self.export_state.add(photo, project, place) {
+        if self.export_state.add(photo, origin) {
             let count = self.export_state.unfinished().count();
             let project_kind = if self.export_state.project == project {
                 "same"
+            } else if self.has_files_of_project() {
+                "folder"
             } else {
                 "different"
             };
@@ -362,7 +370,7 @@ impl LumenarkApp {
                 return;
             }
             let has_destination =
-                export_to == ExportTo::Gallery || self.settings.has_export_destination();
+                export_to == ExportTo::Gallery || self.export_files().is_complete();
             let ready = !self.export_state.queue().is_empty() && has_destination;
             if export_to != ExportTo::Files {
                 let text = match export_to {
@@ -381,7 +389,7 @@ impl LumenarkApp {
                     self.open_publish_dialog();
                 }
                 if export_to == ExportTo::Both {
-                    self.ui_export_problems(ui, self.settings.has_export_destination());
+                    self.ui_export_problems(ui, self.export_files().is_complete());
                 }
                 return;
             }
@@ -395,7 +403,7 @@ impl LumenarkApp {
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
             }
-            self.ui_export_problems(ui, self.settings.has_export_destination());
+            self.ui_export_problems(ui, self.export_files().is_complete());
         });
     }
 
@@ -801,7 +809,8 @@ impl LumenarkApp {
 
     fn ui_export_save_section(&mut self, ui: &mut egui::Ui) {
         ui.strong(self.localization.text(MessageId::ExportSaveTo));
-        let destination = &mut self.settings.export_destination;
+        let mut files = self.export_files();
+        let destination = &mut files.destination;
         egui::ComboBox::from_id_salt("export destination")
             .selected_text(destination_label(&self.localization, *destination))
             .show_ui(ui, |ui| {
@@ -830,7 +839,11 @@ impl LumenarkApp {
             }
         }
         if destination.needs_folder() {
-            self.ui_export_folder(ui);
+            ui_export_folder(ui, &self.localization, &mut files.folder);
+        }
+        self.set_export_files(files);
+        if self.has_files_of_project() {
+            ui.weak(self.localization.text(MessageId::ExportOnlyForProject));
         }
         ui.horizontal(|ui| {
             ui.label(self.localization.text(MessageId::ExportIfFileExists));
@@ -848,25 +861,25 @@ impl LumenarkApp {
                 });
         });
     }
+}
 
-    fn ui_export_folder(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(self.localization.text(MessageId::ExportFolder));
-            if ui
-                .button(self.localization.text(MessageId::ExportChooseFolder))
-                .clicked()
-                && let Some(folder) = rfd::FileDialog::new().pick_folder()
-            {
-                self.settings.export_folder = Some(folder);
-            }
-        });
-        match &self.settings.export_folder {
-            Some(path) => {
-                ui.label(path.display().to_string());
-            }
-            None => {
-                ui.weak(self.localization.text(MessageId::ExportNoFolderChosen));
-            }
+fn ui_export_folder(ui: &mut egui::Ui, localization: &Localizer, folder: &mut Option<PathBuf>) {
+    ui.horizontal(|ui| {
+        ui.label(localization.text(MessageId::ExportFolder));
+        if ui
+            .button(localization.text(MessageId::ExportChooseFolder))
+            .clicked()
+            && let Some(chosen) = rfd::FileDialog::new().pick_folder()
+        {
+            *folder = Some(chosen);
+        }
+    });
+    match folder {
+        Some(path) => {
+            ui.label(path.display().to_string());
+        }
+        None => {
+            ui.weak(localization.text(MessageId::ExportNoFolderChosen));
         }
     }
 }

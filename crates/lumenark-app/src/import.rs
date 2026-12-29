@@ -13,13 +13,16 @@ use lumenark_core::ImageRef;
 use lumenark_core::ImportJobId;
 use lumenark_core::{DevelopImportSummary, DevelopIssueKind};
 use lumenark_services::{
-    FailedFile, ImportJobState, ImportProgress, ImportReport, ImportScan, StoredImportJob,
+    AddedByImport, FailedFile, ImportJobState, ImportProgress, ImportReport, ImportScan,
+    ProjectPlace, StoredImportJob,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::app::{LumenarkApp, task_error_message};
 use crate::import::history::ImportHistory;
 use crate::import::view::ImportView;
+use crate::labeled_progress::labeled_progress;
+use crate::library::sidebar::ui_choose;
 use crate::localization::{
     Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
 };
@@ -29,6 +32,7 @@ pub mod duplicates;
 pub mod group_review;
 pub mod history;
 pub mod presets;
+pub mod project_files;
 pub mod similar;
 pub mod stacks;
 pub mod view;
@@ -57,6 +61,18 @@ pub struct ImportSettings {
     pub finds_similar: bool,
     /// Show new photos that look similar as one stack.
     pub stacks_similar: bool,
+}
+
+impl ImportSettings {
+    /// The same choices, but copying to the folder of a project. The sources stay.
+    pub(crate) fn for_project(&self, project: &ProjectPlace) -> Self {
+        Self {
+            copies_files: true,
+            destination: project.originals().display().to_string(),
+            removes_source: false,
+            ..self.clone()
+        }
+    }
 }
 
 impl Default for ImportSettings {
@@ -89,6 +105,8 @@ pub(crate) struct Import {
 
 struct Running {
     progress: Arc<ImportProgress>,
+    /// Whether the user is asked about stopping it. It goes on until then.
+    asks_to_stop: bool,
     /// When the grid was updated, and how many files were done.
     last_refresh: (f64, usize),
 }
@@ -132,6 +150,7 @@ impl LumenarkApp {
         let progress = Arc::new(ImportProgress::default());
         self.import.running = Some(Running {
             progress: Arc::clone(&progress),
+            asks_to_stop: false,
             last_refresh: (ctx.input(|i| i.time), 0),
         });
         self.import.history.start(id);
@@ -163,7 +182,7 @@ impl LumenarkApp {
                 scan.stop();
             }
             let run = store.start(&Catalog::open(&catalog)?, id)?;
-            run.run(&progress).map(Box::new)
+            run.run_undoable(&progress).map(Box::new)
         };
         self.tasks.run(ctx, work, TaskResult::ImportStopped);
     }
@@ -181,14 +200,19 @@ impl LumenarkApp {
             .small_button(localization.text(MessageId::ImportActionStop))
             .clicked()
         {
-            running.progress.cancel();
+            running.asks_to_stop = true;
+        }
+        if running.asks_to_stop
+            && let Some(stops) = ui_ask_to_stop(ui.ctx(), localization, done, total)
+        {
+            running.asks_to_stop = false;
+            if stops {
+                running.progress.cancel();
+            }
         }
         let args = MessageArgs::new().with("done", done).with("total", total);
         let text = localization.format(MessageId::ImportProgress, &args);
-        let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-            .desired_width(160.0)
-            .text(text);
-        ui.add(bar);
+        labeled_progress(ui, done as f32 / total.max(1) as f32, 160.0, text);
 
         let now = ui.input(|i| i.time);
         let (last_time, last_done) = running.last_refresh;
@@ -203,11 +227,15 @@ impl LumenarkApp {
     pub(crate) fn finish_import_job(
         &mut self,
         ctx: &egui::Context,
-        result: Result<Box<StoredImportJob>, TaskError>,
+        result: Result<Box<(StoredImportJob, AddedByImport)>, TaskError>,
     ) {
         self.show_imported(ctx);
         match result {
-            Ok(job) => {
+            Ok(result) => {
+                let (job, added) = *result;
+                if let Some(catalog) = &self.catalog {
+                    self.library.library.record_import(catalog, added);
+                }
                 let summary = job_summary(&job);
                 self.show_import_result(summary, job.report());
                 if let Some(problem) = &job.problem {
@@ -302,6 +330,21 @@ impl LumenarkApp {
             self.import.report = None;
         }
     }
+}
+
+/// Ask before an import stops, which could be a mistake that costs much time.
+fn ui_ask_to_stop(
+    ctx: &egui::Context,
+    localization: &Localizer,
+    done: usize,
+    total: usize,
+) -> Option<bool> {
+    let title = localization.text(MessageId::ImportStopQuestion);
+    let args = MessageArgs::new().with("done", done).with("total", total);
+    let text = localization.format(MessageId::ImportStopText, &args);
+    let stop = localization.text(MessageId::ImportActionStop);
+    let go_on = localization.text(MessageId::ImportStopDecline);
+    ui_choose(ctx, &title, &text, &stop, &go_on)
 }
 
 pub(crate) fn ui_files(

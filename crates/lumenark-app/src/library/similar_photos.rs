@@ -10,13 +10,17 @@ use lumenark_catalog::Catalog;
 use lumenark_core::ImageRef;
 use lumenark_services::{
     FoundSimilar, ImportProgress, PerceptualHashReport, ServiceError, calculate_perceptual_hashes,
-    find_similar_photos,
+    find_similar_photos, sharpest_photos,
 };
 
 use crate::app::{LumenarkApp, Module};
+use crate::labeled_progress::labeled_progress;
 use crate::library::similar_review::SimilarReview;
 use crate::localization::{MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
+
+/// The review opens without waiting for the sharpness of larger groups.
+const MAX_MEASURED: usize = 24;
 
 /// State of finding similar photos.
 #[derive(Default)]
@@ -37,6 +41,9 @@ pub(crate) struct SimilarSearch {
     pub found: Option<FoundSimilar>,
     /// What happened to photos that were not compared before.
     pub hashes: PerceptualHashReport,
+    /// Whether each photo of the first group is one of its sharpest ones. The others are measured during the
+    /// review. `None` if that would take too long.
+    pub first_sharpest: Option<Vec<bool>>,
     /// How many photos were searched.
     pub count: usize,
 }
@@ -74,8 +81,16 @@ fn search(
     } else {
         find_similar_photos(&catalog, &photos, shows_kept, progress)?
     };
+    let first = found.as_ref().and_then(|found| found.groups.first());
+    let first = first.filter(|group| group.photos.len() <= MAX_MEASURED);
+    let first_sharpest = first.and_then(|group| {
+        let ids = group.photos.iter().map(|photo| photo.id);
+        let group = ids.filter_map(|id| photos.iter().find(|photo| photo.id == id));
+        sharpest_photos(&group.cloned().collect::<Vec<_>>(), progress)
+    });
     Ok(SimilarSearch {
         found,
+        first_sharpest,
         hashes,
         count: photos.len(),
     })
@@ -166,10 +181,9 @@ impl LumenarkApp {
         }
         let (done, total) = progress.files();
         let args = MessageArgs::new().with("done", done).with("total", total);
-        let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-            .desired_width(160.0)
-            .text(localization.format(MessageId::LibraryProgressOf, &args));
-        ui.add(bar)
+        let share = done as f32 / total.max(1) as f32;
+        let text = localization.format(MessageId::LibraryProgressOf, &args);
+        labeled_progress(ui, share, 160.0, text)
             .on_hover_text(localization.text(MessageId::LibrarySimilarProgressHint));
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
@@ -222,6 +236,7 @@ mod tests {
         let mut found = SimilarSearch {
             found: Some(FoundSimilar::default()),
             hashes: PerceptualHashReport::default(),
+            first_sharpest: None,
             count: 12,
         };
         assert_eq!(text(&found), "No similar photos among 12 photos");

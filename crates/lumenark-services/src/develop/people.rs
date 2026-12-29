@@ -78,14 +78,14 @@ impl Retouch {
 
 /// What the result of a search depends on.
 #[derive(Clone, PartialEq)]
-struct Look {
+pub(super) struct Look {
     lens: LensCorrection,
     repairs: Vec<Repair>,
     quarter_turns: u8,
 }
 
 impl Look {
-    fn new(graph: &EditGraph) -> Self {
+    pub(super) fn new(graph: &EditGraph) -> Self {
         Self {
             lens: graph.lens.clone(),
             repairs: graph.repairs.clone(),

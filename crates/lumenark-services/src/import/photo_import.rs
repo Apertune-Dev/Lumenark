@@ -41,6 +41,7 @@ use crate::import::jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
 use crate::import::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
 use crate::import::usb_camera::UsbCamera;
 use crate::library::pairs::{fill_missing, pair_files};
+use crate::library::{export_folders_inside, is_inside};
 use crate::metadata::sidecar::metadata_of;
 use crate::open_photo::{capture_time_with_details, library_format};
 
@@ -49,7 +50,7 @@ use files::{
     StoredFile, StoredWithSidecars, copy_sidecars, copy_verified, hash_file, remove_source,
     remove_with_sidecars,
 };
-pub use recorded::ImportJobRun;
+pub use recorded::{AddedByImport, ImportJobRun};
 pub use report::{FailedFile, ImportProgress, ImportReport, ImportedPhoto};
 use sources::source_folders;
 pub(crate) use sources::{
@@ -132,6 +133,9 @@ pub struct Destination {
     pub by_date: bool,
     /// Delete each source file once its copy is verified and in the catalog.
     pub remove_source: bool,
+    /// The folder of a project that `path` belongs to. Files that are in it already stay where
+    /// they are.
+    pub project_folder: Option<PathBuf>,
 }
 
 /// An import that can run on another thread.
@@ -207,7 +211,8 @@ impl ImportJob {
             Some(selection) => selection.iter().cloned().collect(),
             None => {
                 let include_subfolders = self.options.include_subfolders;
-                let found = find_at_source(folder, include_subfolders, progress)?;
+                let left_out = export_folders_inside(&self.catalog, folder)?;
+                let found = find_at_source(folder, include_subfolders, &left_out, progress)?;
                 report.unsupported = found.unsupported;
                 report.failed.extend(found.failed);
                 found.files
@@ -239,6 +244,7 @@ impl ImportJob {
                     pairs.add(&path, photo);
                     if let Some(stored) = stored
                         && self.removes_source()
+                        && !self.stays(&path)
                     {
                         remove_with_sidecars(path, stored, report);
                     }
@@ -308,6 +314,14 @@ impl ImportJob {
     fn removes_source(&self) -> bool {
         let destination = self.options.destination.as_ref();
         destination.is_some_and(|destination| destination.remove_source)
+    }
+
+    /// Whether a file is in the folder of the project already, so that it is neither copied nor
+    /// deleted, not even if the library has the same photo elsewhere.
+    fn stays(&self, source: &Path) -> bool {
+        let destination = self.options.destination.as_ref();
+        let project = destination.and_then(|destination| destination.project_folder.as_ref());
+        project.is_some_and(|project| is_inside(project, source))
     }
 
     fn import_one(
@@ -791,6 +805,9 @@ impl ImportJob {
         let Some(destination) = &self.options.destination else {
             return store_in_place();
         };
+        if self.stays(source) {
+            return store_in_place();
+        }
         let mut folder = destination.path.clone();
         if destination.by_date
             && let Some(time) = captured_at

@@ -19,7 +19,10 @@ use tracing::{info, warn};
 use crate::add_ons::color_profiles::{self, RestoredProfiles};
 use crate::add_ons::{AddOnFailure, AddOns, RestoredAddOns};
 use crate::error::ServiceError;
-use crate::import::jobs::ImportJobStore;
+
+mod recovery;
+
+pub use recovery::{RepairOutcome, UsableBackup};
 
 /// How many backups from before an update to keep, so that the user can go back to an older version.
 const KEPT_BEFORE_UPDATE: usize = 3;
@@ -427,9 +430,8 @@ impl Backups {
             self.create(BackupKind::BeforeRestore)?;
         }
         let damaged = replace_catalog(&self.catalog, backup)?;
-        if let Err(e) = ImportJobStore::next_to(&self.catalog).clear() {
-            warn!(error = %e, "Failed to forget the imports of the previous catalog");
-        }
+        self.discard_repaired();
+        self.forget_imports();
         let mut add_ons = self.files.add_ons.restore(&files, with_settings);
         let settings = if with_settings {
             // Only settings need ICC files.
@@ -882,6 +884,115 @@ mod tests {
             setup.kinds(),
             [BackupKind::BeforeRestore, BackupKind::Manual]
         );
+    }
+
+    /// Replace pages of a file, but not the first one.
+    fn damage(path: &Path, pages: std::ops::Range<usize>) {
+        let mut content = std::fs::read(path).unwrap();
+        content[pages.start * 4096..pages.end * 4096].fill(0xA5);
+        std::fs::write(path, content).unwrap();
+    }
+
+    fn page_count(path: &Path) -> usize {
+        std::fs::metadata(path).unwrap().len() as usize / 4096
+    }
+
+    #[test]
+    fn test_damaged_catalog_is_repaired_or_replaced() {
+        let setup = Setup::new();
+        setup.add_photo("a");
+        let old = setup.backups.create(BackupKind::Manual).unwrap();
+        setup.add_photo("b");
+        let newer = setup.backups.create(BackupKind::Manual).unwrap();
+        let catalog = &setup.backups.catalog;
+        // Move everything from the log to the file.
+        drop(setup.open());
+        assert_eq!(setup.backups.damage().unwrap(), None);
+        // The latest backup is damaged as well.
+        damage(&newer.path, 1..page_count(&newer.path));
+        let intact = std::fs::read(catalog).unwrap();
+
+        // Without its last page, which belongs to an index or table that is empty.
+        damage(catalog, 1..page_count(catalog));
+        assert!(setup.backups.damage().unwrap().is_some());
+        let RepairOutcome::Failed { backup, .. } = setup.backups.repair() else {
+            panic!("repaired");
+        };
+        let backup = backup.unwrap();
+        assert_eq!(
+            (backup.file.path, backup.image_count),
+            (old.path.clone(), 1)
+        );
+        assert!(setup.backups.damage().unwrap().is_some(), "nothing changed");
+        let report = setup.backups.restore(&old.path, false).unwrap();
+        assert!(report.damaged.unwrap().exists());
+        assert_eq!(setup.count(), 1);
+
+        // Damage only in an index costs nothing.
+        std::fs::write(catalog, intact).unwrap();
+        let conn = rusqlite::Connection::open(catalog).unwrap();
+        let find = "SELECT rootpage FROM sqlite_schema WHERE name = 'idx_images_hash'";
+        let page: i64 = conn.query_row(find, [], |row| row.get(0)).unwrap();
+        drop(conn);
+        damage(catalog, page as usize - 1..page as usize);
+        assert!(setup.backups.damage().unwrap().is_some());
+        let RepairOutcome::Repaired { report, damaged } = setup.backups.repair() else {
+            panic!("not repaired");
+        };
+        assert_eq!(report.photos, 2);
+        assert!(damaged.unwrap().exists());
+        assert_eq!(setup.count(), 2);
+        assert_eq!(setup.backups.damage().unwrap(), None);
+    }
+
+    #[test]
+    fn test_incomplete_repair_waits_for_the_user() {
+        let setup = Setup::new();
+        for name in ["a", "b"] {
+            setup.add_photo(name);
+        }
+        let catalog = &setup.backups.catalog;
+        let conn = rusqlite::Connection::open(catalog).unwrap();
+        conn.execute(
+            "UPDATE images SET imported_at = 'x' WHERE filename = 'a'",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(setup.backups.damage().unwrap().is_some());
+        let RepairOutcome::Incomplete { report, backup } = setup.backups.repair() else {
+            panic!("not incomplete");
+        };
+        assert_eq!((report.photos, report.lost_photos), (1, 1));
+        assert_eq!(backup, None);
+        let repaired = catalog.with_extension("repaired");
+        assert!(repaired.exists());
+        assert!(setup.backups.damage().unwrap().is_some());
+        assert!(
+            setup
+                .backups
+                .use_repaired(&report)
+                .unwrap()
+                .unwrap()
+                .exists()
+        );
+        assert!(!repaired.exists());
+        assert_eq!(setup.backups.damage().unwrap(), None);
+        assert_eq!(setup.count(), 1);
+    }
+
+    #[test]
+    fn test_starting_empty_keeps_the_damaged_catalog() {
+        let setup = Setup::new();
+        std::fs::write(&setup.backups.catalog, "no catalog").unwrap();
+        let outcome = setup.backups.repair();
+        assert!(matches!(
+            outcome,
+            RepairOutcome::Failed { backup: None, .. }
+        ));
+        let damaged = setup.backups.start_empty().unwrap().unwrap();
+        assert_eq!(std::fs::read(damaged).unwrap(), b"no catalog");
+        assert_eq!(setup.count(), 0);
     }
 
     #[test]

@@ -167,6 +167,7 @@ impl LumenarkApp {
             view.filter = filter;
             view.refresh();
         }
+        view.ui_elsewhere_filter(ui, &localization);
         view.ui_feedback_filter(ui, &localization);
         if searches_files {
             self.search_folder(ui.ctx());

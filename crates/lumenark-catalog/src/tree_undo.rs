@@ -2,10 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lumenark_core::ProjectSettings;
+use lumenark_core::{FolderId, ImageId, ProjectSettings};
 use rusqlite::params;
 
 use crate::error::CatalogError;
+use crate::library::{PROJECT_SETTINGS_COLUMNS, project_settings_from_row};
 use crate::store::Catalog;
 use crate::tree::{FOLDERS, KEYWORDS, Tree};
 
@@ -72,21 +73,21 @@ impl Catalog {
     pub fn tree_nodes(&self, kind: TreeKind) -> Result<Vec<TreeNode>, CatalogError> {
         let sql = match kind {
             TreeKind::Folders => {
-                "SELECT id, parent_id, name, rule, is_project, folder_id IS NOT NULL,
-                     default_develop_preset, export_preset, watermark
-                 FROM folders LEFT JOIN project_settings ON folder_id = id"
+                format!(
+                    "SELECT id, parent_id, name, rule, is_project, folder_id IS NOT NULL,
+                         {PROJECT_SETTINGS_COLUMNS}
+                     FROM folders LEFT JOIN project_settings ON folder_id = id"
+                )
             }
             TreeKind::Keywords => {
-                "SELECT id, parent_id, name, NULL, 0, 0, NULL, NULL, NULL FROM keywords"
+                "SELECT id, parent_id, name, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL
+                 FROM keywords"
+                    .to_string()
             }
         };
-        let mut statement = self.conn.prepare_cached(sql)?;
+        let mut statement = self.conn.prepare_cached(&sql)?;
         let nodes = statement.query_map([], |row| {
-            let settings = ProjectSettings {
-                default_develop_preset: row.get(6)?,
-                export_preset: row.get(7)?,
-                watermark: row.get(8)?,
-            };
+            let settings = project_settings_from_row(row, 6)?;
             Ok(TreeNode {
                 id: row.get(0)?,
                 parent: row.get(1)?,
@@ -97,6 +98,46 @@ impl Catalog {
             })
         })?;
         Ok(nodes.collect::<Result<_, _>>()?)
+    }
+
+    /// Folders or keywords that did not exist in `before` and have some of these photos, with
+    /// those around them. `None` if there are none.
+    pub fn nodes_created_for(
+        &self,
+        kind: TreeKind,
+        before: &[TreeNode],
+        images: &[ImageId],
+    ) -> Result<Option<NodesChange>, CatalogError> {
+        let known: HashSet<_> = before.iter().map(|node| node.id).collect();
+        let mut after = self.tree_nodes(kind)?;
+        after.retain(|node| !known.contains(&node.id));
+        let parents: HashMap<_, _> = after.iter().map(|node| (node.id, node.parent)).collect();
+        let images: HashSet<_> = images.iter().map(ToString::to_string).collect();
+        let tree = kind.tree();
+        let sql = format!(
+            "SELECT image_id FROM {} WHERE {} = ?1",
+            tree.links, tree.node_column
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut used = HashSet::new();
+        for node in &after {
+            let mut rows = statement.query([node.id])?;
+            let mut has_images = false;
+            while let Some(row) = rows.next()?
+                && !has_images
+            {
+                has_images = images.contains(&row.get::<_, String>(0)?);
+            }
+            let mut next = has_images.then_some(node.id);
+            while let Some(id) = next
+                && let Some(parent) = parents.get(&id)
+                && used.insert(id)
+            {
+                next = *parent;
+            }
+        }
+        after.retain(|node| used.contains(&node.id));
+        Ok(NodesChange::between(kind, Vec::new(), after))
     }
 
     /// Change nodes from one side of the change to the other. Returns whether anything is
@@ -218,17 +259,7 @@ impl Catalog {
         let sql = "DELETE FROM project_settings WHERE folder_id = ?1";
         self.conn.execute(sql, [node.id])?;
         if let Some(settings) = &node.settings {
-            self.conn.execute(
-                "INSERT INTO project_settings
-                     (folder_id, default_develop_preset, export_preset, watermark)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    node.id,
-                    settings.default_develop_preset,
-                    settings.export_preset,
-                    settings.watermark
-                ],
-            )?;
+            self.write_project_settings(FolderId(node.id), settings)?;
         }
         Ok(())
     }

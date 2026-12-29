@@ -601,6 +601,13 @@ pub(crate) fn service_error_message(
                 owned_text_argument("path", &path),
             )
         }
+        ServiceError::ProjectFolderNotFound { project, path } => {
+            let path = path.display().to_string();
+            let args = MessageArgs::new()
+                .with("project", project.as_str())
+                .with("path", path.as_str());
+            (MessageId::ErrorProjectFolderNotFound, args.to_owned())
+        }
         ServiceError::PhotoMissing => (MessageId::ErrorPhotoMissing, OwnedMessageArgs::default()),
         ServiceError::FileChanged(path) => {
             let path = path.display().to_string();
@@ -1363,6 +1370,9 @@ impl LumenarkApp {
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::LibraryRead(result) => self.finish_reading_library(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
+                TaskResult::ProjectFolderChecked { project, check } => {
+                    self.library.set_folder_check(project, check);
+                }
                 TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
                 TaskResult::Merged(result) => self.finish_merging(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
@@ -1371,6 +1381,11 @@ impl LumenarkApp {
                     self.finish_backup_before_update(ctx, result);
                 }
                 TaskResult::BackupList(result) => self.show_backup_list(result),
+                TaskResult::CatalogChecked { number, result } => {
+                    self.finish_catalog_check(number, result);
+                }
+                TaskResult::CatalogRepaired(result) => self.finish_repair(ctx, result),
+                TaskResult::DamagedReplaced(result) => self.finish_replacing(ctx, result),
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
                 TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),

@@ -106,7 +106,7 @@ pub use import_job_id::ImportJobId;
 pub use lens::{Defringe, Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
-    ProjectSettings, SmartRule,
+    ProjectFolder, ProjectSettings, SmartRule,
 };
 pub use look::{CameraProfile, CreativeLook, LookStyle};
 pub use look_list::LookGroup;

@@ -37,44 +37,47 @@ pub use add_ons::{
     LookPreviews, MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
     MissingAddOn, Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
 };
-pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
+pub use ai::{
+    AiSettings, BuiltinDenoiseProvider, MAX_AI_FAILURES, OnnxProvider, photo_for_ai,
+    suggest_keywords,
+};
 pub use api_keys::{ApiKeyStore, SavedKey};
 pub use app_folders::{IS_DEVELOPMENT, app_folders};
-pub use assistants::{AssistantChange, AssistantWatch};
+pub use assistants::{AssistantChange, AssistantImport, AssistantSettings, AssistantWatch};
 pub use backup::{
-    AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
-    RestoredSettings, back_up_before_update,
+    AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RepairOutcome,
+    RestoreReport, RestoredSettings, UsableBackup, back_up_before_update,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DenoiseJob,
     DenoiseProgress, DenoisedPhoto, DevelopCommand, DevelopCommandOutcome, DevelopPreset,
-    DevelopPresetOutcome, DodgeBurn, EditChange, FoundPeople, FoundRepairs, History,
+    DevelopPresetOutcome, DodgeBurn, EditChange, FoundMask, FoundPeople, FoundRepairs, History,
     HistoryChangeDescriptor, HistoryPartDescriptor, HistoryStepDescriptor, ImageSession,
     LAYER_TEMPLATE_EXTENSION, LayerChangeDescriptor, LayerParameter, LayerTemplate, LensChoice,
-    LightChange, LightSliderKind, MAX_PARTS, MaskDoubt, MergeProgress, MergedPhoto, NewLayer,
-    PenFactors, PenSettings, PeopleSearch, PlacedLayers, PressureUse, RepairCopy, RepairCopyJob,
-    RepairCopyReport, RepairPlace, RepairSearch, RepairSettings, Retouch, Shown, SkySearch,
-    SubjectSearch, TemplateImportReport, TemplateJob, TemplateReport, TemplateSearch, Tones,
-    UprightSearch, add_brush_stroke, add_found_repairs, add_layer, add_mask_component,
-    add_placed_layers, add_repair, apply_develop_command, apply_develop_command_detailed,
-    apply_develop_preset, apply_develop_preset_detailed, change_edit_graph, change_edits,
-    clear_brush_strokes, clear_repairs, copy_edits, duplicate_layer, export_templates,
-    extend_brush_stroke, find_other_source, finish_repair_copy, finish_template, group_layers,
-    import_templates, merge_photos_to_hdr, merge_photos_to_panorama, middle_of, move_layer_to,
-    move_mask, move_repair, move_repair_source, read_edits, remove_layer, remove_mask_component,
-    remove_repair, rename_develop_preset, rename_layer, reorder_layer, set_effect_value,
-    set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag, set_layer_enabled,
-    set_layer_opacity, set_mask_component_combine, set_mask_component_shape, set_mask_density,
-    set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, set_repair_settings,
-    step_descriptors, ungroup_layers, use_starting_detail, use_starting_lens,
+    LightChange, LightSliderKind, MAX_PARTS, MaskDoubt, MaskSearch, MergeProgress, MergedPhoto,
+    NewLayer, PenFactors, PenSettings, PeopleSearch, PlacedLayers, PressureUse, RepairCopy,
+    RepairCopyJob, RepairCopyReport, RepairPlace, RepairSearch, RepairSettings, Retouch, Shown,
+    SkySearch, SubjectSearch, TemplateImportReport, TemplateJob, TemplateReport, TemplateSearch,
+    Tones, UprightSearch, WantedMask, add_brush_stroke, add_found_mask, add_found_repairs,
+    add_layer, add_mask_component, add_placed_layers, add_repair, apply_develop_command,
+    apply_develop_command_detailed, apply_develop_preset, apply_develop_preset_detailed,
+    change_edit_graph, change_edits, clear_brush_strokes, clear_repairs, copy_edits,
+    duplicate_layer, export_templates, extend_brush_stroke, find_other_source, finish_repair_copy,
+    finish_template, group_layers, import_templates, merge_photos_to_hdr, merge_photos_to_panorama,
+    middle_of, move_layer_to, move_mask, move_repair, move_repair_source, read_edits, remove_layer,
+    remove_mask_component, remove_repair, rename_develop_preset, rename_layer, reorder_layer,
+    set_effect_value, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
+    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
+    set_mask_density, set_mask_edge_smoothness, set_mask_feather, set_mask_inverted,
+    set_repair_settings, step_descriptors, ungroup_layers, use_starting_detail, use_starting_lens,
     validate_develop_preset,
 };
 pub use error::ServiceError;
 pub use export::{
     BatchExportReport, BuiltinExportPreset, BuiltinExportPresetKind, ExportBatch,
-    ExportDestination, ExportItem, ExportJob, ExportOutcome, ExportPreset, ExportProgress,
-    ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy, PhotoExport, StoredPhoto,
-    StoredQueue, builtin_preset_descriptors, builtin_presets, export_image,
+    ExportDestination, ExportFiles, ExportItem, ExportJob, ExportOutcome, ExportPreset,
+    ExportProgress, ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy, PhotoExport,
+    StoredPhoto, StoredQueue, builtin_preset_descriptors, builtin_presets, export_image,
     export_image_with_policy, find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
@@ -84,7 +87,7 @@ pub use hub::{
     find_own_key, load_preview, preview_path, publish_estimate, shared_settings, sync_project,
 };
 pub use import::{
-    CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
+    AddedByImport, CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
     ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,
     ImportJobStore, ImportOptions, ImportOutcome, ImportPreset, ImportProgress, ImportReport,
     ImportScan, ImportSource, ImportStep, ImportedPhoto, LibraryMatch, LoadedImportJobs, MatchKind,
@@ -97,12 +100,13 @@ pub use import::{
 pub use library::camera_jpeg::open_camera_jpeg;
 pub use library::{
     FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library, LibraryStepKind,
-    NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, SeparateReport, SimilarGroup,
-    SimilarNewPhoto, SimilarPhoto, SystemTrash, TimeChange, TrashFailure, TrashMover, TrashReport,
-    UndoneStep, add_comment, calculate_perceptual_hashes, can_use_file_of, combine_pairs,
-    comment_projection, delete_comment, delete_comment_at_revision, edit_comment,
-    edit_comment_at_revision, find_missing_files, find_pairs, find_similar_photos, list_comments,
-    missing_photos, parse_library_query, separate_pairs,
+    NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, ProjectFolderCheck, ProjectPlace,
+    SeparateReport, SimilarGroup, SimilarNewPhoto, SimilarPhoto, SystemTrash, TimeChange,
+    TrashFailure, TrashMover, TrashReport, UndoneStep, add_comment, calculate_perceptual_hashes,
+    can_use_file_of, check_project_folder, combine_pairs, comment_projection, delete_comment,
+    delete_comment_at_revision, edit_comment, edit_comment_at_revision, export_folders_inside,
+    find_missing_files, find_pairs, find_similar_photos, list_comments, missing_photos,
+    parse_library_query, prepare_new_files, separate_pairs, sharpest_photos,
 };
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};

@@ -8,7 +8,8 @@ use crate::store::Catalog;
 /// Ordered migration steps: the step at index N upgrades version N to N + 1.
 ///
 /// To change the schema, append a step. Never edit an existing one, because
-/// catalogs in the wild have already run it.
+/// catalogs in the wild have already run it. Repairing a damaged catalog has to know new tables, see
+/// `repair.rs`.
 const MIGRATIONS: &[&str] = &[
     SCHEMA_V1,
     VIRTUAL_COPIES,
@@ -37,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     HUB_PROJECTS,
     HUB_FILES,
     HUB_MEMBERS,
+    PROJECT_DISK_FOLDERS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -768,6 +770,14 @@ ALTER TABLE hub_projects ADD COLUMN deletes_files INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE hub_items ADD COLUMN deletes_files INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// Version 28: a folder on disk for the files of a project, and the names of its subfolders. All
+/// three are set, or none.
+const PROJECT_DISK_FOLDERS: &str = "
+ALTER TABLE project_settings ADD COLUMN disk_folder TEXT;
+ALTER TABLE project_settings ADD COLUMN originals_name TEXT;
+ALTER TABLE project_settings ADD COLUMN exports_name TEXT;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -810,6 +820,14 @@ pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, 0)
 }
 
+/// The version of the current schema.
+pub const CURRENT: i64 = MIGRATIONS.len() as i64;
+
+/// Create the tables that an older version of the app had, which is at least 1.
+pub fn initialize_version(conn: &Connection, version: i64) -> Result<(), CatalogError> {
+    apply(conn, &MIGRATIONS[..version as usize], 0)
+}
+
 /// Run any pending migrations to bring the database to the current version.
 pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, check_version(conn)?)
@@ -832,7 +850,7 @@ pub fn is_outdated(conn: &Connection) -> Result<bool, CatalogError> {
 }
 
 /// Read the schema version of an existing database.
-fn check_version(conn: &Connection) -> Result<i64, CatalogError> {
+pub fn check_version(conn: &Connection) -> Result<i64, CatalogError> {
     let version = conn.query_row("SELECT version FROM schema_version", [], |row| row.get(0))?;
     Ok(version)
 }
@@ -1086,7 +1104,7 @@ mod tests {
 
         migrate(&conn).unwrap();
 
-        assert_eq!(check_version(&conn).unwrap(), 27);
+        assert_eq!(check_version(&conn).unwrap(), 28);
         // The photo survives, and the new table starts empty.
         let path: String = conn
             .query_row("SELECT path FROM images WHERE id = 'id'", [], |row| {
@@ -1115,7 +1133,7 @@ mod tests {
         }
         // A second migration is a no-op, rather than trying to create the table again.
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 27);
+        assert_eq!(check_version(&conn).unwrap(), 28);
     }
 
     #[test]

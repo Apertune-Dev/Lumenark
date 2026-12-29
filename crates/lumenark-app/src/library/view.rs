@@ -20,8 +20,10 @@ use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
 use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
+use crate::library::project_settings::{PhotosElsewhere, ProjectSettingsDialog};
 use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::{Node, NodeTree};
+use crate::library::undo::ImportToUndo;
 use crate::library::view::removing::retain_pending_removals;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::custom_fields::CustomFieldEditor;
@@ -103,6 +105,8 @@ pub(crate) struct LibraryView {
     pub node_to_delete: Option<Node>,
     /// The photos that the user is asked about.
     photos_to_remove: Vec<ImageId>,
+    /// The import that the user is asked to undo.
+    pub(crate) import_to_undo: Option<ImportToUndo>,
     /// Photos whose files the user is asked to move to the OS trash.
     photos_to_trash: Vec<ImageId>,
     /// Detailed failures from the last confirmed trash action.
@@ -120,6 +124,8 @@ pub(crate) struct LibraryView {
     pub(crate) shows_only_missing: bool,
     /// Number of missing photos in the current place that match the filter.
     pub(crate) missing_count: usize,
+    /// Shows only photos that are stored outside of the folder on disk of their project.
+    pub(crate) elsewhere: Option<PhotosElsewhere>,
     pub(crate) feedback: GalleryFeedback,
     pub(crate) shared: SharedProjects,
     pub(crate) descriptions: DescriptionEditor,
@@ -152,17 +158,6 @@ pub(crate) enum LibraryMode {
 
 /// Photos that are dragged from the grid.
 pub(crate) struct DraggedPhotos(pub Vec<ImageId>);
-
-/// Editable state of the project settings dialog. Empty strings mean "not set".
-/// Kept in the view so that edits survive between frames.
-pub(crate) struct ProjectSettingsDialog {
-    pub folder_id: FolderId,
-    pub develop_preset: String,
-    pub export_preset: String,
-    /// Whether a watermark is configured (false = none).
-    pub watermark_enabled: bool,
-    pub watermark: lumenark_core::WatermarkConfig,
-}
 
 /// Selected photos in the grid.
 #[derive(Default)]
@@ -307,6 +302,7 @@ impl LibraryView {
             renamed_node: None,
             node_to_delete: None,
             photos_to_remove: Vec::new(),
+            import_to_undo: None,
             photos_to_trash: Vec::new(),
             trash_failures: Vec::new(),
             trash_refresh_error: None,
@@ -317,6 +313,7 @@ impl LibraryView {
             missing: HashSet::new(),
             shows_only_missing: false,
             missing_count: 0,
+            elsewhere: None,
             feedback: GalleryFeedback::default(),
             shared: SharedProjects::default(),
             descriptions: DescriptionEditor::default(),
@@ -383,6 +380,7 @@ impl LibraryView {
         if self.shows_only_missing {
             self.visible.retain(|id| self.missing.contains(id));
         }
+        self.retain_elsewhere();
         // Folders can be deleted, and photos can be added.
         self.shared.check();
         self.feedback.retain_filtered(&mut self.visible);
@@ -529,6 +527,7 @@ impl LumenarkApp {
         }
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
+        self.ui_undo_import(ui.ctx());
         self.ui_trash_photos(ui.ctx());
         self.ui_trash_report(ui.ctx());
     }

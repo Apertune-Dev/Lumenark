@@ -822,6 +822,8 @@ fn open_connection(path: &Path) -> Result<Connection, CatalogError> {
 
     let conn = Connection::open(path)?;
     conn.busy_timeout(TIMEOUT)?;
+    // Removing a photo alone needs more than the 16 that are kept otherwise.
+    conn.set_prepared_statement_cache_capacity(64);
     use_write_ahead_log(&conn);
     Ok(conn)
 }

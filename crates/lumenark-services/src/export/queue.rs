@@ -7,6 +7,8 @@ use lumenark_core::{FolderId, ImageId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::export::ExportDestination;
+
 /// Photos without an exported file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,7 +17,24 @@ pub struct StoredQueue {
     pub project: Option<FolderId>,
     /// The virtual folder that the photos were exported from.
     pub place: Option<FolderId>,
+    /// Where the files go, if a project suggested it. Otherwise, the settings of the app say it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<ExportFiles>,
     pub photos: Vec<StoredPhoto>,
+}
+
+/// Where exported files go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportFiles {
+    pub destination: ExportDestination,
+    pub folder: Option<PathBuf>,
+}
+
+impl ExportFiles {
+    /// Whether nothing is missing.
+    pub fn is_complete(&self) -> bool {
+        !self.destination.needs_folder() || self.folder.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +119,10 @@ mod tests {
         let queue = StoredQueue {
             project: Some(FolderId(3)),
             place: Some(FolderId(4)),
+            files: Some(ExportFiles {
+                destination: ExportDestination::LibraryFolders,
+                folder: Some("/smith/Exports".into()),
+            }),
             photos: vec![
                 StoredPhoto {
                     id: ImageId::new(),

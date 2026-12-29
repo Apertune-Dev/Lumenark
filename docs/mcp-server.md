@@ -195,7 +195,7 @@ identical value adds none. Service outcomes distinguish graph changes from any
 catalog write: an identical graph with existing history is a clean no-op, while
 initializing a missing history baseline still counts as a catalog change. Plugin parameter writes and AI/subject-mask creation
 need additional runtime context and are rejected rather than accepted with
-unverifiable values.
+unverifiable values. The [AI tools](#ai) find such masks themselves.
 
 #### Rendered previews
 
@@ -266,14 +266,55 @@ does not enter the write-audit boundary because it is a read operation. Error
 `image_not_found`, `invalid_render_options`, `source_changed`, `render_failed`,
 `render_join`, and `response_too_large`.
 
+### AI
+
+| Tool | Operation |
+|---|---|
+| `ai_denoise` | Set how much noise the built-in network removes, from 0 to 100 (default 85, 0 turns it off); returns per-image results |
+| `ai_mask_sky` | Find the sky, and add a layer that only changes it |
+| `ai_mask_subject` | The same for what stands out inside of a box |
+| `ai_mask_people` | The same for `parts` of everyone in the photo, such as `face_skin`, `hair`, or `eyes` |
+| `ai_auto_tag` | Suggest keywords for up to 20 photos with the provider that the user chose, and add them with `apply` |
+
+All except `ai_auto_tag` run on this computer and need no setup. `ai_denoise` only stores the amount. The network runs when a
+photo is rendered or exported, so previews larger than thumbnails take longer then.
+
+The mask tools take an optional `layer` with a `name`, `adjustments`, `opacity`, and `blend_mode`, and return the ID of
+the new layer. `adjustments` only needs the values that are not neutral, such as `{"light": {"exposure": -0.5}}`. The
+box for a subject is `[[left, top], [right, bottom]]` in fractions from 0 to 1 of the photo as `develop_export_render`
+shows it, with its crop and rotation. The search uses a copy of the photo and its edits, checks the hash of the file,
+and does not block other requests. If the lens correction, repairs, or rotation change meanwhile, no layer is added. If
+there is nothing to select, `data.kind` is `nothing_found`.
+
+`ai_auto_tag` uses the provider from **Settings > AI** of the app. If it is on another computer, the user has to turn on
+**Assistants may also send photos there** in addition to **Allow sending photos there**. No tool can do that. The provider gets
+copies with at most 1,024 pixels and without metadata, one after the other. The result says which server got them. The call
+is in the audit log before the first photo is sent. Without `apply`, only the audit log changes. Read-only mode refuses all of
+these tools.
+
 ### Imports
 
 | Tool | Operation |
 |---|---|
-| `import_status` | Show the state, progress, and result of the imports that the desktop application has recorded on this computer, newest first. With an `id`, show one import and its first 100 failed files |
+| `import_folder` | Start to import a `folder` in the background, and return the ID of the import |
+| `import_stop` | Stop an import that this server runs. Imported photos stay |
+| `import_status` | Show the state, progress, and result of the imports of the app and this server on this computer, newest first. With an `id`, show one import with its first 200 photos and first 100 failed files |
 
-It is read-only and not audited. `limit` is 1–50 and defaults to 10. An import whose application ended
-is shown as `interrupted`. Only the desktop application can start or continue imports.
+`import_folder` leaves the files where they are. With `copy`, which memory cards need, it copies them to the folder that the
+user chose in the import window of the app. If `library_folder_id` is in a project that has a folder on disk (`has_disk_folder` of
+`library_list_folders`), it copies them to the folder of that project instead, unless `copy` is `false`. Files that are in it
+already stay there. If the folder is missing, for example because its drive is not connected, nothing is
+imported. Folders for exports of projects are left out, and returned as `left_out_folders`. A client cannot name another folder, and source files are never deleted, also if
+the user has the app delete them. Optional are `include_subfolders` (default true), `library_folder_id`, and up to 50
+`keywords`, where `Places/Italy` is a keyword inside of another. The texts for new photos and the choice for RAW and JPEG pairs come from
+the settings of the app. Files that the library has already are skipped.
+
+One import runs at a time. If the client disconnects, it is interrupted, and the app can continue it. The audit log
+has a record for the start (`import_folder`) and one for the result (`import_finished`), after which the app shows the new photos.
+`import_stop` also works in read-only mode.
+
+`import_status` is read-only and not audited. `limit` is 1–50 and defaults to 10. An import whose application ended
+is shown as `interrupted`.
 
 ### Audit and settings
 
@@ -373,8 +414,8 @@ evidence that an AI analysis or background export actually ran.
 
 No tool deletes an original, overwrites an original, removes an import source,
 or exposes arbitrary filesystem deletion. `develop_export_render` returns image
-pixels only; it does not write to an export destination. Export/import background
-jobs that a client starts and AI tools are not registered as placeholders. More than one
+pixels only; it does not write to an export destination. `import_folder` can only
+write copies to the folder that the user chose, for all imports or for a project. Export jobs are not registered as placeholders. More than one
 server for a catalog, Streamable HTTP, authentication, remote-write confirmation,
 secret storage, and automatic legacy
 camera/lens metadata backfill remain follow-up work. See the Phase 2 through

@@ -18,8 +18,8 @@ use lumenark_core::{
 use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
 use lumenark_services::{
-    BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportPreset, OutputColor,
-    SidecarSettings, was_lossless,
+    AiSettings, BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportFiles,
+    ExportPreset, OutputColor, SidecarSettings, was_lossless,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -36,7 +36,6 @@ use crate::pen::tablet_keys::TabletKeys;
 use crate::screens::hdr::HdrSettings;
 use crate::screens::second_screen::SecondScreen;
 use crate::screens::settings::ScreenColors;
-use crate::settings::ai_settings::AiSettings;
 use crate::settings::collaboration::CollaborationSettings;
 use crate::tether::TetherSettings;
 use crate::toggle::ToggleUi;
@@ -310,9 +309,12 @@ impl Settings {
         supports_hdr(self.export_format, &self.export_color_space)
     }
 
-    /// Whether the user has chosen where exports are saved.
-    pub fn has_export_destination(&self) -> bool {
-        !self.export_destination.needs_folder() || self.export_folder.is_some()
+    /// Where exports are saved, unless they are of a project with a folder on disk.
+    pub fn export_files(&self) -> ExportFiles {
+        ExportFiles {
+            destination: self.export_destination,
+            folder: self.export_folder.clone(),
+        }
     }
 
     /// The current export settings as a preset.
@@ -700,6 +702,35 @@ mod tests {
 
     use super::*;
 
+    /// The MCP server reads the same file.
+    #[test]
+    fn test_assistants_get_the_choices_of_the_user() {
+        use lumenark_ai::AiCapability;
+        use lumenark_services::AssistantSettings;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (mut file, mut settings) = SettingsFile::load(path.clone());
+        settings.import.destination = "/photos".into();
+        settings.import.by_date = true;
+        settings.import.combines_pairs = false;
+        settings.description_template.creator = "A".into();
+        let provider = AiSettings::OLLAMA.to_string();
+        let capability = AiCapability::AutoTagging;
+        let routing = &mut settings.ai.routing;
+        routing.insert(capability.key().into(), provider);
+        file.save(&settings).unwrap();
+
+        let read = AssistantSettings::load(&path).unwrap();
+        assert_eq!(read.ai, settings.ai);
+        assert_eq!(read.ai.provider_for(capability), Some(AiSettings::OLLAMA));
+        assert_eq!(read.description_template, settings.description_template);
+        assert!(!read.import.combines_pairs);
+        let destination = read.import.destination().unwrap();
+        assert_eq!(destination.path, std::path::Path::new("/photos"));
+        assert!(destination.by_date);
+    }
+
     #[test]
     fn rendering_intent_labels_use_stable_select_keys() {
         let localization = Localizer::bootstrap();
@@ -795,7 +826,7 @@ mod tests {
         assert!(!saved.is_used_in(&originals));
         other.apply_export_preset(&originals);
         assert!(originals.is_used_in(&other.export_preset(String::new())));
-        assert!(other.has_export_destination());
+        assert!(other.export_files().is_complete());
 
         // Presets of older versions only have a folder.
         saved.destination = None;

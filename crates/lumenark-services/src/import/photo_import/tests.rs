@@ -69,6 +69,7 @@ impl Setup {
             path: self.path("library"),
             by_date: false,
             remove_source,
+            project_folder: None,
         };
         ImportOptions {
             destination: Some(destination),

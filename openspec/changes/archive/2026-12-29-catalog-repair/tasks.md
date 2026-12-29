@@ -1,0 +1,6 @@
+- [x] Find damage in the whole catalog
+- [x] Repair a copy, with tests for damage in random places
+- [x] Latest good backup, use of a repaired catalog, and an empty one
+- [x] Questions in the app
+- [x] Instructions and a test for later changes of the schema
+- [x] Specification, architecture, roadmap, and release checklist

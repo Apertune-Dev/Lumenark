@@ -14,6 +14,7 @@ mod develop;
 mod export;
 mod icon;
 mod import;
+mod labeled_progress;
 mod library;
 mod localization;
 mod pen;

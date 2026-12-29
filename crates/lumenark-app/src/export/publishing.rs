@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::app::LumenarkApp;
 use crate::export::gallery::PublishDialog;
 use crate::export::gallery_window::GalleryWindow;
+use crate::labeled_progress::labeled_progress;
 use crate::library::feedback::GalleryFeedback;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
@@ -329,11 +330,7 @@ impl LumenarkApp {
             let text = self
                 .localization
                 .format(MessageId::PublishingProgress, &args);
-            ui.add(
-                egui::ProgressBar::new(share)
-                    .text(text)
-                    .desired_width(120.0),
-            );
+            labeled_progress(ui, share, 120.0, text);
         }
         match &status.waiting {
             Some(waiting) if !is_stopping => {

@@ -64,6 +64,9 @@ pub enum LibraryChange {
     },
     /// Photos that were deleted with [`Catalog::remove_images`].
     Removed(Vec<ImageId>),
+    /// Photos that an import added. Taking that back removes them like
+    /// [`Catalog::remove_images`].
+    Added(Vec<ImageId>),
     /// A photo uses another file. See [`Catalog::resolve_similar`].
     File(Box<FileChange>),
     /// Similar photos that all stay. See [`Catalog::resolve_similar`].
@@ -107,6 +110,7 @@ CREATE TEMP TABLE IF NOT EXISTS removed_photo_comments AS
     SELECT * FROM main.photo_comments WHERE 0;
 CREATE TEMP TABLE IF NOT EXISTS removed_companions AS SELECT * FROM main.companions WHERE 0;
 CREATE INDEX IF NOT EXISTS temp.idx_removed_images ON removed_images(id);
+CREATE INDEX IF NOT EXISTS temp.idx_removed_paths ON removed_images(path);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_history ON removed_history_entries(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_folders ON removed_folder_images(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_keywords ON removed_keyword_images(image_id);
@@ -192,6 +196,7 @@ impl Catalog {
                 self.check_may_change(images, SharedKind::Keyword)
             }
             LibraryChange::Removed(_)
+            | LibraryChange::Added(_)
             | LibraryChange::File(_)
             | LibraryChange::Kept(_)
             | LibraryChange::Nodes(_) => Ok(()),
@@ -249,10 +254,11 @@ impl Catalog {
                 changed.has_kept = true;
             }
             LibraryChange::Nodes(nodes) => changed.has_nodes |= self.apply_nodes(nodes, is_undo)?,
-            LibraryChange::Removed(images) => {
+            LibraryChange::Removed(images) | LibraryChange::Added(images) => {
+                let restores = matches!(change, LibraryChange::Removed(_)) == is_undo;
                 self.conn.execute_batch(REMOVED_TABLES)?;
                 for id in images {
-                    let is_changed = if is_undo {
+                    let is_changed = if restores {
                         self.restore_removed(*id)?
                     } else {
                         self.move_to_removed(*id)?
@@ -447,7 +453,8 @@ impl Catalog {
         self.execute_cached(sql, photo_path)?;
         let sql = "INSERT OR IGNORE INTO main.companions
                    SELECT * FROM temp.removed_companions WHERE photo_path = ?1
-                       AND path NOT IN (SELECT path FROM main.images)";
+                       AND NOT EXISTS (SELECT 1 FROM main.images AS photo
+                           WHERE photo.path = removed_companions.path)";
         self.execute_cached(sql, photo_path)?;
         Ok(())
     }
@@ -472,8 +479,8 @@ impl Catalog {
         // Virtual copies of a photo share its companion.
         let sql = "DELETE FROM temp.removed_companions
                    WHERE photo_path = (SELECT path FROM temp.removed_images WHERE id = ?1)
-                       AND photo_path NOT IN
-                           (SELECT path FROM temp.removed_images WHERE id != ?1)";
+                       AND NOT EXISTS (SELECT 1 FROM temp.removed_images AS other
+                           WHERE other.path = photo_path AND other.id != ?1)";
         self.execute_cached(sql, &id)?;
         for table in PHOTO_TABLES {
             let sql = format!("DELETE FROM temp.removed_{table} WHERE image_id = ?1");
@@ -538,6 +545,7 @@ mod tests {
     use lumenark_core::{ImageFormat, ImageRef};
 
     use super::*;
+    use crate::tree_undo::TreeKind;
 
     fn insert(catalog: &Catalog, path: &str) -> ImageId {
         let image = ImageRef::new(path.into(), 60, 40, ImageFormat::Jpeg, "hash".into());
@@ -558,6 +566,48 @@ mod tests {
         let mut rows: Vec<_> = rows.unwrap().map(|row| row.unwrap().join("|")).collect();
         rows.sort();
         rows
+    }
+
+    #[test]
+    fn test_added_photos_go_and_come_back_with_their_edits() {
+        let catalog = Catalog::in_memory().unwrap();
+        let earlier = insert(&catalog, "/earlier.jpg");
+        let trips = catalog.create_folder(None, "Trips").unwrap();
+        let before = catalog.tree_nodes(TreeKind::Folders).unwrap();
+        let [a, b] = ["/a.jpg", "/b.jpg"].map(|path| insert(&catalog, path));
+        let day = catalog.create_folder(Some(trips), "Italy/Rome").unwrap();
+        let unused = catalog.create_folder(None, "Of the user").unwrap();
+        catalog.add_to_folder(day, &[a]).unwrap();
+        catalog.add_to_folder(trips, &[b]).unwrap();
+        let nodes = catalog
+            .nodes_created_for(TreeKind::Folders, &before, &[a, b])
+            .unwrap()
+            .unwrap();
+        let changes = [
+            LibraryChange::Nodes(nodes),
+            LibraryChange::Added(vec![a, b]),
+        ];
+        catalog.set_rating(&[a], 5).unwrap();
+        let tables = ["images", "folder_images", "folders"];
+        let after = tables.map(|table| rows(&catalog, table));
+
+        let changed = catalog.undo(&changes).unwrap();
+        assert_eq!(changed.images, [a, b]);
+        assert!(changed.has_nodes);
+        assert_eq!(rows(&catalog, "images").len(), 1);
+        assert!(catalog.image(earlier).is_ok());
+        let folders = catalog.folders().unwrap();
+        let mut ids: Vec<_> = folders.iter().map(|folder| folder.id.0).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, [trips.0, unused.0]);
+
+        assert_eq!(catalog.redo(&changes).unwrap().images, [a, b]);
+        assert_eq!(tables.map(|table| rows(&catalog, table)), after);
+
+        // They do not come back once they are forgotten.
+        catalog.undo(&changes).unwrap();
+        catalog.forget_removed(&[a, b]).unwrap();
+        assert!(catalog.redo(&changes).unwrap().images.is_empty());
     }
 
     #[test]

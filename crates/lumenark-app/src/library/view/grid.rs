@@ -70,7 +70,10 @@ impl LumenarkApp {
                 {
                     self.open_with_dialog(ui.ctx());
                 }
-            } else if self.library.filter.is_active() || self.library.shows_only_missing {
+            } else if self.library.filter.is_active()
+                || self.library.shows_only_missing
+                || self.library.elsewhere.is_some()
+            {
                 ui.label(localization.text(MessageId::LibraryNoMatch));
             } else if self.library.counts.all > 0 {
                 ui.label(localization.text(MessageId::LibraryNoPhotosHere));

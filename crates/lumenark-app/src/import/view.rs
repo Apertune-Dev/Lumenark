@@ -18,6 +18,7 @@ use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
 use crate::import::group_review::NewReview;
 use crate::import::presets::NewPhotoChoice;
+use crate::import::project_files::{self, ProjectFiles};
 use crate::import::similar::NewGroup;
 use crate::import::stacks::{Stacks, ui_stacks};
 use crate::import::{ImportSettings, ui_files};
@@ -358,6 +359,8 @@ pub(crate) struct ImportView {
     /// Whether the user wants to search again.
     searches: bool,
     library_folder: FolderChoice,
+    /// What happens with the files, if they are for a project with a folder on disk.
+    project_files: ProjectFiles<ImportSettings>,
     new_photos: NewPhotoChoice,
     recreates_folders: bool,
     /// The current source/start problem, retained as a renderable message.
@@ -374,6 +377,8 @@ pub(crate) struct ImportView {
     pub new_review: Option<NewReview>,
     unsupported: usize,
     failed: Vec<FailedFile>,
+    /// Folders with exports, whose photos are not shown.
+    left_out: Vec<PathBuf>,
     /// Photos of the library that similar ones cannot be found for yet.
     without_hash: usize,
     /// What the new photos look like, by the hash of their file.
@@ -398,11 +403,13 @@ impl ImportView {
                     candidates,
                     unsupported,
                     failed,
+                    left_out,
                     without_hash,
                 } => {
                     self.photos = PhotoList::new(candidates, only_new);
                     self.unsupported = unsupported;
                     self.failed = failed;
+                    self.left_out = left_out;
                     self.without_hash = without_hash;
                     self.is_searching = false;
                 }
@@ -489,6 +496,7 @@ impl ImportView {
 
     /// Why the import cannot start, if so.
     fn missing_choice(&self, settings: &ImportSettings) -> Option<MessageId> {
+        let settings = self.project_files.choice(settings);
         let copies_files = settings.copies_files || self.is_on_camera();
         if self.photos.selected().next().is_none() {
             Some(MessageId::ImportMissingSelectPhotos)
@@ -589,6 +597,25 @@ impl ImportView {
             &mut self.recreates_folders,
             localization.text(MessageId::ImportCreateSourceFolders),
         );
+    }
+
+    /// Render what happens with the files.
+    fn ui_files(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut ImportSettings,
+        localization: &Localizer,
+    ) {
+        let is_on_camera = self.is_on_camera();
+        ui.strong(localization.text(MessageId::SettingsFiles));
+        self.project_files
+            .choice_mut(settings)
+            .ui_files(ui, is_on_camera, localization);
+        let settings = self.project_files.choice(settings);
+        if settings.copies_files || is_on_camera {
+            let destination = &settings.destination;
+            self.project_files.ui_note(ui, destination, localization);
+        }
     }
 
     /// Create the thumbnails of these photos next, if they have none.
@@ -705,6 +732,16 @@ impl ImportView {
             if self.unsupported > 0 {
                 let args = MessageArgs::new().with("count", self.unsupported);
                 ui.weak(localization.format(MessageId::ImportUnsupportedCount, &args));
+            }
+            if !self.left_out.is_empty() {
+                let args = MessageArgs::new().with("count", self.left_out.len());
+                let text = localization.format(MessageId::ImportExportsLeftOut, &args);
+                ui.weak(text).on_hover_ui(|ui| {
+                    ui.label(localization.text(MessageId::ImportExportsLeftOutHint));
+                    for folder in &self.left_out {
+                        ui.weak(folder.display().to_string());
+                    }
+                });
             }
             if !self.failed.is_empty() {
                 let color = ui.visuals().error_fg_color;
@@ -1217,6 +1254,12 @@ impl LumenarkApp {
         let settings = &mut self.settings.import;
         let folders = Rc::clone(&self.library.folders);
         view.read_updates(&ctx, settings.only_new, localization);
+        view.project_files.update(
+            &self.library.library,
+            self.catalog.as_ref(),
+            view.library_folder.folder,
+            |project| settings.for_project(project),
+        );
         if let Some(error) = &mut view.error {
             error.reload(localization);
         }
@@ -1254,8 +1297,7 @@ impl LumenarkApp {
                         ui.add_space(6.0);
                         is_typing = view.ui_source(ui, settings, localization);
                         ui.separator();
-                        ui.strong(localization.text(MessageId::SettingsFiles));
-                        settings.ui_files(ui, view.is_on_camera(), localization);
+                        view.ui_files(ui, settings, localization);
                         ui.separator();
                         view.ui_library_folder(ui, &folders, localization);
                         ui.separator();
@@ -1337,6 +1379,7 @@ impl LumenarkApp {
         (view.review, view.new_review) = (None, None);
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
+        view.left_out.clear();
         (view.without_hash, view.looks) = (0, HashMap::new());
         let previous = view.scan.take();
         let Some(options) = source else {
@@ -1371,7 +1414,7 @@ impl LumenarkApp {
         let (Some(catalog), Some(view)) = (&self.catalog, &mut self.import.view) else {
             return;
         };
-        let settings = &self.settings.import;
+        let settings = view.project_files.choice(&self.settings.import);
         // What the list shows, even if the user is typing another folder.
         let Some(scanned) = view.scanned.clone() else {
             return;
@@ -1409,8 +1452,18 @@ impl LumenarkApp {
             duplicates.entry(path).or_insert(DuplicateAction::KeepBoth);
         }
         let copies_files = settings.copies_files || view.is_on_camera();
+        let path = PathBuf::from(settings.destination.trim());
+        if copies_files && let Err(e) = project_files::prepare(Some(catalog), &path) {
+            view.error = Some(import_service_error(
+                localization.as_ref(),
+                MessageId::TechnicalDetails,
+                &e,
+            ));
+            return;
+        }
         let destination = Destination {
-            path: settings.destination.trim().into(),
+            project_folder: view.project_files.folder_around(&path),
+            path,
             by_date: settings.by_date,
             remove_source: settings.removes_source,
         };

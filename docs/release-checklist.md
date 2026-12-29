@@ -59,7 +59,8 @@ bundle before signing the enclosing app.
 - [ ] RAW files of your camera open with natural colors, the right way up
 - [ ] Photos can be dragged onto folders and keywords, and selected with Shift and Ctrl (Cmd on macOS)
 - [ ] Undo brings back a deleted folder and a removed photo
-- [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does
+- [ ] Undo after an import asks first. It removes only the new photos and their new folders, the files stay on disk, and Redo brings back the photos with their edits. **Stop import** asks as well, and the import goes on until then
+- [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does. Each choice goes on to the next photo, Ctrl+Z takes it back, and Enter after the last one only opens the question. If some photos of a burst are blurred, the others are marked as **Sharper**, and one of them stays
 - [ ] With **Look for similar photos** on, the import view finds a burst and a renamed copy on the same memory card and shows each as one stack that opens below its row. If some photos of a burst are blurred, the others are marked as **Sharper**, and the comparison starts with one of them. **Review groups…** compares them: X, P, and B go on to the next photo, Enter skips the rest, and Ctrl+Z takes it back. Skipped photos are not imported, and the Library does not find those again that were kept together
 
 ## Develop
@@ -120,6 +121,10 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
 - [ ] Finding missing files after a disk was disconnected
+- [ ] A project whose folder on disk is on a USB drive: an import, a tethered session, and an export go there. After removing
+      the drive, each of them names the missing folder and creates nothing
+- [ ] After moving the folder of a project with the file manager, choosing the new place in the project settings finds its photos.
+      On Windows, also with other upper and lower case in the path
 - [ ] Undo for photos, folders, and keywords
 - [ ] Changing capture times and time zones, with photos of two cameras and with sidecars
 - [ ] Metadata and sidecars exchanged with Lightroom and darktable
@@ -129,6 +134,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] **Changes by assistants…** in the menu lists what an assistant did, also while the window is open, and **Show**
       selects the photos
 - [ ] An assistant, such as Claude Desktop, with the settings from **Settings > AI > Assistants** on Windows, macOS, and Linux: it finds, rates, and edits photos while the app is open and closed, no console window appears, and changes show up in the app
+- [ ] An assistant imports a folder with 1,000 photos while the app is open, and stops another import. It darkens a sky, brightens faces, and removes noise, and the masks fit. The settings then allow it to suggest keywords with a provider on another computer, which it cannot before
 - [ ] Suggesting keywords with real accounts at Mistral AI, Anthropic, and OpenAI: the suggested models still exist, **Check connection** works, a wrong key and an account without credit are explained, and stopping works
 - [ ] API keys on Windows, macOS, GNOME, and KDE: the key is in the keychain, still works after a restart, and is gone after **Remove key**
 - [ ] A gallery ([guide](hub.md)) with 20 photos of a project with a watermark: turn off the network for a minute, close Lumenark, and start it again. All photos arrive, the link opens in a browser, and it does not after ending it
@@ -194,6 +200,9 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       search, and undo it
 - [ ] A template for custom fields fills in only fields without a value, with **Fill in** below the metadata and at import
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library
+- [ ] With a copy of a large library: overwrite some places in the middle of the `.lumcat` file with a hex editor. Lumenark
+      asks after the start, repairs it, and shows what is lost and the latest backup. Overwrite the first page, and it offers the
+      backup. Without backups, it offers an empty library. A `damaged` file is next to the catalog each time
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 
 Report what fails with the system, the graphics card, and the steps.

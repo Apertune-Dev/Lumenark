@@ -13,6 +13,7 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
+use crate::labeled_progress::labeled_progress;
 use crate::library::view::{LibraryView, PhotoAction};
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
@@ -22,6 +23,11 @@ pub(crate) struct MissingFiles {
     is_outdated: bool,
     is_checking: bool,
     search: Option<Arc<ImportProgress>>,
+    /// Folders of projects that may have been moved, before and after. Searched when nothing else
+    /// is running.
+    moved: Vec<[PathBuf; 2]>,
+    /// Whether the result only matters if files were missing.
+    is_quiet: bool,
 }
 
 impl Default for MissingFiles {
@@ -30,6 +36,8 @@ impl Default for MissingFiles {
             is_outdated: true,
             is_checking: false,
             search: None,
+            moved: Vec::new(),
+            is_quiet: false,
         }
     }
 }
@@ -38,6 +46,11 @@ impl MissingFiles {
     /// Check all files again soon.
     pub fn check(&mut self) {
         self.is_outdated = true;
+    }
+
+    /// Find the photos of a folder that may have been moved, soon.
+    pub fn follow_folder(&mut self, from: PathBuf, to: PathBuf) {
+        self.moved.push([from, to]);
     }
 
     /// Whether a task uses the catalog.
@@ -141,12 +154,17 @@ impl LumenarkApp {
             // A disk may be connected now.
             self.missing_files.check();
         }
-        let Some(catalog) = &self.catalog else { return };
-        if !self.missing_files.is_outdated
-            || self.missing_files.is_running()
+        if self.missing_files.is_running()
             || self.import.is_running()
             || self.backup_window.uses_catalog()
         {
+            return;
+        }
+        if let Some([from, to]) = self.missing_files.moved.pop() {
+            return self.search_files(ctx, FileSearch::Moved { from, to });
+        }
+        let Some(catalog) = &self.catalog else { return };
+        if !self.missing_files.is_outdated {
             return;
         }
         self.missing_files.is_outdated = false;
@@ -199,6 +217,8 @@ impl LumenarkApp {
         let Some(catalog) = &self.catalog else { return };
         let progress = Arc::new(ImportProgress::default());
         self.missing_files.search = Some(Arc::clone(&progress));
+        let is_quiet = matches!(search, FileSearch::Moved { .. });
+        self.missing_files.is_quiet = is_quiet;
         let path = catalog.path().to_path_buf();
         let work = move || {
             let catalog = Catalog::open(&path)?;
@@ -206,7 +226,9 @@ impl LumenarkApp {
             find_missing_files(&catalog, &search, &progress)
         };
         self.tasks.run(ctx, work, TaskResult::FilesFound);
-        self.show_message(MessageId::StatusLookingForMissing, &MessageArgs::new());
+        if !is_quiet {
+            self.show_message(MessageId::StatusLookingForMissing, &MessageArgs::new());
+        }
     }
 
     pub(crate) fn finish_finding_files(
@@ -227,6 +249,9 @@ impl LumenarkApp {
             self.library.thumbnails.invalidate(*id);
         }
         self.reopen_found(ctx, &report.found);
+        if self.missing_files.is_quiet && report == FileSearchReport::default() {
+            return;
+        }
         match report.failed.first() {
             Some(first) => {
                 let reason = format!("{}: {}", first.path.display(), first.reason);
@@ -275,10 +300,9 @@ impl LumenarkApp {
         }
         let (done, total) = progress.files();
         let args = MessageArgs::new().with("done", done).with("total", total);
-        let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-            .desired_width(160.0)
-            .text(localization.format(MessageId::LibraryProgressOf, &args));
-        ui.add(bar);
+        let share = done as f32 / total.max(1) as f32;
+        let text = localization.format(MessageId::LibraryProgressOf, &args);
+        labeled_progress(ui, share, 160.0, text);
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
 }

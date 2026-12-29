@@ -11,6 +11,7 @@ use crate::dto::{MutationResponse, SetRatingRequest};
 use crate::server::LumenarkMcp;
 use crate::settings::McpOptions;
 
+mod ai;
 mod audit;
 mod develop;
 mod imports;

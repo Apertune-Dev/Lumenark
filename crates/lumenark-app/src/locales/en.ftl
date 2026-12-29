@@ -69,6 +69,59 @@ status-shared-photo-read-only = You may not edit this photo of a shared project.
 error-edits-read = Failed to read the edits: { $technical-details }
 error-soft-proof = Soft proof is off: { $technical-details }
 
+# A damaged library. Paths and raw diagnostics are values.
+recovery-checking = Checking the library…
+recovery-repairing = Repairing the library. This can take a few minutes…
+recovery-replacing = Opening the library…
+recovery-reason = Details: { $technical-details }
+recovery-damaged-title = Your library is damaged
+recovery-damaged-text = A part of the file with your library and edits cannot be read. Your photos are not affected. Lumenark can try to repair it, and keeps the damaged file.
+recovery-damaged-open = You can continue without repairing it, but photos can be missing, the damage can get worse, and what you change now can be lost.
+recovery-wait = To repair it, wait until imports, exports, and other tasks have ended.
+recovery-repair = Try to repair
+recovery-show-backups = Show backups…
+recovery-not-now = Not now
+recovery-close = Close Lumenark
+recovery-try-again = Try again
+recovery-incomplete-title = The library can only be repaired in part
+recovery-saved-photos = { $count ->
+    [one] { $count } photo can be saved.
+   *[other] { $count } photos can be saved.
+}
+recovery-lost-photos = { $count ->
+    [one] At least { $count } photo is lost from the library. Its file is not affected, and you can import it again.
+   *[other] At least { $count } photos are lost from the library. Their files are not affected, and you can import them again.
+}
+recovery-lost-edits = { $count ->
+    [one] { $count } photo goes back to earlier edits, or has none.
+   *[other] { $count } photos go back to earlier edits, or have none.
+}
+recovery-lost-others = { $count ->
+    [one] At least { $count } other entry is lost, such as a step of the history, a folder, or a keyword.
+   *[other] At least { $count } other entries are lost, such as steps of the history, folders, or keywords.
+}
+recovery-left-projects = Shared projects are disconnected, so that nothing is removed for the others. You can join them again.
+recovery-lost-files = Files of the lost photos
+recovery-copy-files = Copy list
+recovery-backup = The latest good backup is from { $time }, with { $count ->
+    [one] { $count } photo.
+   *[other] { $count } photos.
+}
+recovery-no-backup = There is no good backup in the backup folder.
+recovery-kept = The damaged file is kept, whatever you choose.
+recovery-use-repaired = Use the repaired library
+recovery-restore = Restore this backup
+recovery-failed-title = The library cannot be repaired
+recovery-empty = Start with an empty library…
+recovery-empty-title = Start with an empty library?
+recovery-empty-text = Photos stay where they are, and you can import them again. The new library does not have your edits, ratings, folders, and keywords. The damaged file is kept.
+recovery-empty-accept = Start empty
+recovery-status-repaired = The library is repaired, and no loss was found. It has { $count ->
+    [one] { $count } photo.
+   *[other] { $count } photos.
+} The damaged file is kept as { $path }
+recovery-status-replaced = The library is ready. The damaged file is kept as { $path }
+
 # Settings window, language selector, and literals owned by settings/window.rs.
 # Text inside child settings pages is migrated with those pages.
 settings-window-title = Settings
@@ -282,7 +335,7 @@ status-assistant-edited-photo-default = An assistant edited this photo. You can 
 error-assistant-read-edits = Failed to read edits that were made elsewhere: { $technical-details }
 error-edited-elsewhere = The photo was edited somewhere else at the same time
 settings-assistants-title = Assistants
-settings-assistants-description = Assistants with MCP, such as Claude, can search your library, rate photos, and edit them. This also works while Lumenark is open.
+settings-assistants-description = Assistants with MCP, such as Claude, can import photos, search your library, and rate and edit photos. This also works while Lumenark is open.
 settings-assistants-allow-changes = Allow changes
 settings-assistants-allow-changes-hint = Assistants can never delete photos or change the original files
 settings-assistants-install-instructions = Add this to the MCP settings of your assistant, and start it again:
@@ -314,6 +367,7 @@ dialog-edits-save-confirm = Your latest edits could not be saved: { $technical-d
 error-file-missing = The file is missing, or its drive is not connected: { $path }
 error-photo-missing = The photo is missing, or its drive is not connected
 error-file-changed = The file was changed by another program after its import: { $path }
+error-project-folder-not-found = The folder on disk of the project “{ $project }” was not found: { $path }. Connect its drive, or choose another folder in the project settings
 error-image-not-in-catalog = The photo is not in the catalog: { $image }
 
 # Structured service errors: file operations, backup, destination, camera, and
@@ -745,6 +799,24 @@ library-default-develop-preset = Default develop preset
 library-default-develop-preset-hint = Applied when a photo without edits is opened within this project
 library-export-preset = Export preset
 library-export-preset-hint = Applied when photos of this project are exported
+library-project-disk-folder = Folder on disk
+library-project-disk-folder-hint = For the files of this project, such as new photos and exports. Files that exist stay where they are
+library-project-disk-folder-none = None. Choose a folder or enter its path
+library-project-disk-folder-note = It contains files only. Edits, ratings, and keywords stay in the library, so a copy of the folder does not contain them.
+library-project-originals-name = Subfolder for new photos
+library-project-exports-name = Subfolder for exports
+library-project-folder-used = This folder belongs to the project “{ $project }”, is inside of its folder, or contains it. Choose another one.
+library-project-folder-names = The subfolders need two different names without characters such as / or :
+library-project-folder-missing = This folder and the one around it do not exist, or their drive is not connected.
+library-project-folder-relative = Enter the whole path of the folder.
+library-project-folder-on-camera = This folder is on a camera or memory card. Choose one on this computer or another drive.
+library-project-folder-failed = The folder could not be created: { $technical-details }
+library-project-folder-lost = The folder of this project is not there. Its drive may not be connected. If it was moved or renamed, choose its new place and save: photos with the same content are found there again.
+library-project-all-inside = All photos of this project are stored in it
+library-project-elsewhere = { $count } of { $total } photos are stored elsewhere
+library-show-them = Show them
+library-only-elsewhere = Only photos outside of the folder on disk of the project are shown
+library-show-all-again = Show all
 library-status-already-in = Already in { $name }
 library-status-added-to = Added { $count ->
     [one] { $count } photo
@@ -1208,23 +1280,24 @@ library-similar-choice-name = { $choice ->
 }
 library-similar-choice-description = { $choice ->
     [skip] Keep only the photo on the left
-    [replace] Use the file on the right, with the edits and rating of the left
-   *[keep-both] Both photos stay, and are not found together again
+    [replace] File of the right photo, edits of the left one
+   *[keep-both] Both stay, and are not found together again
 }
 library-similar-choice-key-hint = { $choice ->
     [skip] The photo on the right is removed from the library when you apply it.
     [replace] The left photo keeps everything but its file. The entry on the right is removed with its own edits. The previous file stays on disk.
    *[keep-both] Until one of them gets another file.
-} Key { $number }
+} Also key { $number }
 library-similar-choice-disabled-hint = A RAW file and another format cannot replace each other, and neither can photos that consist of a RAW and a JPEG file
 library-similar-kept-before = Kept before
 library-similar-undecided = Undecided
 library-similar-stays = Stays
 library-similar-similar = Similar
-library-similar-swap = Swap: keep the right photo
-library-similar-swap-hint = Compare the others of this group with the photo on the right instead. This resets the choices of the group
-library-similar-keep-others = Keep the others
-library-similar-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
+library-similar-better-hint = It stays instead of the photo on the left, and you decide about that one later
+library-similar-remove-rest = Remove the rest
+library-similar-remove-rest-hint = Remove all photos of this group that you did not decide about. Nothing happens before you apply your choices
+library-similar-measuring = Comparing the sharpness…
+library-similar-undecided-count = { $count } undecided
 library-similar-apply = Apply choices
 library-similar-apply-confirm = Apply choices…
 library-similar-apply-disabled-hint = There are no choices yet. Undecided photos stay
@@ -1347,6 +1420,7 @@ library-undo-hint = { $travel ->
     [creator-and-copyright] Creator and copyright
     [capture-time] Capture time
     [capture-time-offset] Capture time offset
+    [import] Import
    *[reset-capture-time] Reset capture time
 }
 library-nothing-to-undo = { $travel ->
@@ -1393,6 +1467,7 @@ library-status-travel = { $verb ->
     [creator-and-copyright] Creator and copyright
     [capture-time] Capture time
     [capture-time-offset] Capture time offset
+    [import] Import
    *[reset-capture-time] Reset capture time
 }{ $count-kind ->
     [nodes] { "" }
@@ -1405,6 +1480,17 @@ library-status-travel = { $verb ->
 
 # Library removal and trash. Paths and reasons are raw values. { $note-kind } is
 # "zero", "told", or "told-and-deleted".
+library-undo-import-question = Undo the import of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-undo-import-text = They are removed from the library, with everything that you changed since the import. Their files stay on disk, and photos that the library had before stay as they are. Redo brings everything back, until you change something else in the library or close Lumenark.{ $note-kind ->
+    [zero] { "" }
+    [told] { " " }Others with a shared project are told, and their files stay as well.
+   *[told-and-deleted] { " " }Others with the shared project are told, and the files that they received go to their trash.
+}
+library-undo-import-confirm = Undo import
+library-undo-import-decline = Keep the photos
 library-remove-question = Remove { $count ->
     [one] { $count } photo
    *[other] { $count } photos
@@ -1900,6 +1986,9 @@ status-importing-photos = Importing photos…
 status-import-stopping = Stopping…
 
 import-action-stop = Stop import
+import-stop-question = Stop this import?
+import-stop-text = { $done } of { $total } files are done. Photos that are imported already stay in the library, and you can continue with the others later. The import goes on until you decide.
+import-stop-decline = Keep importing
 
 import-progress = { $done } of { $total }
 
@@ -2049,6 +2138,10 @@ import-library-not-compared = { $count ->
 
 import-unsupported-count = In other formats: { $count }
 
+import-exports-left-out = Folders with exports, not shown: { $count }
+
+import-exports-left-out-hint = Exports of projects are not photos to import. Choose such a folder itself to import them.
+
 import-unreadable-folders = Folders that could not be read: { $count }
 
 import-not-read = Not read
@@ -2106,6 +2199,10 @@ import-by-date = Use subfolders for year, month, and day
 import-back-to-library-hint = Back to the library (Esc)
 
 import-folder-missing = This folder does not exist: { $path }
+
+import-project-folder = In the folder on disk of the project
+
+import-project-folder-hint = Suggested because the photos are for this project. Files that are in its folder already stay where they are. Another choice only counts this time.
 
 import-new-photos = New photos
 
@@ -2284,6 +2381,8 @@ import-watch-title = Watch a folder
 import-watch-start = Start watching
 
 import-watching = Watching { $folder }
+
+import-watching-without-exports = Watching { $folder }, without the exports of projects
 
 import-watch-session-ended = The session has ended: { $count ->
     [one] { $count } photo
@@ -4025,6 +4124,7 @@ export-status-queued = { $filename }{ $copy-kind ->
    *[other] { $count } photos
 }{ $project-kind ->
     [same] { "" }
+    [folder] . The project of the first photo decides the folder and the watermark
    *[different] . The project of the first photo decides the watermark
 }
 export-status-queued-already = { $filename }{ $copy-kind ->
@@ -4124,6 +4224,7 @@ export-if-file-exists = If the file exists
 export-folder = Folder
 export-choose-folder = Choose…
 export-no-folder-chosen = No folder chosen
+export-only-for-project = Only for these photos, because their project has its own folder on disk.
 # { $kind } is full, long-edge, width, height, or percent. { $pixels } and
 # { $percent } are raw numbers; the unused one is 0.
 export-resize-label = { $kind ->
@@ -4893,8 +4994,10 @@ ai-settings-endpoint-hint = Like https://api.openai.com/v1
 ai-settings-model-hint = A model that can see photos
 ai-permission-local = Photos stay on this computer.
 ai-permission-remote = ☁ Photos are sent to { $server }
-ai-permission-explanation = Only when you ask for keywords, as reduced copies without location and other metadata. The provider decides how long it keeps them.
+ai-permission-explanation = Only when you ask for keywords, or an assistant that you allow below. They are reduced copies without location and other metadata. The provider decides how long it keeps them.
 ai-permission-allow = Allow sending photos there
+ai-permission-assistants = Assistants may also send photos there
+ai-permission-assistants-hint = For assistants that you connected under Assistants. They choose the photos, and the provider can charge you for each one
 ai-api-key-label = API key
 ai-api-key-temporary = ✔ Kept until you close Lumenark
 ai-api-key-keychain = ✔ In the keychain of this computer
@@ -5075,6 +5178,12 @@ assistant-log-title = { $tool ->
     [preset] Preset
     [new-layer] New layer
     [layer] Layer
+    [import-started] Import started
+    [import-stopped] Import stopped
+    [import-ended] Import ended
+    [asked-for-keywords] Asked for keywords
+    [ai-keywords] AI keywords
+    [ai-denoise] AI noise removal
     [server-settings] Settings of the server
    *[other] { $tool }
 }
@@ -5087,6 +5196,11 @@ assistant-log-title-value = { $tool ->
     [preset] Preset: { $value }
     [new-layer] New layer: { $value }
     [layer] Layer: { $value }
+    [import-started] Import started: { $value }
+    [import-ended] Import ended: { $value }
+    [asked-for-keywords] Asked for keywords: { $value }
+    [ai-keywords] AI keywords: { $value }
+    [ai-denoise] AI noise removal: { $value }
    *[other] { $tool }: { $value }
 }
 assistant-log-outcome = { $outcome ->

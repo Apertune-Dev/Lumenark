@@ -192,6 +192,33 @@ users. Both show the same data.
   writes fail closed rather than erase unknown or newer work. Export filters out
   tombstones. The app contains only the Library editor and Collaboration settings UI.
 
+- **Damaged catalogs** are found at the start, by reading the whole file in the background. `repair.rs` in
+  `lumenark-catalog` copies all readable rows into a new catalog. If that fails, the app offers the latest good
+  backup, or an empty library. The damaged file is kept.
+
+#### Changing the database
+
+Repairing a damaged catalog depends on its structure. When you add a step to `MIGRATIONS` in `schema.rs`, go through this
+list, whether you are a person or an agent:
+
+1. **A new table:** add it to `TABLES` in `repair.rs`, and choose what its loss means: `Own` for what somebody made, or
+   `Rebuilt` for what the app can create again. `test_every_table_is_known` fails until you do
+2. **A new column:** it is copied without changes in `repair.rs`. If the app cannot read a photo with an invalid value in it,
+   check that `find_damage` and `remove_unreadable_photos` notice this. They use `image_from_row`
+3. **Rows that belong to a photo, folder, or keyword:** use `REFERENCES`, so that nothing is left of lost ones. If only a
+   trigger removes them, also remove them in `clean_up_after_loss`
+4. **Rows that depend on each other in another way,** such as the current step of the history: make them consistent again in
+   `salvage`
+5. **Something that is sent to others or written to files:** a loss must not look like a decision of the user. See
+   `leave_projects` and `clean_up_after_loss`
+6. **A table without row numbers** (`WITHOUT ROWID`): an index with the other column first helps to find rows between damaged
+   places
+7. Add rows for the new table to the catalog in `repair/tests.rs` if one of the points 3 to 5 applies, and run
+   `cargo test -p lumenark-catalog repair`
+
+If the catalog is ever split into several files or moved to another database, `repair.rs`, `backup.rs`, and the
+requirement "Damaged Catalog" in the `library` spec have to be written again.
+
 ### 4. AI provider abstraction
 
 All AI features route through a provider-agnostic trait. See
@@ -216,8 +243,8 @@ serve one catalog over stdio with one synchronized owner for the catalog,
 library, and preset stores. They expose:
 
 - **Tools:** library search/list/write operations, develop graph, preset and
-  layer operations, strict rendered JPEG/PNG previews, audit listing, and
-  allowlisted headless settings.
+  layer operations, strict rendered JPEG/PNG previews, imports in the background,
+  AI edits and keywords, audit listing, and allowlisted headless settings.
 - **Resources:** actual catalog schema, edit graphs, rendered JPEG thumbnails,
   and develop/export presets.
 - **Prompts:** pre-built templates for culling, web-gallery, and batch-retouch
@@ -247,7 +274,8 @@ invalid frame.
 The app and the server are separate processes with the same catalog (ADR-055), and `lumenark mcp`
 starts the server from the program of the app. `History::save` fails instead of replacing edits that
 another process saved, the server reloads the library when SQLite reports other changes, and the app
-follows the audit log with `AssistantWatch`, and lists its entries in a window. Export/import/AI tools, HTTP
+follows the audit log with `AssistantWatch`, and lists its entries in a window. Imports use the same job store as the app,
+and the choices for AI and imports come from its settings file (`AssistantSettings`). Export tools, HTTP
 authentication, and remote confirmation are
 follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
 `openspec/specs/mcp-server/spec.md`.

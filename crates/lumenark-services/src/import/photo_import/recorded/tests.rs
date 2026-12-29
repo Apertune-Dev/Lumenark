@@ -59,6 +59,7 @@ impl Setup {
                 path: self.path("library"),
                 by_date: false,
                 remove_source,
+                project_folder: None,
             }),
             folder: None,
             new_folder: Some("Trip".into()),
@@ -131,6 +132,151 @@ impl Setup {
 }
 
 const ALL: [&str; 3] = ["a.png", "b.png", "c.png"];
+
+/// Photos next to and inside of the folder of a project, imported together and moved.
+#[test]
+fn test_files_in_a_project_folder_stay() {
+    let setup = Setup::new();
+    let folder = lumenark_core::ProjectFolder::new(setup.path("work/smith"));
+    std::fs::create_dir_all(&folder.path).unwrap();
+    let mut library = Library::load(&setup.catalog).unwrap();
+    let project = library.create_project(&setup.catalog, "Smith").unwrap();
+    let settings = lumenark_core::ProjectSettings {
+        disk_folder: Some(folder),
+        ..Default::default()
+    };
+    library
+        .set_project_settings(&setup.catalog, project, &settings)
+        .unwrap();
+    let place = library
+        .project_place(&setup.catalog, Some(project))
+        .unwrap();
+    let place = place.unwrap();
+
+    let outside = setup.photo("work/a.png", 1);
+    let inside = setup.photo("work/smith/old/b.png", 2);
+    let sidecar = setup.path("work/smith/old/b.xmp");
+    std::fs::write(&sidecar, "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>").unwrap();
+    // The library gets this photo from the other folder first.
+    let twin = setup.photo("work/smith/old/c.png", 1);
+    let export = setup.photo("work/smith/Exports/b.png", 4);
+    let mut options = setup.options(true);
+    options.source = ImportSource::Folder(setup.path("work"));
+    options.destination = Some(Destination {
+        remove_source: true,
+        ..place.destination(false)
+    });
+    let id = setup.create(&options);
+    assert_eq!(setup.store.load().unwrap().jobs[0].id, id);
+    let job = setup.run(id);
+    let report = job.report();
+    assert_eq!((report.added, report.duplicates), (2, 1));
+    assert_eq!(setup.names("work/smith/Originals"), ["a.png"]);
+    assert!(!outside.exists());
+    for file in [&inside, &sidecar, &twin, &export] {
+        assert!(file.exists(), "{}", file.display());
+    }
+    assert!(setup.catalog.has_file(&inside).unwrap());
+    assert!(!setup.catalog.has_file(&export).unwrap());
+
+    // The project got another folder, but the import continues with its own one. If that is
+    // missing, it is not created.
+    let id = setup.create(&options);
+    std::fs::rename(setup.path("work/smith"), setup.path("moved")).unwrap();
+    let result = setup.store.start(&setup.catalog, id).map(|_| ());
+    assert!(
+        matches!(result, Err(ServiceError::DestinationMissing(_))),
+        "{result:?}"
+    );
+    assert!(!setup.path("work/smith").exists());
+}
+
+/// Continue an import, and undo what that run added.
+#[test]
+fn test_undo_an_import() {
+    let setup = Setup::new();
+    setup.card();
+    let options = ImportOptions {
+        keywords: vec![vec!["Places".into(), "Rome".into()]],
+        ..setup.options(true)
+    };
+    let id = setup.create(&options);
+    // The first photo is from an earlier run, which was another step.
+    setup.crash(id, Reached::Committed, 2);
+    let first = setup.catalog.find_by_path(&setup.path("library/a.png"));
+    let first = first.unwrap().unwrap().id;
+    let other = setup.photo("other.png", 9);
+    let run = setup.store.start(&setup.catalog, id).unwrap();
+    let (job, added) = run.run_undoable(&ImportProgress::default()).unwrap();
+    assert_eq!((job.report().added, added.photos.len()), (3, 2));
+    // They existed before that run, and the photo of the earlier one needs them.
+    assert_eq!(added.nodes, []);
+
+    let mut library = Library::load(&setup.catalog).unwrap();
+    library.record_import(&setup.catalog, added.clone());
+    let copy = setup.catalog.create_variant(added.photos[0]).unwrap().id;
+    library.reload(&setup.catalog).unwrap();
+    library.set_rating(&setup.catalog, &[copy], 4).unwrap();
+    assert_eq!(library.import_to_undo(), None);
+    library.undo(&setup.catalog).unwrap();
+    assert_eq!(library.import_to_undo().unwrap().len(), 3);
+
+    let step = library.undo(&setup.catalog).unwrap().unwrap();
+    assert_eq!((step.removed.len(), step.restored.len()), (3, 0));
+    let left: Vec<_> = library.images().iter().map(|image| image.id).collect();
+    assert_eq!(left, [first]);
+    // Only the library changes.
+    assert_eq!(setup.names("library"), ["a.png", "b.png", "c.png"]);
+    assert!(other.exists());
+
+    let step = library.redo(&setup.catalog).unwrap().unwrap();
+    assert_eq!((step.removed.len(), step.restored.len()), (0, 3));
+    assert_eq!(setup.in_folder(), 4);
+
+    // After another change, nothing is kept of the photos.
+    library.undo(&setup.catalog).unwrap();
+    library.set_rating(&setup.catalog, &[first], 2).unwrap();
+    assert_eq!(library.kind_of_redo(), None);
+    assert_eq!(library.redo(&setup.catalog).unwrap(), None);
+}
+
+/// Folders and keywords go with the photos that they were created for.
+#[test]
+fn test_undo_an_import_with_new_folders() {
+    let setup = Setup::new();
+    setup.card();
+    let options = ImportOptions {
+        keywords: vec![vec!["Places".into(), "Rome".into()]],
+        ..setup.options(false)
+    };
+    let run = setup.store.start(&setup.catalog, setup.create(&options));
+    let (_, added) = run.unwrap().run_undoable(&Default::default()).unwrap();
+    let mut library = Library::load(&setup.catalog).unwrap();
+    library.record_import(&setup.catalog, added);
+    let nodes = |library: &Library| (library.folders().len(), library.keywords().len());
+    assert_eq!(nodes(&library), (1, 2));
+    library.undo(&setup.catalog).unwrap();
+    assert_eq!((nodes(&library), library.images().len()), ((0, 0), 0));
+    library.redo(&setup.catalog).unwrap();
+    assert_eq!((nodes(&library), library.images().len()), ((1, 2), 3));
+    assert_eq!(setup.in_folder(), 3);
+}
+
+/// Photos that the library had before are not a part of the step.
+#[test]
+fn test_import_without_new_photos_is_no_step() {
+    let setup = Setup::new();
+    setup.card();
+    let options = setup.options(false);
+    setup.run(setup.create(&options));
+    let run = setup.store.start(&setup.catalog, setup.create(&options));
+    let (job, added) = run.unwrap().run_undoable(&Default::default()).unwrap();
+    assert_eq!(job.report().duplicates, 3);
+    let mut library = Library::load(&setup.catalog).unwrap();
+    library.record_import(&setup.catalog, added);
+    assert_eq!(library.kind_of_undo(), None);
+    assert_eq!(library.import_to_undo(), None);
+}
 
 #[test]
 fn test_import_without_interruption() {

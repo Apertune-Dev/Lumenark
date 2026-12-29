@@ -353,7 +353,7 @@ impl LumenarkApp {
                         .text(MessageId::SettingsExportDefaultsHint),
                 );
                 ui.add_space(8.0);
-                self.ui_export_choices(ui);
+                self.with_remembered_files(|app| app.ui_export_choices(ui));
             }
             SettingsPage::Backup => self.ui_backup_page(ui),
             SettingsPage::Codecs => self.ui_codecs_page(ui),

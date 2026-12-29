@@ -49,6 +49,12 @@ enum KnownTool {
     Preset,
     NewLayer,
     Layer,
+    ImportStarted,
+    ImportStopped,
+    ImportEnded,
+    AskedForKeywords,
+    AiKeywords,
+    AiDenoise,
     ServerSettings,
 }
 
@@ -64,6 +70,12 @@ impl KnownTool {
             Self::Preset => "preset",
             Self::NewLayer => "new-layer",
             Self::Layer => "layer",
+            Self::ImportStarted => "import-started",
+            Self::ImportStopped => "import-stopped",
+            Self::ImportEnded => "import-ended",
+            Self::AskedForKeywords => "asked-for-keywords",
+            Self::AiKeywords => "ai-keywords",
+            Self::AiDenoise => "ai-denoise",
             Self::ServerSettings => "server-settings",
         }
     }
@@ -75,10 +87,15 @@ impl KnownTool {
             Self::Flag => Some("flag"),
             Self::Keywords => Some("tags"),
             Self::NewFolder => Some("name"),
-            Self::CustomFields | Self::ServerSettings => None,
+            Self::CustomFields | Self::ImportStopped | Self::ServerSettings => None,
             Self::Preset => Some("preset"),
             Self::NewLayer => Some("name"),
             Self::Layer => Some("parameter"),
+            Self::ImportStarted => Some("folder"),
+            Self::ImportEnded => Some("state"),
+            Self::AskedForKeywords => Some("provider"),
+            Self::AiKeywords => Some("tags"),
+            Self::AiDenoise => Some("amount"),
         }
     }
 }
@@ -172,6 +189,13 @@ fn title(tool: &str, detail: &str) -> EntryTitle {
         "develop_apply_preset" => KnownTool::Preset,
         "develop_create_layer" => KnownTool::NewLayer,
         "develop_set_layer_param" => KnownTool::Layer,
+        "import_folder" => KnownTool::ImportStarted,
+        "import_stop" => KnownTool::ImportStopped,
+        "import_finished" => KnownTool::ImportEnded,
+        "ai_auto_tag" => KnownTool::AskedForKeywords,
+        "ai_keywords_added" => KnownTool::AiKeywords,
+        "ai_denoise" => KnownTool::AiDenoise,
+        "ai_mask_subject" | "ai_mask_sky" | "ai_mask_people" => KnownTool::NewLayer,
         "settings_set" => KnownTool::ServerSettings,
         // A newer server can have other tools; its name is raw contract data.
         _ => return EntryTitle::Unknown(tool.to_string()),
@@ -329,6 +353,7 @@ impl LumenarkApp {
         view.filter = PhotoFilter::default();
         view.dates = Default::default();
         view.shows_only_missing = false;
+        view.elsewhere = None;
         view.refresh();
         let shown = view.visible.iter().filter(|id| photos.contains(id));
         let shown: Vec<_> = shown.copied().collect();
@@ -419,7 +444,30 @@ mod tests {
             ),
             ("library_set_label", "commit_status=clean", "Color label"),
             ("library_set_custom_metadata", "image=1", "Custom fields"),
+            (
+                "import_folder",
+                r#"id=1; copies=false; folder="/a; b""#,
+                "Import started: /a; b",
+            ),
+            (
+                "import_finished",
+                "id=1; state=completed; added=2",
+                "Import ended: completed",
+            ),
             ("settings_set", "setting=theme", "Settings of the server"),
+            ("import_stop", "id=1", "Import stopped"),
+            (
+                "ai_auto_tag",
+                "provider=ollama-local",
+                "Asked for keywords: ollama-local",
+            ),
+            (
+                "ai_keywords_added",
+                r#"tags=["a", "b"]"#,
+                "AI keywords: a, b",
+            ),
+            ("ai_denoise", "amount=50", "AI noise removal: 50"),
+            ("ai_mask_sky", r#"name="Sky""#, "New layer: Sky"),
             ("new_tool", "", "new_tool"),
         ] {
             assert_eq!(title(tool, detail).render(&localization), expected);

@@ -7,9 +7,9 @@ use lumenark_catalog::{CatalogError, bounded_audit_text};
 use lumenark_core::ImageId;
 use lumenark_image::{GpuRenderer, Renderer};
 use lumenark_services::{
-    DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
-    MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, PreviewFormat, PreviewJob, PreviewOptions, ServiceError,
-    THUMBNAIL_SIZE,
+    DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, FoundMask, MAX_PREVIEW_BYTES,
+    MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, MaskSearch, PreviewFormat, PreviewJob, PreviewOptions,
+    ServiceError, THUMBNAIL_SIZE,
 };
 use rmcp::{
     ErrorData,
@@ -121,6 +121,9 @@ fn render_service_error(error: ServiceError) -> ErrorData {
             response_too_large(actual as u64, limit as u64)
         }
         ServiceError::InvalidParameter(message) => invalid_options(message),
+        ServiceError::NoSky | ServiceError::NoPeople | ServiceError::NoSubject => {
+            invalid_kind("nothing_found", error.to_string())
+        }
         other => internal_kind("render_failed", other.to_string()),
     }
 }
@@ -349,6 +352,21 @@ impl LumenarkMcp {
                 "render_join",
                 format!("render task failed: {error}"),
             )),
+        }
+    }
+
+    /// Find a mask on another thread. Never while something is rendered, because both need much memory.
+    pub(crate) async fn find_mask(&self, search: MaskSearch) -> Result<FoundMask, ErrorData> {
+        let permit = Arc::clone(&self.render_permit).acquire_owned().await;
+        let _permit = permit.map_err(|error| internal_kind("render_join", error.to_string()))?;
+        let renderer = Arc::clone(&self.renderer);
+        let result = tokio::task::spawn_blocking(move || {
+            let renderer = renderer.get_or_init(headless_renderer).clone();
+            search.run(&renderer)
+        });
+        match result.await {
+            Ok(found) => found.map_err(render_service_error),
+            Err(error) => Err(internal_kind("render_join", error.to_string())),
         }
     }
 

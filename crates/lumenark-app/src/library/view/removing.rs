@@ -25,6 +25,7 @@ pub(super) fn remove_from_grid(
     selection: &mut PhotoSelection,
     removed: &[ImageId],
 ) {
+    let removed: HashSet<_> = removed.iter().collect();
     visible.retain(|id| !removed.contains(id));
     selection.retain(visible);
 }
@@ -216,7 +217,8 @@ impl LumenarkApp {
                 .extend(ids.iter().copied());
         }
         remove_from_grid(&mut self.library.visible, &mut self.library.selection, ids);
-        self.library.photos.retain(|id| !ids.contains(id));
+        let removed: HashSet<_> = ids.iter().collect();
+        self.library.photos.retain(|id| !removed.contains(id));
         self.close_removed_photo(ids);
         if self.compare_photo_id.is_some_and(|id| ids.contains(&id)) {
             self.compare_active = false;

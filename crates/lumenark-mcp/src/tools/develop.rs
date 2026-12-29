@@ -1,6 +1,5 @@
 //! Tools for the edits of a photo, and for rendering it.
 
-use lumenark_catalog::AuditOutcome;
 use lumenark_core::{Adjustments, BlendMode, LayerType, Mask};
 use lumenark_services::{
     DevelopCommand, LayerParameter, NewLayer, apply_develop_command_detailed,
@@ -11,10 +10,10 @@ use rmcp::model::CallToolResult;
 use rmcp::{ErrorData, tool, tool_router};
 use serde_json::Value;
 
-use super::{ensure_known_keys, raw_audit_field};
+use super::{edit_each, ensure_known_keys, raw_audit_field};
 use crate::dto::{
     ApplyPresetRequest, ApplyPresetResponse, CreateLayerRequest, CreateLayerResponse,
-    DevelopRenderRequest, EditGraphResponse, GetImageRequest, ImageEditResult, LayerEditResponse,
+    DevelopRenderRequest, EditGraphResponse, GetImageRequest, LayerEditResponse,
     SetLayerParamRequest,
 };
 use crate::server::{LumenarkMcp, WriteSuccess, catalog_error, internal, invalid, track_service};
@@ -64,43 +63,11 @@ impl LumenarkMcp {
                 .find(&preset_name)
                 .cloned()
                 .ok_or_else(|| invalid(format!("develop preset not found: {preset_name}")))?;
-            let mut results = Vec::with_capacity(ids.len());
-            let mut failures = 0;
-            for id in &ids {
-                let result = apply_develop_preset_detailed(&state.catalog, *id, &preset);
-                match track_service(state, result, |outcome| outcome.catalog_changed) {
-                    Ok(outcome) => results.push(ImageEditResult {
-                        id: id.to_string(),
-                        changed: outcome.changed,
-                        error: None,
-                    }),
-                    Err(error) => {
-                        failures += 1;
-                        results.push(ImageEditResult {
-                            id: id.to_string(),
-                            changed: false,
-                            error: Some(error.message.to_string()),
-                        });
-                    }
-                }
-            }
-            let changed = results.iter().filter(|result| result.changed).count();
-            let response = ApplyPresetResponse { results };
-            let detail = format!(
-                "requested={} images; changed={changed}; failed={failures}; {}",
-                ids.len(),
-                raw_audit_field(format!("preset={preset_name:?}")),
-            );
-            if failures == 0 {
-                Ok(WriteSuccess::with_detail(response, detail))
-            } else {
-                let outcome = if failures == ids.len() {
-                    AuditOutcome::Error
-                } else {
-                    AuditOutcome::Partial
-                };
-                Ok(WriteSuccess::with_outcome(response, outcome, Some(detail)))
-            }
+            let note = raw_audit_field(format!("preset={preset_name:?}"));
+            Ok(edit_each(state, &ids, &note, |catalog, id| {
+                let outcome = apply_develop_preset_detailed(catalog, id, &preset)?;
+                Ok((outcome.changed, outcome.catalog_changed))
+            }))
         })?;
         Ok(Json(response))
     }
@@ -108,7 +75,7 @@ impl LumenarkMcp {
     /// Add an adjustment layer with an optional validated non-AI mask.
     #[tool(
         name = "develop_create_layer",
-        description = "Create an adjustment layer with optional non-AI mask and save one history step."
+        description = "Create an adjustment layer with optional non-AI mask and save one history step. For masks of the sky, a subject, or people, use the ai_mask_ tools."
     )]
     pub(super) fn develop_create_layer(
         &self,
@@ -261,7 +228,7 @@ impl LumenarkMcp {
     }
 }
 
-fn parse_blend_mode(value: &Value) -> Result<BlendMode, ErrorData> {
+pub(super) fn parse_blend_mode(value: &Value) -> Result<BlendMode, ErrorData> {
     serde_json::from_value(value.clone())
         .map_err(|error| invalid(format!("invalid blend mode: {error}")))
 }

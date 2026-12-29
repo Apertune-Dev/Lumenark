@@ -10,7 +10,9 @@ use lumenark_catalog::{
 };
 use lumenark_core::{Flag, Folder, ImageId, Keyword, LayerId, Place};
 use lumenark_image::Renderer;
-use lumenark_services::{Library, ServiceError, back_up_before_update, builtin_presets};
+use lumenark_services::{
+    AssistantSettings, Library, ServiceError, back_up_before_update, builtin_presets,
+};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -29,6 +31,7 @@ use tokio::sync::Semaphore;
 use crate::dto::{AuditEntryInfo, FolderInfo, KeywordInfo, SettingInfo};
 use crate::error::McpError;
 use crate::file_lock::{FileLock, acquire_locks, normalize_options, normalize_path};
+use crate::imports::Imports;
 use crate::refresh::Presets;
 use crate::render::{MAX_URI_CHARS, invalid_resource_uri};
 use crate::settings::{FieldOrigin, HeadlessSettings, McpOptions, SettingsOrigins};
@@ -445,6 +448,10 @@ pub struct LumenarkMcp {
     pub(crate) renderer: Arc<OnceLock<Arc<Renderer>>>,
     /// Bounds full-source memory and keeps renderer notices request-local.
     pub(crate) render_permit: Arc<Semaphore>,
+    /// Providers get one photo after the other.
+    pub(crate) ai_permit: Semaphore,
+    /// The import that a client started.
+    pub(crate) imports: Arc<Imports>,
     #[cfg(test)]
     pub(crate) render_waiting: Option<Arc<tokio::sync::mpsc::UnboundedSender<()>>>,
     #[cfg(test)]
@@ -540,6 +547,8 @@ impl LumenarkMcp {
             session_read_only: AtomicBool::new(false),
             renderer: Arc::new(OnceLock::new()),
             render_permit: Arc::new(Semaphore::new(1)),
+            ai_permit: Semaphore::new(1),
+            imports: Arc::default(),
             #[cfg(test)]
             render_waiting: None,
             #[cfg(test)]
@@ -700,6 +709,33 @@ impl LumenarkMcp {
         settings.read_only
             || self.options.read_only
             || self.session_read_only.load(Ordering::Acquire)
+    }
+
+    /// Record and refuse a call that changes something later, so that no slow work is done for nothing.
+    pub(crate) fn refuse_if_read_only(
+        &self,
+        tool: &str,
+        targets: &[String],
+    ) -> Result<(), ErrorData> {
+        let is_read_only = {
+            let settings = self.lock_settings()?;
+            self.is_read_only(&settings)
+        };
+        if is_read_only {
+            self.write(tool, targets, |_| {
+                Err::<WriteSuccess<()>, _>(invalid("read-only mode changed during the call"))
+            })?;
+        }
+        Ok(())
+    }
+
+    /// What the user chose in the app, as it is now.
+    pub(crate) fn app_settings(&self) -> Result<AssistantSettings, ErrorData> {
+        let Some(path) = &self.options.app_settings_path else {
+            return Ok(AssistantSettings::default());
+        };
+        AssistantSettings::load(path)
+            .map_err(|error| internal(format!("cannot read the settings of the app: {error}")))
     }
 
     pub(crate) fn setting_info(&self, key: &str) -> Result<SettingInfo, ErrorData> {
@@ -920,7 +956,7 @@ fn pending_audit_is_persisted(state: &McpState, pending: &PendingAudit) -> Resul
     }))
 }
 
-fn begin_audit(
+pub(crate) fn begin_audit(
     catalog: &Catalog,
     tool: &str,
     targets: &[String],
@@ -938,7 +974,7 @@ fn begin_audit(
         .map_err(catalog_error)
 }
 
-fn finish_audit(
+pub(crate) fn finish_audit(
     catalog: &Catalog,
     id: i64,
     outcome: AuditOutcome,
@@ -1013,12 +1049,17 @@ pub(crate) fn flag_name(flag: Flag) -> &'static str {
 }
 
 pub(crate) fn folder_info(state: &McpState, folder: &Folder) -> FolderInfo {
+    let has_disk_folder = folder.is_project && {
+        let place = state.library.project_place(&state.catalog, Some(folder.id));
+        place.is_ok_and(|place| place.is_some())
+    };
     FolderInfo {
         id: folder.id.0,
         name: folder.name.clone(),
         parent_id: folder.parent.map(|parent| parent.0),
         is_smart: folder.rule.is_some(),
         is_project: folder.is_project,
+        has_disk_folder,
         rule: folder
             .rule
             .as_ref()
@@ -1150,8 +1191,8 @@ fn prompt_text(name: &str, request: &GetPromptRequestParams) -> Result<String, E
         "cull-shoot" => format!(
             "Review the shoot with library_search and library_get_image. Image IDs: {ids}. \n\
              Use ratings, labels, flags, and keywords to record culling decisions. \n\
-             ai_cull is not registered in this headless server; do not claim to have run it. \n\
-             A later phase will provide provider-routed focus, eye, and exposure analysis."
+             There is no tool that finds blurred photos or closed eyes. Look at the photos with \
+             develop_export_render, and do not claim that an analysis was run."
         ),
         "export-web-gallery" => format!(
             "Select the gallery photos with library_search. Requested preset: {preset}. \n\
@@ -1183,7 +1224,7 @@ impl ServerHandler for LumenarkMcp {
             env!("CARGO_PKG_VERSION"),
         ))
         .with_instructions(
-            "Lumenark catalog access over stdio. The user can have the catalog open in the application at the same time; if an edit fails because the photo was edited somewhere else, read its edit graph again before trying again. Phase 4 includes library reads/writes with persisted camera/lens filters and bounded inline search thumbnails, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. Legacy camera metadata stays unread until a photo is opened with a matching hash or explicitly replaced; search does not backfill it. No destructive file tools, export/import/AI jobs, or HTTP are available in this phase.",
+            "Lumenark catalog access over stdio. The user can have the catalog open in the application at the same time; if an edit fails because the photo was edited somewhere else, read its edit graph again before trying again. It includes library reads/writes with persisted camera/lens filters and bounded inline search thumbnails, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. Legacy camera metadata stays unread until a photo is opened with a matching hash or explicitly replaced; search does not backfill it. import_folder imports in the background: ask import_status for its progress and for the IDs of the new photos. The ai_ tools use networks that are part of the application, except for ai_auto_tag, which asks the provider that the user chose. If a tool says that the user has to change a setting, tell them, because no tool can do it. No destructive file tools, exports, or HTTP are available.",
         )
     }
 
