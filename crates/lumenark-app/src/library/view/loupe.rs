@@ -315,7 +315,8 @@ impl LumenarkApp {
 
         // Navigation bar at the bottom.
         self.ui_loupe_bar(ui, whole, clicked);
-        self.canvas.ui_zoom(ui, area, image_size);
+        self.canvas
+            .ui_zoom_localized(ui, &self.localization, area, image_size);
     }
 
     /// Render the navigation bar at the bottom of the loupe view.

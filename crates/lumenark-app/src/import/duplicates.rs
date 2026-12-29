@@ -538,7 +538,7 @@ pub(crate) fn ui_compared_side_localized(
             if let Err(e) = result {
                 tracing::warn!(error = %e, "Failed to show a photo to compare");
             }
-            side.canvas.ui_zoom(ui, area, size);
+            side.canvas.ui_zoom_localized(ui, localization, area, size);
             return;
         }
         let painter = ui.painter_at(area);

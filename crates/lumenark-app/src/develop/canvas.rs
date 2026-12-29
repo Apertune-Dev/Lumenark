@@ -228,19 +228,9 @@ impl ImageCanvas {
         }
     }
 
-    /// Show the zoom and buttons to change it in a corner of the canvas. Call this
+    /// Show the zoom and buttons to change it in a corner of the canvas, with the
+    /// button hints and the zoom wording from the active catalog. Call this
     /// last, so that nothing on the canvas takes the clicks.
-    ///
-    /// Raw-label compatibility variant, kept unchanged for unmigrated call
-    /// sites (the library loupe and import duplicates). Migrated call sites,
-    /// including the Develop editor and the second window, use
-    /// [`Self::ui_zoom_localized`].
-    pub fn ui_zoom(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
-        self.ui_zoom_impl(ui, area, image_size, None);
-    }
-
-    /// Localized variant of [`Self::ui_zoom`]: the button hints and the zoom
-    /// wording come from the active catalog.
     pub fn ui_zoom_localized(
         &mut self,
         ui: &mut egui::Ui,
@@ -248,7 +238,7 @@ impl ImageCanvas {
         area: Rect,
         image_size: [u32; 2],
     ) {
-        self.ui_zoom_impl(ui, area, image_size, Some(localization));
+        self.ui_zoom_impl(ui, area, image_size, localization);
     }
 
     fn ui_zoom_impl(
@@ -256,7 +246,7 @@ impl ImageCanvas {
         ui: &mut egui::Ui,
         area: Rect,
         image_size: [u32; 2],
-        localization: Option<&Localizer>,
+        localization: &Localizer,
     ) {
         let corner = Rect::from_min_max(area.right_bottom() - vec2(150.0, 32.0), area.max);
         // Buttons only take clicks, so that the brush below would paint while they are pressed.
@@ -271,9 +261,7 @@ impl ImageCanvas {
         });
     }
 
-    /// Localized variant of [`Self::ui_zoom_buttons_impl`], for migrated call
-    /// sites. The raw-label compatibility path is [`Self::ui_zoom`], whose
-    /// unmigrated callers keep the previous English labels.
+    /// Show the zoom buttons with their hints from the active catalog.
     pub fn ui_zoom_buttons_localized(
         &mut self,
         ui: &mut egui::Ui,
@@ -281,7 +269,7 @@ impl ImageCanvas {
         area: Rect,
         image_size: [u32; 2],
     ) {
-        self.ui_zoom_buttons_impl(ui, area, image_size, Some(localization));
+        self.ui_zoom_buttons_impl(ui, area, image_size, localization);
     }
 
     fn ui_zoom_buttons_impl(
@@ -289,27 +277,14 @@ impl ImageCanvas {
         ui: &mut egui::Ui,
         area: Rect,
         image_size: [u32; 2],
-        localization: Option<&Localizer>,
+        localization: &Localizer,
     ) {
-        let (label, zoom_in, fit, zoom_out) = match localization {
-            Some(localization) => (
-                self.zoom_text(localization, ui.ctx(), area, image_size),
-                localization.text(MessageId::DevelopCanvasZoomInHint),
-                localization.text(MessageId::DevelopCanvasFitHint),
-                localization.text(MessageId::DevelopCanvasZoomOutHint),
-            ),
-            // The raw labels of the compatibility variant, byte-identical to
-            // the previous literals.
-            None => (
-                zoom_label_raw(
-                    self.zoom_scale(ui.ctx(), area, image_size),
-                    self.zoom == 1.0,
-                ),
-                "Zoom in (scroll wheel)".to_string(),
-                "Fit to window (double-click the photo)".to_string(),
-                "Zoom out (scroll wheel)".to_string(),
-            ),
-        };
+        let (label, zoom_in, fit, zoom_out) = (
+            self.zoom_text(localization, ui.ctx(), area, image_size),
+            localization.text(MessageId::DevelopCanvasZoomInHint),
+            localization.text(MessageId::DevelopCanvasFitHint),
+            localization.text(MessageId::DevelopCanvasZoomOutHint),
+        );
         let (min, max) = (*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
         let button = |text| egui::Button::new(text).min_size(vec2(22.0, 0.0));
         if ui
@@ -514,18 +489,6 @@ fn zoom_label_localized(localization: &Localizer, scale: f32, is_fit: bool) -> S
     localization.format(MessageId::DevelopCanvasZoom, &args)
 }
 
-/// Raw-label compatibility variant of [`zoom_label_localized`], byte-identical
-/// to the previous literals. Kept for the unmigrated call sites of
-/// [`ImageCanvas::ui_zoom`].
-fn zoom_label_raw(scale: f32, is_fit: bool) -> String {
-    let percent = scale * 100.0;
-    if is_fit {
-        format!("Fit {percent:.0}%")
-    } else {
-        format!("{percent:.0}%")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,11 +687,8 @@ mod tests {
         // The localized wording is byte-identical to the previous raw labels.
         assert_eq!(zoom_label_localized(&localization, 0.11, true), "Fit 11%");
         assert_eq!(zoom_label_localized(&localization, 1.0, false), "100%");
-        assert_eq!(zoom_label_raw(0.11, true), "Fit 11%");
-        assert_eq!(zoom_label_raw(1.0, false), "100%");
         // The numeric readout keeps its previous rounding, also at .5.
         assert_eq!(zoom_label_localized(&localization, 0.125, false), "12%");
-        assert_eq!(zoom_label_raw(0.125, false), "12%");
     }
 
     #[test]
