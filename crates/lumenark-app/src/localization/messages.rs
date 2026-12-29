@@ -527,9 +527,11 @@ define_messages! {
     StatusCaptureTimeChanged => "library-status-capture-time-changed" ["count"],
     StatusCaptureTimeOffsetChanged => "library-status-capture-time-offset-changed" ["count"],
     StatusCaptureTimeReset => "library-status-capture-time-reset" ["count"],
-    LibraryProvenanceEstimated => "library-provenance-estimated" [],
-    LibraryProvenanceEdited => "library-provenance-edited" [],
-    LibraryProvenanceLegacy => "library-provenance-legacy" [],
+    /// The capture-time description as one complete message. `time`, `offset`,
+    /// and `zone` are raw formatted values; `suffix-kind` and
+    /// `provenance-kind` are stable select keys computed from the actual
+    /// optional values, so the catalog controls wording, separators, and order.
+    LibraryCaptureTimeDescription => "library-capture-time-description" ["time", "offset", "zone", "suffix-kind", "provenance-kind"],
 
     // Library comment thread.
     LibraryComments => "library-comments" [],

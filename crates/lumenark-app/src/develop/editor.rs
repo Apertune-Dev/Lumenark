@@ -682,7 +682,7 @@ fn variant_kind_key(variant: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::develop::history_format::tests_support::german_localizer;
+    use crate::develop::edit_presets::tests_support::synthetic_localizer;
     use crate::localization::StatusMessage;
     use lumenark_core::MixerColor;
 
@@ -712,8 +712,11 @@ mod tests {
 
     #[test]
     fn the_shown_status_rerenders_after_a_language_change() {
+        // The shared synthetic fixture is token-only formatting data, not a
+        // translation; its variant-shown entry was independently validated as
+        // a formatting token on 2026-12-28.
         let english = Localizer::bootstrap();
-        let german = german_localizer();
+        let synthetic = synthetic_localizer();
         // The cached status keeps only the stable kind and the raw variant
         // number, never a preformatted name.
         let shown = |localization: &Localizer, variant: u32| {
@@ -730,12 +733,12 @@ mod tests {
         };
         let mut copy = shown(&english, 2);
         assert_eq!(copy.text(), "Shown: Copy 2");
-        copy.reload(&german);
-        assert_eq!(copy.text(), "Gezeigt: Kopie 2");
+        copy.reload(&synthetic);
+        assert_eq!(copy.text(), "HV-copy:2");
 
         let mut original = shown(&english, 0);
         assert_eq!(original.text(), "Shown: Original");
-        original.reload(&german);
-        assert_eq!(original.text(), "Gezeigt: Original");
+        original.reload(&synthetic);
+        assert_eq!(original.text(), "HV-original");
     }
 }

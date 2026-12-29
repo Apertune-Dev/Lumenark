@@ -588,7 +588,7 @@ mod tests {
     use lumenark_services::HistoryChangeDescriptor;
 
     use super::*;
-    use crate::develop::history_format::tests_support::german_localizer;
+    use crate::develop::edit_presets::tests_support::synthetic_localizer;
 
     fn log() -> (ImageId, Vec<HistoryEntry>) {
         let image = ImageId::new();
@@ -619,13 +619,15 @@ mod tests {
         assert_eq!(labels, ["Unedited", "Exposure"]);
 
         // The same cached descriptors format in another catalog, without
-        // recomputing the history.
-        let german = german_localizer();
+        // recomputing the history. The shared synthetic fixture is token-only
+        // formatting data; its history entries were independently validated as
+        // formatting tokens on 2026-12-28.
+        let synthetic = synthetic_localizer();
         let labels: Vec<String> = descriptors
             .iter()
-            .map(|descriptor| format_step_descriptor(&german, descriptor))
+            .map(|descriptor| format_step_descriptor(&synthetic, descriptor))
             .collect();
-        assert_eq!(labels, ["Unbearbeitet", "Belichtung"]);
+        assert_eq!(labels, ["H-unedited", "HS-exposure"]);
 
         // An unchanged log keeps the cached descriptors.
         let cached_again = cache.get(image, &log);
@@ -645,10 +647,10 @@ mod tests {
             dimmed: false,
             time: String::new(),
         };
-        let german = german_localizer();
-        assert_eq!(row.label(&german), "My snapshot");
+        let synthetic = synthetic_localizer();
+        assert_eq!(row.label(&synthetic), "My snapshot");
         let plain = HistoryRow { name: None, ..row };
-        assert_eq!(plain.label(&german), "Belichtung");
+        assert_eq!(plain.label(&synthetic), "HS-exposure");
     }
 
     #[test]

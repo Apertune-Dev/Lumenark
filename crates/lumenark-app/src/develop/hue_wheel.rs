@@ -7,7 +7,7 @@ use lumenark_image::{decode_srgb, wheel_place};
 
 use crate::app::LumenarkApp;
 use crate::develop::color_tools::wheel_mesh;
-use crate::develop::layers_panel::slider;
+use crate::develop::layers_panel::slider_localized;
 use crate::develop::mask_tools::CanvasTool;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 
@@ -334,8 +334,9 @@ impl LumenarkApp {
                 CanvasTool::PickHue
             };
         }
-        // The degree unit stays raw; the shared layers_panel slider takes the
-        // already-localized label.
+        // The degree unit stays raw; degrees() takes an already-localized
+        // label, while moved_part passes stable message IDs to the shared
+        // localized slider.
         degrees(
             ui,
             &localization.text(MessageId::DevelopHueHue),
@@ -351,24 +352,24 @@ impl LumenarkApp {
         let [least, most] = &mut changed.saturation;
         if let Some(value) = moved_part(
             ui,
-            &localization.text(MessageId::DevelopHueLeastSaturated),
+            &localization,
+            MessageId::DevelopHueLeastSaturated,
             *least,
         ) {
             // The slider that moved pushes the other one along.
             *least = value.min(1.0 - MIN_SATURATION);
             *most = most.max(*least + MIN_SATURATION).min(1.0);
         }
-        if let Some(value) = moved_part(
-            ui,
-            &localization.text(MessageId::DevelopHueMostSaturated),
-            *most,
-        ) {
+        if let Some(value) =
+            moved_part(ui, &localization, MessageId::DevelopHueMostSaturated, *most)
+        {
             *most = value.max(MIN_SATURATION);
             *least = least.min(*most - MIN_SATURATION).max(0.0);
         }
         if let Some(value) = moved_part(
             ui,
-            &localization.text(MessageId::DevelopHueSmoothness),
+            &localization,
+            MessageId::DevelopHueSmoothness,
             changed.smoothness,
         ) {
             changed.smoothness = value;
@@ -423,9 +424,15 @@ fn degrees(ui: &mut egui::Ui, name: &str, value: &mut f32, least: f32) {
     });
 }
 
-/// A slider for a part of 1. Returns the new value if the user moved it.
-fn moved_part(ui: &mut egui::Ui, name: &str, value: f32) -> Option<f32> {
-    slider(ui, name, value).filter(|shown| is_moved(value, *shown, 0.01))
+/// A slider for a part of 1, labeled from the active catalog. Returns the
+/// new value if the user moved it.
+fn moved_part(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    id: MessageId,
+    value: f32,
+) -> Option<f32> {
+    slider_localized(ui, localization, id, value).filter(|shown| is_moved(value, *shown, 0.01))
 }
 
 /// Whether the user moved a slider. It also rounds the values of the wheel to its steps, and that

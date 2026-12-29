@@ -618,9 +618,50 @@ library-status-capture-time-reset = Capture time reset: { $count ->
     [one] { $count } photo
    *[other] { $count } photos
 }
-library-provenance-estimated = estimated from file modification
-library-provenance-edited = edited
-library-provenance-legacy = legacy
+
+# The capture-time description is one complete message: the catalog controls
+# the wording, punctuation, separators, and order. { $time }, { $offset }, and
+# { $zone } are raw formatted values and stay verbatim; { $suffix-kind } and
+# { $provenance-kind } are stable select keys computed from the actual optional
+# values, never display text. EXIF and XMP are raw technical tokens.
+library-capture-time-description = { $suffix-kind ->
+    [none] { $time }
+    [offset] { $time } — { $offset }
+    [zone] { $time } — { $zone }
+    [offset-zone] { $time } — { $offset }, { $zone }
+    [provenance] { $time } — { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+    [offset-provenance] { $time } — { $offset }, { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+    [zone-provenance] { $time } — { $zone }, { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+   *[offset-zone-provenance] { $time } — { $offset }, { $zone }, { $provenance-kind ->
+        [none] { "" }
+        [exif] EXIF
+        [xmp] XMP
+        [estimated] estimated from file modification
+        [edited] edited
+       *[legacy] legacy
+    }
+}
 
 # Library comment thread. Author names and comment bodies are user content.
 library-comments = Comments

@@ -426,10 +426,7 @@ fn paint_chart(painter: &egui::Painter, map: &ScreenMap, chart: &ChartArea, is_r
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::localization::{
-        CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Origin, Review, Technical,
-        app_message_registry,
-    };
+    use crate::develop::edit_presets::tests_support::synthetic_localizer;
 
     /// Render the canvas warning of a retained reading error, the same way
     /// `ChartTool::ui` maps it at render time.
@@ -546,99 +543,43 @@ mod tests {
 
     #[test]
     fn a_non_english_catalog_selects_branches_by_the_stable_kind_key() {
-        // A partial German fixture. The stable select keys, not the English
-        // text, choose the branch, and the `other` branch keeps the raw
-        // diagnostic verbatim. Messages it does not contain fall back to
-        // English per message.
-        const GERMAN: &str = r#"# lumenark: tag = de
-# lumenark: autonym = Deutsch
-# lumenark: script = Latn
-# lumenark: direction = ltr
-# lumenark: origin = ai-assisted
-# lumenark: review = unreviewed
-# lumenark: technical = validated
-
-develop-chart-problem = { $kind ->
-    [not-found] ⚠ DE not found
-    [too-bright] ⚠ DE too bright
-    [too-dark] ⚠ DE too dark
-    [unusable] ⚠ DE unusable
-   *[other] ⚠ DE other: { $technical-details }
-}
-develop-error-chart-profile = { $kind ->
-    [not-found] DE profile not found
-    [too-bright] DE profile too bright
-    [too-dark] DE profile too dark
-    [unusable] DE profile unusable
-   *[other] DE profile other: { $technical-details }
-}
-develop-error-chart-profile-fallback = DE profile fallback: { $technical-details }
-"#;
-        let entry =
-            |tag: &str, autonym: &str, origin: Origin, review: Review, source: &'static str| {
-                CatalogEntry {
-                    metadata: CatalogMetadata {
-                        tag: tag.to_string(),
-                        autonym: autonym.to_string(),
-                        script: "Latn".to_string(),
-                        variant: None,
-                        direction: Direction::Ltr,
-                        origin,
-                        review,
-                        technical: Technical::Validated,
-                    },
-                    aliases: &[],
-                    source,
-                }
-            };
-        let registry = CatalogRegistry::new(vec![
-            entry(
-                "en",
-                "English",
-                Origin::EnglishSource,
-                Review::Reviewed,
-                include_str!("../locales/en.ftl"),
-            ),
-            entry(
-                "de",
-                "Deutsch",
-                Origin::AiAssisted,
-                Review::Unreviewed,
-                GERMAN,
-            ),
-        ])
-        .unwrap();
-        let localization = Localizer::load(&registry, app_message_registry(), &["de"]);
+        // The shared synthetic fixture is token-only formatting data, not a
+        // translation; its color-chart entries were independently validated as
+        // formatting tokens on 2026-12-28. The stable select keys, not the
+        // English text, choose the branch, and the `other` branch keeps the raw
+        // diagnostic verbatim.
+        // Messages it does not contain fall back to English per message.
+        let localization = synthetic_localizer();
         assert_eq!(localization.active_tag(), "de");
-        // The same retained errors render by their stable key in German.
+        // The same retained errors render by their stable key in the tokens.
         assert_eq!(
             canvas_problem(&localization, &ServiceError::Chart(ChartProblem::NotFound)),
-            "⚠ DE not found"
+            "⚠ C-not-found"
         );
         assert_eq!(
             canvas_problem(&localization, &ServiceError::Chart(ChartProblem::Unusable)),
-            "⚠ DE unusable"
+            "⚠ C-unusable"
         );
         assert_eq!(
             profile_error(&localization, &ServiceError::Chart(ChartProblem::TooBright)),
-            "DE profile too bright"
+            "C-profile-too-bright"
         );
         assert_eq!(
             profile_error(&localization, &ServiceError::Chart(ChartProblem::TooDark)),
-            "DE profile too dark"
+            "C-profile-too-dark"
         );
         // An unstructured error keeps the raw diagnostic verbatim through the
         // canvas `other` branch and the separate status-bar fallback message.
         let error = ServiceError::NoFaces;
         assert_eq!(
             canvas_problem(&localization, &error),
-            format!("⚠ DE other: {error}")
+            format!("⚠ C-other:{error}")
         );
         assert_eq!(
             profile_error(&localization, &error),
-            format!("DE profile fallback: {error}")
+            format!("C-profile-fallback:{error}")
         );
-        // A message the German fixture does not contain falls back to English.
+        // A message the synthetic fixture does not contain falls back to English.
         assert_eq!(
             localization.text(MessageId::DevelopChartProfileMade),
             Localizer::bootstrap().text(MessageId::DevelopChartProfileMade)

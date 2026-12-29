@@ -661,11 +661,18 @@ pub(crate) mod tests_support {
     /// Synthetic formatting tokens, including reordered arguments, not a
     /// natural-language translation. Missing messages fall back to English per
     /// message. Independent reviewer `develop-lens-review`
-    /// (child-93c6484dff4450eac8853e88) technically validated all 17 entries on
+    /// (child-93c6484dff4450eac8853e88) technically validated the ORIGINAL 17
+    /// entries (develop-profile-name through develop-lens-not-found) on
     /// 2026-12-28 solely as formatting-test tokens, not as native-language,
     /// rights, production, or complete branch-coverage approval.
-    /// `review = unreviewed`; this test fixture creates no translation batch or
-    /// production catalog.
+    ///
+    /// Independent reviewer `develop-final-review`
+    /// (child-a269571c160a7132068be980) technically validated the 11 NEW entries
+    /// after develop-lens-not-found on 2026-12-28 with the same limited scope.
+    /// All 28 entries are technically validated as formatting-test tokens;
+    /// subset key coverage and untested branches are not complete branch-
+    /// coverage approval. `review = unreviewed`; this test fixture creates no
+    /// translation batch or production catalog.
     const SYNTHETIC: &str = r#"# lumenark: tag = de
 # lumenark: autonym = Synthetic
 # lumenark: script = Latn
@@ -758,6 +765,60 @@ develop-lens-choice-name = { $source ->
 develop-lens-not-found = { $stored-kind ->
     [known] NF:{ $lens }
    *[unknown] NF-none
+}
+
+# History descriptor tokens (H-). Independently validated as formatting tokens;
+# see the provenance note on this fixture.
+develop-history-unedited = H-unedited
+develop-history-author = H:{ $step }@{ $author }
+develop-history-two-parts = H2:{ $second }+{ $first }
+develop-history-count = { $count ->
+    [one] H1={ $count }
+   *[other] H={ $count }
+}
+develop-adjustment-name = { $kind ->
+    [light] HA-light
+    [color] HA-color
+   *[grain] HA-grain
+}
+develop-light-slider-name = { $slider ->
+    [exposure] HS-exposure
+   *[blacks] HS-blacks
+}
+develop-status-variant-shown = { $kind ->
+    [original] HV-original
+   *[copy] HV-copy:{ $number }
+}
+
+# Color-chart tokens (C-). Independently validated as formatting tokens.
+develop-chart-problem = { $kind ->
+    [not-found] ⚠ C-not-found
+    [too-bright] ⚠ C-too-bright
+    [too-dark] ⚠ C-too-dark
+    [unusable] ⚠ C-unusable
+   *[other] ⚠ C-other:{ $technical-details }
+}
+develop-error-chart-profile = { $kind ->
+    [not-found] C-profile-not-found
+    [too-bright] C-profile-too-bright
+    [too-dark] C-profile-too-dark
+    [unusable] C-profile-unusable
+   *[other] C-profile-other:{ $technical-details }
+}
+develop-error-chart-profile-fallback = C-profile-fallback:{ $technical-details }
+
+# Capture-time token (CT-). Independently validated as a formatting token.
+library-capture-time-description = { $suffix-kind ->
+    [none] CT0:{ $time }
+    [offset-zone-provenance] CT3:{ $time }|{ $offset }|{ $zone }|{ $provenance-kind ->
+        [none] N
+        [exif] E
+        [xmp] X
+        [estimated] ES
+        [edited] ED
+       *[legacy] L
+    }
+   *[other] CT?{ $suffix-kind }:{ $provenance-kind }
 }
 "#;
 

@@ -1255,34 +1255,22 @@ impl LumenarkApp {
     }
 }
 
-/// A slider from 0 to 1. Returns the new value if the user changed it.
-///
-/// Raw-label compatibility wrapper, kept for the unmigrated call site in
-/// hue_wheel.rs, which already passes localized labels. Migrated calls use
-/// [`slider_localized`].
-pub(crate) fn slider(ui: &mut egui::Ui, name: &str, value: f32) -> Option<f32> {
-    slider_impl(ui, name, value)
-}
-
-/// Localized variant of [`slider`]: the label comes from the active catalog.
+/// A slider from 0 to 1 whose label comes from the active catalog. Returns
+/// the new value if the user changed it.
 pub(crate) fn slider_localized(
     ui: &mut egui::Ui,
     localization: &Localizer,
     id: MessageId,
     value: f32,
 ) -> Option<f32> {
-    slider_impl(ui, &localization.text(id), value)
-}
-
-/// The shared slider implementation, so the raw-label compatibility wrapper
-/// and the localized variant never duplicate the widget.
-fn slider_impl(ui: &mut egui::Ui, name: &str, mut value: f32) -> Option<f32> {
+    let name = localization.text(id);
+    let mut value = value;
     ui.horizontal(|ui| {
         let size = egui::vec2(LABEL_WIDTH, ui.spacing().interact_size.y);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(size, layout, |ui| {
             ui.set_min_width(LABEL_WIDTH);
-            ui.label(name);
+            ui.label(name.as_str());
         });
         let is_changed = rail(ui, &mut value, 0.0..=1.0, 0.01, |value| {
             format!("{value:.2}")

@@ -157,93 +157,12 @@ pub(crate) fn adjustment_key(kind: AdjustmentKind) -> &'static str {
     }
 }
 
-/// Test fixtures live here, not in production catalogs.
-#[cfg(test)]
-pub(crate) mod tests_support {
-    use crate::localization::{
-        CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Localizer, Origin, Review,
-        Technical, app_message_registry,
-    };
-
-    /// A partial German test catalog with reordered arguments. Messages it
-    /// does not contain fall back to English per message.
-    const GERMAN: &str = r#"# lumenark: tag = de
-# lumenark: autonym = Deutsch
-# lumenark: script = Latn
-# lumenark: direction = ltr
-# lumenark: origin = ai-assisted
-# lumenark: review = unreviewed
-# lumenark: technical = validated
-
-develop-history-unedited = Unbearbeitet
-develop-history-author = { $step } ({ $author })
-develop-history-two-parts = { $second } und { $first }
-develop-history-count = { $count ->
-    [one] { $count } Änderung
-   *[other] { $count } Änderungen
-}
-develop-adjustment-name = { $kind ->
-    [light] Helligkeit
-    [color] Farbe
-   *[grain] Korn
-}
-develop-light-slider-name = { $slider ->
-    [exposure] Belichtung
-   *[blacks] Schwarz
-}
-develop-status-variant-shown = { $kind ->
-    [original] Gezeigt: Original
-   *[copy] Gezeigt: Kopie { $number }
-}
-"#;
-
-    /// A localizer whose active catalog is the partial German fixture above,
-    /// with the complete English source catalog as the fallback.
-    pub(crate) fn german_localizer() -> Localizer {
-        let entry =
-            |tag: &str, autonym: &str, origin: Origin, review: Review, source: &'static str| {
-                CatalogEntry {
-                    metadata: CatalogMetadata {
-                        tag: tag.to_string(),
-                        autonym: autonym.to_string(),
-                        script: "Latn".to_string(),
-                        variant: None,
-                        direction: Direction::Ltr,
-                        origin,
-                        review,
-                        technical: Technical::Validated,
-                    },
-                    aliases: &[],
-                    source,
-                }
-            };
-        let registry = CatalogRegistry::new(vec![
-            entry(
-                "en",
-                "English",
-                Origin::EnglishSource,
-                Review::Reviewed,
-                include_str!("../locales/en.ftl"),
-            ),
-            entry(
-                "de",
-                "Deutsch",
-                Origin::AiAssisted,
-                Review::Unreviewed,
-                GERMAN,
-            ),
-        ])
-        .unwrap();
-        Localizer::load(&registry, app_message_registry(), &["de"])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use lumenark_services::LightSliderKind;
 
-    use super::tests_support::german_localizer;
     use super::*;
+    use crate::develop::edit_presets::tests_support::synthetic_localizer;
 
     fn step(change: HistoryChangeDescriptor) -> HistoryStepDescriptor {
         HistoryStepDescriptor {
@@ -397,7 +316,10 @@ mod tests {
 
     #[test]
     fn a_non_english_catalog_reorders_the_named_arguments() {
-        let localization = german_localizer();
+        // The shared synthetic fixture is token-only formatting data, not a
+        // translation; its history entries were independently validated as
+        // formatting tokens on 2026-12-28.
+        let localization = synthetic_localizer();
         assert_eq!(localization.active_tag(), "de");
         // The author wrapper puts the step before the author.
         let authored = HistoryStepDescriptor {
@@ -408,21 +330,27 @@ mod tests {
         };
         assert_eq!(
             format_step_descriptor(&localization, &authored),
-            "Belichtung (Alice)"
+            "H:HS-exposure@Alice"
         );
-        // The two-part summary swaps the parts, and the select keys translate.
+        // The two-part summary swaps the parts, and the stable select keys
+        // choose the token branches.
         let two = parts(vec![
             HistoryPartDescriptor::Adjustment(AdjustmentKind::Light),
             HistoryPartDescriptor::Adjustment(AdjustmentKind::Color),
         ]);
-        assert_eq!(format(&localization, two), "Farbe und Helligkeit");
-        // The count keeps its numeric argument and German plural forms.
+        assert_eq!(format(&localization, two), "H2:HA-color+HA-light");
+        // The count keeps its numeric argument and the one/other plurals.
         let many = parts(vec![
             HistoryPartDescriptor::CameraProfile,
             HistoryPartDescriptor::Repair,
             HistoryPartDescriptor::Crop,
         ]);
-        assert_eq!(format(&localization, many), "3 Änderungen");
+        assert_eq!(format(&localization, many), "H=3");
+        let one = MessageArgs::new().with("count", 1usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopHistoryCount, &one),
+            "H1=1"
+        );
         // Raw values stay verbatim, and missing messages fall back to English.
         assert_eq!(
             format(
@@ -433,7 +361,7 @@ mod tests {
         );
         assert_eq!(
             format(&localization, HistoryChangeDescriptor::Unedited),
-            "Unbearbeitet"
+            "H-unedited"
         );
     }
 
@@ -445,8 +373,11 @@ mod tests {
         )]));
         let english = Localizer::bootstrap();
         assert_eq!(format_step_descriptor(&english, &descriptor), "Exposure");
-        let german = german_localizer();
-        assert_eq!(format_step_descriptor(&german, &descriptor), "Belichtung");
+        let synthetic = synthetic_localizer();
+        assert_eq!(
+            format_step_descriptor(&synthetic, &descriptor),
+            "HS-exposure"
+        );
         // And back again, which is what a language change in the app does.
         assert_eq!(format_step_descriptor(&english, &descriptor), "Exposure");
     }
