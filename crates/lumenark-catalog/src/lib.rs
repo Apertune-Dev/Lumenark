@@ -23,6 +23,7 @@ mod hub_values;
 mod kept_photos;
 mod library;
 mod perceptual_hashes;
+mod repair;
 mod schema;
 mod sidecars;
 mod store;
@@ -36,7 +37,7 @@ pub use audit::{
 };
 pub use backup::{
     ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, last_change,
-    needs_update, replace_catalog,
+    needs_update, replace_catalog, replace_damaged,
 };
 pub use comments::CommentMergeReport;
 pub use companions::Companion;
@@ -50,6 +51,7 @@ pub use hub_sync::{ReceiveOptions, Received, ReceivedChanges};
 pub use hub_values::shared_edits;
 pub use kept_photos::{KeptContent, KeptDecision, KeptGroup, KeptPhotos};
 pub use library::NewPhoto;
+pub use repair::{RepairReport, find_damage, repair_catalog, reset_catalog};
 pub use schema::{CatalogSchema, SchemaObject};
 pub use sidecars::{PendingSidecar, PhotoMetadata};
 pub use store::{Catalog, FileCaptureTime, NewFile};

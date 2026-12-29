@@ -15,8 +15,8 @@ use lumenark_image::ChartArea;
 use lumenark_services::{
     AddedByImport, BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
     FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library, LoadedImportJobs,
-    LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey,
-    SavedSidecars, ServiceError, SidecarReport, StoredImportJob, TemplateReport,
+    LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RepairOutcome, RestoreReport,
+    SavedKey, SavedSidecars, ServiceError, SidecarReport, StoredImportJob, TemplateReport,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -80,6 +80,14 @@ pub enum TaskResult {
     BackedUp(Result<BackupFile, TaskError>),
     BackedUpBeforeUpdate(Result<Option<BackupFile>, TaskError>),
     BackupList(Result<Vec<BackupFile>, TaskError>),
+    /// What is wrong with the catalog, if anything, and the number of this check.
+    CatalogChecked {
+        number: u64,
+        result: Result<Option<String>, TaskError>,
+    },
+    CatalogRepaired(Result<RepairOutcome, TaskError>),
+    /// A repaired or empty catalog took the place of the damaged one, which is here now.
+    DamagedReplaced(Result<Option<PathBuf>, TaskError>),
     /// The catalog was replaced with a backup.
     Restored(Result<RestoreReport, TaskError>),
     /// How many photos of older versions have a description now.

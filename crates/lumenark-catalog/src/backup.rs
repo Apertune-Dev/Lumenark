@@ -141,9 +141,16 @@ pub fn replace_catalog(path: &Path, backup: &Path) -> Result<Option<PathBuf>, Ca
         info!(path = %path.display(), from = %backup.display(), "Restored catalog");
         return Ok(None);
     }
+    replace_damaged(path, backup)
+}
+
+/// Move a damaged catalog aside, if there is one, and put a copy of another one in its place.
+/// Returns where the damaged one is then.
+pub fn replace_damaged(path: &Path, with: &Path) -> Result<Option<PathBuf>, CatalogError> {
+    check_catalog(with)?;
     let moved = move_aside(path)?;
     let partial = path.with_extension("partial");
-    let result = std::fs::copy(backup, &partial)
+    let result = std::fs::copy(with, &partial)
         .map_err(CatalogError::from)
         .and_then(|_| store_safely(&partial, path));
     if let Err(e) = result {
@@ -155,7 +162,7 @@ pub fn replace_catalog(path: &Path, backup: &Path) -> Result<Option<PathBuf>, Ca
         return Err(e);
     }
     remove_extra_files(path);
-    info!(path = %path.display(), from = %backup.display(), "Replaced damaged catalog");
+    info!(path = %path.display(), from = %with.display(), "Replaced damaged catalog");
     Ok(moved)
 }
 
@@ -164,7 +171,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Even reading can need to write first, to undo a change that a crash interrupted. SQLite opens
 /// files that cannot be changed for reading only.
-fn open_existing(path: &Path) -> Result<Connection, CatalogError> {
+pub(crate) fn open_existing(path: &Path) -> Result<Connection, CatalogError> {
     if !path.exists() {
         return Err(CatalogError::NotFound(path.display().to_string()));
     }
@@ -193,9 +200,9 @@ fn overwrite(path: &Path, backup: &Path) -> Result<(), CatalogError> {
 
 /// What SQLite adds to the name of a catalog for the files with changes that are not in it yet
 /// (ADR-059).
-const LOGS: [&str; 2] = ["-journal", "-wal"];
+pub(crate) const LOGS: [&str; 2] = ["-journal", "-wal"];
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = OsString::from(path);
     name.push(suffix);
     PathBuf::from(name)
@@ -252,7 +259,7 @@ fn store_safely(partial: &Path, to: &Path) -> Result<(), CatalogError> {
     Ok(())
 }
 
-fn remove_if_exists(path: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

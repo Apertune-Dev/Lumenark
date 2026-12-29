@@ -42,8 +42,8 @@ pub use api_keys::{ApiKeyStore, SavedKey};
 pub use app_folders::{IS_DEVELOPMENT, app_folders};
 pub use assistants::{AssistantChange, AssistantWatch};
 pub use backup::{
-    AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
-    RestoredSettings, back_up_before_update,
+    AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RepairOutcome,
+    RestoreReport, RestoredSettings, UsableBackup, back_up_before_update,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DenoiseJob,

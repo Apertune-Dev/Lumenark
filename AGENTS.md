@@ -50,7 +50,7 @@ If a spec or decision seems wrong, say so. Do not change the approach silently.
 | Code | Place |
 |---|---|
 | Domain types without I/O | `lumenark-core` |
-| SQL and schema | `lumenark-catalog`. Append a step to `MIGRATIONS`, never edit one |
+| SQL and schema | `lumenark-catalog`. Append a step to `MIGRATIONS`, never edit one, and follow [Changing the database](docs/architecture.md#changing-the-database), so that repairing damaged catalogs still works |
 | Saved edit format | `edit_graph.rs` in `lumenark-core`. Increase `CURRENT_VERSION` for any change, and upgrade the previous version |
 | Pixels and codecs | `lumenark-image` |
 | Workflows that combine these | `lumenark-services`, in the folder of their [area](docs/architecture.md#structure-of-lumenark-services) |
@@ -80,6 +80,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Presets, looks, and camera profiles | `presets` | ADR-032, 053 | image: `camera_profile.rs`, `color_chart.rs`; services: `develop/preset.rs`, `develop/layer_template.rs`, `develop/color_chart.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045, 057, 060, 063; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`, `develop/network.rs`, `develop/ai_denoise.rs`, `export/enlarge.rs`; app: `ai_tasks.rs`, `develop/denoise_tool.rs` |
 | Lumenark Hub | `platform`, `ui-framework`, `export`, `library` | ADR-049, 056; `docs/hub.md`; "Lumenark Hub" in `docs/architecture.md` | `lumenark-hub`; services: `hub.rs`, `hub/connection.rs`, `hub/gallery.rs`, `hub/sync.rs`, `hub/project_watch.rs`, `hub/shared_files.rs`, `api_keys.rs`; catalog: `galleries.rs`, `hub_sync.rs`, `hub_rights.rs`; app: `settings/hub_settings.rs`, `export/gallery.rs`, `library/feedback.rs`, `library/shared_projects.rs` |
+| Damaged catalogs and backups | `library` | "Changing the database" in `docs/architecture.md` | catalog: `repair.rs`, `backup.rs`; services: `backup.rs`, `backup/recovery.rs`; app: `backup_window.rs`, `backup_window/recovery.rs` |
 | MCP server | `mcp-server` | ADR-009, 055; `docs/mcp-server.md` | mcp: `tools.rs`, `server.rs`, `refresh.rs`; app: `assistants.rs`; services: `assistants.rs`, `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |
 | Multi-lingual UI | `ui-framework` | ADR-003; `openspec/changes/multilingual-support/design.md`; `openspec/changes/multilingual-support/provenance.md` | app: `localization.rs`, `localization/`, `locales/` |
