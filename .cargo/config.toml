@@ -1,0 +1,5 @@
+[alias]
+# Tests one crate: `cargo test-crate lumenark-image`, and with a name behind it only some tests.
+# With the app, which has no library to test, dependencies get the same features as in a build of
+# everything. With `cargo test -p` alone, Cargo would compile many of them again.
+test-crate = "test -p lumenark-app --lib -p"

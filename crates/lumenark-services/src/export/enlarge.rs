@@ -10,6 +10,8 @@ use crate::error::ServiceError;
 const MARGIN: u32 = 24;
 const SIDE_ON_CARD: u32 = 512;
 const SIDE_ON_PROCESSOR: u32 = 304;
+/// The network always calculates a whole square, also for the tiny photos of tests.
+const SIDE_IN_TESTS: u32 = 112;
 /// The most pixels of an enlarged photo. Each needs 8 bytes, and more while it is encoded.
 const MOST_PIXELS: u64 = 400_000_000;
 
@@ -18,7 +20,15 @@ const FILE: NetworkFile = NetworkFile {
     bytes: include_bytes!("../../../../assets/enlarge/enlarge.onnx"),
     scale: 2,
 };
-static NETWORK: Network = Network::new(&FILE, SIDE_ON_CARD, SIDE_ON_PROCESSOR);
+static NETWORK: Network = Network::new(
+    &FILE,
+    SIDE_ON_CARD,
+    if cfg!(test) {
+        SIDE_IN_TESTS
+    } else {
+        SIDE_ON_PROCESSOR
+    },
+);
 
 struct Double<'a>(&'a LinearImage);
 
@@ -225,6 +235,8 @@ mod tests {
     /// Wrong margins would show the borders of the squares.
     #[test]
     fn test_squares_fit_together() {
+        /// With the size that the app uses.
+        static NETWORK: Network = Network::new(&FILE, SIDE_ON_CARD, SIDE_ON_PROCESSOR);
         let step = SIDE_ON_PROCESSOR - 2 * MARGIN;
         let image = stripes(step + 60, 40, 1.3);
         let network = &NETWORK.on_processor;
