@@ -5,7 +5,7 @@ use lumenark_core::{BlackWhite, ColorGrading, ColorMixer, MixerColor, STRENGTH_R
 use lumenark_image::hue_color;
 
 use crate::develop::adjustments_panel::{
-    percentage_localized, slider_localized, strength_localized,
+    color_percentage, color_slider, percentage_localized, strength_localized,
 };
 use crate::develop::mask_tools::CanvasTool;
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -149,14 +149,15 @@ impl ColorTools {
         });
 
         let [before, after] = self.mixer_color.neighbors();
+        let color = swatch_color(self.mixer_color);
         let change = mixer.get_mut(self.mixer_color);
         let hue = ui.scope(|ui| {
-            percentage_localized(
+            color_percentage(
                 ui,
                 localization,
-                MessageId::DevelopMixerHue,
-                &MessageArgs::new(),
+                &localization.text(MessageId::DevelopMixerHue),
                 &mut change.hue,
+                &[swatch_color(before), color, swatch_color(after)],
             )
         });
         // The neighboring colors are stable select keys, so the whole hint is
@@ -167,19 +168,19 @@ impl ColorTools {
         hue.response
             .on_hover_text(localization.format(MessageId::DevelopMixerHueHint, &hint_args));
         hue.inner
-            | percentage_localized(
+            | color_percentage(
                 ui,
                 localization,
-                MessageId::DevelopMixerSaturation,
-                &MessageArgs::new(),
+                &localization.text(MessageId::DevelopMixerSaturation),
                 &mut change.saturation,
+                &[GREY, color],
             )
-            | percentage_localized(
+            | color_percentage(
                 ui,
                 localization,
-                MessageId::DevelopMixerLuminance,
-                &MessageArgs::new(),
+                &localization.text(MessageId::DevelopMixerLuminance),
                 &mut change.luminance,
+                &brightness_colors(color),
             )
     }
 
@@ -224,23 +225,23 @@ impl ColorTools {
 
         let tint = self.tone.tint(grading);
         // The "°" suffix is a raw unit.
-        changed |= slider_localized(
+        changed |= color_slider(
             ui,
             localization,
-            MessageId::DevelopGradingHue,
-            &MessageArgs::new(),
+            &localization.text(MessageId::DevelopGradingHue),
             &mut tint.hue,
             (0.0..=360.0, 0.0),
-            1.0,
             |value| format!("{value:.0}°"),
+            &hue_colors(),
         );
-        changed |= strength_localized(
+        changed |= color_slider(
             ui,
             localization,
-            MessageId::DevelopGradingSaturation,
-            &MessageArgs::new(),
+            &localization.text(MessageId::DevelopGradingSaturation),
             &mut tint.saturation,
-            0.0,
+            (STRENGTH_RANGE, 0.0),
+            |value| format!("{value:.0}"),
+            &saturation_colors(tint.hue),
         );
         changed |= percentage_localized(
             ui,
@@ -324,13 +325,12 @@ pub fn black_white(ui: &mut egui::Ui, localization: &Localizer, values: &mut Bla
     }
     if values.enabled {
         for color in MixerColor::ALL {
-            let args = MessageArgs::new().with("color", mixer_color_key(color));
-            changed |= percentage_localized(
+            changed |= color_percentage(
                 ui,
                 localization,
-                MessageId::DevelopMixerColorName,
-                &args,
+                &mixer_color_name(localization, color),
                 values.get_mut(color),
+                &brightness_colors(swatch_color(color)),
             );
         }
     }
@@ -381,6 +381,51 @@ fn swatch_color(color: MixerColor) -> Color32 {
         MixerColor::Purple => Color32::from_rgb(140, 90, 225),
         MixerColor::Magenta => Color32::from_rgb(218, 80, 195),
     }
+}
+
+/// Neither of the directions of a slider.
+const GREY: Color32 = Color32::from_gray(140);
+/// Parts of a bar that shows all hues.
+const HUE_STEPS: usize = 12;
+/// From cooler to warmer.
+pub(super) fn temperature_colors() -> [Color32; 3] {
+    [
+        swatch_color(MixerColor::Blue),
+        GREY,
+        Color32::from_rgb(240, 172, 45),
+    ]
+}
+
+/// From greener to more magenta.
+pub(super) fn tint_colors() -> [Color32; 3] {
+    let [green, magenta] = [MixerColor::Green, MixerColor::Magenta].map(swatch_color);
+    [green, GREY, magenta]
+}
+
+/// From grey to strong colors. The upper half has all hues, so that it does not look like a change
+/// towards one of them.
+pub(super) fn all_saturation_colors() -> [Color32; 2 * HUE_STEPS + 1] {
+    std::array::from_fn(|index| {
+        let place = index as f32 / (2 * HUE_STEPS) as f32;
+        let hue = 360.0 * (2.0 * place - 1.0).max(0.0);
+        tint_color(hue, place * place)
+    })
+}
+
+/// From grey to the strongest color of a hue.
+fn saturation_colors(hue: f32) -> [Color32; 3] {
+    [0.0, 0.5, 1.0].map(|strength| tint_color(hue, strength))
+}
+
+/// All hues of a color wheel.
+fn hue_colors() -> [Color32; HUE_STEPS + 1] {
+    std::array::from_fn(|index| tint_color(index as f32 * 360.0 / HUE_STEPS as f32, 1.0))
+}
+
+/// From a dark to a light version of a color.
+fn brightness_colors(color: Color32) -> [Color32; 3] {
+    let towards = |end| color.lerp_to_gamma(end, 0.7);
+    [towards(Color32::BLACK), color, towards(Color32::WHITE)]
 }
 
 /// A color wheel: the direction is the hue, and the distance from the center the saturation.
@@ -469,6 +514,32 @@ mod tests {
         }
         // Outside the wheel. The hue still follows the pointer.
         assert_eq!(wheel_value(vec2(0.0, -7.0)), [90.0, 100.0]);
+    }
+
+    #[test]
+    fn test_bars_show_the_color_of_each_direction() {
+        let channels = |color: Color32| [color.r(), color.g(), color.b()].map(i32::from);
+        let [cool, _, warm] = temperature_colors().map(channels);
+        assert!(cool[2] > cool[0] && warm[0] > warm[2]);
+        let [green, _, magenta] = tint_colors().map(channels);
+        assert!(green[1] > green[0].max(green[2]));
+        assert!(magenta[1] < magenta[0].min(magenta[2]));
+
+        let spread = |color: Color32| {
+            let [red, green, blue] = channels(color);
+            red.max(green).max(blue) - red.min(green).min(blue)
+        };
+        let colors = all_saturation_colors();
+        assert!(spread(colors[0]) < 5);
+        assert!(
+            colors[HUE_STEPS + 6..]
+                .iter()
+                .all(|color| spread(*color) > 60)
+        );
+        for color in MixerColor::ALL {
+            let [dark, _, light] = brightness_colors(swatch_color(color)).map(channels);
+            assert!((0..3).all(|index| dark[index] < light[index]), "{color:?}");
+        }
     }
 
     #[test]

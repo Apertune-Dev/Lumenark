@@ -3,10 +3,11 @@
 use std::hash::Hash;
 use std::ops::RangeInclusive;
 
+use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::style::HandleShape;
 use eframe::egui::{
-    self, Align2, CornerRadius, FontId, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind,
-    TextStyle, TextWrapMode, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    self, Align2, Color32, CornerRadius, FontId, Mesh, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, TextStyle, TextWrapMode, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -311,6 +312,19 @@ pub fn rail(
     step: f64,
     format: impl Fn(f64) -> String,
 ) -> bool {
+    color_rail(ui, value, range, step, format, &[])
+}
+
+/// Like [`rail`], but the bar shows what each direction does: `colors` go evenly from its lowest to
+/// its highest value. A mark at zero replaces the filled part. Without colors, it is a plain rail.
+pub fn color_rail(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    step: f64,
+    format: impl Fn(f64) -> String,
+    colors: &[Color32],
+) -> bool {
     let space = ui.available_width() - VALUE_WIDTH - ui.spacing().item_spacing.x;
     let width = space.clamp(*SLIDER_WIDTH.start(), *SLIDER_WIDTH.end());
     let neutral = 0.0_f32.clamp(*range.start(), *range.end());
@@ -321,13 +335,33 @@ pub fn rail(
         .step_by(step)
         .show_value(false)
         .trailing_fill(false);
+    // Below the handle, which is painted together with the slider.
+    let background = ui.painter().add(Shape::Noop);
+    let rail_height = ui.spacing().slider_rail_height;
     let response = ui
         .scope(|ui| {
             ui.spacing_mut().slider_width = width;
+            if !colors.is_empty() {
+                ui.spacing_mut().slider_rail_height = 0.0;
+            }
             ui.add(slider)
         })
         .inner;
-    paint_fill(ui, response.rect, &range, neutral, shown);
+    if colors.is_empty() {
+        paint_fill(ui, response.rect, &range, neutral, shown);
+    } else {
+        let size = vec2(response.rect.width(), rail_height);
+        let bar = Rect::from_center_size(response.rect.center(), size)
+            .round_to_pixels(ui.pixels_per_point());
+        let mut shapes = color_bar(bar, colors);
+        if *range.start() < neutral && neutral < *range.end() {
+            let x = egui::remap(neutral, range.clone(), handle_range(ui, response.rect));
+            let mark = Rect::from_center_size(pos2(x, bar.center().y), vec2(2.0, bar.height()));
+            let color = ui.visuals().strong_text_color();
+            shapes.push(Shape::rect_filled(mark.expand2(vec2(0.0, 2.0)), 0.0, color));
+        }
+        ui.painter().set(background, Shape::Vec(shapes));
+    }
 
     let speed = (f64::from(range.end() - range.start()) / f64::from(width)).max(step * 0.2);
     let mut number = f64::from(shown);
@@ -347,14 +381,52 @@ pub fn rail(
     is_changed
 }
 
-/// Fill the rail between the neutral value and the handle.
-fn paint_fill(ui: &egui::Ui, rect: Rect, range: &RangeInclusive<f32>, neutral: f32, value: f32) {
+/// A bar with round ends and a smooth change between colors.
+fn color_bar(bar: Rect, colors: &[Color32]) -> Vec<Shape> {
+    let (Some(first), Some(last)) = (colors.first(), colors.last()) else {
+        return Vec::new();
+    };
+    let radius = bar.height() / 2.0;
+    let inside = bar.shrink2(vec2(radius, 0.0));
+    // The ends are circles, because a mesh has no smooth edges.
+    let end = |x, color: &Color32| Shape::circle_filled(pos2(x, bar.center().y), radius, *color);
+    let mut mesh = Mesh::default();
+    let steps = colors.len().saturating_sub(1).max(1) as f32;
+    for (index, color) in colors.iter().enumerate() {
+        let x = egui::lerp(inside.x_range(), index as f32 / steps);
+        mesh.colored_vertex(pos2(x, bar.top()), *color);
+        mesh.colored_vertex(pos2(x, bar.bottom()), *color);
+        if index > 0 {
+            let corner = 2 * index as u32;
+            mesh.add_triangle(corner - 2, corner - 1, corner);
+            mesh.add_triangle(corner - 1, corner, corner + 1);
+        }
+    }
+    vec![
+        end(inside.left(), first),
+        end(inside.right(), last),
+        Shape::mesh(mesh),
+    ]
+}
+
+/// Half of the width of a slider's handle.
+fn handle_radius(ui: &egui::Ui, rect: Rect) -> f32 {
     let radius = rect.height() / 2.5;
-    let radius = match ui.visuals().handle_shape {
+    match ui.visuals().handle_shape {
         HandleShape::Circle => radius,
         HandleShape::Rect { aspect_ratio } => radius * aspect_ratio,
-    };
-    let inside = rect.x_range().shrink(radius);
+    }
+}
+
+/// Where the center of a slider's handle can be.
+fn handle_range(ui: &egui::Ui, rect: Rect) -> egui::Rangef {
+    rect.x_range().shrink(handle_radius(ui, rect))
+}
+
+/// Fill the rail between the neutral value and the handle.
+fn paint_fill(ui: &egui::Ui, rect: Rect, range: &RangeInclusive<f32>, neutral: f32, value: f32) {
+    let radius = handle_radius(ui, rect);
+    let inside = handle_range(ui, rect);
     let place = |value| egui::remap_clamp(value, range.clone(), inside);
     let (mut start, handle) = (place(neutral), place(value));
     if neutral <= *range.start() {
@@ -414,6 +486,48 @@ mod tests {
             });
             assert_eq!(value, exact);
         }
+    }
+
+    #[test]
+    fn test_color_bar_goes_from_the_first_to_the_last_color() {
+        let bar = Rect::from_min_size(egui::Pos2::ZERO, vec2(100.0, 8.0));
+        assert!(color_bar(bar, &[]).is_empty());
+
+        let colors = [Color32::BLUE, Color32::GRAY, Color32::YELLOW];
+        let shapes = color_bar(bar, &colors);
+        let [
+            Shape::Circle(left),
+            Shape::Circle(right),
+            Shape::Mesh(middle),
+        ] = shapes.as_slice()
+        else {
+            panic!("unexpected shapes: {shapes:?}");
+        };
+        assert_eq!((left.center.x, left.fill), (4.0, Color32::BLUE));
+        assert_eq!((right.center.x, right.fill), (96.0, Color32::YELLOW));
+        assert!(middle.is_valid());
+        let top = middle.vertices.iter().step_by(2);
+        let top: Vec<_> = top.map(|vertex| (vertex.pos.x, vertex.color)).collect();
+        assert_eq!(
+            top,
+            [
+                (4.0, Color32::BLUE),
+                (50.0, Color32::GRAY),
+                (96.0, Color32::YELLOW)
+            ]
+        );
+    }
+
+    #[test]
+    fn test_showing_a_color_rail_keeps_the_exact_value() {
+        let mut value = 12.345;
+        egui::__run_test_ui(|ui| {
+            let format = |value: f64| value.to_string();
+            let colors = [Color32::GREEN, Color32::RED];
+            let range = -100.0..=100.0;
+            assert!(!color_rail(ui, &mut value, range, 1.0, format, &colors));
+        });
+        assert_eq!(value, 12.345);
     }
 
     #[test]
