@@ -117,7 +117,7 @@ For each OS preference in order, matching SHALL try registered aliases and the c
 - **THEN** the `de` catalog SHALL be used
 
 #### Scenario: Registered language alias
-- **WHEN** the OS prefers `no`, `cmn`, or `mo` and the corresponding registered alias targets `nb`, `zh`, or `ro`
+- **WHEN** the OS prefers `no`, `cmn`, or `mo` and the corresponding registered alias targets `nb`, `zh-hans`, or `ro`
 - **THEN** the aliased catalog SHALL be used before less specific matching or English fallback
 
 #### Scenario: Ordered OS preferences with English installed

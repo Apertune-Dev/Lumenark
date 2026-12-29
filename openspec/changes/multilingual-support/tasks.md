@@ -71,7 +71,7 @@ The non-European ranking uses the current [Ethnologue (2026) table republished b
 
 | Outside rank | World rank | Tag | Language / autonym | Unicode script / variant / direction | Total speakers (millions) |
 |---|---:|---|---|---|---:|
-| 1 | 2 | `zh` | Mandarin Chinese / 中文（简体） | Hans / Simplified / LTR | 1,183 |
+| 1 | 2 | `zh-hans`, `zh-hant` | Mandarin Chinese / 简体中文, 繁體中文 | Hans and Hant / LTR | 1,183 |
 | 2 | 3 | `hi` | Hindi / हिन्दी | Deva / LTR | 611 |
 | 3 | 5 | `ar` | Modern Standard Arabic / العربية | Arab / RTL | 335 |
 | 4 | 7 | `bn` | Bengali / বাংলা | Beng / LTR | 274 |
@@ -103,7 +103,7 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 
 - [x] Add the backward-compatible `System` / `Explicit(tag)` language preference to local `Settings`, defaulting a missing field to `System` and retaining existing damaged-settings recovery
 - [x] Exclude the preference from profile save (`WITHOUT`) and export/import (`LOCAL`), and enforce apply-time filtering or explicit preservation for legacy/default profiles, switches, changed-profile checks, direct `Settings` apply callers, and Undo snapshots
-- [ ] Implement catalog registration with normalized BCP 47 tags, autonyms, Unicode scripts, optional variants, directions, permanent origins, current review statuses, technical statuses, and aliases (`no` → `nb`, `cmn` → `zh`, `mo` → `ro`); keep English always available but only as the final fallback after all OS preferences fail
+- [ ] Implement catalog registration with normalized BCP 47 tags, autonyms, Unicode scripts, optional variants, directions, permanent origins, current review statuses, technical statuses, and aliases (`no` → `nb`, `cmn` → `zh-hans`, `mo` → `ro`); keep English always available but only as the final fallback after all OS preferences fail
 - [x] Implement exact and progressively less specific matching, ordered OS preferences, unavailable-explicit fallback without rewriting the stored preference, and English fallback
 - [x] Implement the specified Linux `LC_ALL`/`LC_MESSAGES`/`LANG`/`LANGUAGE` precedence, macOS preferred languages, and Windows preferred UI languages
 - [x] Add the required direct target-specific dependencies/features for the existing macOS and Windows platform crates, with small documented lint-compliant wrappers for foreign calls

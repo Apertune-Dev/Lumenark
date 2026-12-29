@@ -31,7 +31,7 @@ Use Fluent (`.ftl`) syntax for catalogs. It provides stable message IDs, Unicode
 
 Each available catalog has a registry entry containing:
 
-- a normalized BCP 47 language tag and any explicit aliases, such as `no` → `nb`, `cmn` → `zh`, and `mo` → `ro`;
+- a normalized BCP 47 language tag and any explicit aliases, such as `no` → `nb`, `cmn` → `zh-hans`, and `mo` → `ro`;
 - the language's autonym for the selector;
 - its Unicode script, optional variant (for example `Arab` / `Shahmukhi` for `pnb`), and text direction (`ltr` or `rtl`);
 - permanent origin (`english-source`, `ai-assisted`, or `human`), current review status (`unreviewed` or `reviewed`), technical status (`unvalidated` or `validated`), and the catalog source: embedded for English, a file for every other language.
@@ -131,7 +131,7 @@ For **System default**, use this algorithm:
 3. For each preferred tag in order, try its registered aliases and the complete tag, then remove its rightmost subtag and repeat until a registered catalog matches. English is not inserted as a candidate after every preference; it can match normally when truncation reaches `en`, such as for `en-US`.
 4. Only after every OS preference fails, use `en` as the final fallback.
 
-For example, `de-AT` tries `de-AT` and then `de`; `no` uses its registered alias to `nb`; `cmn` uses its alias to `zh`; and `ro-MD` truncates to `ro`. If the first OS preference is unsupported and the second is `de-DE`, the second can still select `de`; the always-installed English catalog does not short-circuit the list. An explicit choice bypasses OS detection. Re-selecting **System default** resolves immediately; otherwise an OS language change is picked up at the next startup.
+For example, `de-AT` tries `de-AT` and then `de`; `no` uses its registered alias to `nb`; `cmn` uses its alias to `zh-hans`, and `zh-TW` to `zh-hant`; and `ro-MD` truncates to `ro`. If the first OS preference is unsupported and the second is `de-DE`, the second can still select `de`; the always-installed English catalog does not short-circuit the list. An explicit choice bypasses OS detection. Re-selecting **System default** resolves immediately; otherwise an OS language change is picked up at the next startup.
 
 ## Operating-system sources
 
