@@ -391,7 +391,7 @@ define_messages! {
     ErrorJobStore => "error-job-store" [TECHNICAL_DETAILS],
     ErrorJobDamaged => "error-job-damaged" [TECHNICAL_DETAILS],
     ErrorNetwork => "error-network" [TECHNICAL_DETAILS],
-    ErrorTemplateFile => "error-template-file" [TECHNICAL_DETAILS],
+    ErrorTemplateFile => "error-template-file" ["problem-kind", "problem-index", "problem-name-debug", "problem-version", "problem-expected", "mask-kind", "mask-width", "mask-height", TECHNICAL_DETAILS],
     ErrorLookFile => "error-look-file" ["name", TECHNICAL_DETAILS],
     ErrorLensProfileFile => "error-lens-profile-file" ["name", TECHNICAL_DETAILS],
     ErrorInvalidParameter => "error-invalid-parameter" [TECHNICAL_DETAILS],

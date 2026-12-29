@@ -16,8 +16,8 @@ use lumenark_ai::{
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    ImageSession, Place, Renderer, ServiceError, Thumbnails, TrashProblem, read_edits,
-    use_starting_detail, use_starting_lens,
+    ImageSession, Place, Renderer, ServiceError, TemplateFileKind, Thumbnails, TrashProblem,
+    read_edits, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -875,10 +875,20 @@ fn mixed_service_error_message(
             MessageId::ErrorNetwork,
             owned_text_argument(TECHNICAL_DETAILS, problem),
         ),
-        ServiceError::TemplateFile(problem) => (
-            MessageId::ErrorTemplateFile,
-            owned_text_argument(TECHNICAL_DETAILS, problem),
-        ),
+        ServiceError::TemplateFile(problem) => {
+            let kind_args = template_file_kind_args(problem);
+            let args = MessageArgs::new()
+                .with("problem-kind", kind_args.key)
+                .with("problem-index", kind_args.index.as_str())
+                .with("problem-name-debug", kind_args.name_debug.as_str())
+                .with("problem-version", kind_args.version.as_str())
+                .with("problem-expected", kind_args.expected.as_str())
+                .with("mask-kind", kind_args.mask_key)
+                .with("mask-width", kind_args.mask_width.as_str())
+                .with("mask-height", kind_args.mask_height.as_str())
+                .with(TECHNICAL_DETAILS, kind_args.details.as_str());
+            (MessageId::ErrorTemplateFile, args.to_owned())
+        }
         ServiceError::LookFile { name, problem } => (
             MessageId::ErrorLookFile,
             MessageArgs::new()
@@ -1548,6 +1558,56 @@ pub(crate) fn trash_problem_args(problem: &TrashProblem) -> TrashProblemArgs {
             .or_else(|| problem.raw_text())
             .unwrap_or("")
             .to_string(),
+    }
+}
+
+/// The raw argument values of a [`TemplateFileKind`] descriptor. The stable
+/// `key` selects the Fluent branch; raw payloads (names, indices, numerics,
+/// wrapped diagnostics) stay raw named arguments and are never matched as
+/// English display text.
+pub(crate) struct TemplateFileKindArgs {
+    /// The stable language-neutral key.
+    pub key: &'static str,
+    /// The template index, pre-formatted, or empty.
+    pub index: String,
+    /// The template name pre-formatted with Rust `{:?}`, or empty.
+    pub name_debug: String,
+    /// The found file version, pre-formatted, or empty.
+    pub version: String,
+    /// The expected file version, pre-formatted, or empty.
+    pub expected: String,
+    /// The mask image problem key, or empty.
+    pub mask_key: &'static str,
+    /// The mask width, pre-formatted, or empty.
+    pub mask_width: String,
+    /// The mask height, pre-formatted, or empty.
+    pub mask_height: String,
+    /// The raw error diagnostic, or empty.
+    pub details: String,
+}
+
+/// Extract the raw argument values from a [`TemplateFileKind`] descriptor.
+pub(crate) fn template_file_kind_args(problem: &TemplateFileKind) -> TemplateFileKindArgs {
+    let mask_problem = problem.mask_problem();
+    TemplateFileKindArgs {
+        key: problem.key(),
+        index: problem.index().map(|i| i.to_string()).unwrap_or_default(),
+        name_debug: problem.name().map(|n| format!("{n:?}")).unwrap_or_default(),
+        version: problem.version().map(|v| v.to_string()).unwrap_or_default(),
+        expected: problem
+            .expected_version()
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+        mask_key: mask_problem.map(|p| p.key()).unwrap_or(""),
+        mask_width: mask_problem
+            .and_then(|p| p.width())
+            .map(|w| w.to_string())
+            .unwrap_or_default(),
+        mask_height: mask_problem
+            .and_then(|p| p.height())
+            .map(|h| h.to_string())
+            .unwrap_or_default(),
+        details: problem.error().unwrap_or("").to_string(),
     }
 }
 
@@ -3197,7 +3257,7 @@ mod tests {
     #[test]
     fn remaining_mixed_service_errors_map_byte_identical() {
         let localization = Localizer::bootstrap();
-        let cases: [(ServiceError, MessageId, &str); 8] = [
+        let cases: [(ServiceError, MessageId, &str); 7] = [
             (
                 ServiceError::MergedNotAdded {
                     path: "/tmp/merged.dng".into(),
@@ -3220,11 +3280,6 @@ mod tests {
                 ServiceError::Network("onnx runtime".to_string()),
                 MessageId::ErrorNetwork,
                 "The AI network failed: onnx runtime",
-            ),
-            (
-                ServiceError::TemplateFile("bad template".to_string()),
-                MessageId::ErrorTemplateFile,
-                "The template file cannot be used: bad template",
             ),
             (
                 ServiceError::LookFile {
@@ -3258,6 +3313,258 @@ mod tests {
         assert_eq!(
             localization.format(MessageId::ErrorCameraReported, &args.as_args()),
             "The camera reported an error: device timeout"
+        );
+    }
+
+    /// Assert that TemplateFileKind cases map through the app boundary with
+    /// byte-identical English to the previous Display output.
+    fn assert_template_file_kind_cases_byte_identical(
+        localization: &Localizer,
+        cases: &[(ServiceError, &str)],
+    ) {
+        for (error, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, error);
+            assert_eq!(id, MessageId::ErrorTemplateFile, "variant {error:?}");
+            let formatted = localization.format(id, &args.as_args());
+            assert_eq!(formatted, *expected, "variant {error:?}");
+            // Byte-identical to the Display output.
+            assert_eq!(
+                formatted,
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Build the direct file_error TemplateFileKind test cases (no problem()
+    /// prefix).
+    fn template_file_kind_direct_cases() -> Vec<(ServiceError, &'static str)> {
+        vec![
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NoTemplatesToExport),
+                "The template file cannot be used: there are no templates to export",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::ExportSerialization {
+                    error: "serde error".to_string(),
+                }),
+                "The template file cannot be used: serde error",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::ImportJsonParse {
+                    error: "json parse error".to_string(),
+                }),
+                "The template file cannot be used: json parse error",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::ImportDeserialization {
+                    error: "deserialization error".to_string(),
+                }),
+                "The template file cannot be used: deserialization error",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NotJsonObject),
+                "The template file cannot be used: the file is not a JSON object",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NoValidFormat),
+                "The template file cannot be used: the file has no valid format",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::WrongFileKind),
+                "The template file cannot be used: it is another kind of file",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NoValidVersion),
+                "The template file cannot be used: the file has no valid version",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::UnsupportedVersion {
+                    version: 2,
+                    expected: 1,
+                }),
+                "The template file cannot be used: unsupported layer-template file version 2; expected 1",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NoTemplateArray),
+                "The template file cannot be used: the file has no template array",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NoTemplates),
+                "The template file cannot be used: the file contains no templates",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::TemplateNotObject { index: 3 }),
+                "The template file cannot be used: template 3 is not a JSON object",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::TemplateUnknownFields { index: 5 }),
+                "The template file cannot be used: template 5 has unknown or missing fields",
+            ),
+        ]
+    }
+
+    /// Build the problem()-wrapped TemplateFileKind test cases (non-mask).
+    fn template_file_kind_problem_cases() -> Vec<(ServiceError, &'static str)> {
+        vec![
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NameEmptyOrWhitespace {
+                    index: 0,
+                    name: "Test".to_string(),
+                }),
+                "The template file cannot be used: template 0 \"Test\": the name is empty or has surrounding whitespace",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::SourceSizeInvalid {
+                    index: 1,
+                    name: "My Template".to_string(),
+                }),
+                "The template file cannot be used: template 1 \"My Template\": the source size must be finite and positive",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::EditGraphParse {
+                    index: 0,
+                    name: "Test".to_string(),
+                    error: "core error text".to_string(),
+                }),
+                "The template file cannot be used: template 0 \"Test\": core error text",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::SettingsOutsideLayers {
+                    index: 0,
+                    name: "Test".to_string(),
+                }),
+                "The template file cannot be used: template 0 \"Test\": the edit graph contains settings outside the layer stack",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::NoLayers {
+                    index: 0,
+                    name: "Test".to_string(),
+                }),
+                "The template file cannot be used: template 0 \"Test\": the template contains no layers",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::LayerCountMismatch {
+                    index: 0,
+                    name: "Test".to_string(),
+                }),
+                "The template file cannot be used: template 0 \"Test\": the layer count does not match its edit graph",
+            ),
+            (
+                ServiceError::TemplateFile(TemplateFileKind::EditGraphValidation {
+                    index: 0,
+                    name: "Test".to_string(),
+                    error: "Invalid parameter: bad value".to_string(),
+                }),
+                "The template file cannot be used: template 0 \"Test\": Invalid parameter: bad value",
+            ),
+        ]
+    }
+
+    /// Build the mask image TemplateFileKind test cases.
+    fn template_file_kind_mask_cases() -> Vec<(ServiceError, &'static str)> {
+        use lumenark_services::MaskImageProblem;
+        let mask_case = |problem: MaskImageProblem, expected: &'static str| {
+            (
+                ServiceError::TemplateFile(TemplateFileKind::MaskImage {
+                    index: 2,
+                    name: "Test".to_string(),
+                    problem,
+                }),
+                expected,
+            )
+        };
+        vec![
+            mask_case(
+                MaskImageProblem::NoImage,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has no image",
+            ),
+            mask_case(
+                MaskImageProblem::NotAnObject,
+                "The template file cannot be used: template 2 \"Test\": a subject mask image is not an object",
+            ),
+            mask_case(
+                MaskImageProblem::NoValidWidth,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has no valid width",
+            ),
+            mask_case(
+                MaskImageProblem::NoValidHeight,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has no valid height",
+            ),
+            mask_case(
+                MaskImageProblem::InvalidDimensions {
+                    width: 100,
+                    height: 200,
+                },
+                "The template file cannot be used: template 2 \"Test\": invalid subject mask dimensions 100×200",
+            ),
+            mask_case(
+                MaskImageProblem::NoValidRuns,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has no valid runs",
+            ),
+            mask_case(
+                MaskImageProblem::IncompleteRun,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has an incomplete run",
+            ),
+            mask_case(
+                MaskImageProblem::InvalidValue,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has an invalid value",
+            ),
+            mask_case(
+                MaskImageProblem::InvalidRunLength,
+                "The template file cannot be used: template 2 \"Test\": a subject mask has an invalid run length",
+            ),
+            mask_case(
+                MaskImageProblem::TooLarge,
+                "The template file cannot be used: template 2 \"Test\": a subject mask is too large",
+            ),
+            mask_case(
+                MaskImageProblem::RunsDontMatchDimensions,
+                "The template file cannot be used: template 2 \"Test\": a subject mask's runs do not match its dimensions",
+            ),
+            mask_case(
+                MaskImageProblem::ExpandedMasksTooLarge,
+                "The template file cannot be used: template 2 \"Test\": the expanded masks are too large",
+            ),
+            mask_case(
+                MaskImageProblem::ExpandedMasksExceedLimit,
+                "The template file cannot be used: template 2 \"Test\": the expanded subject masks exceed 64 MiB",
+            ),
+        ]
+    }
+
+    /// Direct file_error TemplateFileKind variants (no problem() prefix) map
+    /// through the app boundary with byte-identical English.
+    #[test]
+    fn template_file_kind_direct_messages_are_byte_identical() {
+        let localization = Localizer::bootstrap();
+        assert_template_file_kind_cases_byte_identical(
+            &localization,
+            &template_file_kind_direct_cases(),
+        );
+    }
+
+    /// problem()-wrapped TemplateFileKind variants (with the
+    /// `template {index} {name:?}: ` prefix) map through the app boundary with
+    /// byte-identical English.
+    #[test]
+    fn template_file_kind_problem_messages_are_byte_identical() {
+        let localization = Localizer::bootstrap();
+        assert_template_file_kind_cases_byte_identical(
+            &localization,
+            &template_file_kind_problem_cases(),
+        );
+    }
+
+    /// Mask image TemplateFileKind sub-problems map through the app boundary
+    /// with byte-identical English via a nested `{ $mask-kind -> ... }` Fluent
+    /// select inside the `[mask-image]` branch.
+    #[test]
+    fn template_file_kind_mask_messages_are_byte_identical() {
+        let localization = Localizer::bootstrap();
+        assert_template_file_kind_cases_byte_identical(
+            &localization,
+            &template_file_kind_mask_cases(),
         );
     }
 

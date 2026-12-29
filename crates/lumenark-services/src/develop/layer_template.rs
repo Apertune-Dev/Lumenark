@@ -6,6 +6,7 @@
 //! result needs the session or the catalog.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,6 +35,385 @@ const VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_EXPANDED_MASK_BYTES: usize = 64 * 1024 * 1024;
 const MAX_MASK_SIDE: u64 = 4096;
+
+/// Why a layer-template file cannot be used. The app maps the stable
+/// [`TemplateFileKind::key`] to a catalog message at its boundary; raw
+/// values (names, indices, numerics, wrapped diagnostics) stay raw and are
+/// never matched as English display text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TemplateFileKind {
+    /// There are no templates to export.
+    NoTemplatesToExport,
+    /// Writing the file failed at JSON serialization. Carries the raw diagnostic.
+    ExportSerialization {
+        /// The raw serde_json diagnostic.
+        error: String,
+    },
+    /// Reading the file failed at JSON parsing. Carries the raw diagnostic.
+    ImportJsonParse {
+        /// The raw serde_json diagnostic.
+        error: String,
+    },
+    /// The parsed JSON does not match the file schema. Carries the raw diagnostic.
+    ImportDeserialization {
+        /// The raw serde_json diagnostic.
+        error: String,
+    },
+    /// The file is not a JSON object.
+    NotJsonObject,
+    /// The file has no valid format field.
+    NoValidFormat,
+    /// The file is another kind of file, not a layer-template file.
+    WrongFileKind,
+    /// The file has no valid version field.
+    NoValidVersion,
+    /// The file version is not supported. Carries the found and expected versions.
+    UnsupportedVersion {
+        /// The version found in the file.
+        version: u64,
+        /// The version this app expects.
+        expected: u32,
+    },
+    /// The file has no template array.
+    NoTemplateArray,
+    /// The file contains no templates.
+    NoTemplates,
+    /// A template entry is not a JSON object. Carries the template index.
+    TemplateNotObject {
+        /// The index of the template in the file.
+        index: usize,
+    },
+    /// A template entry has unknown or missing fields. Carries the template index.
+    TemplateUnknownFields {
+        /// The index of the template in the file.
+        index: usize,
+    },
+    /// A template name is empty or has surrounding whitespace.
+    NameEmptyOrWhitespace {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+    },
+    /// A template source size is not finite and positive.
+    SourceSizeInvalid {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+    },
+    /// A subject mask image in a template is invalid.
+    MaskImage {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+        /// The specific mask image problem.
+        problem: MaskImageProblem,
+    },
+    /// The template edit graph could not be parsed. Carries the raw diagnostic.
+    /// The structured `CoreError` is deliberately flattened to its Display text:
+    /// propagating it would change the wrapper message at the app boundary.
+    EditGraphParse {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+        /// The raw flattened diagnostic.
+        error: String,
+    },
+    /// The template edit graph contains settings outside the layer stack.
+    SettingsOutsideLayers {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+    },
+    /// The template contains no layers.
+    NoLayers {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+    },
+    /// The template layer count does not match its edit graph.
+    LayerCountMismatch {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+    },
+    /// The template edit graph failed validation. Carries the raw diagnostic.
+    /// The structured `ServiceError` is deliberately flattened to its Display
+    /// text: propagating it would change the wrapper message at the app boundary.
+    EditGraphValidation {
+        /// The index of the template in the file.
+        index: usize,
+        /// The template name.
+        name: String,
+        /// The raw flattened diagnostic.
+        error: String,
+    },
+}
+
+impl TemplateFileKind {
+    /// Stable, language-neutral key for app-boundary display mapping.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::NoTemplatesToExport => "no-templates-to-export",
+            Self::ExportSerialization { .. } => "export-serialization",
+            Self::ImportJsonParse { .. } => "import-json-parse",
+            Self::ImportDeserialization { .. } => "import-deserialization",
+            Self::NotJsonObject => "not-json-object",
+            Self::NoValidFormat => "no-valid-format",
+            Self::WrongFileKind => "wrong-file-kind",
+            Self::NoValidVersion => "no-valid-version",
+            Self::UnsupportedVersion { .. } => "unsupported-version",
+            Self::NoTemplateArray => "no-template-array",
+            Self::NoTemplates => "no-templates",
+            Self::TemplateNotObject { .. } => "template-not-object",
+            Self::TemplateUnknownFields { .. } => "template-unknown-fields",
+            Self::NameEmptyOrWhitespace { .. } => "name-empty-or-whitespace",
+            Self::SourceSizeInvalid { .. } => "source-size-invalid",
+            Self::MaskImage { .. } => "mask-image",
+            Self::EditGraphParse { .. } => "edit-graph-parse",
+            Self::SettingsOutsideLayers { .. } => "settings-outside-layers",
+            Self::NoLayers { .. } => "no-layers",
+            Self::LayerCountMismatch { .. } => "layer-count-mismatch",
+            Self::EditGraphValidation { .. } => "edit-graph-validation",
+        }
+    }
+
+    /// The template index, where the variant carries one.
+    pub fn index(&self) -> Option<usize> {
+        match self {
+            Self::TemplateNotObject { index }
+            | Self::TemplateUnknownFields { index }
+            | Self::NameEmptyOrWhitespace { index, .. }
+            | Self::SourceSizeInvalid { index, .. }
+            | Self::MaskImage { index, .. }
+            | Self::EditGraphParse { index, .. }
+            | Self::SettingsOutsideLayers { index, .. }
+            | Self::NoLayers { index, .. }
+            | Self::LayerCountMismatch { index, .. }
+            | Self::EditGraphValidation { index, .. } => Some(*index),
+            _ => None,
+        }
+    }
+
+    /// The template name, where the variant carries one.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::NameEmptyOrWhitespace { name, .. }
+            | Self::SourceSizeInvalid { name, .. }
+            | Self::MaskImage { name, .. }
+            | Self::EditGraphParse { name, .. }
+            | Self::SettingsOutsideLayers { name, .. }
+            | Self::NoLayers { name, .. }
+            | Self::LayerCountMismatch { name, .. }
+            | Self::EditGraphValidation { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The found file version, only for the `UnsupportedVersion` case.
+    pub fn version(&self) -> Option<u64> {
+        match self {
+            Self::UnsupportedVersion { version, .. } => Some(*version),
+            _ => None,
+        }
+    }
+
+    /// The expected file version, only for the `UnsupportedVersion` case.
+    pub fn expected_version(&self) -> Option<u32> {
+        match self {
+            Self::UnsupportedVersion { expected, .. } => Some(*expected),
+            _ => None,
+        }
+    }
+
+    /// The raw error diagnostic, where the variant carries one.
+    pub fn error(&self) -> Option<&str> {
+        match self {
+            Self::ExportSerialization { error }
+            | Self::ImportJsonParse { error }
+            | Self::ImportDeserialization { error }
+            | Self::EditGraphParse { error, .. }
+            | Self::EditGraphValidation { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+
+    /// The mask image problem, only for the `MaskImage` case.
+    pub fn mask_problem(&self) -> Option<&MaskImageProblem> {
+        match self {
+            Self::MaskImage { problem, .. } => Some(problem),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for TemplateFileKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoTemplatesToExport => write!(f, "there are no templates to export"),
+            Self::ExportSerialization { error } => write!(f, "{error}"),
+            Self::ImportJsonParse { error } => write!(f, "{error}"),
+            Self::ImportDeserialization { error } => write!(f, "{error}"),
+            Self::NotJsonObject => write!(f, "the file is not a JSON object"),
+            Self::NoValidFormat => write!(f, "the file has no valid format"),
+            Self::WrongFileKind => write!(f, "it is another kind of file"),
+            Self::NoValidVersion => write!(f, "the file has no valid version"),
+            Self::UnsupportedVersion { version, expected } => write!(
+                f,
+                "unsupported layer-template file version {version}; expected {expected}"
+            ),
+            Self::NoTemplateArray => write!(f, "the file has no template array"),
+            Self::NoTemplates => write!(f, "the file contains no templates"),
+            Self::TemplateNotObject { index } => {
+                write!(f, "template {index} is not a JSON object")
+            }
+            Self::TemplateUnknownFields { index } => {
+                write!(f, "template {index} has unknown or missing fields")
+            }
+            Self::NameEmptyOrWhitespace { index, name } => write!(
+                f,
+                "template {index} {name:?}: the name is empty or has surrounding whitespace"
+            ),
+            Self::SourceSizeInvalid { index, name } => write!(
+                f,
+                "template {index} {name:?}: the source size must be finite and positive"
+            ),
+            Self::MaskImage {
+                index,
+                name,
+                problem,
+            } => write!(f, "template {index} {name:?}: {problem}"),
+            Self::EditGraphParse { index, name, error } => {
+                write!(f, "template {index} {name:?}: {error}")
+            }
+            Self::SettingsOutsideLayers { index, name } => write!(
+                f,
+                "template {index} {name:?}: the edit graph contains settings outside the layer stack"
+            ),
+            Self::NoLayers { index, name } => {
+                write!(
+                    f,
+                    "template {index} {name:?}: the template contains no layers"
+                )
+            }
+            Self::LayerCountMismatch { index, name } => write!(
+                f,
+                "template {index} {name:?}: the layer count does not match its edit graph"
+            ),
+            Self::EditGraphValidation { index, name, error } => {
+                write!(f, "template {index} {name:?}: {error}")
+            }
+        }
+    }
+}
+
+/// Why a subject mask image in a layer-template file is invalid. The app maps
+/// the stable [`MaskImageProblem::key`] to a Fluent select branch nested under
+/// the `mask-image` kind; raw numerics stay raw and are never matched as
+/// English display text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MaskImageProblem {
+    /// A subject mask has no image field.
+    NoImage,
+    /// A subject mask image is not a JSON object.
+    NotAnObject,
+    /// A subject mask has no valid width.
+    NoValidWidth,
+    /// A subject mask has no valid height.
+    NoValidHeight,
+    /// A subject mask has invalid dimensions. Carries the width and height.
+    InvalidDimensions {
+        /// The mask width.
+        width: u64,
+        /// The mask height.
+        height: u64,
+    },
+    /// A subject mask has no valid runs array.
+    NoValidRuns,
+    /// A subject mask has an incomplete run pair.
+    IncompleteRun,
+    /// A subject mask has an invalid run value.
+    InvalidValue,
+    /// A subject mask has an invalid run length.
+    InvalidRunLength,
+    /// A subject mask is too large (run-length or dimension overflow).
+    TooLarge,
+    /// A subject mask's runs do not match its dimensions.
+    RunsDontMatchDimensions,
+    /// The expanded masks across all templates are too large (budget overflow).
+    ExpandedMasksTooLarge,
+    /// The expanded subject masks exceed the 64 MiB limit.
+    ExpandedMasksExceedLimit,
+}
+
+impl MaskImageProblem {
+    /// Stable, language-neutral key for app-boundary display mapping.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::NoImage => "no-image",
+            Self::NotAnObject => "not-an-object",
+            Self::NoValidWidth => "no-valid-width",
+            Self::NoValidHeight => "no-valid-height",
+            Self::InvalidDimensions { .. } => "invalid-dimensions",
+            Self::NoValidRuns => "no-valid-runs",
+            Self::IncompleteRun => "incomplete-run",
+            Self::InvalidValue => "invalid-value",
+            Self::InvalidRunLength => "invalid-run-length",
+            Self::TooLarge => "too-large",
+            Self::RunsDontMatchDimensions => "runs-dont-match-dimensions",
+            Self::ExpandedMasksTooLarge => "expanded-masks-too-large",
+            Self::ExpandedMasksExceedLimit => "expanded-masks-exceed-limit",
+        }
+    }
+
+    /// The mask width, only for the `InvalidDimensions` case.
+    pub fn width(&self) -> Option<u64> {
+        match self {
+            Self::InvalidDimensions { width, .. } => Some(*width),
+            _ => None,
+        }
+    }
+
+    /// The mask height, only for the `InvalidDimensions` case.
+    pub fn height(&self) -> Option<u64> {
+        match self {
+            Self::InvalidDimensions { height, .. } => Some(*height),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for MaskImageProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoImage => write!(f, "a subject mask has no image"),
+            Self::NotAnObject => write!(f, "a subject mask image is not an object"),
+            Self::NoValidWidth => write!(f, "a subject mask has no valid width"),
+            Self::NoValidHeight => write!(f, "a subject mask has no valid height"),
+            Self::InvalidDimensions { width, height } => {
+                write!(f, "invalid subject mask dimensions {width}×{height}")
+            }
+            Self::NoValidRuns => write!(f, "a subject mask has no valid runs"),
+            Self::IncompleteRun => write!(f, "a subject mask has an incomplete run"),
+            Self::InvalidValue => write!(f, "a subject mask has an invalid value"),
+            Self::InvalidRunLength => write!(f, "a subject mask has an invalid run length"),
+            Self::TooLarge => write!(f, "a subject mask is too large"),
+            Self::RunsDontMatchDimensions => {
+                write!(f, "a subject mask's runs do not match its dimensions")
+            }
+            Self::ExpandedMasksTooLarge => write!(f, "the expanded masks are too large"),
+            Self::ExpandedMasksExceedLimit => {
+                write!(f, "the expanded subject masks exceed 64 MiB")
+            }
+        }
+    }
+}
 
 /// Named layers with their masks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,27 +509,36 @@ impl LayerTemplate {
         index: usize,
         expanded_mask_bytes: &mut usize,
     ) -> Result<bool, ServiceError> {
-        let problem =
-            |message: String| file_error(format!("template {index} {:?}: {message}", self.name));
         if self.name.trim().is_empty() || self.name.trim() != self.name.as_str() {
-            return Err(problem(
-                "the name is empty or has surrounding whitespace".into(),
-            ));
+            return Err(file_error(TemplateFileKind::NameEmptyOrWhitespace {
+                index,
+                name: self.name.clone(),
+            }));
         }
         if self
             .size
             .iter()
             .any(|side| !side.is_finite() || *side <= 0.0)
         {
-            return Err(problem(
-                "the source size must be finite and positive".into(),
-            ));
+            return Err(file_error(TemplateFileKind::SourceSizeInvalid {
+                index,
+                name: self.name.clone(),
+            }));
         }
-        if let Err(message) = validate_mask_images(&self.edits, expanded_mask_bytes) {
-            return Err(problem(message));
+        if let Err(problem) = validate_mask_images(&self.edits, expanded_mask_bytes) {
+            return Err(file_error(TemplateFileKind::MaskImage {
+                index,
+                name: self.name.clone(),
+                problem,
+            }));
         }
-        let graph = EditGraph::from_json(&self.edits.to_string())
-            .map_err(|error| problem(error.to_string()))?;
+        let graph = EditGraph::from_json(&self.edits.to_string()).map_err(|error| {
+            file_error(TemplateFileKind::EditGraphParse {
+                index,
+                name: self.name.clone(),
+                error: error.to_string(),
+            })
+        })?;
         let empty = EditGraph::new(graph.image_id);
         let is_layers_only = graph.version == empty.version
             && graph.repairs == empty.repairs
@@ -161,19 +550,30 @@ impl LayerTemplate {
             && graph.start == empty.start
             && graph.start_lens == empty.start_lens;
         if !is_layers_only {
-            return Err(problem(
-                "the edit graph contains settings outside the layer stack".into(),
-            ));
+            return Err(file_error(TemplateFileKind::SettingsOutsideLayers {
+                index,
+                name: self.name.clone(),
+            }));
         }
         if graph.layers.is_empty() {
-            return Err(problem("the template contains no layers".into()));
+            return Err(file_error(TemplateFileKind::NoLayers {
+                index,
+                name: self.name.clone(),
+            }));
         }
         if count_layers(&graph.layers) != self.layer_count {
-            return Err(problem(
-                "the layer count does not match its edit graph".into(),
-            ));
+            return Err(file_error(TemplateFileKind::LayerCountMismatch {
+                index,
+                name: self.name.clone(),
+            }));
         }
-        validate_template_edit_graph(&graph).map_err(|error| problem(error.to_string()))?;
+        validate_template_edit_graph(&graph).map_err(|error| {
+            file_error(TemplateFileKind::EditGraphValidation {
+                index,
+                name: self.name.clone(),
+                error: error.to_string(),
+            })
+        })?;
         Ok(needs_mask_check(&graph.layers))
     }
 
@@ -215,7 +615,7 @@ fn export_templates_with_limit(
     limit: u64,
 ) -> Result<(), ServiceError> {
     if templates.is_empty() {
-        return Err(file_error("there are no templates to export"));
+        return Err(file_error(TemplateFileKind::NoTemplatesToExport));
     }
     let mut expanded_mask_bytes = 0;
     for (index, template) in templates.iter().enumerate() {
@@ -226,8 +626,11 @@ fn export_templates_with_limit(
         version: VERSION,
         templates: templates.to_vec(),
     };
-    let content =
-        serde_json::to_vec_pretty(&file).map_err(|error| file_error(error.to_string()))?;
+    let content = serde_json::to_vec_pretty(&file).map_err(|error| {
+        file_error(TemplateFileKind::ExportSerialization {
+            error: error.to_string(),
+        })
+    })?;
     ensure_size(content.len() as u64, limit)?;
     write_atomic(path, &content)?;
     Ok(())
@@ -240,11 +643,17 @@ pub fn import_templates(
     store: &PresetStore<LayerTemplate>,
 ) -> Result<TemplateImportReport, ServiceError> {
     let content = read_bounded(path)?;
-    let value: serde_json::Value =
-        serde_json::from_slice(&content).map_err(|error| file_error(error.to_string()))?;
+    let value: serde_json::Value = serde_json::from_slice(&content).map_err(|error| {
+        file_error(TemplateFileKind::ImportJsonParse {
+            error: error.to_string(),
+        })
+    })?;
     validate_exchange_value(&value)?;
-    let file: LayerTemplateFile =
-        serde_json::from_value(value).map_err(|error| file_error(error.to_string()))?;
+    let file: LayerTemplateFile = serde_json::from_value(value).map_err(|error| {
+        file_error(TemplateFileKind::ImportDeserialization {
+            error: error.to_string(),
+        })
+    })?;
 
     let mut names: HashSet<String> = store
         .presets()
@@ -325,47 +734,48 @@ fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
 fn validate_exchange_value(value: &serde_json::Value) -> Result<(), ServiceError> {
     let object = value
         .as_object()
-        .ok_or_else(|| file_error("the file is not a JSON object"))?;
+        .ok_or_else(|| file_error(TemplateFileKind::NotJsonObject))?;
     let format = object
         .get("format")
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| file_error("the file has no valid format"))?;
+        .ok_or_else(|| file_error(TemplateFileKind::NoValidFormat))?;
     if format != FORMAT {
-        return Err(file_error("it is another kind of file"));
+        return Err(file_error(TemplateFileKind::WrongFileKind));
     }
     let version = object
         .get("version")
         .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| file_error("the file has no valid version"))?;
+        .ok_or_else(|| file_error(TemplateFileKind::NoValidVersion))?;
     if version != u64::from(VERSION) {
-        return Err(file_error(format!(
-            "unsupported layer-template file version {version}; expected {VERSION}"
-        )));
+        return Err(file_error(TemplateFileKind::UnsupportedVersion {
+            version,
+            expected: VERSION,
+        }));
     }
     let templates = object
         .get("templates")
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| file_error("the file has no template array"))?;
+        .ok_or_else(|| file_error(TemplateFileKind::NoTemplateArray))?;
     if templates.is_empty() {
-        return Err(file_error("the file contains no templates"));
+        return Err(file_error(TemplateFileKind::NoTemplates));
     }
     for (index, template) in templates.iter().enumerate() {
         let object = template
             .as_object()
-            .ok_or_else(|| file_error(format!("template {index} is not a JSON object")))?;
+            .ok_or_else(|| file_error(TemplateFileKind::TemplateNotObject { index }))?;
         let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
         keys.sort_unstable();
         if keys.as_slice() != ["edits", "layer_count", "name", "size"] {
-            return Err(file_error(format!(
-                "template {index} has unknown or missing fields"
-            )));
+            return Err(file_error(TemplateFileKind::TemplateUnknownFields {
+                index,
+            }));
         }
     }
     Ok(())
 }
 
-fn file_error(message: impl Into<String>) -> ServiceError {
-    ServiceError::TemplateFile(message.into())
+fn file_error(kind: TemplateFileKind) -> ServiceError {
+    ServiceError::TemplateFile(kind)
 }
 
 /// Takes the place of a subject until it is searched for.
@@ -382,14 +792,12 @@ fn count_layers(layers: &[Layer]) -> usize {
 fn validate_mask_images(
     value: &serde_json::Value,
     expanded_mask_bytes: &mut usize,
-) -> Result<(), String> {
+) -> Result<(), MaskImageProblem> {
     match value {
         serde_json::Value::Object(object) => {
             let kind = object.get("type").and_then(serde_json::Value::as_str);
             if matches!(kind, Some("subject" | "people")) {
-                let image = object
-                    .get("image")
-                    .ok_or_else(|| "a subject mask has no image".to_string())?;
+                let image = object.get("image").ok_or(MaskImageProblem::NoImage)?;
                 validate_mask_image(image, expanded_mask_bytes)?;
             }
             for nested in object.values() {
@@ -409,55 +817,59 @@ fn validate_mask_images(
 fn validate_mask_image(
     value: &serde_json::Value,
     expanded_mask_bytes: &mut usize,
-) -> Result<(), String> {
-    let object = value
-        .as_object()
-        .ok_or_else(|| "a subject mask image is not an object".to_string())?;
+) -> Result<(), MaskImageProblem> {
+    let object = value.as_object().ok_or(MaskImageProblem::NotAnObject)?;
     let width = mask_u64(object, "width")?;
     let height = mask_u64(object, "height")?;
     if width == 0 || height == 0 || width > MAX_MASK_SIDE || height > MAX_MASK_SIDE {
-        return Err(format!("invalid subject mask dimensions {width}×{height}"));
+        return Err(MaskImageProblem::InvalidDimensions { width, height });
     }
     let runs = object
         .get("runs")
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| "a subject mask has no valid runs".to_string())?;
+        .ok_or(MaskImageProblem::NoValidRuns)?;
     if runs.len() % 2 != 0 {
-        return Err("a subject mask has an incomplete run".into());
+        return Err(MaskImageProblem::IncompleteRun);
     }
     let mut expanded = 0_u64;
     for pair in runs.chunks(2) {
         pair[0]
             .as_u64()
             .filter(|value| *value <= u64::from(u8::MAX))
-            .ok_or_else(|| "a subject mask has an invalid value".to_string())?;
-        let count = pair[1]
-            .as_u64()
-            .ok_or_else(|| "a subject mask has an invalid run length".to_string())?;
+            .ok_or(MaskImageProblem::InvalidValue)?;
+        let count = pair[1].as_u64().ok_or(MaskImageProblem::InvalidRunLength)?;
         expanded = expanded
             .checked_add(count)
-            .ok_or_else(|| "a subject mask is too large".to_string())?;
+            .ok_or(MaskImageProblem::TooLarge)?;
     }
     let expected = width
         .checked_mul(height)
-        .ok_or_else(|| "a subject mask is too large".to_string())?;
+        .ok_or(MaskImageProblem::TooLarge)?;
     if expanded != expected {
-        return Err("a subject mask's runs do not match its dimensions".into());
+        return Err(MaskImageProblem::RunsDontMatchDimensions);
     }
     *expanded_mask_bytes = expanded_mask_bytes
         .checked_add(expanded as usize)
-        .ok_or_else(|| "the expanded masks are too large".to_string())?;
+        .ok_or(MaskImageProblem::ExpandedMasksTooLarge)?;
     if *expanded_mask_bytes > MAX_EXPANDED_MASK_BYTES {
-        return Err("the expanded subject masks exceed 64 MiB".into());
+        return Err(MaskImageProblem::ExpandedMasksExceedLimit);
     }
     Ok(())
 }
 
-fn mask_u64(object: &serde_json::Map<String, serde_json::Value>, key: &str) -> Result<u64, String> {
+fn mask_u64(
+    object: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<u64, MaskImageProblem> {
+    let problem = match key {
+        "width" => MaskImageProblem::NoValidWidth,
+        "height" => MaskImageProblem::NoValidHeight,
+        _ => MaskImageProblem::NoValidWidth,
+    };
     object
         .get(key)
         .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| format!("a subject mask has no valid {key}"))
+        .ok_or(problem)
 }
 
 fn is_found(shape: &MaskShape) -> bool {

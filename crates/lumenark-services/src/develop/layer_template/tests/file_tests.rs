@@ -158,7 +158,7 @@ fn mask_preflight_rejects_bad_runs_and_excess_expansion() {
     let large = json!({"width": 4096, "height": 4096, "runs": [0, 16_777_216]});
     let mut budget = MAX_EXPANDED_MASK_BYTES;
     let error = validate_mask_image(&large, &mut budget).unwrap_err();
-    assert!(error.contains("64 MiB"), "{error}");
+    assert!(error.to_string().contains("64 MiB"), "{error}");
 }
 
 #[test]
@@ -279,4 +279,225 @@ fn long_conflict_sequences_keep_suffix_state() {
     let (other, renamed) = free_template_name(&mut names, &mut next_suffix, "Other");
     assert!(!renamed);
     assert_eq!(other, "Other");
+}
+
+#[test]
+fn template_file_kind_display_is_byte_identical_to_previous_english() {
+    // Direct file_error sites (no problem() prefix).
+    let cases: Vec<(TemplateFileKind, &str)> = vec![
+        (
+            TemplateFileKind::NoTemplatesToExport,
+            "there are no templates to export",
+        ),
+        (
+            TemplateFileKind::ExportSerialization {
+                error: "serde error".to_string(),
+            },
+            "serde error",
+        ),
+        (
+            TemplateFileKind::ImportJsonParse {
+                error: "json parse error".to_string(),
+            },
+            "json parse error",
+        ),
+        (
+            TemplateFileKind::ImportDeserialization {
+                error: "deserialization error".to_string(),
+            },
+            "deserialization error",
+        ),
+        (
+            TemplateFileKind::NotJsonObject,
+            "the file is not a JSON object",
+        ),
+        (
+            TemplateFileKind::NoValidFormat,
+            "the file has no valid format",
+        ),
+        (
+            TemplateFileKind::WrongFileKind,
+            "it is another kind of file",
+        ),
+        (
+            TemplateFileKind::NoValidVersion,
+            "the file has no valid version",
+        ),
+        (
+            TemplateFileKind::UnsupportedVersion {
+                version: 2,
+                expected: 1,
+            },
+            "unsupported layer-template file version 2; expected 1",
+        ),
+        (
+            TemplateFileKind::NoTemplateArray,
+            "the file has no template array",
+        ),
+        (
+            TemplateFileKind::NoTemplates,
+            "the file contains no templates",
+        ),
+        (
+            TemplateFileKind::TemplateNotObject { index: 3 },
+            "template 3 is not a JSON object",
+        ),
+        (
+            TemplateFileKind::TemplateUnknownFields { index: 5 },
+            "template 5 has unknown or missing fields",
+        ),
+        // problem() sites (prefix: `template {index} {name:?}: `).
+        (
+            TemplateFileKind::NameEmptyOrWhitespace {
+                index: 0,
+                name: "Test".to_string(),
+            },
+            "template 0 \"Test\": the name is empty or has surrounding whitespace",
+        ),
+        (
+            TemplateFileKind::SourceSizeInvalid {
+                index: 1,
+                name: "My Template".to_string(),
+            },
+            "template 1 \"My Template\": the source size must be finite and positive",
+        ),
+        (
+            TemplateFileKind::MaskImage {
+                index: 2,
+                name: "Test".to_string(),
+                problem: MaskImageProblem::NoImage,
+            },
+            "template 2 \"Test\": a subject mask has no image",
+        ),
+        (
+            TemplateFileKind::EditGraphParse {
+                index: 0,
+                name: "Test".to_string(),
+                error: "core error text".to_string(),
+            },
+            "template 0 \"Test\": core error text",
+        ),
+        (
+            TemplateFileKind::SettingsOutsideLayers {
+                index: 0,
+                name: "Test".to_string(),
+            },
+            "template 0 \"Test\": the edit graph contains settings outside the layer stack",
+        ),
+        (
+            TemplateFileKind::NoLayers {
+                index: 0,
+                name: "Test".to_string(),
+            },
+            "template 0 \"Test\": the template contains no layers",
+        ),
+        (
+            TemplateFileKind::LayerCountMismatch {
+                index: 0,
+                name: "Test".to_string(),
+            },
+            "template 0 \"Test\": the layer count does not match its edit graph",
+        ),
+        (
+            TemplateFileKind::EditGraphValidation {
+                index: 0,
+                name: "Test".to_string(),
+                error: "Invalid parameter: bad value".to_string(),
+            },
+            "template 0 \"Test\": Invalid parameter: bad value",
+        ),
+    ];
+    for (kind, expected) in cases {
+        assert_eq!(kind.to_string(), expected, "key: {}", kind.key());
+    }
+}
+
+#[test]
+fn mask_image_problem_display_is_byte_identical_to_previous_english() {
+    let cases: Vec<(MaskImageProblem, &str)> = vec![
+        (MaskImageProblem::NoImage, "a subject mask has no image"),
+        (
+            MaskImageProblem::NotAnObject,
+            "a subject mask image is not an object",
+        ),
+        (
+            MaskImageProblem::NoValidWidth,
+            "a subject mask has no valid width",
+        ),
+        (
+            MaskImageProblem::NoValidHeight,
+            "a subject mask has no valid height",
+        ),
+        (
+            MaskImageProblem::InvalidDimensions {
+                width: 100,
+                height: 200,
+            },
+            "invalid subject mask dimensions 100×200",
+        ),
+        (
+            MaskImageProblem::NoValidRuns,
+            "a subject mask has no valid runs",
+        ),
+        (
+            MaskImageProblem::IncompleteRun,
+            "a subject mask has an incomplete run",
+        ),
+        (
+            MaskImageProblem::InvalidValue,
+            "a subject mask has an invalid value",
+        ),
+        (
+            MaskImageProblem::InvalidRunLength,
+            "a subject mask has an invalid run length",
+        ),
+        (MaskImageProblem::TooLarge, "a subject mask is too large"),
+        (
+            MaskImageProblem::RunsDontMatchDimensions,
+            "a subject mask's runs do not match its dimensions",
+        ),
+        (
+            MaskImageProblem::ExpandedMasksTooLarge,
+            "the expanded masks are too large",
+        ),
+        (
+            MaskImageProblem::ExpandedMasksExceedLimit,
+            "the expanded subject masks exceed 64 MiB",
+        ),
+    ];
+    for (problem, expected) in cases {
+        assert_eq!(problem.to_string(), expected, "key: {}", problem.key());
+    }
+}
+
+#[test]
+fn service_error_template_file_display_is_byte_identical() {
+    // The full ServiceError Display wraps the kind Display with the fixed prefix.
+    let error = ServiceError::TemplateFile(TemplateFileKind::NoTemplatesToExport);
+    assert_eq!(
+        error.to_string(),
+        "The template file cannot be used: there are no templates to export"
+    );
+
+    let error = ServiceError::TemplateFile(TemplateFileKind::NameEmptyOrWhitespace {
+        index: 0,
+        name: "Test".to_string(),
+    });
+    assert_eq!(
+        error.to_string(),
+        "The template file cannot be used: template 0 \"Test\": the name is empty or has surrounding whitespace"
+    );
+
+    let error = ServiceError::TemplateFile(TemplateFileKind::MaskImage {
+        index: 2,
+        name: "Test".to_string(),
+        problem: MaskImageProblem::InvalidDimensions {
+            width: 100,
+            height: 200,
+        },
+    });
+    assert_eq!(
+        error.to_string(),
+        "The template file cannot be used: template 2 \"Test\": invalid subject mask dimensions 100×200"
+    );
 }
