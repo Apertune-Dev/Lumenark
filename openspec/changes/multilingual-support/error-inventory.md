@@ -3,7 +3,7 @@
 **Date:** 2026-12-29
 **Branch:** `feat/multilingual-error-inventory` (stacked on `feat/multilingual-plugin-chrome-increment`, PR #305)
 **Base commit:** `8298729c51a01d77128518828bb777be5eb5154b511a2c9b6afba788d3c2d84f`
-**Status:** Inventory complete; coherent subset implemented; full mapping row (tasks.md line 145) remains open for parent splitting.
+**Status:** Inventory complete; 27 ServiceError/CatalogError variants mapped (7 in PR #308 + 20 in the 2026-12-29 service-error increment); full mapping row (tasks.md line 145) remains open for parent splitting.
 
 ## Purpose
 
@@ -180,9 +180,11 @@ Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by o
 | `M` (mixed: app-owned wrapper + raw/wrapped payload) | ~18 | `MergedNotAdded{path,reason}`, `PresetMissing(String)`, `PrintPdf(String)`, `Camera(mtp_rs::Error)`, `CameraMissing(String)`, `CameraAmbiguous(String)`, `CameraPhotosMissing(String)`, `JobDamaged(String)`, `JobStore(io::Error)`, `Network(String)`, `Template(CoreError)`, `TemplateFile(String)`, `Profile(String)`, `Theme(String)`, `Plugin(PluginError)`, `LookFile{name,problem}`, `LensProfileFile{name,problem}`, `InvalidParameter(String)`, `CommentNotFound(String)`, `CommentConflict(String)` |
 | `T` (transparent wrapper, `#[error(transparent)]`) | ~8 | `Image(ImageError)`, `Merge(Box<MergeError>)`, `Catalog(CatalogError)`, `Io(io::Error)`, `Xmp(XmpError)`, `Print(PrintError)`, `Chart(ChartProblem)`, `People(PeopleError)` |
 
-**Currently mapped in `service_error_message` (app.rs:578):** only `CatalogError::{EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound}` and `ServiceError::{FileMissing, PhotoMissing, FileChanged}`. All other ~75 variants fall through to raw `error.to_string()` as `TECHNICAL_DETAILS`.
+**Currently mapped in `service_error_message` (app.rs:578):** `CatalogError::{EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound}` and `ServiceError::{FileMissing, PhotoMissing, FileChanged}` (7 variants, previous increment), plus 20 structured variants added in the 2026-12-29 service-error increment: `ServiceError::{BackupMissing(PathBuf), RestoreFromItself, DamagedCopy, WouldOverwriteOriginal(PathBuf), DestinationExists(PathBuf), DestinationRequired, FolderMissing(PathBuf), SourceMissing(PathBuf), DestinationMissing(PathBuf), CopyChanged(PathBuf), CameraLocked, CameraInUse, CameraNotAllowed, CameraDisconnected, CameraMissing(String), PhotoNotOnCamera, JobMissing, JobRunning, JobNotStartable, JobVersion(u32)}`. All other ~55 variants fall through to raw `error.to_string()` as `TECHNICAL_DETAILS`.
 
-**Deferred:** Extending `service_error_message` to cover the remaining structured variants requires adding ~50+ new `MessageId` entries and corresponding `en.ftl` messages. This is a separate increment.
+**Operation/log identity:** `show_service_error(fallback, e)` dispatches through `service_error_message(fallback, e)`, which returns `(MessageId, OwnedMessageArgs)`. The returned `MessageId` is both the display ID and the stable log ID (`error!(message = %id.as_str(), ...)` in `show_message_error_with_args`). For mapped variants the specific error `MessageId` replaces the operation fallback as the log identity — the same established, tested pattern as the 7 previously mapped variants. For unmapped variants the operation fallback is retained as both display wrapper and log ID, with the raw `Display` output as `TECHNICAL_DETAILS`. This dispatch design is intrinsic to `show_service_error` and differs from the reverted feedback.rs change, which replaced a fixed-ID `show_message_error(FIXED_ID, e)` call (designed to always use `FIXED_ID`) with variant dispatch. `task_error_message` delegates to `service_error_message` for `ServiceError` downcasts and behaves identically. `plugin_service_error_message` (plugin_window.rs) and `BackupErrorInfo::from_task` (backup_window.rs) are separate mappers and are not affected.
+
+**Deferred:** Extending `service_error_message` to cover the remaining ~55 structured/mixed variants requires adding ~40+ new `MessageId` entries and corresponding `en.ftl` messages. Transparent wrappers (`Image`, `Merge`, `Catalog`, `Io`, `Xmp`, `Print`, `Chart`, `People`) delegate only to target mappers that actually exist; `ImageError`/`CoreError`/`MergeError` app-boundary mappers are a separate increment. Mixed variants with raw diagnostic payloads (`Camera(mtp_rs::Error)`, `JobDamaged(String)`, `JobStore(io::Error)`, `Network(String)`, etc.) keep raw payloads as identified technical details and are deferred.
 
 ### 1.8 Other services error types
 
@@ -272,7 +274,7 @@ Extensive lists in the svc-errors agent report. Categories include:
 
 | Mapper | Location | Covers |
 |---|---|---|
-| `service_error_message` | `app.rs:578` | 7 ServiceError/CatalogError variants; rest fall through to raw |
+| `service_error_message` | `app.rs:578` | 27 ServiceError/CatalogError variants (7 previous + 20 added 2026-12-29); rest fall through to raw |
 | `custom_metadata_error_message` | `app.rs:622` | 5 CatalogError custom-metadata variants |
 | `task_error_message` | `app.rs:667` | Downcasts to ServiceError, delegates |
 | `hub_error_message` | `settings/hub_settings.rs:190` | **All 18 HubError variants** |
@@ -314,7 +316,7 @@ Extensive lists in the svc-errors agent report. Categories include:
 | Catalog error displays in feedback.rs | `feedback.rs:230,278,302,322,373` | M | Bare `CatalogError` (not wrapped in ServiceError); needs catalog error mapper |
 | `FailedFile.reason` displays | `import.rs:320`, `library/view/removing.rs:266`, `library/missing_files.rs:232`, `library/pairs.rs:159`, `library/sidecar_writer.rs:251,286,464` | P/R | Persisted raw strings; correct as technical details; structural fix requires services-side descriptor change |
 | `TrashFailure.reason` displays | `library/view/removing.rs:158,266` | R | Generated English in services; structural fix requires services-side descriptor change |
-| ~75 unmapped ServiceError variants | Various | S/M | Need ~50+ new MessageId entries; separate increment |
+| ~55 unmapped ServiceError variants | Various | S/M | 20 mapped 2026-12-29; remaining need ~40+ new MessageId entries; separate increments |
 | ~20 unmapped CatalogError variants | Various | S/M | Need new MessageId entries; separate increment |
 | ImageError/CoreError/MergeError displays | Various | S/M/T | No app-boundary mapper exists yet; separate increment |
 
@@ -343,8 +345,8 @@ Extensive lists in the svc-errors agent report. Categories include:
 |---|---:|
 | Error types inventoried across 7 crates | ~15 enum/struct types |
 | Total error variants classified | ~250+ |
-| Variants already mapped to MessageId | ~60 (Hub: 18, AI: ~25, Plugin: 8, Service: 7, CustomMetadata: 5, Backup: ~6, Tether: ~5, Chart: 4, Codec: ~10) |
-| Variants classified but not yet mapped | ~190 |
+| Variants already mapped to MessageId | ~80 (Hub: 18, AI: ~25, Plugin: 8, Service: 27, CustomMetadata: 5, Backup: ~6, Tether: ~5, Chart: 4, Codec: ~10) |
+| Variants classified but not yet mapped | ~170 |
 | Generated English string producers in services | ~200+ sites |
 | Persisted/contract data fields | ~10 |
 | App display call sites fixed in this increment | 6 |
@@ -354,10 +356,11 @@ Extensive lists in the svc-errors agent report. Categories include:
 
 The full row (tasks.md line 145) is too large for one coherent PR. Recommended splits:
 
-1. **This PR (done):** Inventory document + Hub error display path fixes (6 call sites)
-2. **Next:** Extend `service_error_message` for top ~20 structured ServiceError variants (camera, import/job, file operations)
-3. **Next:** Add app-boundary mappers for ImageError, CoreError, MergeError, and remaining CatalogError variants
-4. **Next:** Services-side descriptor conversion for trash.rs generated strings (22 sites) — requires services crate changes
-5. **Next:** Services-side descriptor conversion for import/job FailedFile.reason — requires append-only persistence migration
-6. **Next:** Services-side descriptor conversion for develop/validation.rs, layer_template.rs, and other generated English producers
-7. **Final:** All-area literal/cache audit (tasks.md line 146) — separate row
+1. **Done (PR #308):** Inventory document + Hub error display path fixes (6 call sites)
+2. **Done (this PR):** Extend `service_error_message` for 20 structured ServiceError variants (camera, import/job, file operations/backup/destination)
+3. **Next:** Extend `service_error_message` for remaining structured ServiceError variants (develop/layers/masks, export, AI-adjacent)
+4. **Next:** Add app-boundary mappers for ImageError, CoreError, MergeError, and remaining CatalogError variants
+5. **Next:** Services-side descriptor conversion for trash.rs generated strings (22 sites) — requires services crate changes
+6. **Next:** Services-side descriptor conversion for import/job FailedFile.reason — requires append-only persistence migration
+7. **Next:** Services-side descriptor conversion for develop/validation.rs, layer_template.rs, and other generated English producers
+8. **Final:** All-area literal/cache audit (tasks.md line 146) — separate row

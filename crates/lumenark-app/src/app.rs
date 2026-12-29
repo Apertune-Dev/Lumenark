@@ -609,6 +609,97 @@ pub(crate) fn service_error_message(
                 owned_text_argument("path", &path),
             )
         }
+        // File operations, backup, and destination variants.
+        ServiceError::BackupMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorBackupMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::RestoreFromItself => (
+            MessageId::ErrorRestoreFromItself,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::DamagedCopy => (MessageId::ErrorDamagedCopy, OwnedMessageArgs::default()),
+        ServiceError::WouldOverwriteOriginal(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorWouldOverwriteOriginal,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DestinationExists(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDestinationExists,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DestinationRequired => (
+            MessageId::ErrorDestinationRequired,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::FolderMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorFolderMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::SourceMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorSourceMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DestinationMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDestinationMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::CopyChanged(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorCopyChanged,
+                owned_text_argument("path", &path),
+            )
+        }
+        // Camera connection and usage variants.
+        ServiceError::CameraLocked => (MessageId::ErrorCameraLocked, OwnedMessageArgs::default()),
+        ServiceError::CameraInUse => (MessageId::ErrorCameraInUse, OwnedMessageArgs::default()),
+        ServiceError::CameraNotAllowed => (
+            MessageId::ErrorCameraNotAllowed,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::CameraDisconnected => (
+            MessageId::ErrorCameraDisconnected,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::CameraMissing(camera) => (
+            MessageId::ErrorCameraMissing,
+            owned_text_argument("camera", camera),
+        ),
+        ServiceError::PhotoNotOnCamera => (
+            MessageId::ErrorPhotoNotOnCamera,
+            OwnedMessageArgs::default(),
+        ),
+        // Import job state and version variants.
+        ServiceError::JobMissing => (MessageId::ErrorJobMissing, OwnedMessageArgs::default()),
+        ServiceError::JobRunning => (MessageId::ErrorJobRunning, OwnedMessageArgs::default()),
+        ServiceError::JobNotStartable => {
+            (MessageId::ErrorJobNotStartable, OwnedMessageArgs::default())
+        }
+        ServiceError::JobVersion(version) => {
+            let version = version.to_string();
+            (
+                MessageId::ErrorJobVersion,
+                owned_text_argument("version", &version),
+            )
+        }
         _ => {
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
@@ -1938,6 +2029,231 @@ mod tests {
             assert_eq!(id, expected_id);
             assert_eq!(localization.format(id, &args.as_args()), expected);
         }
+    }
+
+    /// Every newly mapped structured service error produces its registered
+    /// message with byte-identical English to the previous `Display` output,
+    /// typed/raw arguments, and the stable message ID as the log identity.
+    #[test]
+    fn file_operation_service_errors_map_to_stable_messages() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 10] = [
+            (
+                ServiceError::BackupMissing("/tmp/backup.lumcat".into()),
+                MessageId::ErrorBackupMissing,
+                "The backup disappeared: /tmp/backup.lumcat",
+            ),
+            (
+                ServiceError::RestoreFromItself,
+                MessageId::ErrorRestoreFromItself,
+                "This file is the catalog itself. Choose a backup",
+            ),
+            (
+                ServiceError::DamagedCopy,
+                MessageId::ErrorDamagedCopy,
+                "The copy differs from the original file",
+            ),
+            (
+                ServiceError::WouldOverwriteOriginal("original.raw".into()),
+                MessageId::ErrorWouldOverwriteOriginal,
+                "Refusing to overwrite an original image: original.raw",
+            ),
+            (
+                ServiceError::DestinationExists("export.jpg".into()),
+                MessageId::ErrorDestinationExists,
+                "Destination file already exists: export.jpg",
+            ),
+            (
+                ServiceError::DestinationRequired,
+                MessageId::ErrorDestinationRequired,
+                "Photos on a camera or memory card must be copied to a folder",
+            ),
+            (
+                ServiceError::FolderMissing("/tmp/folder".into()),
+                MessageId::ErrorFolderMissing,
+                "This folder does not exist: /tmp/folder",
+            ),
+            (
+                ServiceError::SourceMissing("/tmp/source".into()),
+                MessageId::ErrorSourceMissing,
+                "The source folder is missing, or its drive is not connected: /tmp/source",
+            ),
+            (
+                ServiceError::DestinationMissing("/tmp/dest".into()),
+                MessageId::ErrorDestinationMissing,
+                "The destination folder is missing, or its drive is not connected: /tmp/dest",
+            ),
+            (
+                ServiceError::CopyChanged("photo.jpg".into()),
+                MessageId::ErrorCopyChanged,
+                "The library has this photo, but its file is missing or was changed: photo.jpg",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            // The mapped ID replaces the operation fallback as the log identity,
+            // matching the established pattern of the previously mapped variants.
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn camera_service_errors_map_to_stable_messages() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 6] = [
+            (
+                ServiceError::CameraLocked,
+                MessageId::ErrorCameraLocked,
+                "The camera shows no photos. Unlock it, and allow access to files if it asks",
+            ),
+            (
+                ServiceError::CameraInUse,
+                MessageId::ErrorCameraInUse,
+                "Another program uses the camera. Close programs that show its photos, then connect it again",
+            ),
+            (
+                ServiceError::CameraNotAllowed,
+                MessageId::ErrorCameraNotAllowed,
+                "The system does not allow access to the camera",
+            ),
+            (
+                ServiceError::CameraDisconnected,
+                MessageId::ErrorCameraDisconnected,
+                "The connection to the camera was lost",
+            ),
+            (
+                ServiceError::CameraMissing("EOS R5".to_string()),
+                MessageId::ErrorCameraMissing,
+                "This camera is not connected: EOS R5. Connect it and turn it on, then continue",
+            ),
+            (
+                ServiceError::PhotoNotOnCamera,
+                MessageId::ErrorPhotoNotOnCamera,
+                "The photo is not on the camera any more",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn import_job_service_errors_map_to_stable_messages() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 4] = [
+            (
+                ServiceError::JobMissing,
+                MessageId::ErrorJobMissing,
+                "This import does not exist any more",
+            ),
+            (
+                ServiceError::JobRunning,
+                MessageId::ErrorJobRunning,
+                "This import is running already",
+            ),
+            (
+                ServiceError::JobNotStartable,
+                MessageId::ErrorJobNotStartable,
+                "This import is complete",
+            ),
+            (
+                ServiceError::JobVersion(3),
+                MessageId::ErrorJobVersion,
+                "This import was stored by another version of the app (format 3)",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Newly mapped variants keep their typed/raw arguments as owned values so
+    /// a cached status re-renders after a language change, and unmapped
+    /// variants still fall through to the operation wrapper with raw details.
+    #[test]
+    fn newly_mapped_service_errors_keep_owned_args_and_raw_fallback() {
+        let localization = Localizer::bootstrap();
+
+        // A mapped variant with a path argument produces owned, re-renderable args.
+        let error = ServiceError::BackupMissing("/tmp/backup.lumcat".into());
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorBackupMissing);
+        let status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "The backup disappeared: /tmp/backup.lumcat");
+        // Re-rendering from the owned source produces the same text.
+        let mut status = status;
+        status.reload(&localization);
+        assert_eq!(status.text(), "The backup disappeared: /tmp/backup.lumcat");
+
+        // A mapped variant with a raw camera-name argument keeps it as a named value.
+        let error = ServiceError::CameraMissing("EOS R5".to_string());
+        let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+        assert_eq!(id, MessageId::ErrorCameraMissing);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "This camera is not connected: EOS R5. Connect it and turn it on, then continue"
+        );
+
+        // A mapped variant with a numeric payload renders it as a plain value.
+        let error = ServiceError::JobVersion(7);
+        let (id, args) = service_error_message(MessageId::ErrorImportNotFinished, &error);
+        assert_eq!(id, MessageId::ErrorJobVersion);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "This import was stored by another version of the app (format 7)"
+        );
+
+        // An unmapped variant still falls through to the operation wrapper.
+        let unmapped = ServiceError::StillShared;
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &unmapped);
+        assert_eq!(id, MessageId::ErrorOpenImage);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "Failed to open image: The project is still shared"
+        );
+
+        // A transparent wrapper (Image) is not pretended to be mapped; it
+        // falls through to the operation wrapper with raw technical details.
+        let image_error = ServiceError::Image(lumenark_image::ImageError::HdrFormat);
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &image_error);
+        assert_eq!(id, MessageId::ErrorOpenImage);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to open image: {}", image_error)
+        );
     }
 
     #[test]

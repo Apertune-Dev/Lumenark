@@ -316,6 +316,29 @@ error-photo-missing = The photo is missing, or its drive is not connected
 error-file-changed = The file was changed by another program after its import: { $path }
 error-image-not-in-catalog = The photo is not in the catalog: { $image }
 
+# Structured service errors: file operations, backup, destination, camera, and
+# import/job state. Paths, camera names, and version numbers are values.
+error-backup-missing = The backup disappeared: { $path }
+error-restore-from-itself = This file is the catalog itself. Choose a backup
+error-damaged-copy = The copy differs from the original file
+error-would-overwrite-original = Refusing to overwrite an original image: { $path }
+error-destination-exists = Destination file already exists: { $path }
+error-destination-required = Photos on a camera or memory card must be copied to a folder
+error-folder-missing = This folder does not exist: { $path }
+error-source-missing = The source folder is missing, or its drive is not connected: { $path }
+error-destination-missing = The destination folder is missing, or its drive is not connected: { $path }
+error-copy-changed = The library has this photo, but its file is missing or was changed: { $path }
+error-camera-locked = The camera shows no photos. Unlock it, and allow access to files if it asks
+error-camera-in-use = Another program uses the camera. Close programs that show its photos, then connect it again
+error-camera-not-allowed = The system does not allow access to the camera
+error-camera-disconnected = The connection to the camera was lost
+error-camera-missing = This camera is not connected: { $camera }. Connect it and turn it on, then continue
+error-photo-not-on-camera = The photo is not on the camera any more
+error-job-missing = This import does not exist any more
+error-job-running = This import is running already
+error-job-not-startable = This import is complete
+error-job-version = This import was stored by another version of the app (format { $version })
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI
