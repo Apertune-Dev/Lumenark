@@ -13,7 +13,7 @@
 ## What changes
 
 1. **See credentials:** the information of a photo shows who signed it, with which device or program, what was changed, and
-   whether the file was changed afterwards
+   whether the file was changed afterwards. The list of known signers comes with the app, and users can turn on updates for it
 2. **Know what gets lost:** the Export tab says if photos have credentials that the export does not keep
 3. **Sign exports:** users who have a certificate can sign their exports. The credentials say what kinds of edits were made,
    and whether AI was used. This is off by default
@@ -40,4 +40,4 @@ Part 1 is points 1 and 2, needs no certificate, and is useful alone. Part 2 is p
 - **Dependencies:** `c2pa` from crates.io (MIT OR Apache-2.0), with about 100 more crates, and the trust list of C2PA
   (CC BY 4.0). One of the crates needs an exception in `deny.toml`. See `design.md`
 - **Catalog:** none. Credentials are read from the file when they are shown
-- **Privacy:** nothing is sent for checking. A signature shows who made a photo, so each user decides about it
+- **Privacy:** nothing is sent for checking. Updates of the list of signers are off by default, and say nothing about photos. A signature shows who made a photo, so each user decides about it

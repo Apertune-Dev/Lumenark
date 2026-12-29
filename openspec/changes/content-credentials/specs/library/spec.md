@@ -36,4 +36,4 @@ SHALL NOT make imports slower, and SHALL NOT change the photo.
 
 #### Scenario: Age of the trust list
 - **WHEN** the user opens the details of the credentials
-- **THEN** the date of the trust list SHALL be shown
+- **THEN** the date of the trust list that is used SHALL be shown

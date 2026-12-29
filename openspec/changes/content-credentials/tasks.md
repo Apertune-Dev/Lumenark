@@ -10,6 +10,9 @@
 ## 1. See credentials
 - [ ] Read them in `lumenark-services`, with own types, limits for the size, and without connections
 - [ ] Trust lists with their date and license, and a script that updates them for a release
+- [ ] Setting for updating the lists, off by default, with "Update now", the date, and the last problem
+- [ ] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
+  interrupted lists, a signer that was taken off, and no request while the setting is off
 - [ ] The states of `design.md`, also for credentials of earlier versions
 - [ ] Info panel and window with the details, in the background
 - [ ] Damaged, very large, and misleading credentials as tests

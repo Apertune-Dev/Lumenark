@@ -69,9 +69,24 @@ The library is a beta, and changes that break something come about every two mon
 The app never says "real" or "authentic". A signature says who signed, and not that the content is true.
 
 **Trust list.** The app contains the trust list of C2PA and its list for time stamps, from the time of its release, and shows
-their date. Older credentials were signed with certificates of an earlier list, which was closed at the start of 2026. They are
+their date. "Update the list of signers" in the settings gets newer ones, see below. Older credentials were signed with certificates of an earlier list, which was closed at the start of 2026. They are
 shown as "unknown signer". Whether a certificate was revoked is not asked, because this would tell its issuer which photos
 somebody looks at.
+
+**Updating the lists.** This is off by default, because the app should not connect without being asked.
+
+- If it is on, the app downloads both lists when they are older than a week, and when the user presses "Update now". This
+  happens in the background, and never because a photo is shown
+- They come from the address where C2PA publishes them, only with HTTPS. The settings name this place. The request contains
+  nothing about photos, the user, or the library, but the server sees the address of the computer, as with every download
+- A new list is checked before it is used: its size, and that all entries are certificates. It replaces the old one
+  completely, so that signers that were taken off are not trusted any more. If something fails, the old list stays, and
+  the settings say so
+- The app uses the newest list that it has, no matter if it is from the release or downloaded. Turning the setting off stops
+  the downloads, and goes back to the list of the release
+- Downloaded lists are next to the settings of this computer. A settings profile does not contain them, and does not turn the
+  setting on, so that another person's profile does not cause connections
+- `lumenark-services` downloads them with `reqwest`, which the app has already. `c2pa` still gets no features for connections
 
 **Export.** The Export tab says how many of the photos have credentials that will not be in the exports, and the
 report says it again. DNG exports are copies, so they keep them.
@@ -148,7 +163,8 @@ part 2, and the settings must say it before somebody buys a certificate.
 ## Decisions of the project owner
 
 1. **There is an exception for `rsa` 0.9** in `deny.toml`, because it is only used for checking
-2. **The trust list is a part of each release.** It is not downloaded, because the app should not connect on its own
+2. **The trust list is a part of each release.** Users can turn on updates for it in the settings. They are off by default,
+   because the app should not connect on its own
 3. **The credentials of the original are left out** as soon as the user leaves out any metadata
 4. **Part 2 starts after part 1 was released, if users ask for signing.** Its use is limited as long as checking tools say
    "unknown signer"
@@ -157,6 +173,8 @@ part 2, and the settings must say it before somebody buys a certificate.
 
 - **False trust:** people can take a signature for a proof of the content. The texts avoid this, and need a review
 - **Lost credentials:** most websites remove them, and users may blame the app
-- **Old trust list:** in an old version of the app, new signers are unknown. Its date is shown for that reason
+- **Old trust list:** in an old version of the app without updates, new signers are unknown. Its date is shown for that reason
+- **Wrong list:** whoever controls the place of the lists can make signers known. They are not signed, so HTTPS is the only
+  protection. The version of the release is reviewed, and used if updates are off
 - **Damaged files:** the library reads data that others wrote. It runs in the background, with limits, and a failure
   only means that there is no information
