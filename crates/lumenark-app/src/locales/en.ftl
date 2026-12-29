@@ -503,6 +503,17 @@ error-catalog-edits-invalid-capture-time-details = Cannot read or write edits: I
 error-template-serialization = The template cannot be used: Serialization error: { $technical-details }
 error-template-unsupported-edit-version = The template cannot be used: Edits use format version { $found }, but this app supports up to { $supported }
 
+# UI-displayed PeopleError variants. PeopleError has a single variant,
+# Model(String): the outer structure maps here and { $technical-details } is
+# the raw, untranslated payload string, identified as technical details and
+# never claimed as translated. Only variants with a verified mapper-routed UI
+# display path are mapped (develop/people_tool.rs:261,
+# develop/repair_search.rs:332, develop/area_tools.rs:428,
+# develop/layer_templates.rs:460, all via show_task_error); the services-side
+# batch template path (develop/layer_template.rs:832-834) is log-only and
+# stays raw.
+error-people-model = Searching the photo failed: { $technical-details }
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI
