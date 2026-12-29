@@ -214,7 +214,7 @@ list, whether you are a person or an agent:
 6. **A table without row numbers** (`WITHOUT ROWID`): an index with the other column first helps to find rows between damaged
    places
 7. Add rows for the new table to the catalog in `repair/tests.rs` if one of the points 3 to 5 applies, and run
-   `cargo test -p lumenark-catalog repair`
+   `cargo test-crate lumenark-catalog repair`
 
 If the catalog is ever split into several files or moved to another database, `repair.rs`, `backup.rs`, and the
 requirement "Damaged Catalog" in the `library` spec have to be written again.

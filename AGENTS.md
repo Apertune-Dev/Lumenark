@@ -9,7 +9,7 @@ It has layers like Capture One, a catalog like Lightroom Classic, an MCP server,
 
 ## Commands
 
-Run all four before calling a change done. CI runs the same checks
+Run all four once a change is complete, and not after each step. CI runs the same checks
 on Linux and Windows. A workflow of its own runs the tests on macOS, which takes longer.
 Release builds are only made after merging. If a change can break them, start the workflow `CI` by hand on its branch.
 
@@ -24,7 +24,19 @@ The last one takes less than a second. It finds broken links, finished changes t
 and crates, decisions, or dependencies that are missing in their lists. If it is wrong about something, fix it with a
 test in `scripts/test_check_docs.py`.
 
-While working, test one crate with `cargo test -p <crate>`. Run the app with `cargo run -p lumenark-app`, and with
+While working, only test what you change:
+
+```bash
+cargo test-crate lumenark-image           # One crate
+cargo test-crate lumenark-image mask      # Only its tests with "mask" in the name
+cargo test --workspace --bin lumenark     # The app, also with a name behind it
+cargo test --workspace --test workflow    # One of the integration tests
+```
+
+These use what is compiled already, but `cargo test -p <crate>` compiles many dependencies again. If one of the four
+checks fails, repeat that one after fixing it. If only documents changed, `check_docs.py` is enough.
+
+Run the app with `cargo run -p lumenark-app`, and with
 `RUST_LOG=debug` for more logs. Development builds have their own catalog and settings, in folders named
 `lumenark-dev`, and never those of an installed Lumenark.
 

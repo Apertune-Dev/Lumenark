@@ -235,6 +235,11 @@ tract-nnef = { opt-level = 3 }
 tract-onnx = { opt-level = 3 }
 tract-onnx-opl = { opt-level = 3 }
 
+# Otherwise Cargo chooses it by what else is built, and compiles many dependencies again when
+# only one crate is tested.
+[profile.dev.build-override]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

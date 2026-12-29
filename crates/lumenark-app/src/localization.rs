@@ -41,6 +41,8 @@ mod safety;
 mod status;
 
 use std::collections::HashMap;
+#[cfg(test)]
+use std::sync::{Arc, LazyLock};
 
 pub(crate) use codec::{
     codec_availability_text, codec_detail_text, codec_operation_text, codec_provider_text,
@@ -78,11 +80,14 @@ pub struct Localizer {
 }
 
 impl Localizer {
-    /// Bootstrap with the bundled catalogs and no language preference, so the
-    /// active catalog is the English source.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn bootstrap() -> Self {
-        Self::with_preferences(&[])
+    /// The bundled catalogs without a language preference, so the active
+    /// catalog is the English source. All tests share it, because loading it
+    /// for each of them took most of their time.
+    #[cfg(test)]
+    pub fn bootstrap() -> Arc<Self> {
+        static ENGLISH: LazyLock<Arc<Localizer>> =
+            LazyLock::new(|| Arc::new(Localizer::with_preferences(&[])));
+        Arc::clone(&ENGLISH)
     }
 
     /// Bootstrap with ordered OS or explicit language tags. Invalid optional
