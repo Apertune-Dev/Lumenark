@@ -1,0 +1,360 @@
+# Displayed-Error Inventory and Origin Classification
+
+**Date:** 2026-12-29
+**Branch:** `feat/multilingual-error-inventory` (stacked on `feat/multilingual-plugin-chrome-increment`, PR #305)
+**Base commit:** `8298729c51a01d77128518828bb777be5eb5154b511a2c9b6afba788d3c2d84f`
+**Status:** Inventory complete; coherent subset implemented; full mapping row (tasks.md line 145) remains open for parent splitting.
+
+## Purpose
+
+This document inventories every displayed error across the workspace, classifies each by origin, and records which mappings are implemented in this increment versus deferred. It supports the OpenSpec row:
+
+> *Inventory displayed errors; map structured errors to stable app messages and use localized generic wrappers with identified technical details for unstructured diagnostics* (tasks.md section 5)
+
+## Origin classification scheme
+
+Every displayed error is classified into exactly one of three origins:
+
+| Origin | Code | Treatment |
+|---|---|---|
+| **Stable app/domain structure** | `S` | Map to an app-owned `MessageId` at the app boundary via stable Rust variant identity or a domain `key()` method. Never match English strings. |
+| **Third-party/OS/plugin/user diagnostic** | `R` | Pass raw as a named `technical-details` argument to a localized generic wrapper. The wrapper is translated; the raw diagnostic is identified as technical details and never represented as translated. |
+| **Persisted/contract data** | `P` | Must not be rewritten. Existing stored formats remain readable. If neutral descriptors are required, use an append-only migration/version with an upgrade path. |
+
+A fourth code `M` marks a **mixed** origin: a structured outer variant carrying a raw `String` payload. The outer variant maps structurally; the payload stays raw technical details.
+
+A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Display` to a wrapped error type owned by another crate. The wrapped type's own classification applies.
+
+## 1. Error type definitions by crate
+
+### 1.1 `lumenark-core`
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `CoreError::Serialization` | `error.rs:8` | T | Wraps `serde_json::Error` (third-party) |
+| `CoreError::UnsupportedEditVersion { found, supported }` | `error.rs:11` | S | Structured numeric fields |
+| `CoreError::UnsupportedCaptureTimeVersion { found, supported }` | `error.rs:14` | S | Structured numeric fields |
+| `CoreError::InvalidCaptureTimeDetails` | `error.rs:17` | M | Raw `String` payload |
+| `CoreError::InvalidCustomMetadata` | `error.rs:20` | M | Raw `String` payload |
+| `CoreError::InvalidComment` | `error.rs:23` | M | Raw `String` payload |
+| `MissingCodec` | `codec.rs:297` | M | Structured `format`/`operation`/`kind` + raw `provider`/`hint` strings; has `MissingCodecKind::key()` |
+| `MissingCodecKind` | `codec.rs:79` | S | All unit variants with stable `key()` |
+| `CommentAuthorProblem` | `comment.rs:113` | S | Unit variants `Empty`/`TooLong`/`ControlCharacter`; no `key()` yet |
+| `CodecDetail` | `codec.rs:114` | S/M | Descriptor enum with `key()`; `Missing{kind,hint}` and `Custom(String)` carry raw payloads |
+| `MaskImage` `TryFrom` error | `mask_image.rs:67` | R | `&'static str` raw text channel |
+
+### 1.2 `lumenark-image`
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `ImageError::Decode { path, source }` | `error.rs:9` | T | Wraps `image::ImageError` (third-party) |
+| `ImageError::Raw { path, message }` | `error.rs:16` | M | Structured path + raw message |
+| `ImageError::Heif { path, source }` | `error.rs:19` | T | Wraps `lumenark_heif::HeifError` |
+| `ImageError::MissingCodec { path, source }` | `error.rs:26` | S | Structured; exposes `missing_codec()` |
+| `ImageError::Codec { path, format, operation, message }` | `error.rs:33` | M | Structured fields + raw message |
+| `ImageError::Encode { path, source }` | `error.rs:41` | T | Wraps `image::ImageError` |
+| `ImageError::EncodeMemory { source }` | `error.rs:48` | T | Wraps `image::ImageError` |
+| `ImageError::Video(PathBuf)` | `error.rs:54` | S | Typed path payload |
+| `ImageError::UnsupportedFormat` | `error.rs:57` | M | Raw `String` payload |
+| `ImageError::CmykFormat(ImageFormat)` | `error.rs:60` | S | Typed enum payload |
+| `ImageError::HdrFormat` | `error.rs:63` | S | Unit variant |
+| `ImageError::UnsupportedEdit` | `error.rs:66` | M | Raw `String` payload |
+| `ImageError::Profile { path, message }` | `error.rs:69` | M | Structured path + raw message |
+| `ImageError::LensDatabase` | `error.rs:72` | M | Raw `String` payload |
+| `ImageError::LensCorrection` | `error.rs:75` | S | Unit variant |
+| `ImageError::Watermark` | `error.rs:78` | M | Raw `String` payload |
+| `ImageError::Effect { name, message }` | `error.rs:81` | M | Raw name + raw message |
+| `ImageError::LookFile { name, message }` | `error.rs:84` | M | Raw name + raw message |
+| `ImageError::UnrenderableRepair { index }` | `error.rs:87` | S | Structured numeric field |
+| `ImageError::Gpu` | `error.rs:90` | M | Raw `String` payload |
+| `ImageError::Io` | `error.rs:93` | T | Wraps `std::io::Error` (OS) |
+| `ImageError::InvalidDimensions { width, height }` | `error.rs:96` | S | Structured numeric fields |
+| `MergeError` (all variants) | `merge.rs:37` | S/T | Typed payloads (PathBuf, usize, nested errors); no raw String variants |
+| `ChartProblem` | `color_chart.rs:257` | S | Unit variants `NotFound`/`TooBright`/`TooDark`/`Unusable`; mapped in app via `chart_problem_key` |
+| `FfiError` (jxl/webp) | `jxl/ffi.rs:61`, `webp/ffi.rs:55` | R | Private; `Missing(&'static str)` and `Failure(String)` |
+| `GreyProblem` | `grey.rs:16` | S | Unit variants `TooDark`/`TooBright`; Result-type, not Error |
+
+### 1.3 `lumenark-ai`
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `AiError::NotConfigured` | `lib.rs:566` | M | Raw `String` payload |
+| `AiError::Configuration` | `lib.rs:569` | T | Wraps `AiConfigError` |
+| `AiError::Keychain` | `lib.rs:572` | T | Wraps `AiKeychainError` |
+| `AiError::Operation` | `lib.rs:575` | T | Wraps `AiOperationError` (has `key()`) |
+| `AiError::UnsupportedCapability` | `lib.rs:577` | M | Raw provider `String` + typed `AiCapability` |
+| `AiError::Provider` | `lib.rs:580` | M | Raw `String` payload |
+| `AiError::NoKeywords` | `lib.rs:584` | S | Unit variant |
+| `AiError::NoPhoto` | `lib.rs:587` | S | Unit variant |
+| `AiError::Unusable` | `lib.rs:590` | M | Raw `String` payload |
+| `AiError::Cancelled` | `lib.rs:592` | S | Unit variant |
+| `AiError::HealthCheck` | `lib.rs:594` | M | Raw `String` payload |
+| `AiError::NoProvider` | `lib.rs:596` | S | Typed `AiCapability` payload |
+| `AiConfigError` (9 unit + 2 raw) | `lib.rs:305` | S/M | Unit variants are stable identities; `InvalidEndpoint(String)` and `ProviderNotSetUp(String)` are raw |
+| `AiKeychainError` | `lib.rs:331` | S/M | `Missing`/`LockedOrUnavailable`/`NotWorking` unit; `Other(String)` raw |
+| `AiOperationError` | `lib.rs:345` | S/M | Has `key()`; all variants have stable keys; fields are raw Strings |
+| `ProviderHealthDisplay` | `lib.rs:206` | S/M | Descriptor with `key()`; `Raw(String)` variant is raw |
+| `ModelDownloadError` | `model_download.rs:210` | S/M/T | Mixed: structured numeric/path variants, raw String variants, Io wrapper |
+
+### 1.4 `lumenark-hub`
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `HubError::Address(AddressProblem)` | `error.rs:156` | S | Nested descriptor with `key()` |
+| `HubError::Connection { problem, may_have_arrived }` | `error.rs:159` | S | Nested `ConnectionProblem` with `key()` |
+| `HubError::NotAHub` | `error.rs:166` | M | Raw `String` (server address) |
+| `HubError::HubIsNewer` | `error.rs:168` | M | Raw `String` (version) |
+| `HubError::HubIsOlder` | `error.rs:170` | M | Raw `String` (version) |
+| `HubError::KeyRefused` | `error.rs:173` | S | Unit variant |
+| `HubError::AlreadySetUp` | `error.rs:175` | S | Unit variant |
+| `HubError::InvalidCode` | `error.rs:177` | S | Unit variant |
+| `HubError::NotAllowed` | `error.rs:180` | S | Unit variant |
+| `HubError::NeedsHttps` | `error.rs:182` | S | Unit variant |
+| `HubError::Busy(Duration)` | `error.rs:184` | S | Typed `Duration` payload |
+| `HubError::NotFound` | `error.rs:187` | S | Unit variant |
+| `HubError::AccessEnded` | `error.rs:190` | S | Unit variant |
+| `HubError::NotReady` | `error.rs:193` | S | Unit variant |
+| `HubError::TooLarge` | `error.rs:195` | S | Unit variant |
+| `HubError::Refused` | `error.rs:198` | R | Raw `String` diagnostic from Hub |
+| `HubError::Hub` | `error.rs:201` | R | Raw `String` diagnostic from Hub |
+| `HubError::Local` | `error.rs:204` | R | Raw `String` local diagnostic |
+| `AddressProblem` | `error.rs:10` | S/M | Has `key()`; `Invalid(String)` and `HasExtra(String)` carry raw payloads |
+| `ConnectionProblem` | `error.rs:83` | S/M | Has `key()`; all variants carry raw `server` Strings; `Raw(String)` is raw |
+
+**All `HubError` variants are already mapped** in `settings/hub_settings.rs:190` via `hub_error_message()`.
+
+### 1.5 `lumenark-plugin`
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `PluginError::NotAPlugin` | `error.rs:42` | S | Unit variant |
+| `PluginError::Manifest` | `error.rs:45` | M | Raw `String` payload |
+| `PluginError::TooNew` | `error.rs:48` | S | Unit variant |
+| `PluginError::Access` | `error.rs:51` | M | Raw `String` payload |
+| `PluginError::Incomplete` | `error.rs:54` | M | Raw `String` payload |
+| `PluginError::Damaged` | `error.rs:57` | M | Raw `String` payload |
+| `PluginError::TooSlow` | `error.rs:60` | S | Unit variant |
+| `PluginError::Stopped` | `error.rs:63` | M | Raw `String` payload |
+| `PluginErrorKind` | `error.rs:12` | S | All unit variants with stable `key()`; `PluginError::kind()` maps to it |
+
+**All `PluginError` variants are already mapped** in `plugin_window.rs` via `plugin_error_message()`.
+
+### 1.6 `lumenark-catalog`
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `CatalogError::Database` | `error.rs:8` | T | Wraps `rusqlite::Error` (third-party) |
+| `CatalogError::NotFound` | `error.rs:14` | M | Raw `String` (path) |
+| `CatalogError::ImageNotFound` | `error.rs:17` | M | Raw `String` (image ID) |
+| `CatalogError::AlreadyExists` | `error.rs:20` | M | Raw `String` |
+| `CatalogError::UnsupportedVersion { found, supported }` | `error.rs:23` | S | Structured numeric fields |
+| `CatalogError::NameExists` | `error.rs:26` | M | Raw `String` (name) |
+| `CatalogError::EntryNotFound` | `error.rs:29` | S | Unit variant |
+| `CatalogError::InsideItself` | `error.rs:32` | S | Unit variant |
+| `CatalogError::SmartFolder` | `error.rs:35` | S | Unit variant |
+| `CatalogError::ProjectNesting` | `error.rs:38` | S | Unit variant |
+| `CatalogError::Rule` | `error.rs:41` | T | Wraps `serde_json::Error` |
+| `CatalogError::InvalidKeyword` | `error.rs:44` | S | Unit variant |
+| `CatalogError::Damaged` | `error.rs:47` | M | Raw `String` payload |
+| `CatalogError::EditedElsewhere` | `error.rs:50` | S | Unit variant; already mapped |
+| `CatalogError::NoOriginal` | `error.rs:53` | S | Unit variant; already mapped |
+| `CatalogError::NotAllowed` | `error.rs:56` | S | Unit variant; already mapped |
+| `CatalogError::InUse` | `error.rs:59` | S | Unit variant |
+| `CatalogError::Io` | `error.rs:62` | T | Wraps `std::io::Error` (OS) |
+| `CatalogError::Audit` | `error.rs:65` | M | Raw `String` payload |
+| `CatalogError::CustomFieldNotFound` | `error.rs:68` | M | Raw `String` (field ID); already mapped |
+| `CatalogError::CustomFieldInUse` | `error.rs:71` | M | Raw `String` (field ID); already mapped |
+| `CatalogError::CustomTemplateNotFound` | `error.rs:74` | M | Raw `String` (template ID); already mapped |
+| `CatalogError::CustomMetadataNameExists` | `error.rs:77` | M | Raw `String` (name); already mapped |
+| `CatalogError::InvalidCustomMetadata` | `error.rs:80` | M | Raw `String` payload; already mapped |
+| `CatalogError::InvalidComment` | `error.rs:83` | M | Raw `String` payload |
+| `CatalogError::Edits` | `error.rs:11` | T | Wraps `CoreError` |
+
+### 1.7 `lumenark-services` — `ServiceError` (82 variants)
+
+Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by origin:
+
+| Origin | Count | Examples |
+|---|---:|---|
+| `S` (structured) | ~55 | `StillShared`, `PhotoMissing`, `FileMissing(PathBuf)`, `FileChanged(PathBuf)`, `BackupMissing(PathBuf)`, `RestoreFromItself`, `NoCameraJpeg`, `WouldOverwriteOriginal(PathBuf)`, `DestinationExists(PathBuf)`, `DestinationRequired`, `DestinationOnCamera`, `FolderMissing(PathBuf)`, `CameraNotWatchable`, `RelativeDestination`, `DamagedCopy`, `CameraLocked`, `CameraInUse`, `CameraNotAllowed`, `CameraDisconnected`, `Camera(mtp_rs::Error)`, `NestedRule`, `FileOfOtherPhoto(PathBuf)`, `DifferentFile(PathBuf)`, `NothingToReplace(PathBuf)`, `DifferentKind(PathBuf)`, `NoRepairSource`, `RepairNotFound`, `SourceMissing(PathBuf)`, `DestinationMissing(PathBuf)`, `CopyChanged(PathBuf)`, `CameraNotRecorded`, `PhotoNotOnCamera`, `JobStore(io::Error)`, `JobMissing`, `JobRunning`, `JobNotStartable`, `JobVersion(u32)`, `TooLargeToEnlarge{width,height}`, `UnknownDenoiseNetwork`, `Cancelled`, `LayerNotFound(LayerId)`, `NotAGroup(LayerId)`, `NoSubject`, `NoPeople`, `NoFaces`, `NoSky`, `Template(CoreError)`, `LensProfileLibraryFull`, `NoLines`, `NothingToGroup`, `NotABrush(usize)`, `MaskIndexOutOfBounds(usize)`, `CannotExportDngFromNonRaw(PathBuf)`, `PreviewTooLarge{actual,limit}` |
+| `M` (mixed: structured outer + raw String) | ~15 | `MergedNotAdded{path,reason}`, `PresetMissing(String)`, `PrintPdf(String)`, `CameraMissing(String)`, `CameraAmbiguous(String)`, `CameraPhotosMissing(String)`, `JobDamaged(String)`, `Network(String)`, `TemplateFile(String)`, `Profile(String)`, `Theme(String)`, `LookFile{name,problem}`, `LensProfileFile{name,problem}`, `InvalidParameter(String)`, `CommentNotFound(String)`, `CommentConflict(String)` |
+| `T` (transparent wrapper) | ~12 | `Image(ImageError)`, `Merge(Box<MergeError>)`, `Catalog(CatalogError)`, `Io(io::Error)`, `Xmp(XmpError)`, `Print(PrintError)`, `Chart(ChartProblem)`, `People(PeopleError)`, `Plugin(PluginError)` |
+
+**Currently mapped in `service_error_message` (app.rs:578):** only `CatalogError::{EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound}` and `ServiceError::{FileMissing, PhotoMissing, FileChanged}`. All other ~75 variants fall through to raw `error.to_string()` as `TECHNICAL_DETAILS`.
+
+**Deferred:** Extending `service_error_message` to cover the remaining structured variants requires adding ~50+ new `MessageId` entries and corresponding `en.ftl` messages. This is a separate increment.
+
+### 1.8 Other services error types
+
+| Type | File:Line | Origin | Notes |
+|---|---|---|---|
+| `XmpError` | `metadata/xmp.rs:67` | S/M/T | `Damaged(roxmltree::Error)` T; `NoXmp`/`Unsupported` S; `Edits(CoreError)` T; `CaptureTime(String)`/`CustomMetadata(String)`/`Comments(String)` M |
+| `PrintError` | `print/backend/mod.rs:62` | S/M | `NoPrinters`/`Unsupported` S; `PrinterNotFound(String)`/`ServerUnreachable(String)`/`JobRejected(String)` M |
+| `PresetStoreError` | `preset_store.rs:21` | S/M/T | `Io`/`Json` T; `Invalid(String)` M |
+| `SyncError` | `hub/sync.rs:26` | S/T | `Hub(HubError)`/`Catalog(CatalogError)` T; `Cancelled` S |
+| `TetherError` | (lumenark-tether) | S/M | Mapped in app via `tether_error_text` |
+| `NetworkError` | `develop/network.rs:17` | S/M | `Cancelled` S; `Failed(String)` M |
+
+## 2. Generated English string producers in services
+
+These are `format!`/literal strings generated in `lumenark-services` that flow to app display as raw strings. All are origin `R` (raw) or `M` (mixed) — they are **not** structured domain types and cannot be mapped without changing the producing code.
+
+### 2.1 `library/trash.rs` — 22 generated strings (all origin R)
+
+`TrashFailure.reason: String` (line 56) and `Unit.problem: String` (line 68) carry raw English strings produced at 22 sites (lines 108-502). Examples:
+
+| Line | String |
+|---|---|
+| 108 | `"Files were moved, but refreshing the library failed: {e}"` |
+| 140 | `"Could not recheck the photo before processing: {error}"` |
+| 150 | `"The catalog or files changed before processing. Its entries were kept; retry the trash action"` |
+| 175 | `"Could not move {} to the trash: {e}"` |
+| 276 | `"The original and its companion are the same file"` |
+| 312 | `"Sidecar {} is also cataloged as photo {}"` |
+| 435 | `"{} is also used by {} (catalog ID {}). Select every virtual copy and reference before moving it to trash"` |
+| 446 | `"{} is not a regular file"` |
+
+**Flow:** `TrashFailure.reason` → `DeletedPhotos.problem` (`hub/received_files.rs:56`) → `WatchStatus.trash_problems` (`hub/project_watch.rs:98`) → app display.
+
+**Classification:** `R` — raw generated English. These are app-owned prose produced in services, not structured domain types. Converting them to structured descriptors requires changing the producing code in services to emit stable kinds instead of formatted strings. **Deferred** — this is a services-side change requiring its own increment.
+
+### 2.2 `hub/received_files.rs`
+
+No `format!` calls and no newly generated user-facing English error strings. `DeletedPhotos.problem: Option<String>` (line 26) receives propagated trash text or a flattened `ServiceError` from `hub/project_watch.rs:697`.
+
+**Classification:** `R` — the field is a raw string, but no new English is generated in this file.
+
+### 2.3 Import/job descriptors — `FailedFile.reason`
+
+`FailedFile { path: PathBuf, reason: String }` (`import/photo_import/report.rs:48`). The `reason` field is an unstructured raw `String`.
+
+**Origin classification of `reason` producers:**
+
+| Producer | File:Line | Origin |
+|---|---|---|
+| Ordinary import failure | `report.rs:97-107` | Structured error → raw via `.to_string()` |
+| Folder enumeration | `sources.rs:105-108,152-153` | Structured `ServiceError` → raw |
+| Camera enumeration | `usb_camera.rs:50-54` | Raw `format!` literal |
+| Sidecar read | `metadata/sidecar.rs:237-249` | Structured error → raw |
+| Sidecar copy | `metadata/sidecar.rs:294-303` | Raw formatted string |
+| Comment-envelope problem | `metadata/xmp/comments.rs:19-98` | Raw `String` (11 fixed strings) |
+| Recorded per-file failure | `recorded.rs:169-170` | Structured `ServiceError` → raw |
+| Recorded whole-job failure | `recorded.rs:58-80` | Structured `ServiceError` → raw |
+| Watched-folder failure | `watched_folder.rs:312-556` | Structured error → raw |
+| Missing files | `library/missing_files.rs:276` | `io::Error` → raw |
+| Pairs | `library/pairs.rs:257` | `ImageError` → raw |
+| Perceptual hashes | `library/perceptual_hashes.rs:162` | `ServiceError` → raw |
+
+**Persistence:** `FailedFile.reason` is persisted as `StoredProblem.reason` in import-jobs JSON (`import/jobs.rs:370-388`). The persisted format stores **text only**, not the originating error variant. The variant identity is lost at recording time (`.to_string()` call).
+
+**Classification:** `P` (persisted/contract data) for already-stored records; `R` (raw) for transient display. **Must not rewrite persisted English errors.** If neutral persisted descriptors are required, an append-only migration/version with upgrade path is needed. **Deferred** — this requires a services-side format change.
+
+**Current app display:** `FailedFile.reason` is displayed via `MessageId::TechnicalDetails` wrapper (`import.rs:320`), which is the correct treatment for raw unstructured diagnostics.
+
+### 2.4 Other services-generated English strings
+
+Extensive lists in the svc-errors agent report. Categories include:
+- **Add-ons** (`add_ons/lens_profiles.rs`, `add_ons/look_library.rs`, `add_ons/plugins.rs`): lens profile validation, look file problems, plugin unusable-file reasons
+- **Develop** (`develop/validation.rs`, `develop/layer_template.rs`, `develop/network.rs`, `develop/commands.rs`): ~50 validation parameter strings, template file problems, network errors
+- **Library** (`library/query.rs`, `library/comments.rs`): query validation, comment problems
+- **Metadata** (`metadata/xmp/comments.rs`, `metadata/xmp/custom_metadata.rs`, `metadata/custom_metadata.rs`): XMP envelope problems, custom metadata issues
+- **Export/Hub** (`hub/gallery.rs`, `hub/connection.rs`, `hub/shared_files.rs`, `export/batch.rs`): publishing problems, connection errors
+- **Printing** (`print/backend/gdi_backend.rs`, `print/backend/ipp_backend.rs`, `print/render.rs`): printer errors
+- **AI** (`ai/onnx/execute.rs`, `ai/onnx/image.rs`, `ai/onnx/runtime.rs`, `ai/onnx/provider.rs`, `ai/builtin_denoise.rs`, `ai/model_download/`): ONNX runtime errors, model download errors
+- **Tethering** (`tethering.rs`): camera problems
+- **Backup/profiles/themes** (`backup.rs`, `settings_profile.rs`, `theme.rs`): restore/profile/theme errors
+
+**Classification:** Predominantly `R` (raw generated English) or `M` (structured outer `ServiceError` variant with raw `String` payload). These are app-owned prose produced in services. Converting them to structured descriptors requires services-side changes. **Deferred.**
+
+## 3. App display call sites
+
+### 3.1 Already mapped (structured → MessageId)
+
+| Mapper | Location | Covers |
+|---|---|---|
+| `service_error_message` | `app.rs:578` | 7 ServiceError/CatalogError variants; rest fall through to raw |
+| `custom_metadata_error_message` | `app.rs:622` | 5 CatalogError custom-metadata variants |
+| `task_error_message` | `app.rs:667` | Downcasts to ServiceError, delegates |
+| `hub_error_message` | `settings/hub_settings.rs:190` | **All 18 HubError variants** |
+| `ai_error_message` + family | `app.rs:185-559` | **All AiError/AiConfigError/AiKeychainError/AiOperationError variants** |
+| `plugin_error_message` | `plugin_window.rs` | **All 8 PluginErrorKind variants** |
+| `BackupErrorInfo` | `backup_window.rs:86` | Structured backup/catalog variants |
+| `tether_error_text` | `tether.rs:195` | TetherError variants |
+| `chart_problem_key` | `develop/color_chart.rs:65` | ChartProblem variants |
+| Codec guidance | `localization/codec.rs` | MissingCodecKind, CodecAvailability, etc. |
+
+### 3.2 Fixed in this increment
+
+| Call site | File:Line | Before | After |
+|---|---|---|---|
+| Shared-projects window problem | `library/shared_projects/window.rs:189` | `ProjectProblem::Raw(e.to_string())` | `ProjectProblem::Hub(e)` → `hub_error_message()` |
+| Shared-projects task error | `library/shared_projects/window.rs:272` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` |
+| Members window problem | `library/shared_projects/members.rs:344` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` |
+| Gallery connection error | `export/gallery_window.rs:320` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
+| Gallery task error | `export/gallery_window.rs:384` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
+| Feedback visibility error | `library/feedback.rs:248` | `show_message_error(ErrorFeedbackChangeVisible, &e)` (flattens HubError) | `show_message_error_with_args(hub_error_message(&e))` |
+
+**Intended text changes (documented for review):**
+
+1. **Shared-projects/members/gallery Hub errors:** Previously displayed as raw English `HubError::Display` output wrapped in a generic "technical details" label. Now displayed as the structured Hub error message (e.g., `hub-error-key-refused` = "The Hub does not accept the key of this computer any more. Connect it again"). The English text for each HubError variant is byte-identical to the previous `Display` output — only the wrapper changes from raw to structured. This is the structured mapping the specification requires.
+
+2. **Feedback visibility error:** Previously displayed as "Failed to change feedback visibility: {raw HubError Display}" via `ErrorFeedbackChangeVisible`. Now displays the structured Hub error message directly (e.g., "The Hub does not accept the key of this computer any more. Connect it again"). The operation context ("change feedback visibility") is lost; the Hub error message provides its own context. `ErrorFeedbackChangeVisible` remains registered but is no longer called. This is an intended text change required by the structured mapping specification.
+
+### 3.3 Remaining raw display call sites (deferred)
+
+| Call site | File:Line | Origin | Reason deferred |
+|---|---|---|---|
+| `import_raw_error` | `import/view.rs:55` | R | Intentional raw path for unstructured diagnostics; correct as-is |
+| Profile import missing-item | `settings/profiles.rs:465` | R | Raw diagnostic; correct as technical details |
+| Print printer enumeration | `print.rs:722` | R | OS/printer diagnostic; correct as technical details |
+| `app.rs:1534` placeholder | `app.rs:1534` | — | Empty string placeholder; not an error display |
+| Catalog error displays in feedback.rs | `feedback.rs:230,278,302,322,373` | M | Bare `CatalogError` (not wrapped in ServiceError); needs catalog error mapper |
+| `FailedFile.reason` displays | `import.rs:320`, `library/view/removing.rs:266`, `library/missing_files.rs:232`, `library/pairs.rs:159`, `library/sidecar_writer.rs:251,286,464` | P/R | Persisted raw strings; correct as technical details; structural fix requires services-side descriptor change |
+| `TrashFailure.reason` displays | `library/view/removing.rs:158,266` | R | Generated English in services; structural fix requires services-side descriptor change |
+| ~75 unmapped ServiceError variants | Various | S/M | Need ~50+ new MessageId entries; separate increment |
+| ~20 unmapped CatalogError variants | Various | S/M | Need new MessageId entries; separate increment |
+| ImageError/CoreError/MergeError displays | Various | S/M/T | No app-boundary mapper exists yet; separate increment |
+
+## 4. Persisted/contract data (must not rewrite)
+
+| Data | Location | Format | Notes |
+|---|---|---|---|
+| `StoredProblem.reason` | `import/jobs.rs:371` | JSON string | Persisted import-job failure reasons; text only, variant identity lost |
+| `StoredImportJob.problem` | `import/jobs.rs:48` | JSON string | Persisted whole-job failure reason |
+| `ImportFileState::Failed.reason` | `import/jobs.rs:267` | JSON string | Persisted per-file failure reason in journal |
+| `ImportFileResult.failed_sidecars` etc. | `import/jobs.rs:354-366` | JSON strings | Persisted sidecar/comment/removal problems |
+| `ImportFileResult.foreign_edits` | `import/jobs.rs:357` | JSON `Vec<String>` | Application names ("Lightroom or Camera Raw", "darktable", etc.) |
+| Export queue failure strings | `export/queue.rs:29` | Catalog TEXT | Stored queue failure strings (noted in tasks.md log) |
+| Gallery photo label | catalog | Catalog TEXT | Catalog-persisted gallery photo label (kept byte-identical via `stored_label`) |
+| Built-in preset names/descriptions | services | Serialized | Services-owned stored data |
+| Codec-registry guidance | core/services | Provider-owned | Shared with out-of-scope Codecs settings page |
+| Camera contract values | tether | Protocol | Camera/product contract values |
+| Plugin-provided content | plugin | Plugin-controlled | Manifest name/description/author/license, parameter names, etc. |
+| `'Computer'` attribution fallback | `settings/hub_settings.rs` | Persisted/sent | Attribution data, not UI prose |
+
+**Rule:** None of these may be rewritten. Existing stored formats remain readable. If neutral descriptors are required for any of these, an append-only migration/version with an explicit upgrade path must be designed first.
+
+## 5. Summary counts
+
+| Metric | Count |
+|---|---:|
+| Error types inventoried across 7 crates | ~15 enum/struct types |
+| Total error variants classified | ~250+ |
+| Variants already mapped to MessageId | ~60 (Hub: 18, AI: ~25, Plugin: 8, Service: 7, CustomMetadata: 5, Backup: ~6, Tether: ~5, Chart: 4, Codec: ~10) |
+| Variants classified but not yet mapped | ~190 |
+| Generated English string producers in services | ~200+ sites |
+| Persisted/contract data fields | ~10 |
+| App display call sites fixed in this increment | 6 |
+| App display call sites remaining (deferred) | ~30+ |
+
+## 6. Recommended parent splitting
+
+The full row (tasks.md line 145) is too large for one coherent PR. Recommended splits:
+
+1. **This PR (done):** Inventory document + Hub error display path fixes (6 call sites)
+2. **Next:** Extend `service_error_message` for top ~20 structured ServiceError variants (camera, import/job, file operations)
+3. **Next:** Add app-boundary mappers for ImageError, CoreError, MergeError, and remaining CatalogError variants
+4. **Next:** Services-side descriptor conversion for trash.rs generated strings (22 sites) — requires services crate changes
+5. **Next:** Services-side descriptor conversion for import/job FailedFile.reason — requires append-only persistence migration
+6. **Next:** Services-side descriptor conversion for develop/validation.rs, layer_template.rs, and other generated English producers
+7. **Final:** All-area literal/cache audit (tasks.md line 146) — separate row

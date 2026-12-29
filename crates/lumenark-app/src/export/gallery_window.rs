@@ -14,7 +14,7 @@ use crate::export::gallery::{Terms, rights_key, shown_date};
 use crate::export::publishing::ShownGallery;
 use crate::library::sidebar::ui_confirm_localized;
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
-use crate::settings::hub_settings::to_hub_error;
+use crate::settings::hub_settings::{hub_error_message, to_hub_error};
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -316,8 +316,9 @@ impl LumenarkApp {
         let hub = match self.hub_connection() {
             Some(Ok(hub)) => hub,
             Some(Err(e)) => {
-                // A raw diagnostic of the connection stays raw.
-                let problem = StatusMessage::legacy(&self.localization, e.to_string(), true);
+                let (id, args) = hub_error_message(&e);
+                let problem =
+                    StatusMessage::localized(&self.localization, id, &args.as_args(), true);
                 self.galleries.window.problem = Some(problem);
                 return;
             }
@@ -380,8 +381,9 @@ impl LumenarkApp {
             | GalleryResult::ShareEnded { result: Err(e), .. }
             | GalleryResult::TakenOut { result: Err(e), .. } => {
                 let e = to_hub_error(e);
-                // A raw diagnostic from the Hub stays raw.
-                let problem = StatusMessage::legacy(&self.localization, e.to_string(), true);
+                let (id, args) = hub_error_message(&e);
+                let problem =
+                    StatusMessage::localized(&self.localization, id, &args.as_args(), true);
                 self.galleries.window.problem = Some(problem);
                 if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
                     self.lose_hub_access();

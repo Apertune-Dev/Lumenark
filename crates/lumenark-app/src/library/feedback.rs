@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::app::LumenarkApp;
 use crate::library::view::{LibraryView, label_color};
 use crate::localization::{Localizer, MessageArgs, MessageId};
-use crate::settings::hub_settings::to_hub_error;
+use crate::settings::hub_settings::{hub_error_message, to_hub_error};
 use crate::tasks::{TaskError, TaskResult};
 
 /// How often to ask without a reason. Older Hubs do not tell when there is something new.
@@ -246,7 +246,8 @@ impl LumenarkApp {
                         &MessageArgs::new(),
                     );
                 } else {
-                    self.show_message_error(MessageId::ErrorFeedbackChangeVisible, &e);
+                    let (id, args) = hub_error_message(&e);
+                    self.show_message_error_with_args(id, &args.as_args(), &e);
                 }
                 self.follow_lost_access(&e);
             }

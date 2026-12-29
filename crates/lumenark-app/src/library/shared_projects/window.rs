@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::app::{LumenarkApp, shared_files_path};
 use crate::library::sidebar::{Node, ui_confirm_localized, ui_confirm_with_localized};
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
-use crate::settings::hub_settings::to_hub_error;
+use crate::settings::hub_settings::{hub_error_message, to_hub_error};
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi as _;
@@ -93,16 +93,16 @@ enum Question {
 /// A shared-project problem retained without flattening localized text.
 pub(super) enum ProjectProblem {
     ConnectHub,
-    /// An unstructured Hub diagnostic, identified as technical details at render time.
-    Raw(String),
+    /// A structured Hub error, mapped to its registered message at render time.
+    Hub(HubError),
 }
 
 pub(super) fn project_problem_text(problem: &ProjectProblem, localization: &Localizer) -> String {
     match problem {
         ProjectProblem::ConnectHub => localization.text(MessageId::LibraryConnectHub),
-        ProjectProblem::Raw(problem) => {
-            let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
-            localization.format(MessageId::TechnicalDetails, &args)
+        ProjectProblem::Hub(error) => {
+            let (id, args) = hub_error_message(error);
+            localization.format(id, &args.as_args())
         }
     }
 }
@@ -186,7 +186,7 @@ impl LumenarkApp {
         let hub = match self.hub_connection() {
             Some(Ok(hub)) => hub,
             Some(Err(e)) => {
-                self.library.shared.window.problem = Some(ProjectProblem::Raw(e.to_string()));
+                self.library.shared.window.problem = Some(ProjectProblem::Hub(e));
                 return;
             }
             None => {
@@ -269,7 +269,7 @@ impl LumenarkApp {
         };
         // The window can be closed while a project is shared from the sidebar.
         self.library.shared.window.is_open = true;
-        self.library.shared.window.problem = Some(ProjectProblem::Raw(to_hub_error(e).to_string()));
+        self.library.shared.window.problem = Some(ProjectProblem::Hub(to_hub_error(e)));
     }
 
     fn finish_sharing(
