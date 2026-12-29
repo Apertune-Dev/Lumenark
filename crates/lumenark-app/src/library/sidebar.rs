@@ -355,7 +355,7 @@ impl LumenarkApp {
             Action::Import(folder) => self.open_import_view(ctx, folder),
             Action::Watch => self.open_watch_dialog(),
             Action::EditRule(id) => view.start_editing_rule(id),
-            Action::ProjectSettings(id) => self.start_editing_project_settings(id),
+            Action::ProjectSettings(id) => self.start_editing_project_settings(ctx, id),
             Action::Share(id) => self.ask_to_share(id),
             Action::OpenShared(id) => self.open_shared_project(ctx, id),
             Action::Members(id) => self.open_members(ctx, id),

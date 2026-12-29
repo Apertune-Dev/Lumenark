@@ -640,6 +640,9 @@ impl LumenarkApp {
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::LibraryRead(result) => self.finish_reading_library(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
+                TaskResult::ProjectFolderChecked { project, check } => {
+                    self.library.set_folder_check(project, check);
+                }
                 TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
                 TaskResult::Merged(result) => self.finish_merging(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),

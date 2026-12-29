@@ -515,6 +515,12 @@ library-project-folder-missing = This folder and the one around it do not exist,
 library-project-folder-relative = Enter the whole path of the folder.
 library-project-folder-on-camera = This folder is on a camera or memory card. Choose one on this computer or another drive.
 library-project-folder-failed = The folder could not be created: { $technical-details }
+library-project-folder-lost = The folder of this project is not there. Its drive may not be connected. If it was moved or renamed, choose its new place and save: photos with the same content are found there again.
+library-project-all-inside = All photos of this project are stored in it
+library-project-elsewhere = { $count } of { $total } photos are stored elsewhere
+library-show-them = Show them
+library-only-elsewhere = Only photos outside of the folder on disk of the project are shown
+library-show-all-again = Show all
 library-status-already-in = Already in { $name }
 library-status-added-to = Added { $count ->
     [one] { $count } photo

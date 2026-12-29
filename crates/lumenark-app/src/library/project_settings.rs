@@ -1,14 +1,17 @@
 //! The dialog for the settings of a project.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use lumenark_core::{FolderId, ProjectFolder, ProjectSettings};
-use lumenark_services::ServiceError;
+use lumenark_core::{FolderId, ImageId, PhotoFilter, Place, ProjectFolder, ProjectSettings};
+use lumenark_services::{ProjectFolderCheck, ServiceError, check_project_folder};
 
 use crate::app::LumenarkApp;
 use crate::import::view::ui_folder_field_localized;
+use crate::library::view::LibraryView;
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
+use crate::tasks::TaskResult;
 use crate::toggle::ToggleUi;
 
 const WIDTH: f32 = 380.0;
@@ -27,6 +30,66 @@ pub(crate) struct ProjectSettingsDialog {
     exports_name: String,
     /// Why the folder on disk cannot be used.
     problem: Option<String>,
+    /// The folder on disk that the project has now.
+    saved_folder: Option<PathBuf>,
+    /// What is known about it. `None` until it was checked.
+    check: Option<ProjectFolderCheck>,
+}
+
+/// Photos of a project that are stored outside of its folder on disk.
+pub(crate) struct PhotosElsewhere {
+    project: FolderId,
+    photos: HashSet<ImageId>,
+}
+
+impl LibraryView {
+    /// Remember where the photos of a project are, if its settings are still open.
+    pub(crate) fn set_folder_check(
+        &mut self,
+        project: FolderId,
+        check: Option<ProjectFolderCheck>,
+    ) {
+        let dialog = self.project_settings_dialog.as_mut();
+        if let Some(dialog) = dialog.filter(|dialog| dialog.folder_id == project) {
+            dialog.check = check;
+        }
+    }
+
+    /// Show the photos of a project that are stored elsewhere.
+    fn show_elsewhere(&mut self, project: FolderId, photos: HashSet<ImageId>) {
+        self.place = Place::Folder(project);
+        self.filter = PhotoFilter::default();
+        self.dates = Default::default();
+        self.shows_only_missing = false;
+        self.elsewhere = Some(PhotosElsewhere { project, photos });
+        self.refresh();
+    }
+
+    /// Leave out photos in the folder on disk if the user wants to see only the others. Ends that
+    /// outside of the project.
+    pub(crate) fn retain_elsewhere(&mut self) {
+        let project = self.library.project_for_place(&self.place);
+        let project = project.map(|project| project.id);
+        self.elsewhere = (self.elsewhere.take()).filter(|shown| Some(shown.project) == project);
+        if let Some(shown) = &self.elsewhere {
+            self.visible.retain(|id| shown.photos.contains(id));
+        }
+    }
+
+    /// Render a line that says that only photos stored elsewhere are shown.
+    pub(crate) fn ui_elsewhere_filter(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        if self.elsewhere.is_none() {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(localization.text(MessageId::LibraryOnlyElsewhere));
+            let text = localization.text(MessageId::LibraryShowAllAgain);
+            if ui.button(text).clicked() {
+                self.elsewhere = None;
+                self.refresh();
+            }
+        });
+    }
 }
 
 impl ProjectSettingsDialog {
@@ -48,7 +111,8 @@ impl ProjectSettingsDialog {
         }
     }
 
-    fn ui_disk_folder(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+    /// Returns whether the user wants to see the photos that are stored elsewhere.
+    fn ui_disk_folder(&mut self, ui: &mut egui::Ui, localization: &Localizer) -> bool {
         ui.label(localization.text(MessageId::LibraryProjectDiskFolder))
             .on_hover_text(localization.text(MessageId::LibraryProjectDiskFolderHint));
         ui_folder_field_localized(
@@ -78,7 +142,45 @@ impl ProjectSettingsDialog {
         if let Some(problem) = &self.problem {
             ui.colored_label(ui.visuals().error_fg_color, problem);
         }
+        let chosen = Path::new(self.disk_folder.trim());
+        let is_saved = self.saved_folder.as_deref() == Some(chosen);
+        match &self.check {
+            Some(check) => ui_folder_check(ui, check, is_saved, localization),
+            None => false,
+        }
     }
+}
+
+/// Tell whether the saved folder is there and how many photos are stored elsewhere. Returns whether
+/// the user wants to see them.
+fn ui_folder_check(
+    ui: &mut egui::Ui,
+    check: &ProjectFolderCheck,
+    is_saved: bool,
+    localization: &Localizer,
+) -> bool {
+    if !check.is_there {
+        // Stays while the user enters the new place, to say what happens with the photos.
+        let text = localization.text(MessageId::LibraryProjectFolderLost);
+        ui.colored_label(ui.visuals().warn_fg_color, text);
+    }
+    if !is_saved || check.photos == 0 {
+        return false;
+    }
+    if check.elsewhere.is_empty() {
+        ui.weak(localization.text(MessageId::LibraryProjectAllInside));
+        return false;
+    }
+    let args = MessageArgs::new()
+        .with("count", check.elsewhere.len())
+        .with("total", check.photos);
+    let text = localization.format(MessageId::LibraryProjectElsewhere, &args);
+    ui.horizontal(|ui| {
+        ui.label(text);
+        ui.button(localization.text(MessageId::LibraryShowThem))
+            .clicked()
+    })
+    .inner
 }
 
 /// Explain why a folder on disk cannot be used. `None` for errors that have other reasons.
@@ -109,7 +211,7 @@ fn folder_problem(error: &ServiceError, localization: &Localizer) -> Option<Stri
 
 impl LumenarkApp {
     /// Open the settings dialog of a project.
-    pub(crate) fn start_editing_project_settings(&mut self, id: FolderId) {
+    pub(crate) fn start_editing_project_settings(&mut self, ctx: &egui::Context, id: FolderId) {
         let Some(catalog) = &self.catalog else {
             return;
         };
@@ -126,8 +228,16 @@ impl LumenarkApp {
             .as_deref()
             .and_then(|json| serde_json::from_str::<lumenark_core::WatermarkConfig>(json).ok());
         let watermark = watermark.unwrap_or_default();
-        let usual = ProjectFolder::new("");
-        let folder = settings.disk_folder.unwrap_or(usual);
+        let saved_folder = (settings.disk_folder.as_ref()).map(|folder| folder.path.clone());
+        if let Some(folder) = saved_folder.clone() {
+            let photos = self.library.library.files_in_folder(id);
+            let work = move || Ok(check_project_folder(&folder, &photos));
+            self.tasks.run(ctx, work, move |check| {
+                let check = check.ok();
+                TaskResult::ProjectFolderChecked { project: id, check }
+            });
+        }
+        let folder = settings.disk_folder.unwrap_or(ProjectFolder::new(""));
         self.library.project_settings_dialog = Some(ProjectSettingsDialog {
             folder_id: id,
             develop_preset: settings.default_develop_preset.unwrap_or_default(),
@@ -138,6 +248,8 @@ impl LumenarkApp {
             originals_name: folder.originals,
             exports_name: folder.exports,
             problem: None,
+            saved_folder,
+            check: None,
         });
     }
 
@@ -161,6 +273,7 @@ impl LumenarkApp {
         let mut open = true;
         let mut save = false;
         let mut cancel = false;
+        let mut shows_elsewhere = false;
 
         {
             let Some(dialog) = &mut self.library.project_settings_dialog else {
@@ -209,7 +322,7 @@ impl LumenarkApp {
                     }
 
                     ui.separator();
-                    dialog.ui_disk_folder(ui, &localization);
+                    shows_elsewhere = dialog.ui_disk_folder(ui, &localization);
 
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -229,6 +342,13 @@ impl LumenarkApp {
                 });
         }
 
+        if shows_elsewhere
+            && let Some(dialog) = self.library.project_settings_dialog.take()
+            && let Some(check) = dialog.check
+        {
+            self.library
+                .show_elsewhere(dialog.folder_id, check.elsewhere);
+        }
         if save {
             self.save_project_settings();
         }
@@ -253,6 +373,15 @@ impl LumenarkApp {
             let files = self.project_export_files(dialog.folder_id);
             if files != before {
                 self.export_state.change_files(dialog.folder_id, files);
+            }
+            let folder = dialog.settings().disk_folder.map(|folder| folder.path);
+            if folder != dialog.saved_folder {
+                // It would show what was outside of the old one.
+                self.library.elsewhere = None;
+                self.library.refresh();
+                if let (Some(from), Some(to)) = (dialog.saved_folder, folder) {
+                    self.missing_files.follow_folder(from, to);
+                }
             }
             return;
         };
@@ -293,7 +422,39 @@ fn ui_optional_choice(
 
 #[cfg(test)]
 mod tests {
+    use lumenark_catalog::Catalog;
+    use lumenark_core::{ImageFormat, ImageRef};
+    use lumenark_services::{Library, Thumbnails};
+
     use super::*;
+    use crate::thumbnail_textures::ThumbnailTextures;
+
+    #[test]
+    fn test_showing_photos_elsewhere_ends_outside_of_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = Catalog::create(&dir.path().join("c.lumcat")).unwrap();
+        let mut library = Library::load(&catalog).unwrap();
+        let project = library.create_project(&catalog, "Smith").unwrap();
+        let ids = ["a.jpg", "b.jpg"].map(|name| {
+            let image = ImageRef::new(name.into(), 60, 40, ImageFormat::Jpeg, name.into());
+            catalog.insert_image(&image).unwrap();
+            image.id
+        });
+        let mut library = Library::load(&catalog).unwrap();
+        library.add_to_folder(&catalog, project, &ids).unwrap();
+        let thumbnails = Thumbnails::new(dir.path().join("thumbnails"));
+        let mut view = LibraryView::new(ThumbnailTextures::new(thumbnails));
+        view.library = library;
+
+        view.show_elsewhere(project, HashSet::from([ids[1]]));
+        assert_eq!(view.visible, [ids[1]]);
+        view.place = Place::AllPhotos;
+        view.refresh();
+        assert!(view.elsewhere.is_none() && view.visible.len() == 2);
+        view.place = Place::Folder(project);
+        view.refresh();
+        assert_eq!(view.visible.len(), 2);
+    }
 
     #[test]
     fn test_folder_on_disk_is_optional() {
@@ -307,6 +468,8 @@ mod tests {
             originals_name: "Raw ".into(),
             exports_name: ProjectFolder::EXPORTS.into(),
             problem: None,
+            saved_folder: None,
+            check: None,
         };
         assert_eq!(dialog.settings(), ProjectSettings::default());
 
