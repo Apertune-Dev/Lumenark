@@ -34,6 +34,7 @@
 mod catalog;
 mod codec;
 mod files;
+mod fonts;
 #[cfg(test)]
 mod literals;
 mod messages;
@@ -52,6 +53,7 @@ pub(crate) use codec::{
     codec_availability_text, codec_detail_text, codec_operation_text, codec_provider_text,
     missing_codec_hint, missing_codec_hint_for_export,
 };
+pub(crate) use fonts::use_fonts;
 pub(crate) use os::preferred_languages;
 pub(crate) use status::{LoadedPhotoStatus, StatusMessage};
 

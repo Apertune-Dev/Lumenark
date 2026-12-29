@@ -11,7 +11,7 @@ A downloaded app has the same files in its `locales` folder: next to the program
 
 ## Add a language
 
-1. Copy `en.ftl` and give it the tag of your language as name, such as `fr.ftl` or `pt-BR.ftl`
+1. Copy `en.ftl` and give it the tag of your language as name, in lower case, such as `fr.ftl` or `pt-br.ftl`
 2. Change the lines at the top:
 
    ```ftl
@@ -35,7 +35,7 @@ instead of the shipped one.
 
 | Line | Values |
 |---|---|
-| `tag` | [Tag of the language](https://www.w3.org/International/articles/language-tags/), such as `fr` or `pt-BR` |
+| `tag` | [Tag of the language](https://www.w3.org/International/articles/language-tags/), in lower case, such as `fr` or `pt-br` |
 | `autonym` | Name of the language in the language itself |
 | `script` | [Four letters](https://unicode.org/iso15924/iso15924-codes.html) for the script, such as `Latn`, `Cyrl`, or `Grek` |
 | `variant` | Only if there are several forms of a language in a script |
@@ -82,7 +82,9 @@ owner accepts a language by merging the pull request.
 | French (`fr`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Polish (`pl`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Portuguese (Portugal) (`pt-pt`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Simplified Chinese (`zh-hans`) | 2026-12-29 by an AI agent (Claude by Anthropic) from the English texts, without data of users | Not yet |
 | Spanish (`es`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Traditional Chinese (`zh-hant`), for Taiwan, Hong Kong, and Macau with words as in Taiwan | 2026-12-29 converted from the Simplified texts with OpenCC, then corrected by an AI agent (Claude by Anthropic) | Not yet |
 
 ## For developers
 

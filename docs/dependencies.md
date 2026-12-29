@@ -15,6 +15,8 @@ safe Rust wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | UI framework | `egui` / `eframe` | MIT OR Apache-2.0 | **CONFIRMED** — see `ui-framework-decision.md` |
+| Fonts of the system | `egui_system_font_provider` | MIT OR Apache-2.0 | Finds fonts for scripts such as Chinese in the language that the user chose. `eframe` uses it too, but only with the language of the system. Update it together with `egui` |
+| Font for a chosen language | `fontique` | Apache-2.0 OR MIT | Finds the font of the system for Chinese, Japanese, or Korean if the user chose one of them, because the general fonts of Linux can have the shapes of another language. `egui_system_font_provider` uses it too, so use the same version |
 | Dockable panels | `egui_dock` (`serde`) | MIT | Panel layout system. The feature stores the layout |
 | Windows with a high dynamic range | `egui-wgpu` with changes, in `vendor/egui-wgpu/` | MIT OR Apache-2.0 | A copy, because `egui` only has windows with 8 bits (ADR-037). Update it together with `egui` |
 | Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |

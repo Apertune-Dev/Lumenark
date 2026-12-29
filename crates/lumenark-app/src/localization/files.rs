@@ -24,8 +24,19 @@ const MAX_FILES: usize = 200;
 /// The folder with languages next to the program or its data.
 const FOLDER_NAME: &str = "locales";
 
-/// Older or more general tags for a language, which some systems use.
-const ALIASES: &[(&str, &str)] = &[("no", "nb"), ("cmn", "zh"), ("mo", "ro")];
+/// Older or more general tags for a language, which some systems use. Chinese has two scripts,
+/// but systems often tell only the region.
+const ALIASES: &[(&str, &str)] = &[
+    ("no", "nb"),
+    ("mo", "ro"),
+    ("zh", "zh-hans"),
+    ("cmn", "zh-hans"),
+    ("zh-tw", "zh-hant"),
+    ("zh-hk", "zh-hant"),
+    ("zh-mo", "zh-hant"),
+    ("cmn-hant", "zh-hant"),
+    ("yue", "zh-hant"),
+];
 
 /// Why a language file, or a part of it, is not used.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +233,9 @@ fn with_line(text: &str, message: &str) -> String {
 mod tests {
     use super::*;
     use crate::localization::messages::{MessageArgs, MessageShape, app_message_registry};
-    use crate::localization::{Localizer, MatchKind, app_catalog_registry, load_catalog};
+    use crate::localization::{
+        CatalogIndex, Localizer, MatchKind, app_catalog_registry, load_catalog, resolve_catalog,
+    };
 
     fn messages() -> MessageRegistry {
         MessageRegistry::new([
@@ -357,8 +370,8 @@ mod tests {
         let tags = |tags: &[&str]| tags.iter().map(|tag| tag.to_string()).collect::<Vec<_>>();
         assert!(aliases(&tags(&["de", "en"])).is_empty());
         assert_eq!(
-            aliases(&tags(&["nb", "zh", "cmn"])),
-            [("no".to_string(), "nb".to_string())]
+            aliases(&tags(&["nb", "zh-hans", "zh"])),
+            [("no", "nb"), ("cmn", "zh-hans")].map(|(a, b)| (a.to_string(), b.to_string()))
         );
     }
 
@@ -389,24 +402,50 @@ mod tests {
         }
     }
 
+    /// Loads the shipped languages with one language preference. This takes seconds.
+    fn shipped(tag: &str) -> Localizer {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/locales");
+        Localizer::load_with_folders(
+            &app_catalog_registry().unwrap(),
+            app_message_registry(),
+            &[tag],
+            &[folder],
+        )
+    }
+
     /// German is the sample for other languages, so it translates everything.
     #[test]
     fn test_german_is_complete_and_can_be_chosen() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/locales");
-        let load = |tag: &str| {
-            Localizer::load_with_folders(
-                &app_catalog_registry().unwrap(),
-                app_message_registry(),
-                &[tag],
-                std::slice::from_ref(&folder),
-            )
-        };
-        let german = load("de-AT");
+        let german = shipped("de-AT");
         assert_eq!(german.active_tag(), "de");
         assert_ne!(german.match_kind(), MatchKind::FinalFallback);
         assert_eq!(german.problems(), []);
         let (translated, total) = german.progress();
         assert_eq!(translated, total);
-        assert_eq!(load("xx").active_tag(), "en");
+        assert_eq!(shipped("xx").active_tag(), "en");
+    }
+
+    #[test]
+    fn test_chinese_script_follows_the_system() {
+        let simplified = ["zh", "zh_CN.UTF-8", "zh-SG", "zh-Hans-HK", "cmn"];
+        let traditional = [
+            "zh_TW.UTF-8",
+            "zh-HK",
+            "zh-MO",
+            "zh-Hant",
+            "zh-Hant-TW",
+            "zh-Hant-HK",
+            "yue-Hant-HK",
+        ];
+        // Only the names of the languages matter, and loading them for each tag is slow.
+        let available = ["en", "zh-hans", "zh-hant"].map(String::from).to_vec();
+        let aliases = aliases(&available);
+        let index = CatalogIndex::new(available, aliases).unwrap();
+        for tag in simplified {
+            assert_eq!(resolve_catalog(&[tag], &index).tag, "zh-hans", "{tag}");
+        }
+        for tag in traditional {
+            assert_eq!(resolve_catalog(&[tag], &index).tag, "zh-hant", "{tag}");
+        }
     }
 }
