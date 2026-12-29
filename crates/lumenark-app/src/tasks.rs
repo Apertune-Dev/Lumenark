@@ -10,6 +10,7 @@ use std::sync::Arc;
 use eframe::egui;
 use image::RgbaImage;
 use lumenark_ai::{AiKeychainError, HostedKind, ProviderConfig, ProviderHealthDisplay};
+use lumenark_catalog::CatalogError;
 use lumenark_core::{CreativeLook, FolderId, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
@@ -90,7 +91,7 @@ pub enum TaskResult {
     /// What is wrong with the catalog, if anything, and the number of this check.
     CatalogChecked {
         number: u64,
-        result: Result<Option<String>, TaskError>,
+        result: Result<Option<CatalogError>, TaskError>,
     },
     CatalogRepaired(Result<RepairOutcome, TaskError>),
     /// A repaired or empty catalog took the place of the damaged one, which is here now.

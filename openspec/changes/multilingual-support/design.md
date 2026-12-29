@@ -142,6 +142,10 @@ Inventory generated and cached UI text before migration. History steps and simil
 
 Inventory displayed errors at the same time. Structured service errors map from stable domain types or identifiers to app-owned messages. An unstructured third-party or OS diagnostic can be passed as a named **technical details** argument to a localized generic wrapper; the wrapper is translated, but the raw diagnostic is identified as technical details and is not represented as translated. Log identifiers and MCP/plugin contracts remain stable.
 
+## Catalog damage and repair reason descriptors
+
+The catalog damage/repair reasons cross the service boundary as structured errors, not flattened English strings, so that the app can localize them. `lumenark-catalog` `find_damage` returns `Result<Option<CatalogError>, CatalogError>`: `Ok(Some(e))` means the catalog is damaged and `e` is the actual `CatalogError` that proves it, `Ok(None)` means intact or usable by a newer version (the `UnsupportedVersion` arm), and `Err(e)` means the state cannot be determined (the no-access arm). `lumenark-services` `Backups::damage` passes this through as `Result<Option<CatalogError>, ServiceError>`, and `RepairOutcome::Failed` carries `reason: ServiceError` instead of a flattened `String`. `CatalogError` and `ServiceError` themselves are unchanged, so every `Display` — and therefore all log output and English UI text — stays byte-identical. The app maps the structured reasons through the existing `BackupErrorInfo` kind table (variant identity for the `CatalogError` from `find_damage`, the `ServiceError` downcast for `RepairOutcome::Failed`); cases without a structured mapping keep the raw `RecoveryReason` + technical-details rendering. Nothing is persisted (the reasons are in-memory only), and no MCP repair/recovery tools or Hub/settings exposure exist, so no append-only migration is needed. Hub API and MCP contracts stay English; log/debug output stays raw English via the unchanged `Display` impls.
+
 ## Layout, fonts, and shortcuts
 
 Translation is a layout input, not only a text substitution:

@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use lumenark_catalog::{
-    RepairReport, check_catalog, find_damage, repair_catalog, replace_damaged, reset_catalog,
+    CatalogError, RepairReport, check_catalog, find_damage, repair_catalog, replace_damaged,
+    reset_catalog,
 };
 use tracing::warn;
 
@@ -34,14 +35,16 @@ pub enum RepairOutcome {
     },
     /// Nothing has changed.
     Failed {
-        reason: String,
+        /// The error that stopped the repair, kept structured for the app
+        /// boundary instead of being flattened into an English string.
+        reason: ServiceError,
         backup: Option<UsableBackup>,
     },
 }
 
 impl Backups {
-    /// Read the whole catalog. Returns what is wrong with it, or `None` if it is intact.
-    pub fn damage(&self) -> Result<Option<String>, ServiceError> {
+    /// Read the whole catalog. Returns the error that proves the damage, or `None` if it is intact.
+    pub fn damage(&self) -> Result<Option<CatalogError>, ServiceError> {
         Ok(find_damage(&self.catalog)?)
     }
 
@@ -66,7 +69,7 @@ impl Backups {
                 backup: self.latest_usable(),
             },
             Err(e) => RepairOutcome::Failed {
-                reason: e.to_string(),
+                reason: e,
                 backup: self.latest_usable(),
             },
         }

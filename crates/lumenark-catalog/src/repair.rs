@@ -96,10 +96,10 @@ impl RepairReport {
     }
 }
 
-/// Read a whole catalog to find out whether it is damaged. Returns what is wrong, or `None` if it
-/// can be used, also by a newer version of the app. Fails if this is not known, for example
-/// because something else uses it.
-pub fn find_damage(path: &Path) -> Result<Option<String>, CatalogError> {
+/// Read a whole catalog to find out whether it is damaged. Returns the error that proves the
+/// damage, or `None` if it can be used, also by a newer version of the app. Fails if this is not
+/// known, for example because something else uses it.
+pub fn find_damage(path: &Path) -> Result<Option<CatalogError>, CatalogError> {
     let check = || {
         check_catalog(path)?;
         let conn = open_existing(path)?;
@@ -117,7 +117,7 @@ pub fn find_damage(path: &Path) -> Result<Option<String>, CatalogError> {
     match check() {
         Ok(()) | Err(CatalogError::UnsupportedVersion { .. }) => Ok(None),
         Err(e) if e.is_no_access() => Err(e),
-        Err(e) => Ok(Some(e.to_string())),
+        Err(e) => Ok(Some(e)),
     }
 }
 
@@ -265,7 +265,9 @@ fn salvage(from: &Path, to: &Path) -> Result<RepairReport, CatalogError> {
     }
     drop(target);
     match find_damage(to)? {
-        Some(damage) => Err(CatalogError::Damaged(damage)),
+        // Keep the previous error value and Display byte-identical: the Damaged
+        // wrapper around the underlying error's Display text, not the bare error.
+        Some(damage) => Err(CatalogError::Damaged(damage.to_string())),
         None => Ok(report),
     }
 }
