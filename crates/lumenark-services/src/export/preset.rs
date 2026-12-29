@@ -108,6 +108,61 @@ impl Preset for ExportPreset {
     }
 }
 
+/// The stable identity of a service-owned built-in export preset.
+///
+/// This is presentation metadata for frontends, not part of `ExportPreset` or
+/// its serialized representation. Persisted names and automation contracts
+/// therefore remain the original raw values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BuiltinExportPresetKind {
+    Original,
+    Instagram,
+    Web,
+    WebWebp,
+    Print,
+    PrintJpeg,
+    Email,
+    DngArchive,
+}
+
+impl BuiltinExportPresetKind {
+    pub const ALL: [Self; 8] = [
+        Self::Original,
+        Self::Instagram,
+        Self::Web,
+        Self::WebWebp,
+        Self::Print,
+        Self::PrintJpeg,
+        Self::Email,
+        Self::DngArchive,
+    ];
+
+    /// Stable, language-neutral key for the app-owned name/description messages.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::Instagram => "instagram",
+            Self::Web => "web",
+            Self::WebWebp => "web-webp",
+            Self::Print => "print",
+            Self::PrintJpeg => "print-jpeg",
+            Self::Email => "email",
+            Self::DngArchive => "dng-archive",
+        }
+    }
+}
+
+/// A built-in preset together with its stable owner-side identity.
+///
+/// The inner preset is the unchanged serializable/export contract. Frontends
+/// use `kind` for display text and `preset.name` for applying or persisting the
+/// preset, never a translated name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuiltinExportPreset {
+    pub kind: BuiltinExportPresetKind,
+    pub preset: ExportPreset,
+}
+
 /// The built-in preset or one of the user with this name.
 pub fn find_export_preset(own: &PresetStore<ExportPreset>, name: &str) -> Option<ExportPreset> {
     let builtin = builtin_presets().into_iter().find(|p| p.name == name);
@@ -132,9 +187,8 @@ pub fn rename_export_preset(
     Ok(true)
 }
 
-/// All built-in export presets.
-pub fn builtin_presets() -> Vec<ExportPreset> {
-    let base = ExportPreset {
+fn builtin_preset_base() -> ExportPreset {
+    ExportPreset {
         name: String::new(),
         description: String::new(),
         format: ImageFormat::Jpeg,
@@ -152,123 +206,161 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
         watermark: None,
         destination: None,
         folder: None,
-    };
+    }
+}
+
+/// All built-in export presets with their stable owner-side identities.
+pub fn builtin_preset_descriptors() -> Vec<BuiltinExportPreset> {
+    let base = builtin_preset_base();
+    let builtin = |kind, preset: ExportPreset| BuiltinExportPreset { kind, preset };
     vec![
-        ExportPreset {
-            name: "Original".into(),
-            description: "Full resolution, minimal compression".into(),
-            format: ImageFormat::Tiff,
-            jpeg_quality: 95,
-            is_16_bits: true,
-            color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
-            resize: None,
-            enlarges: false,
-            output_sharpening: None,
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "Instagram".into(),
-            description: "1080px JPEG, optimized for social media".into(),
-            format: ImageFormat::Jpeg,
-            jpeg_quality: 80,
-            is_16_bits: false,
-            color_space: ExportColor::Standard(ColorSpace::Srgb),
-            resize: Some(ResizeTarget::LongEdge(1080)),
-            enlarges: false,
-            output_sharpening: Some(OutputSharpening {
-                preset: SharpenPreset::Screen,
-                amount: 25.0,
-            }),
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "Web".into(),
-            description: "2048px JPEG for web galleries".into(),
-            format: ImageFormat::Jpeg,
-            jpeg_quality: 85,
-            is_16_bits: false,
-            color_space: ExportColor::Standard(ColorSpace::Srgb),
-            resize: Some(ResizeTarget::LongEdge(2048)),
-            enlarges: false,
-            output_sharpening: Some(OutputSharpening {
-                preset: SharpenPreset::Screen,
-                amount: 30.0,
-            }),
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "Web (WebP)".into(),
-            description: "2048px WebP for modern browsers".into(),
-            format: ImageFormat::Webp,
-            jpeg_quality: 80,
-            is_16_bits: false,
-            color_space: ExportColor::Standard(ColorSpace::Srgb),
-            resize: Some(ResizeTarget::LongEdge(2048)),
-            enlarges: false,
-            output_sharpening: Some(OutputSharpening {
-                preset: SharpenPreset::Screen,
-                amount: 30.0,
-            }),
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "Print".into(),
-            description: "Full-resolution 16-bit TIFF in Adobe RGB".into(),
-            format: ImageFormat::Tiff,
-            jpeg_quality: 95,
-            is_16_bits: true,
-            color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
-            resize: None,
-            enlarges: false,
-            output_sharpening: Some(OutputSharpening {
-                preset: SharpenPreset::PrintGlossy,
-                amount: 40.0,
-            }),
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "Print (JPEG)".into(),
-            description: "Full-resolution JPEG q95 in Adobe RGB".into(),
-            format: ImageFormat::Jpeg,
-            jpeg_quality: 95,
-            is_16_bits: false,
-            color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
-            resize: None,
-            enlarges: false,
-            output_sharpening: Some(OutputSharpening {
-                preset: SharpenPreset::PrintGlossy,
-                amount: 40.0,
-            }),
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "Email".into(),
-            description: "1024px JPEG for sharing".into(),
-            format: ImageFormat::Jpeg,
-            jpeg_quality: 75,
-            is_16_bits: false,
-            color_space: ExportColor::Standard(ColorSpace::Srgb),
-            resize: Some(ResizeTarget::LongEdge(1024)),
-            enlarges: false,
-            output_sharpening: Some(OutputSharpening {
-                preset: SharpenPreset::Screen,
-                amount: 25.0,
-            }),
-            ..base.clone()
-        },
-        ExportPreset {
-            name: "DNG (Archive)".into(),
-            description: "Copy the original RAW file as DNG".into(),
-            format: ImageFormat::Dng,
-            jpeg_quality: 95,
-            is_16_bits: true,
-            color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
-            resize: None,
-            enlarges: false,
-            output_sharpening: None,
-            ..base.clone()
-        },
+        builtin(
+            BuiltinExportPresetKind::Original,
+            ExportPreset {
+                name: "Original".into(),
+                description: "Full resolution, minimal compression".into(),
+                format: ImageFormat::Tiff,
+                jpeg_quality: 95,
+                is_16_bits: true,
+                color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
+                resize: None,
+                enlarges: false,
+                output_sharpening: None,
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::Instagram,
+            ExportPreset {
+                name: "Instagram".into(),
+                description: "1080px JPEG, optimized for social media".into(),
+                format: ImageFormat::Jpeg,
+                jpeg_quality: 80,
+                is_16_bits: false,
+                color_space: ExportColor::Standard(ColorSpace::Srgb),
+                resize: Some(ResizeTarget::LongEdge(1080)),
+                enlarges: false,
+                output_sharpening: Some(OutputSharpening {
+                    preset: SharpenPreset::Screen,
+                    amount: 25.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::Web,
+            ExportPreset {
+                name: "Web".into(),
+                description: "2048px JPEG for web galleries".into(),
+                format: ImageFormat::Jpeg,
+                jpeg_quality: 85,
+                is_16_bits: false,
+                color_space: ExportColor::Standard(ColorSpace::Srgb),
+                resize: Some(ResizeTarget::LongEdge(2048)),
+                enlarges: false,
+                output_sharpening: Some(OutputSharpening {
+                    preset: SharpenPreset::Screen,
+                    amount: 30.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::WebWebp,
+            ExportPreset {
+                name: "Web (WebP)".into(),
+                description: "2048px WebP for modern browsers".into(),
+                format: ImageFormat::Webp,
+                jpeg_quality: 80,
+                is_16_bits: false,
+                color_space: ExportColor::Standard(ColorSpace::Srgb),
+                resize: Some(ResizeTarget::LongEdge(2048)),
+                enlarges: false,
+                output_sharpening: Some(OutputSharpening {
+                    preset: SharpenPreset::Screen,
+                    amount: 30.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::Print,
+            ExportPreset {
+                name: "Print".into(),
+                description: "Full-resolution 16-bit TIFF in Adobe RGB".into(),
+                format: ImageFormat::Tiff,
+                jpeg_quality: 95,
+                is_16_bits: true,
+                color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
+                resize: None,
+                enlarges: false,
+                output_sharpening: Some(OutputSharpening {
+                    preset: SharpenPreset::PrintGlossy,
+                    amount: 40.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::PrintJpeg,
+            ExportPreset {
+                name: "Print (JPEG)".into(),
+                description: "Full-resolution JPEG q95 in Adobe RGB".into(),
+                format: ImageFormat::Jpeg,
+                jpeg_quality: 95,
+                is_16_bits: false,
+                color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
+                resize: None,
+                enlarges: false,
+                output_sharpening: Some(OutputSharpening {
+                    preset: SharpenPreset::PrintGlossy,
+                    amount: 40.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::Email,
+            ExportPreset {
+                name: "Email".into(),
+                description: "1024px JPEG for sharing".into(),
+                format: ImageFormat::Jpeg,
+                jpeg_quality: 75,
+                is_16_bits: false,
+                color_space: ExportColor::Standard(ColorSpace::Srgb),
+                resize: Some(ResizeTarget::LongEdge(1024)),
+                enlarges: false,
+                output_sharpening: Some(OutputSharpening {
+                    preset: SharpenPreset::Screen,
+                    amount: 25.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        builtin(
+            BuiltinExportPresetKind::DngArchive,
+            ExportPreset {
+                name: "DNG (Archive)".into(),
+                description: "Copy the original RAW file as DNG".into(),
+                format: ImageFormat::Dng,
+                jpeg_quality: 95,
+                is_16_bits: true,
+                color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
+                resize: None,
+                enlarges: false,
+                output_sharpening: None,
+                ..base.clone()
+            },
+        ),
     ]
+}
+
+/// All built-in export presets, with their original raw names and serialization.
+pub fn builtin_presets() -> Vec<ExportPreset> {
+    builtin_preset_descriptors()
+        .into_iter()
+        .map(|builtin| builtin.preset)
+        .collect()
 }
 
 #[cfg(test)]
@@ -320,6 +412,35 @@ mod tests {
         let presets = builtin_presets();
         let names: std::collections::HashSet<_> = presets.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names.len(), presets.len(), "preset names must be unique");
+    }
+
+    #[test]
+    fn builtin_descriptors_have_stable_unique_kinds_without_changing_presets() {
+        let descriptors = builtin_preset_descriptors();
+        let kinds: std::collections::HashSet<_> =
+            descriptors.iter().map(|builtin| builtin.kind).collect();
+        assert_eq!(kinds.len(), descriptors.len());
+        assert_eq!(descriptors.len(), BuiltinExportPresetKind::ALL.len());
+        for kind in BuiltinExportPresetKind::ALL {
+            assert!(descriptors.iter().any(|builtin| builtin.kind == kind));
+            assert!(!kind.key().is_empty());
+        }
+        let described: Vec<ExportPreset> = descriptors
+            .iter()
+            .map(|builtin| builtin.preset.clone())
+            .collect();
+        assert_eq!(described, builtin_presets());
+        assert_eq!(
+            serde_json::to_string(&described).unwrap(),
+            serde_json::to_string(&builtin_presets()).unwrap()
+        );
+        for builtin in &descriptors {
+            let value = serde_json::to_value(&builtin.preset).unwrap();
+            assert_eq!(value["name"], builtin.preset.name);
+            assert_eq!(value["description"], builtin.preset.description);
+            assert!(value.get("kind").is_none());
+            assert!(value.get("builtin_kind").is_none());
+        }
     }
 
     #[test]

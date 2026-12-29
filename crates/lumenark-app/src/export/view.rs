@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    ColorSpace, ExportColor, FolderId, ImageFormat, ImageId, MetadataChoice, Place, PrinterProfile,
-    RenderingIntent, ResizeTarget, SharpenPreset,
+    CodecDetail, ColorSpace, ExportColor, FolderId, ImageFormat, ImageId, MetadataChoice, Place,
+    PrinterProfile, RenderingIntent, ResizeTarget, SharpenPreset,
 };
 use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 
@@ -19,9 +19,9 @@ use crate::controls::choice_row;
 use crate::export::gallery::ExportTo;
 use crate::export::run::{QueuedPhoto, describe};
 use crate::library::view::{
-    FOOTER, GridLayout, paint_badge, paint_missing_codec, paint_no_preview, paint_texture,
+    FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview, paint_texture,
 };
-use crate::localization::{Localizer, MessageArgs, MessageId};
+use crate::localization::{Localizer, MessageArgs, MessageId, codec_detail_text};
 use crate::settings::ui_black_point;
 use crate::thumbnail_textures::ThumbnailFailure;
 use crate::toggle::ToggleUi;
@@ -293,10 +293,18 @@ impl LumenarkApp {
         } else if let Some(ThumbnailFailure::MissingCodec(missing)) = thumbnails.failure(id) {
             let hover = ui.scope_id().with((id, "missing_codec"));
             let weak = visuals.weak_text_color();
-            // The recovery guidance is provider-owned text shared with the
-            // Codecs settings page; it stays raw and byte-identical here until
-            // that area migrates (the localized variant would reword it).
-            paint_missing_codec(ui, &painter, photo, weak, hover, missing);
+            // The neutral ThumbnailFailure carries the stable MissingCodecKind;
+            // Export's policy preserves its legacy Custom bytes while known
+            // kinds use the shared localized mapper and its OS variants.
+            paint_missing_codec_export(
+                ui,
+                &painter,
+                photo,
+                weak,
+                hover,
+                missing,
+                &self.localization,
+            );
         } else if thumbnails.has_failed(id) || self.catalog.is_none() {
             paint_no_preview(&painter, photo, visuals.weak_text_color());
         }
@@ -891,7 +899,8 @@ fn ui_export_format_choices(ui: &mut egui::Ui, chosen: &mut ImageFormat, localiz
             None => {
                 ui.selectable_value(chosen, format, label);
             }
-            Some(guidance) => {
+            Some(detail) => {
+                let guidance = codec_detail_text(localization, detail);
                 ui.add_enabled_ui(false, |ui| {
                     ui.selectable_value(chosen, format, label)
                         .on_disabled_hover_text(guidance);
@@ -925,20 +934,20 @@ fn export_action_button(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
     .min_size(egui::vec2(0.0, 36.0))
 }
 
-/// How to install the encoder of a format. `None` if there is one.
-pub(crate) fn missing_encoder(format: ImageFormat) -> Option<String> {
+/// How to install the encoder of a format, formatted at the app boundary. `None` if there is one.
+pub(crate) fn missing_encoder(localization: &Localizer, format: ImageFormat) -> Option<String> {
     let registry = lumenark_image::codec_registry();
-    export_encoder_missing(&registry, format).map(ToString::to_string)
+    export_encoder_missing(&registry, format).map(|detail| codec_detail_text(localization, detail))
 }
 
-/// The guidance for a format whose encoder is missing. Formats without a row, and formats whose
-/// encoder is built in, installed, or a compatibility fallback, stay chooseable.
+/// The neutral guidance for a format whose encoder is missing. Formats without a row, and formats
+/// whose encoder is built in, installed, or a compatibility fallback, stay chooseable.
 fn export_encoder_missing(
     registry: &[lumenark_core::CodecInfo],
     format: ImageFormat,
-) -> Option<&str> {
+) -> Option<&CodecDetail> {
     let exporting = &registry.iter().find(|row| row.format == format)?.exporting;
-    (!exporting.status.is_usable()).then_some(exporting.detail.as_str())
+    (!exporting.status.is_usable()).then_some(&exporting.detail)
 }
 
 /// The label of a size choice. The numbers and the " px" unit are raw; the
@@ -1300,14 +1309,25 @@ mod tests {
             ImageFormat::Dng,
             ImageFormat::Avif,
         ] {
-            assert_eq!(export_encoder_missing(&registry, format), None, "{format}");
+            assert!(
+                export_encoder_missing(&registry, format).is_none(),
+                "{format}"
+            );
         }
+        let detail = export_encoder_missing(&registry, ImageFormat::Webp);
         assert_eq!(
-            export_encoder_missing(&registry, ImageFormat::Webp),
-            Some("Install the encoder and restart")
+            detail,
+            Some(&CodecDetail::Custom(
+                "Install the encoder and restart".to_string()
+            ))
+        );
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            detail.map(|detail| codec_detail_text(&localization, detail)),
+            Some("Install the encoder and restart".to_string())
         );
         // A format without a row stays chooseable; execution checks again.
         let empty = Vec::new();
-        assert_eq!(export_encoder_missing(&empty, ImageFormat::Webp), None);
+        assert!(export_encoder_missing(&empty, ImageFormat::Webp).is_none());
     }
 }

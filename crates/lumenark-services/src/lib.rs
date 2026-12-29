@@ -71,10 +71,11 @@ pub use develop::{
 };
 pub use error::ServiceError;
 pub use export::{
-    BatchExportReport, ExportBatch, ExportDestination, ExportItem, ExportJob, ExportOutcome,
-    ExportPreset, ExportProgress, ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy,
-    PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image, export_image_with_policy,
-    find_export_preset, rename_export_preset, was_lossless,
+    BatchExportReport, BuiltinExportPreset, BuiltinExportPresetKind, ExportBatch,
+    ExportDestination, ExportItem, ExportJob, ExportOutcome, ExportPreset, ExportProgress,
+    ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy, PhotoExport, StoredPhoto,
+    StoredQueue, builtin_preset_descriptors, builtin_presets, export_image,
+    export_image_with_policy, find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
     DeletedPhotos, Exchange, FeedbackNews, HubCheck, HubConnection, HubExchange, HubSetup,

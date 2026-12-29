@@ -2,7 +2,8 @@
 
 use eframe::egui;
 use lumenark_services::{
-    ExportDestination, ExportPreset, builtin_presets, find_export_preset, rename_export_preset,
+    BuiltinExportPreset, ExportDestination, ExportPreset, builtin_preset_descriptors,
+    builtin_presets, find_export_preset, rename_export_preset,
 };
 
 use crate::app::LumenarkApp;
@@ -35,6 +36,25 @@ fn destination_key(destination: ExportDestination) -> &'static str {
         ExportDestination::LibraryFolders => "library-folders",
         ExportDestination::Originals => "originals",
     }
+}
+
+/// Display name of a service-owned built-in preset, selected by its stable kind.
+/// The raw `preset.preset.name` remains the value used for applying and storing it.
+pub(crate) fn builtin_preset_name(
+    localization: &Localizer,
+    preset: &BuiltinExportPreset,
+) -> String {
+    let args = MessageArgs::new().with("preset", preset.kind.key());
+    localization.format(MessageId::ExportBuiltinPresetName, &args)
+}
+
+/// Display description of a service-owned built-in preset, selected by its stable kind.
+pub(crate) fn builtin_preset_description(
+    localization: &Localizer,
+    preset: &BuiltinExportPreset,
+) -> String {
+    let args = MessageArgs::new().with("preset", preset.kind.key());
+    localization.format(MessageId::ExportBuiltinPresetDescription, &args)
 }
 
 /// The most important settings of a preset.
@@ -91,10 +111,14 @@ impl LumenarkApp {
         ui.strong(self.localization.text(MessageId::ExportPresetsTitle));
         ui.add_space(4.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
-            for preset in builtin_presets() {
-                let (_, is_used) = self.is_applied(&preset, &current);
-                let label = ui.selectable_label(is_used, &preset.name);
-                if label.on_hover_text(preset.description).clicked() {
+            for builtin in builtin_preset_descriptors() {
+                let preset = &builtin.preset;
+                let (_, is_used) = self.is_applied(preset, &current);
+                let name = builtin_preset_name(&self.localization, &builtin);
+                let description = builtin_preset_description(&self.localization, &builtin);
+                let label = ui.selectable_label(is_used, name);
+                if label.on_hover_text(description).clicked() {
+                    // Apply and persist the raw contract name, never its translation.
                     self.apply_export_preset(&preset.name);
                 }
                 ui.add_space(2.0);
@@ -334,4 +358,71 @@ fn ui_own_preset(
         });
     });
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_services::BuiltinExportPresetKind;
+
+    use super::*;
+
+    #[test]
+    fn builtin_preset_text_uses_stable_kinds_and_exact_english() {
+        let localization = Localizer::bootstrap();
+        let descriptors = builtin_preset_descriptors();
+        let expected = [
+            (
+                BuiltinExportPresetKind::Original,
+                "Original",
+                "Full resolution, minimal compression",
+            ),
+            (
+                BuiltinExportPresetKind::Instagram,
+                "Instagram",
+                "1080px JPEG, optimized for social media",
+            ),
+            (
+                BuiltinExportPresetKind::Web,
+                "Web",
+                "2048px JPEG for web galleries",
+            ),
+            (
+                BuiltinExportPresetKind::WebWebp,
+                "Web (WebP)",
+                "2048px WebP for modern browsers",
+            ),
+            (
+                BuiltinExportPresetKind::Print,
+                "Print",
+                "Full-resolution 16-bit TIFF in Adobe RGB",
+            ),
+            (
+                BuiltinExportPresetKind::PrintJpeg,
+                "Print (JPEG)",
+                "Full-resolution JPEG q95 in Adobe RGB",
+            ),
+            (
+                BuiltinExportPresetKind::Email,
+                "Email",
+                "1024px JPEG for sharing",
+            ),
+            (
+                BuiltinExportPresetKind::DngArchive,
+                "DNG (Archive)",
+                "Copy the original RAW file as DNG",
+            ),
+        ];
+        assert_eq!(descriptors.len(), expected.len());
+        for (builtin, (kind, name, description)) in descriptors.iter().zip(expected) {
+            assert_eq!(builtin.kind, kind);
+            // The service contract remains raw even though the app display is localized.
+            assert_eq!(builtin.preset.name, name);
+            assert_eq!(builtin.preset.description, description);
+            assert_eq!(builtin_preset_name(&localization, builtin), name);
+            assert_eq!(
+                builtin_preset_description(&localization, builtin),
+                description
+            );
+        }
+    }
 }

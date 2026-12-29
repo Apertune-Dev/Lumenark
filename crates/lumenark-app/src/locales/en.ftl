@@ -81,6 +81,54 @@ settings-page-color = Screen and print
 settings-page-pen = Pen and tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+
+# Codec settings. Provider/library names and versions stay raw at call sites.
+# Availability and operation use stable domain keys.
+codec-availability = { $status ->
+    [built-in] Built in
+    [installed] Installed
+    [fallback] Compatibility fallback
+    [not-offered] Not offered
+   *[missing] Missing
+}
+codec-operation = { $operation ->
+    [opening] Opening
+   *[exporting] Exporting
+}
+codec-provider-built-in = Built in
+codec-provider-original-file-copy = Original file copy
+# { $provider } is a raw technical library name, never translated.
+codec-provider-bundled = Bundled { $provider }
+# This registry hint was historically the same bytes on every OS. Do not
+# substitute the Library's intentionally OS-specific HEIC guidance.
+codec-missing-heic-registry = HEIC photos need libheif with a decoder for HEVC. On Fedora, install libheif-freeworld from RPM Fusion; on Ubuntu and Debian, libheif1 and libheif-plugin-libde265. Then restart the app
+# Known non-missing capability details. Missing guidance reuses the shared
+# LibraryMissingCodec messages and their stable MissingCodecKind mapping.
+codec-detail = { $detail ->
+    [always-available] Always available
+    [installed] Installed
+    [jxl-installed] Installed. Animation, CMYK, and spot colors are not supported
+    [avif-installed] Installed. 10-bit HDR export uses the bundled encoder
+    [avif-fallback] Compatibility fallback: no system AV1 encoder was found. 10-bit HDR export always uses the bundled encoder
+    [dng-copy] DNG export copies the original file
+    [not-offered] This operation is not offered
+    [jxl-export-not-offered] JPEG XL export is not offered
+    [heic-export-not-offered] HEIC export is not offered
+    [raw-export-not-offered] RAW export is not offered; export to JPEG, PNG, TIFF, WebP, or AVIF
+    [video-opening-not-offered] Videos are kept next to photos; other programs play them
+   *[video-export-not-offered] Video export is not offered
+}
+codec-format-video = Video
+# The legacy English description contains literal backslash-n sequences, not
+# newline characters. The Fluent string literals preserve those exact bytes.
+codec-settings-description = JPEG, PNG, TIFF, and RAW photos are built in. HEIC, AVIF, WebP, and JPEG XL use {"\\n"}the codec libraries installed on this computer, so what opens depends on what is {"\\n"}installed. Apple ProRAW has its own JPEG XL decoder inside Lumenark and does not {"\\n"}need libjxl. After installing a codec, press Rescan.
+codec-settings-rescan = Rescan
+codec-settings-rescan-hint = Load the codec libraries again, for example after installing one
+codec-settings-rescan-status = The codec libraries were scanned again
+codec-settings-format-header = Format
+codec-settings-operation-header = Operation
+codec-settings-status-header = Status
+codec-settings-provider-header = Provider and guidance
 settings-page-backup = Backup
 settings-page-ai = AI
 settings-page-plugins = Plugins
@@ -4089,6 +4137,28 @@ export-preset-summary-destination = { $destination ->
    *[originals] Save to: Next to the originals
 }
 export-preset-summary-folder = Folder: { $folder }
+# Service-owned built-in Export presets use stable owner-side kinds. The raw
+# persisted names and descriptions are not these display messages.
+export-builtin-preset-name = { $preset ->
+    [original] Original
+    [instagram] Instagram
+    [web] Web
+    [web-webp] Web (WebP)
+    [print] Print
+    [print-jpeg] Print (JPEG)
+    [email] Email
+   *[dng-archive] DNG (Archive)
+}
+export-builtin-preset-description = { $preset ->
+    [original] Full resolution, minimal compression
+    [instagram] 1080px JPEG, optimized for social media
+    [web] 2048px JPEG for web galleries
+    [web-webp] 2048px WebP for modern browsers
+    [print] Full-resolution 16-bit TIFF in Adobe RGB
+    [print-jpeg] Full-resolution JPEG q95 in Adobe RGB
+    [email] 1024px JPEG for sharing
+   *[dng-archive] Copy the original RAW file as DNG
+}
 export-presets-title = Presets
 export-my-presets = My presets
 export-no-presets = None yet. Choose the settings on the right and save them.

@@ -455,7 +455,7 @@ impl LumenarkApp {
         let localization = self.localization.clone();
         ui.strong(localization.text(MessageId::GalleryPictures));
         let settings = &mut self.settings.collaboration.gallery;
-        let missing = missing_encoder(ImageFormat::Webp);
+        let missing = missing_encoder(&localization, ImageFormat::Webp);
         ui.horizontal(|ui| {
             ui.label(localization.text(MessageId::ExportFormat));
             egui::ComboBox::from_id_salt("gallery format")

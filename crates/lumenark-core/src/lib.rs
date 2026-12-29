@@ -58,7 +58,8 @@ pub use capture_time::{
     format_utc_offset, parse_utc_offset,
 };
 pub use codec::{
-    CodecAvailability, CodecCapability, CodecInfo, CodecOperation, MissingCodec, MissingCodecKind,
+    CodecAvailability, CodecCapability, CodecDetail, CodecInfo, CodecOperation, CodecProviderKind,
+    MissingCodec, MissingCodecKind,
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::{ColorSpace, ExportColor, PrinterProfile, RenderingIntent};

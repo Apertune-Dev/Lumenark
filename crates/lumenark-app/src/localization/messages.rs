@@ -111,6 +111,30 @@ define_messages! {
     SettingsPagePen => "settings-page-pen" [],
     SettingsPageExport => "settings-page-export" [],
     SettingsPageCodecs => "settings-page-codecs" [],
+    // Codec settings and neutral capability/guidance descriptors.
+    /// Stable keys: built-in, installed, fallback, not-offered, missing.
+    CodecAvailability => "codec-availability" ["status"],
+    /// Stable keys: opening, exporting.
+    CodecOperation => "codec-operation" ["operation"],
+    CodecProviderBuiltIn => "codec-provider-built-in" [],
+    CodecProviderOriginalFileCopy => "codec-provider-original-file-copy" [],
+    /// `provider` is the raw technical library name, such as rav1e.
+    CodecProviderBundled => "codec-provider-bundled" ["provider"],
+    /// The registry's legacy platform-independent HEIC guidance. This is
+    /// deliberately distinct from the Library's OS-specific HeicDecode message.
+    CodecMissingHeicRegistry => "codec-missing-heic-registry" [],
+    /// Stable keys for known non-missing details; missing guidance reuses the
+    /// LibraryMissingCodec messages through their shared MissingCodecKind mapping.
+    CodecDetail => "codec-detail" ["detail"],
+    CodecFormatVideo => "codec-format-video" [],
+    CodecSettingsDescription => "codec-settings-description" [],
+    CodecSettingsRescan => "codec-settings-rescan" [],
+    CodecSettingsRescanHint => "codec-settings-rescan-hint" [],
+    CodecSettingsRescanStatus => "codec-settings-rescan-status" [],
+    CodecSettingsFormatHeader => "codec-settings-format-header" [],
+    CodecSettingsOperationHeader => "codec-settings-operation-header" [],
+    CodecSettingsStatusHeader => "codec-settings-status-header" [],
+    CodecSettingsProviderHeader => "codec-settings-provider-header" [],
     SettingsPageBackup => "settings-page-backup" [],
     SettingsPageAi => "settings-page-ai" [],
     SettingsPagePlugins => "settings-page-plugins" [],
@@ -2473,6 +2497,11 @@ define_messages! {
     ExportRetryHint => "export-retry-hint" [],
 
     // Export presets: list, dialog, and summary hover lines.
+    /// Stable keys: original, instagram, web, web-webp, print, print-jpeg,
+    /// email, dng-archive. Raw persisted preset names are separate values.
+    ExportBuiltinPresetName => "export-builtin-preset-name" ["preset"],
+    /// The same stable built-in preset keys as ExportBuiltinPresetName.
+    ExportBuiltinPresetDescription => "export-builtin-preset-description" ["preset"],
     ExportPresetSummaryCameraJpeg => "export-preset-summary-camera-jpeg" [],
     ExportPresetSummaryEnlarges => "export-preset-summary-enlarges" [],
     /// `text` is the raw watermark text.

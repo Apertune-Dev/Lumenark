@@ -39,8 +39,8 @@ mod tests;
 
 pub(crate) use painting::{
     FOOTER, GridLayout, REJECT_COLOR, label_color, paint_badge, paint_missing_codec,
-    paint_missing_codec_localized, paint_no_preview, paint_no_preview_text, paint_pair_badge,
-    paint_texture, paint_video,
+    paint_missing_codec_export, paint_missing_codec_localized, paint_no_preview,
+    paint_no_preview_text, paint_pair_badge, paint_texture, paint_video,
 };
 
 /// Width of a photo in the grid at first.
