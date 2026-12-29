@@ -261,7 +261,7 @@ cargo-deny-version = "0.22.3"
 # Must match the version installed in .github/workflows/{ci,release}.yml
 cargo-dist-version = "0.34.0"
 ci = "github"
-# release.yml is maintained by hand, because it also builds the RPM package and
+# release.yml is maintained by hand, because it also builds the RPM and .deb packages and
 # the macOS app. It takes its build jobs from `dist plan`.
 allow-dirty = ["ci"]
 # Target platforms to build for

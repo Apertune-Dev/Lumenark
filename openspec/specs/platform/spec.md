@@ -164,6 +164,26 @@ platforms. macOS programs SHALL be available as an app that Finder can open.
 - **WHEN** the build fails for one platform
 - **THEN** no release SHALL be published
 
+### Requirement: Ubuntu Package
+
+Releases SHALL contain a `.deb` package for Ubuntu 22.04 and later, for x86_64 and
+aarch64. It SHALL contain the same program as the archive for that platform, and
+require all system libraries that the application needs to open its window. Libraries
+for optional features SHALL only be recommended.
+
+#### Scenario: Install on Ubuntu
+- **WHEN** the package is installed without its recommended packages on a supported version of Ubuntu that has a graphics driver
+- **THEN** the application SHALL start and open its window
+- **THEN** the package SHALL install a menu entry, the icons, and the included languages
+
+#### Scenario: Update from a version for testing
+- **WHEN** a final version is installed over an alpha version of it
+- **THEN** the package manager SHALL treat it as newer
+
+#### Scenario: Package does not work
+- **WHEN** the package cannot be installed or the application does not start on one of the tested versions of Ubuntu
+- **THEN** no release SHALL be published
+
 ### Requirement: Commercial Use of User Works
 
 Licenses for third-party software libraries and other components that Lumenark
@@ -386,6 +406,10 @@ notice files.
 #### Scenario: RPM installation
 - **WHEN** the Fedora RPM is installed
 - **THEN** `/usr/share/licenses/lumenark/LICENSE` and `/usr/share/licenses/lumenark/NOTICE` SHALL exist
+
+#### Scenario: Ubuntu package installation
+- **WHEN** the `.deb` package is installed
+- **THEN** `/usr/share/doc/lumenark/LICENSE` and `/usr/share/doc/lumenark/NOTICE` SHALL exist
 
 #### Scenario: Source RPM is published
 - **WHEN** the Fedora SRPM is built for distribution

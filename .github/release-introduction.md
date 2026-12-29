@@ -10,6 +10,7 @@ This is an early version for testing. Lumenark is an open-source RAW photo edito
 | macOS, Apple Silicon | `Lumenark-aarch64-apple-darwin.app.zip` | If macOS blocks it: **System Settings → Privacy & Security → Open Anyway** |
 | macOS, Intel | `Lumenark-x86_64-apple-darwin.app.zip` | Same |
 | Fedora | the file ending in `.x86_64.rpm` | Install it with `sudo dnf install ./<file>` |
+| Ubuntu 22.04 or later | the file ending in `_amd64.deb`, or `_arm64.deb` for ARM | Install it with `sudo apt install ./<file>` |
 | Other Linux | `lumenark-app-x86_64-unknown-linux-gnu.tar.xz` | Start `lumenark` in it |
 
 Windows and macOS can warn because the downloads are not signed by a developer they know. Only continue if you downloaded the file from this page.

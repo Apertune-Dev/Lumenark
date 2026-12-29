@@ -23,6 +23,7 @@ locks: its files and name can never be changed or used again. The text at its to
 | macOS, Apple Silicon | `Lumenark-aarch64-apple-darwin.app.zip` | Ad-hoc signed; if macOS blocks it: **System Settings → Privacy & Security → Open Anyway** |
 | macOS, Intel | `Lumenark-x86_64-apple-darwin.app.zip` | Ad-hoc signed; same |
 | Fedora | `lumenark-….x86_64.rpm` | `sudo dnf install ./lumenark-….rpm` |
+| Ubuntu 22.04 or later | `lumenark_…_amd64.deb`, `lumenark_…_arm64.deb` for ARM | `sudo apt install ./lumenark_…_amd64.deb` |
 | Other Linux | `lumenark-app-x86_64-unknown-linux-gnu.tar.xz` | Start `lumenark` in it |
 
 ### macOS signing
@@ -40,11 +41,14 @@ bundle before signing the enclosing app.
 ## Licenses and installers
 
 - [ ] Every downloaded application, source, and npm archive contains the expected `LICENSE` and `NOTICE` bytes at its documented root
-- [ ] The macOS app has both files in `Contents/Resources`, and the Fedora RPM has them in `/usr/share/licenses/lumenark`
+- [ ] The macOS app has both files in `Contents/Resources`, the Fedora RPM has them in
+      `/usr/share/licenses/lumenark`, and the Ubuntu package in `/usr/share/doc/lumenark`
+- [ ] On Ubuntu, the `.deb` package installs also with a double-click, Lumenark is in the applications menu with its icon, and
+      the package of a newer version replaces it and keeps the library
 - [ ] The Fedora SRPM's embedded source tarball has both files at its single source root
 - [ ] Shell and PowerShell installations have both files in `share/doc/lumenark` under the installation prefix
 - [ ] Homebrew installations have `NOTICE` in pkgshare and retain the expected license file
-- [ ] German can be chosen in Settings → General in each kind of installation: archive, RPM, macOS app, Homebrew, and the
+- [ ] German can be chosen in Settings → General in each kind of installation: archive, RPM, `.deb`, macOS app, Homebrew, and the
       shell and PowerShell installers
 - [ ] Simplified and Traditional Chinese show Chinese characters and no boxes on Linux, Windows, and macOS, also if
       the system is in English. In Traditional Chinese, full stops (。) are in the middle and not at the bottom

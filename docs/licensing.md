@@ -114,12 +114,14 @@ Every release package and enabled installer must include or install the root
 - RPM installs them under `/usr/share/licenses/lumenark/`; the SRPM staging tree
   also has a root pair, and the Fedora release job extracts the source package and
   verifies its embedded tarball with `--single-root`.
+- The `.deb` package installs them under `/usr/share/doc/lumenark/`, with the `copyright` file
+  that Debian expects.
 - Homebrew installs `NOTICE` explicitly in pkgshare and retains the existing license
   handling. Shell and PowerShell installers copy both files from the downloaded
   archive into `share/doc/lumenark` under the installation prefix.
 
 Packages also contain the languages (ADR-066): in `locales` next to the program in archives, in `Contents/Resources` of the
-macOS app, and in `share/lumenark/locales` for the RPM, Homebrew, and the installers.
+macOS app, and in `share/lumenark/locales` for the RPM, the `.deb` package, Homebrew, and the installers.
 
 `dist plan` checks archive inclusion. `packaging/customize_installers.py` applies
 exact, pinned cargo-dist 0.34.0 template edits and verifies every global archive;
