@@ -82,17 +82,15 @@ fn test_literals_are_found() {
                 ui.weak(\"{name} \\n\");\nui.heading(\"Lumenark\");\n// ui.label(\"Comment\")\n\
                 map.get(\"key\");\nui.suffix(\" seconds\");\n\
                 #[cfg(test)]\nmod tests {\n    ui.label(\"Only a test\");\n}\n";
-    let texts: Vec<_> = shown_literals(code)
-        .into_iter()
-        .map(|(line, text)| (line, text.to_string()))
-        .collect();
     let expected = [
         (1, "Two words"),
         (2, "Open {name}"),
         (5, "Never"),
         (12, " seconds"),
     ];
-    assert_eq!(texts, expected.map(|(line, text)| (line, text.to_string())));
+    assert_eq!(shown_literals(code), expected);
+    // Git can check out files with these line endings on Windows.
+    assert_eq!(shown_literals(&code.replace('\n', "\r\n")), expected);
 }
 
 fn source_files(folder: &Path) -> Vec<PathBuf> {
@@ -115,10 +113,7 @@ fn source_files(folder: &Path) -> Vec<PathBuf> {
 
 /// The literals with words in calls that show text, with the line of the call.
 fn shown_literals(code: &str) -> Vec<(usize, &str)> {
-    // Tests are at the end of a file.
-    let code = code
-        .split_once("#[cfg(test)]\nmod ")
-        .map_or(code, |(code, _)| code);
+    let code = without_tests(code);
     let mut found = Vec::new();
     for call in CALLS {
         for (start, _) in code.match_indices(call) {
@@ -137,6 +132,18 @@ fn shown_literals(code: &str) -> Vec<(usize, &str)> {
     found.sort();
     found.dedup();
     found
+}
+
+/// The code before the tests, which are at the end of a file. Git can check out files with
+/// `\r\n` on Windows.
+fn without_tests(code: &str) -> &str {
+    const ATTRIBUTE: &str = "#[cfg(test)]";
+    code.match_indices(ATTRIBUTE)
+        .find(|(start, _)| {
+            let rest = &code[start + ATTRIBUTE.len()..];
+            rest.trim_start_matches(['\r', '\n']).starts_with("mod ")
+        })
+        .map_or(code, |(start, _)| &code[..start])
 }
 
 /// The code up to the parenthesis that ends the call.
