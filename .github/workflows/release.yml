@@ -149,6 +149,7 @@ jobs:
             mkdir -p "$destination"
             tar -xf "$archive" -C "$destination" --strip-components=1
             python3 packaging/check_package_notices.py "$destination"
+            test -f "$destination/locales/de.ftl"
           done
           xvfb-run -a packaging/smoke-test.sh "package/archives/lumenark-app-${{ matrix.targets[0] }}/lumenark"
 
@@ -165,6 +166,7 @@ jobs:
             Expand-Archive $archive.FullName -DestinationPath $destination
             python3 packaging/check_package_notices.py $destination
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Test-Path (Join-Path $destination "locales/de.ftl"))) { throw "No languages in $archive" }
           }
 
       - name: Smoke test (Windows)
@@ -180,6 +182,7 @@ jobs:
           mkdir package
           ditto -x -k "$archive" package
           python3 packaging/check_package_notices.py package/Lumenark.app/Contents/Resources
+          test -f package/Lumenark.app/Contents/Resources/locales/de.ftl
           codesign --verify --strict --verbose package/Lumenark.app
           program=package/Lumenark.app/Contents/MacOS/lumenark
           # An Intel Mac cannot start programs for Apple Silicon.
@@ -291,6 +294,7 @@ jobs:
           install -Dm644 assets/icons/linux/lumenark.desktop "$SHARE/applications/lumenark.desktop"
           install -Dm644 assets/icons/lumenark.svg "$SHARE/icons/hicolor/scalable/apps/lumenark.svg"
           cp -r assets/icons/linux/hicolor "$SHARE/icons/"
+          install -Dm644 -t "$SHARE/lumenark/locales" crates/lumenark-app/src/locales/*.ftl
 
           cat > ~/rpmbuild/SPECS/lumenark.spec << EOF
           Name:           lumenark
@@ -332,6 +336,7 @@ jobs:
           /usr/share/icons/hicolor/*/apps/lumenark.*
           /usr/share/licenses/lumenark/LICENSE
           /usr/share/licenses/lumenark/NOTICE
+          /usr/share/lumenark/
 
           %changelog
           * $(date "+%a %b %d %Y") Apertune Dev <dev@apertune.dev> - ${VERSION}-1
@@ -386,6 +391,7 @@ jobs:
           dnf install -y "$(find "$PWD/rpm" -name '*.x86_64.rpm')" python3
           rpm -ql lumenark
           python3 packaging/check_package_notices.py /usr/share/licenses/lumenark
+          test -f /usr/share/lumenark/locales/de.ftl
           if ldd /usr/bin/lumenark | grep "not found"; then exit 1; fi
 
       - name: Check menu entry and icon

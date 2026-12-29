@@ -3,14 +3,19 @@
 use eframe::egui;
 use lumenark_services::{use_starting_detail, use_starting_lens};
 
+use crate::app::paths::languages_path;
 use crate::app::{LumenarkApp, Module, window_title};
 use crate::controls::{choice_row, segmented};
 use crate::develop::histogram::HistogramStyle;
-use crate::localization::{CatalogMetadata, Localizer, MatchKind, MessageArgs, MessageId};
+use crate::localization::{
+    CatalogMetadata, LanguageProblem, Localizer, MatchKind, MessageArgs, MessageId,
+    TECHNICAL_DETAILS,
+};
 use crate::settings::LanguagePreference;
 use crate::settings::collaboration::CollaborationEditor;
 use crate::settings::default_dock;
 use crate::settings::shortcut_settings::ShortcutEditor;
+use crate::tasks::TaskResult;
 use crate::toggle::ToggleUi;
 
 const MIN_PAGE_LIST_WIDTH: f32 = 130.0;
@@ -99,9 +104,30 @@ fn catalog_label(localization: &Localizer, metadata: &CatalogMetadata) -> String
     }
 }
 
-fn should_reload_language(choice: &LanguagePreference, current: &LanguagePreference) -> bool {
-    // Re-selecting System default intentionally reads the OS again.
-    matches!(choice, LanguagePreference::System) || choice != current
+fn language_problem_text(localization: &Localizer, problem: &LanguageProblem) -> String {
+    let (id, args) = match problem {
+        LanguageProblem::Broken { file, details } => (
+            MessageId::LanguageFileBroken,
+            MessageArgs::new()
+                .with("file", file.as_str())
+                .with(TECHNICAL_DETAILS, details.as_str()),
+        ),
+        LanguageProblem::SaysEnglish { file } => (
+            MessageId::LanguageFileSaysEnglish,
+            MessageArgs::new().with("file", file.as_str()),
+        ),
+        LanguageProblem::RightToLeft { file } => (
+            MessageId::LanguageFileRightToLeft,
+            MessageArgs::new().with("file", file.as_str()),
+        ),
+        LanguageProblem::Outdated { file, count } => (
+            MessageId::LanguageFileOutdated,
+            MessageArgs::new()
+                .with("file", file.as_str())
+                .with("count", *count),
+        ),
+    };
+    localization.format(id, &args)
 }
 
 fn effective_language_note(
@@ -407,9 +433,8 @@ impl LumenarkApp {
                     }
                 }
             });
-        if let Some(choice) = choice
-            && should_reload_language(&choice, &self.settings.language)
-        {
+        // Choosing the same language again reads the languages of the system and the files again.
+        if let Some(choice) = choice {
             self.settings.language = choice;
             let ctx = ui.ctx().clone();
             self.reload_localization(&ctx);
@@ -431,6 +456,35 @@ impl LumenarkApp {
             self.localization.match_kind(),
         ) {
             ui.weak(note);
+        }
+        self.ui_language_files(ui);
+    }
+
+    /// Render how complete the language is, which language files cannot be used, and a button to
+    /// open the folder for them.
+    fn ui_language_files(&mut self, ui: &mut egui::Ui) {
+        let (translated, total) = self.localization.progress();
+        if translated < total {
+            let args = MessageArgs::new()
+                .with("translated", translated)
+                .with("total", total);
+            let text = self.localization.format(MessageId::LanguageProgress, &args);
+            ui.weak(text);
+        }
+        let color = ui.visuals().warn_fg_color;
+        for problem in self.localization.problems() {
+            ui.colored_label(color, language_problem_text(&self.localization, problem));
+        }
+        let button = ui
+            .button(self.localization.text(MessageId::LanguageOpenFolder))
+            .on_hover_text(self.localization.text(MessageId::LanguageOpenFolderHint));
+        if button.clicked() {
+            let folder = languages_path();
+            self.tasks.run(
+                ui.ctx(),
+                move || lumenark_services::open_folder(&folder),
+                TaskResult::FolderOpened,
+            );
         }
     }
 
@@ -618,14 +672,19 @@ mod tests {
     }
 
     #[test]
-    fn system_reselection_reloads_but_same_explicit_tag_does_not() {
-        let system = LanguagePreference::System;
-        let german = LanguagePreference::Explicit("de".into());
-        let french = LanguagePreference::Explicit("fr".into());
-        assert!(should_reload_language(&system, &system));
-        assert!(should_reload_language(&system, &german));
-        assert!(!should_reload_language(&german, &german));
-        assert!(should_reload_language(&french, &german));
+    fn test_problems_of_language_files_have_a_text() {
+        let localization = Localizer::bootstrap();
+        let file = "fr.ftl".to_string();
+        let broken = LanguageProblem::Broken {
+            file: file.clone(),
+            details: "line 3".to_string(),
+        };
+        let outdated = LanguageProblem::Outdated { file, count: 1 };
+        assert_eq!(
+            language_problem_text(&localization, &broken),
+            "“fr.ftl” cannot be used: line 3"
+        );
+        assert!(language_problem_text(&localization, &outdated).contains("has 1 text that"));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Playing videos in the program that the system uses for them.
+//! Opening videos and folders in the programs that the system uses for them.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -24,14 +24,29 @@ pub fn play_video(path: &Path) -> Result<(), ServiceError> {
         return Err(ServiceError::FileMissing(path.to_path_buf()));
     }
     info!(path = %path.display(), "Playing video");
-    if open::commands(path)
-        .into_iter()
-        .any(|command| starts(command, PATIENCE))
-    {
+    if opens(path) {
         Ok(())
     } else {
         Err(ServiceError::NoPlayer(path.to_path_buf()))
     }
+}
+
+/// Show a folder in the file manager. Creates it if it does not exist.
+pub fn open_folder(path: &Path) -> Result<(), ServiceError> {
+    std::fs::create_dir_all(path)?;
+    info!(path = %path.display(), "Opening folder");
+    if opens(path) {
+        Ok(())
+    } else {
+        Err(ServiceError::NoFileManager(path.to_path_buf()))
+    }
+}
+
+/// Open a file or folder in the program that the system uses for it.
+fn opens(path: &Path) -> bool {
+    open::commands(path)
+        .into_iter()
+        .any(|command| starts(command, PATIENCE))
 }
 
 /// Run a program, and tell whether it succeeded or is still running after some time.

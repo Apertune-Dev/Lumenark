@@ -219,7 +219,11 @@ impl Terms {
                 });
             if self.end == LinkEnd::Date {
                 let field = egui::TextEdit::singleline(&mut self.date);
-                ui.add(field.desired_width(90.0).hint_text("YYYY-MM-DD"));
+                ui.add(
+                    field
+                        .desired_width(90.0)
+                        .hint_text(localization.text(MessageId::GalleryDateHint)),
+                );
             }
         });
         if self.expires_at().is_none() {

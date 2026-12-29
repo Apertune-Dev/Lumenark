@@ -113,7 +113,7 @@ safe Rust wrappers but are flagged below.
 
 ## Localization
 
-App-owned UI text uses bundled Fluent catalogs (multilingual-support change). All crates are pure Rust, and their licenses permit commercial use of works made with them. All seven packages newly added to `Cargo.lock` and all direct localization dependencies are recorded below, together with preexisting localization-related crates whose edges or licensing needed review. Preexisting shared infrastructure reached through the activated graph is not represented as newly reviewed here; the complete locked runtime inventory, notices, and attributions are in `NOTICE`.
+App-owned UI text uses Fluent catalogs, which are files except for English (ADR-066). All crates are pure Rust, and their licenses permit commercial use of works made with them. All seven packages newly added to `Cargo.lock` and all direct localization dependencies are recorded below, together with preexisting localization-related crates whose edges or licensing needed review. Preexisting shared infrastructure reached through the activated graph is not represented as newly reviewed here; the complete locked runtime inventory, notices, and attributions are in `NOTICE`.
 
 | Need | Crate | License | Authoritative source and notes |
 |---|---|---|---|

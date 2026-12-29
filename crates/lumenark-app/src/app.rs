@@ -23,9 +23,9 @@ use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
 use crate::app::paths::{
-    export_presets_path, import_presets_path, lens_profiles_path, looks_path, plugins_path,
-    presets_path, print_presets_path, settings_path, settings_profiles_path, themes_path,
-    thumbnail_path,
+    export_presets_path, import_presets_path, languages_path, lens_profiles_path, looks_path,
+    plugins_path, presets_path, print_presets_path, settings_path, settings_profiles_path,
+    themes_path, thumbnail_path,
 };
 use crate::assistants::{Assistants, is_edited_elsewhere};
 use crate::backup_window::BackupWindow;
@@ -61,7 +61,7 @@ use crate::library::similar_photos::SimilarPhotos;
 use crate::library::view::LibraryView;
 use crate::localization::{
     Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
-    preferred_languages,
+    preferred_languages, shipped_folders,
 };
 use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
@@ -149,7 +149,27 @@ fn localizer_for(language: &LanguagePreference) -> Localizer {
         LanguagePreference::System => preferred_languages(),
         LanguagePreference::Explicit(tag) => vec![tag.clone()],
     };
-    Localizer::with_preferences(&preferences)
+    // Files of the user have precedence over those that are shipped with the app.
+    let mut folders = vec![languages_path()];
+    folders.extend(shipped_folders());
+    Localizer::with_preferences(&preferences, &folders)
+}
+
+/// What the user should know about how the photo is rendered.
+fn render_notice_text(localization: &Localizer, notice: &lumenark_image::RenderNotice) -> String {
+    use lumenark_image::RenderNotice;
+    match notice {
+        RenderNotice::UsesCpu(reason) => {
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, reason.as_str());
+            localization.format(MessageId::StatusUsesCpu, &args)
+        }
+        RenderNotice::WithoutEffect { name, message } => {
+            let args = MessageArgs::new()
+                .with("name", name.as_str())
+                .with(TECHNICAL_DETAILS, message.as_str());
+            localization.format(MessageId::StatusWithoutEffect, &args)
+        }
+    }
 }
 
 pub(crate) fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
@@ -2002,6 +2022,10 @@ impl LumenarkApp {
                 TaskResult::ReadAhead { path, result } => {
                     self.finish_reading_ahead(ctx, path, result);
                 }
+                TaskResult::FolderOpened(Ok(())) => {}
+                TaskResult::FolderOpened(Err(e)) => {
+                    self.show_message_error(MessageId::ErrorFolderOpen, e.as_ref());
+                }
                 TaskResult::VideoOpened(Ok(())) => {
                     self.show_message(MessageId::StatusVideoOpened, &MessageArgs::new());
                 }
@@ -2729,6 +2753,7 @@ impl eframe::App for LumenarkApp {
             self.exit_after_device_loss();
         }
         if let Some(notice) = self.renderer.take_notice() {
+            let notice = render_notice_text(&self.localization, &notice);
             self.status
                 .push_technical_notice(&self.localization, notice);
         }

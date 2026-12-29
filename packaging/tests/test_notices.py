@@ -550,6 +550,7 @@ class InstallerCustomizeTestCase(unittest.TestCase):
         original = "before\n" + installer_customize.SHELL_MARKER + "after\n"
         updated = installer_customize.customize_shell(original, self.path)
         self.assertIn(installer_customize.SHELL_INJECTION, updated)
+        self.assertIn("share/lumenark/locales", updated)
         self.assertEqual(
             installer_customize.customize_shell(updated, self.path), updated
         )
@@ -589,6 +590,7 @@ class InstallerCustomizeTestCase(unittest.TestCase):
         self.assertIn('"notice_dir" = $tmp', updated)
         self.assertIn("$artifacts[\"notice_dir\"]", updated)
         self.assertIn("share/doc/lumenark", updated)
+        self.assertIn("share/lumenark/locales", updated)
         self.assertEqual(
             installer_customize.customize_powershell(updated, self.path, check=True),
             updated,
@@ -599,7 +601,8 @@ class InstallerCustomizeTestCase(unittest.TestCase):
             installer_customize.HOMEBREW_MARKER, self.path
         )
         self.assertIn('pkgshare.install "NOTICE"', updated)
-        self.assertIn('Dir["*"] - doc_files - ["NOTICE"]', updated)
+        self.assertIn('Dir["*"] - doc_files - ["NOTICE", "locales"]', updated)
+        self.assertIn('(share/"lumenark").install "locales"', updated)
         self.assertEqual(
             installer_customize.customize_homebrew(updated, self.path, check=True),
             updated,

@@ -1,4 +1,5 @@
-//! Bundled Fluent catalogs: metadata, loading, and validation.
+//! Fluent catalogs: metadata, loading, and validation. `files.rs` finds the
+//! catalogs that are files next to the app or of the user.
 //!
 //! Every catalog declares its metadata twice on purpose: in its
 //! [`CatalogEntry`] registry metadata and in the file header (`# lumenark: ...`
@@ -24,6 +25,7 @@
 //! are supported, but numeric literals are excluded until Fluent has a checked
 //! formatting path that cannot panic on extreme precision.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -402,16 +404,16 @@ impl CatalogMetadata {
     }
 }
 
-/// A registered catalog: its metadata, aliases, and bundled Fluent source.
+/// A registered catalog: its metadata, aliases, and Fluent source.
 #[derive(Clone)]
 pub struct CatalogEntry {
     /// The declared metadata of the catalog.
     pub metadata: CatalogMetadata,
     /// Registered aliases that resolve to this catalog, e.g. `no` for `nb`.
     pub aliases: &'static [&'static str],
-    /// The bundled catalog bytes, embedded with `include_bytes!` so invalid
-    /// UTF-8 is a runtime rejection rather than a compilation failure.
-    pub source: &'static [u8],
+    /// The bytes of the catalog: embedded for English, read from a file for
+    /// every other language. Invalid UTF-8 is rejected when loading.
+    pub source: Cow<'static, [u8]>,
 }
 
 /// Errors of a catalog registry.
@@ -733,6 +735,7 @@ pub struct LoadedCatalog {
     metadata: CatalogMetadata,
     bundle: FluentBundle<FluentResource>,
     messages: HashSet<String>,
+    skipped: usize,
 }
 
 impl LoadedCatalog {
@@ -741,7 +744,18 @@ impl LoadedCatalog {
         &self.metadata
     }
 
-    /// Whether the catalog contains a message.
+    /// The number of messages that the catalog translates.
+    pub fn message_count(&self) -> usize {
+        self.messages.len()
+    }
+
+    /// The number of messages that do not fit this version of the app, so that
+    /// English is used for them. Always 0 with [`Strictness::Complete`].
+    pub fn skipped(&self) -> usize {
+        self.skipped
+    }
+
+    /// Whether the catalog contains a message that can be used.
     pub fn has_message(&self, id: &str) -> bool {
         self.messages.contains(id)
     }
@@ -1130,6 +1144,81 @@ fn collect_inline(
     }
 }
 
+/// The number of the line at a byte offset, as text editors count.
+pub(super) fn line_at(source: &str, offset: usize) -> usize {
+    let before = &source.as_bytes()[..offset.min(source.len())];
+    before.iter().filter(|byte| **byte == b'\n').count() + 1
+}
+
+/// What happens to messages that do not fit the registry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strictness {
+    /// The whole catalog is rejected. For English and automated checks.
+    Complete,
+    /// English is used for them. For files, which can be older or newer than
+    /// the app. Safety checks still cover the complete file.
+    SkipUnfitting,
+}
+
+/// The IDs of the messages that can be used, and the number of others.
+struct ValidMessages {
+    present: HashSet<String>,
+    skipped: usize,
+}
+
+/// Check one message against its registered shape.
+fn validate_message(
+    tag: &str,
+    message: &ast::Message<&str>,
+    messages: &MessageRegistry,
+    context: &mut AstContext<'_, '_>,
+) -> Result<Result<(), CatalogError>, CatalogError> {
+    let id = message.id.name;
+    let mut referenced = HashSet::new();
+    // This also checks the safety of messages that are not used, so its errors
+    // always reject the catalog.
+    if let Some(pattern) = &message.value {
+        collect_arguments(tag, id, pattern, &mut referenced, context, 0)?;
+    }
+    if !message.attributes.is_empty() {
+        return Err(CatalogError::UnsupportedEntry {
+            tag: tag.to_string(),
+            what: "message attributes",
+        });
+    }
+    let Some(shape) = messages.get(id) else {
+        return Ok(Err(CatalogError::UnknownMessageId {
+            tag: tag.to_string(),
+            message: id.to_string(),
+        }));
+    };
+    if message.value.is_none() {
+        return Ok(Err(CatalogError::MissingValue {
+            tag: tag.to_string(),
+            message: id.to_string(),
+        }));
+    }
+    for argument in &referenced {
+        if !shape.arguments.contains(argument) {
+            return Ok(Err(CatalogError::UnknownArgument {
+                tag: tag.to_string(),
+                message: id.to_string(),
+                argument: argument.clone(),
+            }));
+        }
+    }
+    for argument in &shape.arguments {
+        if !referenced.contains(argument) {
+            return Ok(Err(CatalogError::MissingArgument {
+                tag: tag.to_string(),
+                message: id.to_string(),
+                argument: argument.clone(),
+            }));
+        }
+    }
+    Ok(Ok(()))
+}
+
 /// Validate the messages of a parsed catalog against the registry, and return
 /// the IDs the catalog contains.
 fn validate_messages<'a>(
@@ -1137,9 +1226,11 @@ fn validate_messages<'a>(
     body: impl IntoIterator<Item = &'a ast::Entry<&'a str>>,
     messages: &MessageRegistry,
     source_catalog: bool,
+    strictness: Strictness,
     scanned: &ScannedSource<'_>,
-) -> Result<HashSet<String>, CatalogError> {
+) -> Result<ValidMessages, CatalogError> {
     let mut present = HashSet::new();
+    let mut unfitting = HashSet::new();
     let mut context = AstContext::new(tag, scanned);
     for entry in body {
         match entry {
@@ -1153,43 +1244,12 @@ fn validate_messages<'a>(
                         message: id.to_string(),
                     });
                 }
-                let Some(shape) = messages.get(id) else {
-                    return Err(CatalogError::UnknownMessageId {
-                        tag: tag.to_string(),
-                        message: id.to_string(),
-                    });
-                };
-                if !message.attributes.is_empty() {
-                    return Err(CatalogError::UnsupportedEntry {
-                        tag: tag.to_string(),
-                        what: "message attributes",
-                    });
-                }
-                let Some(pattern) = &message.value else {
-                    return Err(CatalogError::MissingValue {
-                        tag: tag.to_string(),
-                        message: id.to_string(),
-                    });
-                };
-                let mut referenced = HashSet::new();
-                collect_arguments(tag, id, pattern, &mut referenced, &mut context, 0)?;
-                for argument in &referenced {
-                    if !shape.arguments.contains(argument) {
-                        return Err(CatalogError::UnknownArgument {
-                            tag: tag.to_string(),
-                            message: id.to_string(),
-                            argument: argument.clone(),
-                        });
+                if let Err(error) = validate_message(tag, message, messages, &mut context)? {
+                    if strictness == Strictness::Complete {
+                        return Err(error);
                     }
-                }
-                for argument in &shape.arguments {
-                    if !referenced.contains(argument) {
-                        return Err(CatalogError::MissingArgument {
-                            tag: tag.to_string(),
-                            message: id.to_string(),
-                            argument: argument.clone(),
-                        });
-                    }
+                    tracing::warn!(%error, "Using English for a message that does not fit");
+                    unfitting.insert(id.to_string());
                 }
             }
             ast::Entry::Term(_) => {
@@ -1218,7 +1278,11 @@ fn validate_messages<'a>(
         }
     }
     context.finish_catalog()?;
-    Ok(present)
+    present.retain(|id| !unfitting.contains(id));
+    Ok(ValidMessages {
+        present,
+        skipped: unfitting.len(),
+    })
 }
 
 /// Load and validate one registered catalog.
@@ -1229,14 +1293,24 @@ pub fn load_catalog(
     entry: &CatalogEntry,
     messages: &MessageRegistry,
 ) -> Result<LoadedCatalog, CatalogError> {
+    load_catalog_with(entry, messages, Strictness::Complete)
+}
+
+/// Load and validate a catalog, and choose what happens to messages that do not
+/// fit this version of the app.
+pub fn load_catalog_with(
+    entry: &CatalogEntry,
+    messages: &MessageRegistry,
+    strictness: Strictness,
+) -> Result<LoadedCatalog, CatalogError> {
     let tag = entry.metadata.tag.clone();
     if let Err(source) = entry.metadata.validate() {
         return Err(CatalogError::InvalidMetadata { source });
     }
     // The raw byte limit and UTF-8/Unicode checks run before any source String
     // allocation or recursive parser call.
-    let source = decode_source(entry.source).map_err(|error| catalog_error(&tag, error))?;
-    let scanned = scan_source(source).map_err(|error| scan_error(&tag, error))?;
+    let source = decode_source(&entry.source).map_err(|error| catalog_error(&tag, error))?;
+    let scanned = scan_source(source).map_err(|error| scan_error(&tag, source, error))?;
     let header = parse_header(&tag, source)?;
     cross_check(entry, &header)?;
 
@@ -1245,18 +1319,22 @@ pub fn load_catalog(
     let resource = FluentResource::try_new(source.to_string()).map_err(|(_, errors)| {
         let reason = errors.first().map_or_else(
             || "parser rejected the catalog".to_string(),
-            |error| format!("parser rejected syntax at byte {}", error.pos.start),
+            |error| {
+                let line = line_at(source, error.pos.start);
+                format!("parser rejected syntax in line {line}")
+            },
         );
         CatalogError::MalformedFluent {
             tag: tag.clone(),
             reason,
         }
     })?;
-    let present = validate_messages(
+    let valid = validate_messages(
         &tag,
         resource.entries(),
         messages,
         entry.metadata.origin == Origin::EnglishSource,
+        strictness,
         &scanned,
     )?;
     let langid = tag
@@ -1279,13 +1357,25 @@ pub fn load_catalog(
     Ok(LoadedCatalog {
         metadata: entry.metadata.clone(),
         bundle,
-        messages: present,
+        messages: valid.present,
+        skipped: valid.skipped,
     })
 }
 
-/// The registered catalog entries of the app. Non-English catalogs join here
-/// with their own increments of the multilingual change; English is the
-/// complete source catalog and is always registered.
+/// Read the metadata of a catalog file from its header. The file is its only
+/// declaration, so there is nothing to compare it with.
+pub(super) fn entry_from_file(name: &str, source: Vec<u8>) -> Result<CatalogEntry, CatalogError> {
+    let text = decode_source(&source).map_err(|error| catalog_error(name, error))?;
+    let metadata = parse_header(name, text)?.metadata;
+    Ok(CatalogEntry {
+        metadata,
+        aliases: &[],
+        source: Cow::Owned(source),
+    })
+}
+
+/// The catalog that is part of the program. English is the complete source
+/// catalog and always available; other languages are files (see `files.rs`).
 fn app_catalog_entries() -> Vec<CatalogEntry> {
     vec![CatalogEntry {
         metadata: CatalogMetadata {
@@ -1299,7 +1389,7 @@ fn app_catalog_entries() -> Vec<CatalogEntry> {
             technical: Technical::Validated,
         },
         aliases: &[],
-        source: include_bytes!("../locales/en.ftl"),
+        source: Cow::Borrowed(include_bytes!("../locales/en.ftl")),
     }]
 }
 
@@ -1372,10 +1462,8 @@ mod tests {
         header
     }
 
-    /// Test fixtures are built at runtime; leaking them keeps the byte slice
-    /// of a bundled catalog. Test processes are short-lived.
-    fn source(text: String) -> &'static [u8] {
-        Box::leak(text.into_bytes().into_boxed_slice())
+    fn source(text: String) -> Cow<'static, [u8]> {
+        text.into_bytes().into()
     }
 
     fn make_entry(meta: CatalogMetadata, body: &str) -> CatalogEntry {
@@ -2397,7 +2485,7 @@ mod tests {
     #[test]
     fn invalid_utf8_is_a_runtime_catalog_error() {
         let mut entry = make_entry(draft_meta("de"), "fixture-hello = Hallo\n");
-        entry.source = &[0xff];
+        entry.source = Cow::Borrowed(&[0xff]);
         let error = load_catalog(&entry, &messages()).err().unwrap();
         assert!(matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("UTF-8")));
         assert_bounded_display(&error);

@@ -629,7 +629,7 @@ mod tests {
                 technical: Technical::Validated,
             },
             aliases: &[],
-            source: source.as_bytes(),
+            source: source.as_bytes().into(),
         }
     }
 

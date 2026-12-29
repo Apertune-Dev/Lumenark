@@ -19,6 +19,7 @@ cp "$here/../../assets/icons/macos/lumenark.icns" "$app/Contents/Resources/"
 sed "s/@VERSION@/${version%%-*}/" "$here/Info.plist" > "$app/Contents/Info.plist"
 cp "$here/../../LICENSE" "$app/Contents/Resources/LICENSE"
 cp "$here/../../NOTICE" "$app/Contents/Resources/NOTICE"
+cp -R "$here/../../crates/lumenark-app/src/locales" "$app/Contents/Resources/locales"
 
 # Apple Silicon requires signed programs. "-" creates an ad-hoc signature without an
 # Apple account or developer certificate. This is not Developer ID signing or notarization,

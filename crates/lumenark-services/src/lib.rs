@@ -165,4 +165,4 @@ pub use tethering::{
     ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
 };
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, compare_edits};
-pub use video_player::play_video;
+pub use video_player::{open_folder, play_video};

@@ -111,7 +111,7 @@ pub use plugin::{Effect, EffectPart, effect_problem, effect_version, set_effects
 pub use profile::{Profile, ProofTransform};
 pub use raw::{ProfileSupport, raw_profile_support};
 pub use red_eye::red_eye_share;
-pub use renderer::{HistogramTask, Photo, Preview, Renderer};
+pub use renderer::{HistogramTask, Photo, Preview, RenderNotice, Renderer};
 pub use resize::{resize_image, resize_to};
 pub use sharpness::Sharpness;
 pub use subject::{blur, follow_edges};

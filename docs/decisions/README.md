@@ -14,6 +14,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [006](006-tokio-for-async-runtime.md) | `tokio` runs background work |
 | [007](007-apache-2-0-license.md) | Apache-2.0, and only dependencies that fit to it |
 | [003](003-egui-eframe-for-desktop-ui.md) | `egui` and `eframe` for the desktop app |
+| [066](066-languages-are-files.md) | English is a part of the program. Other languages are files, which users can add. All of them are checked before use |
 | [031](031-plugins-are-webassembly-without-access-to-the-computer.md) | Plugins are WebAssembly files without any access to the computer. Only `lumenark-plugin` knows `wasmtime` |
 
 ## Edits and rendering

@@ -1,14 +1,13 @@
-//! Localization of app-owned UI text with bundled Fluent catalogs.
+//! Localization of app-owned UI text with Fluent catalogs. English is part of the program, and
+//! every other language is a file in a folder (see `files.rs`).
 //!
 //! This module contains the typed message registry ([`MessageId`]), catalog
-//! metadata and validation, bundled loading, per-message fallback from the
+//! metadata and validation, loading, per-message fallback from the
 //! active catalog to the English source catalog, OS language resolution, and
-//! localization-dependent status caches. The app shell, Settings language
-//! selector, Settings-window literals, and profile foundation use it; other UI
-//! areas still have explicit legacy call sites while they await migration.
+//! localization-dependent status caches. A test in
+//! `literals.rs` finds text in UI code that does not use it.
 //!
-//! Not implemented yet: the complete UI message migration, production
-//! non-English catalogs, and right-to-left layout. Catalogs are Fluent (`.ftl`)
+//! Not implemented yet: right-to-left layout. Catalogs are Fluent (`.ftl`)
 //! files; the kernel rejects terms, attributes, numeric literals, and function,
 //! message, and term references until an increment needs them or a checked
 //! formatting path exists.
@@ -34,6 +33,9 @@
 
 mod catalog;
 mod codec;
+mod files;
+#[cfg(test)]
+mod literals;
 mod messages;
 mod os;
 mod resolve;
@@ -41,6 +43,8 @@ mod safety;
 mod status;
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::{Arc, LazyLock};
 
@@ -59,6 +63,7 @@ pub use catalog::{
     CatalogEntry, CatalogError, CatalogMetadata, CatalogRegistry, CatalogRegistryError, Direction,
     LoadedCatalog, MetadataError, Origin, Review, Technical, app_catalog_registry, load_catalog,
 };
+pub use files::{LanguageProblem, shipped_folders};
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use messages::{
     ArgValue, MessageArgs, MessageId, MessageRegistry, MessageRegistryError, MessageShape,
@@ -77,26 +82,28 @@ pub struct Localizer {
     catalogs: HashMap<String, LoadedCatalog>,
     active: String,
     match_kind: MatchKind,
+    problems: Vec<LanguageProblem>,
 }
 
 impl Localizer {
-    /// The bundled catalogs without a language preference, so the active
-    /// catalog is the English source. All tests share it, because loading it
+    /// Only the English source, without files. All tests share it, because loading it
     /// for each of them took most of their time.
     #[cfg(test)]
     pub fn bootstrap() -> Arc<Self> {
         static ENGLISH: LazyLock<Arc<Localizer>> =
-            LazyLock::new(|| Arc::new(Localizer::with_preferences(&[])));
+            LazyLock::new(|| Arc::new(Localizer::with_preferences(&[], &[])));
         Arc::clone(&ENGLISH)
     }
 
-    /// Bootstrap with ordered OS or explicit language tags. Invalid optional
-    /// catalogs are logged and skipped without discarding English. Formatting
+    /// Bootstrap with ordered OS or explicit language tags, and the folders
+    /// with languages, most important first. Invalid optional catalogs are logged and skipped without discarding English. Formatting
     /// degrades to message IDs only if the English source itself is unavailable.
-    pub fn with_preferences(preferences: &[String]) -> Self {
+    pub fn with_preferences(preferences: &[String], folders: &[PathBuf]) -> Self {
         let preferences: Vec<&str> = preferences.iter().map(String::as_str).collect();
         match catalog::app_catalog_registry_for_startup() {
-            Ok(registry) => Self::load(&registry, app_message_registry(), &preferences),
+            Ok(registry) => {
+                Self::load_with_folders(&registry, app_message_registry(), &preferences, folders)
+            }
             Err(error) => {
                 tracing::error!(%error, "Invalid English source catalog registry");
                 Self {
@@ -104,6 +111,7 @@ impl Localizer {
                     catalogs: HashMap::new(),
                     active: SOURCE_TAG.to_string(),
                     match_kind: MatchKind::FinalFallback,
+                    problems: Vec::new(),
                 }
             }
         }
@@ -118,10 +126,22 @@ impl Localizer {
     /// and load successfully. Technically unvalidated or broken catalogs are
     /// hidden: they are logged, skipped, and never resolved. The native-review
     /// status never controls availability.
+    #[cfg(test)]
     pub fn load(
         registry: &CatalogRegistry,
         messages: MessageRegistry,
         preferences: &[&str],
+    ) -> Self {
+        Self::load_with_folders(registry, messages, preferences, &[])
+    }
+
+    /// Like `load`, and also load the languages in folders, most important
+    /// folder first. Registered catalogs have precedence over files.
+    pub fn load_with_folders(
+        registry: &CatalogRegistry,
+        messages: MessageRegistry,
+        preferences: &[&str],
+        folders: &[PathBuf],
     ) -> Self {
         let mut catalogs = HashMap::new();
         let mut available = Vec::new();
@@ -147,6 +167,19 @@ impl Localizer {
                 }
             }
         }
+        let found = files::load_folders(folders, &messages);
+        for catalog in found.catalogs {
+            let tag = catalog.metadata().tag.clone();
+            if let Entry::Vacant(entry) = catalogs.entry(tag) {
+                available.push(entry.key().clone());
+                entry.insert(catalog);
+            }
+        }
+        for (alias, tag) in files::aliases(&available) {
+            if !aliases.iter().any(|(existing, _)| *existing == alias) {
+                aliases.push((alias, tag));
+            }
+        }
         let index = CatalogIndex::new(available, aliases).unwrap_or_else(|error| {
             tracing::error!(%error, "Invalid catalog index");
             CatalogIndex::default()
@@ -162,6 +195,7 @@ impl Localizer {
             catalogs,
             active: resolution.tag,
             match_kind: resolution.kind,
+            problems: found.problems,
         }
     }
 
@@ -178,6 +212,20 @@ impl Localizer {
     /// Metadata of the active catalog, if it loaded successfully.
     pub fn active_metadata(&self) -> Option<&CatalogMetadata> {
         self.catalogs.get(&self.active).map(LoadedCatalog::metadata)
+    }
+
+    /// Files with languages that are not used, or only partly.
+    pub fn problems(&self) -> &[LanguageProblem] {
+        &self.problems
+    }
+
+    /// How many messages the active catalog translates, and how many there are.
+    pub fn progress(&self) -> (usize, usize) {
+        let translated = self
+            .catalogs
+            .get(&self.active)
+            .map_or(0, LoadedCatalog::message_count);
+        (translated, self.messages.len())
     }
 
     /// The metadata of every loaded catalog, for the language selector.
@@ -262,8 +310,8 @@ mod tests {
         .unwrap()
     }
 
-    fn source(text: String) -> &'static [u8] {
-        Box::leak(text.into_bytes().into_boxed_slice())
+    fn source(text: String) -> std::borrow::Cow<'static, [u8]> {
+        text.into_bytes().into()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -584,7 +632,7 @@ mod tests {
             Direction::Ltr,
             "fixture-hello = Hallo\n",
         );
-        invalid_utf8.source = &[0xff];
+        invalid_utf8.source = std::borrow::Cow::Borrowed(&[0xff]);
 
         for malicious in [literal, escaped, invalid_utf8] {
             let registry = CatalogRegistry::new(vec![en_entry(), malicious]).unwrap();

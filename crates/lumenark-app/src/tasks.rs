@@ -48,6 +48,8 @@ pub enum TaskResult {
     },
     /// A video is shown in another program, or could not be opened.
     VideoOpened(Result<(), TaskError>),
+    /// A folder is shown in the file manager, or not.
+    FolderOpened(Result<(), TaskError>),
     /// A photo for the compare view's right side is ready.
     CompareLoaded {
         id: ImageId,

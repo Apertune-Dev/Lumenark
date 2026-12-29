@@ -48,6 +48,9 @@ pub enum ServiceError {
     #[error("No program could open the video {0}. Choose one for this kind of file in the system")]
     NoPlayer(PathBuf),
 
+    #[error("No program could show the folder {0}")]
+    NoFileManager(PathBuf),
+
     #[error("The sidecar contains metadata that is not in the library")]
     UnreadSidecar(PathBuf),
 
