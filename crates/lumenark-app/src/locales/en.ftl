@@ -380,6 +380,23 @@ error-look-file = “{ $name }” cannot be used: { $technical-details }
 error-lens-profile-file = “{ $name }” cannot be used as a lens profile: { $technical-details }
 error-invalid-parameter = Invalid parameter: { $technical-details }
 
+# UI-displayed ImageError variants. Paths, format/operation names, and
+# pre-formatted numbers are values. { $technical-details } is the raw,
+# untranslated diagnostic payload of a mixed variant; it is identified as
+# technical details and is never claimed as translated. Only variants with a
+# verified mapper-routed UI display path are mapped; internal/log-only/MCP-only
+# diagnostics keep the raw fallback. error-image-raw is mapped for the
+# follow-up Merge PR (MergeError::Image first-phase); ServiceError::Image does
+# not display Raw directly today.
+error-image-decode = Failed to decode image at { $path }: { $technical-details }
+error-image-heif = Failed to open { $path }: { $technical-details }
+error-image-codec = Failed to { $operation } { $format } at { $path }: { $technical-details }
+error-image-unsupported-format = Unsupported image format: { $format }
+error-image-lens-correction = Lens correction is outside the supported numeric range
+error-image-io = IO error: { $technical-details }
+error-image-invalid-dimensions = Invalid image dimensions: { $width }x{ $height }
+error-image-raw = Failed to read RAW file { $path }: { $technical-details }
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI

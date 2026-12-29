@@ -53,6 +53,7 @@ objc2-foundation = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+lumenark-heif = { version = "1.0.0-alpha2", path = "../lumenark-heif" }
 
 [build-dependencies]
 winresource = { workspace = true }

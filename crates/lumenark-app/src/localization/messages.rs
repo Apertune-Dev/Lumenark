@@ -360,6 +360,26 @@ define_messages! {
     ErrorLensProfileFile => "error-lens-profile-file" ["name", TECHNICAL_DETAILS],
     ErrorInvalidParameter => "error-invalid-parameter" [TECHNICAL_DETAILS],
 
+    // UI-displayed ImageError variants mapped at the app boundary through the
+    // ServiceError::Image delegation. Only variants with a verified
+    // mapper-routed UI display path are included; internal/log-only/MCP-only
+    // diagnostics keep the raw fallback. Mixed variants keep raw payloads as
+    // identified technical details. Paths, format/operation names, and
+    // pre-formatted numbers are values; raw diagnostic payloads are never
+    // claimed as translated.
+    ErrorImageDecode => "error-image-decode" ["path", TECHNICAL_DETAILS],
+    ErrorImageHeif => "error-image-heif" ["path", TECHNICAL_DETAILS],
+    ErrorImageCodec => "error-image-codec" ["operation", "format", "path", TECHNICAL_DETAILS],
+    ErrorImageUnsupportedFormat => "error-image-unsupported-format" ["format"],
+    ErrorImageLensCorrection => "error-image-lens-correction" [],
+    ErrorImageIo => "error-image-io" [TECHNICAL_DETAILS],
+    ErrorImageInvalidDimensions => "error-image-invalid-dimensions" ["width", "height"],
+    // Raw is mapped in image_error_message for the follow-up Merge PR
+    // (MergeError::Image first-phase at merge_window.rs:213); ServiceError::Image
+    // does not display Raw directly today, so the ServiceError::Image delegation
+    // keeps the raw fallback for Raw until the Merge delegation arrives.
+    ErrorImageRaw => "error-image-raw" ["path", TECHNICAL_DETAILS],
+
     // Enlargement and progress of prints. Other parts of Print are not migrated yet.
     PrintEnlarge => "print-enlarge" [],
     PrintEnlargeHint => "print-enlarge-hint" [],

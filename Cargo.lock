@@ -3913,6 +3913,7 @@ dependencies = [
  "lumenark-ai",
  "lumenark-catalog",
  "lumenark-core",
+ "lumenark-heif",
  "lumenark-image",
  "lumenark-mcp",
  "lumenark-pen",
