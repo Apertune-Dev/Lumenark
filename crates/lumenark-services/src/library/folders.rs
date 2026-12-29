@@ -121,13 +121,20 @@ impl Library {
         Ok(catalog.project_settings(id)?)
     }
 
-    /// Write the settings of a project.
+    /// Write the settings of a project. A new folder on disk is checked and created before.
     pub fn set_project_settings(
         &mut self,
         catalog: &Catalog,
         id: FolderId,
         settings: &ProjectSettings,
     ) -> Result<(), ServiceError> {
+        if let Some(folder) = &settings.disk_folder {
+            let before = catalog.project_settings(id)?;
+            // Its drive may not be connected while other settings are changed.
+            if before.and_then(|before| before.disk_folder).as_ref() != Some(folder) {
+                self.prepare_project_folder(catalog, id, folder)?;
+            }
+        }
         self.change_folders(catalog, LibraryStepKind::ProjectSettings, || {
             catalog.set_project_settings(id, settings)
         })

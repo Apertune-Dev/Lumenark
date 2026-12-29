@@ -1,5 +1,7 @@
 //! How photos are organized in the library: ratings, labels, flags, and folders.
 
+use std::path::PathBuf;
+
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
@@ -108,6 +110,33 @@ pub struct ProjectSettings {
     pub export_preset: Option<String>,
     /// Watermark configuration as a JSON string, applied on export.
     pub watermark: Option<String>,
+    /// Where new files of this project go. It is a setting of this computer.
+    pub disk_folder: Option<ProjectFolder>,
+}
+
+/// A folder on disk for the files of a project (ADR-064). Folders of the library have nothing to
+/// do with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectFolder {
+    pub path: PathBuf,
+    /// Name of the subfolder for imports and tethered sessions.
+    pub originals: String,
+    /// Name of the subfolder for exports.
+    pub exports: String,
+}
+
+impl ProjectFolder {
+    pub const ORIGINALS: &str = "Originals";
+    pub const EXPORTS: &str = "Exports";
+
+    /// Use a folder with the usual names of its subfolders.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            originals: Self::ORIGINALS.to_string(),
+            exports: Self::EXPORTS.to_string(),
+        }
+    }
 }
 
 /// Unique identifier for a keyword in the catalog.

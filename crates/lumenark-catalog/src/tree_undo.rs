@@ -2,10 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lumenark_core::{ImageId, ProjectSettings};
+use lumenark_core::{FolderId, ImageId, ProjectSettings};
 use rusqlite::params;
 
 use crate::error::CatalogError;
+use crate::library::{PROJECT_SETTINGS_COLUMNS, project_settings_from_row};
 use crate::store::Catalog;
 use crate::tree::{FOLDERS, KEYWORDS, Tree};
 
@@ -72,21 +73,21 @@ impl Catalog {
     pub fn tree_nodes(&self, kind: TreeKind) -> Result<Vec<TreeNode>, CatalogError> {
         let sql = match kind {
             TreeKind::Folders => {
-                "SELECT id, parent_id, name, rule, is_project, folder_id IS NOT NULL,
-                     default_develop_preset, export_preset, watermark
-                 FROM folders LEFT JOIN project_settings ON folder_id = id"
+                format!(
+                    "SELECT id, parent_id, name, rule, is_project, folder_id IS NOT NULL,
+                         {PROJECT_SETTINGS_COLUMNS}
+                     FROM folders LEFT JOIN project_settings ON folder_id = id"
+                )
             }
             TreeKind::Keywords => {
-                "SELECT id, parent_id, name, NULL, 0, 0, NULL, NULL, NULL FROM keywords"
+                "SELECT id, parent_id, name, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL
+                 FROM keywords"
+                    .to_string()
             }
         };
-        let mut statement = self.conn.prepare_cached(sql)?;
+        let mut statement = self.conn.prepare_cached(&sql)?;
         let nodes = statement.query_map([], |row| {
-            let settings = ProjectSettings {
-                default_develop_preset: row.get(6)?,
-                export_preset: row.get(7)?,
-                watermark: row.get(8)?,
-            };
+            let settings = project_settings_from_row(row, 6)?;
             Ok(TreeNode {
                 id: row.get(0)?,
                 parent: row.get(1)?,
@@ -258,17 +259,7 @@ impl Catalog {
         let sql = "DELETE FROM project_settings WHERE folder_id = ?1";
         self.conn.execute(sql, [node.id])?;
         if let Some(settings) = &node.settings {
-            self.conn.execute(
-                "INSERT INTO project_settings
-                     (folder_id, default_develop_preset, export_preset, watermark)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    node.id,
-                    settings.default_develop_preset,
-                    settings.export_preset,
-                    settings.watermark
-                ],
-            )?;
+            self.write_project_settings(FolderId(node.id), settings)?;
         }
         Ok(())
     }

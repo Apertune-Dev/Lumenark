@@ -14,6 +14,7 @@ pub mod filter;
 pub mod merge_window;
 pub mod missing_files;
 pub mod pairs;
+pub mod project_settings;
 pub mod shared_projects;
 pub mod sidebar;
 pub mod sidecar_writer;

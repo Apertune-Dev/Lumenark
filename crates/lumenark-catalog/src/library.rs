@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use lumenark_core::{
     ColorLabel, CustomFieldId, CustomMetadataField, CustomMetadataImportReport, EditGraph, Flag,
     Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId, LensProfile, MAX_RATING,
-    ProjectSettings, SharedKind, SmartRule, StartingDetail,
+    ProjectFolder, ProjectSettings, SharedKind, SmartRule, StartingDetail,
 };
-use rusqlite::{OptionalExtension, ToSql, params};
+use rusqlite::{OptionalExtension, Row, ToSql, params};
 
 use crate::error::CatalogError;
 use crate::history::HistorySave;
@@ -38,6 +38,33 @@ pub struct NewPhoto {
     pub start_lens: Option<LensProfile>,
     /// Supported custom definitions and values from the same sidecar or embedded XMP.
     pub custom_metadata: Vec<CustomMetadataField>,
+}
+
+/// The columns that [`project_settings_from_row`] reads.
+pub(crate) const PROJECT_SETTINGS_COLUMNS: &str =
+    "default_develop_preset, export_preset, watermark, disk_folder, originals_name, exports_name";
+
+/// Read the settings of a project, which start at the column `first`.
+pub(crate) fn project_settings_from_row(
+    row: &Row<'_>,
+    first: usize,
+) -> rusqlite::Result<ProjectSettings> {
+    let path: Option<String> = row.get(first + 3)?;
+    let names: [Option<String>; 2] = [row.get(first + 4)?, row.get(first + 5)?];
+    let [originals, exports] = names;
+    Ok(ProjectSettings {
+        default_develop_preset: row.get(first)?,
+        export_preset: row.get(first + 1)?,
+        watermark: row.get(first + 2)?,
+        disk_folder: path.map(|path| {
+            let usual = ProjectFolder::new(path);
+            ProjectFolder {
+                originals: originals.unwrap_or_else(|| usual.originals.clone()),
+                exports: exports.unwrap_or_else(|| usual.exports.clone()),
+                path: usual.path,
+            }
+        }),
+    })
 }
 
 impl Catalog {
@@ -145,16 +172,10 @@ impl Catalog {
         if !self.is_project(id)? {
             return Ok(None);
         }
-        let sql = "SELECT default_develop_preset, export_preset, watermark
-                   FROM project_settings WHERE folder_id = ?1";
-        let mut statement = self.conn.prepare_cached(sql)?;
-        let row = statement.query_row([id.0], |row| {
-            Ok(ProjectSettings {
-                default_develop_preset: row.get(0)?,
-                export_preset: row.get(1)?,
-                watermark: row.get(2)?,
-            })
-        });
+        let sql =
+            format!("SELECT {PROJECT_SETTINGS_COLUMNS} FROM project_settings WHERE folder_id = ?1");
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let row = statement.query_row([id.0], |row| project_settings_from_row(row, 0));
         Ok(row.optional()?)
     }
 
@@ -168,22 +189,52 @@ impl Catalog {
             return Err(CatalogError::EntryNotFound);
         }
         let tx = self.write_transaction()?;
+        self.write_project_settings(id, settings)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Replace the settings of a project, as a part of another change.
+    pub(crate) fn write_project_settings(
+        &self,
+        id: FolderId,
+        settings: &ProjectSettings,
+    ) -> Result<(), CatalogError> {
+        let folder = settings.disk_folder.as_ref();
         self.conn.execute(
-            "INSERT INTO project_settings (folder_id, default_develop_preset, export_preset, watermark)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(folder_id) DO UPDATE SET
-                 default_develop_preset = excluded.default_develop_preset,
-                 export_preset = excluded.export_preset,
-                 watermark = excluded.watermark",
+            &format!(
+                "INSERT OR REPLACE INTO project_settings (folder_id, {PROJECT_SETTINGS_COLUMNS})
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+            ),
             params![
                 id.0,
                 settings.default_develop_preset,
                 settings.export_preset,
-                settings.watermark
+                settings.watermark,
+                folder.map(|folder| folder.path.to_string_lossy()),
+                folder.map(|folder| &folder.originals),
+                folder.map(|folder| &folder.exports),
             ],
         )?;
-        tx.commit()?;
         Ok(())
+    }
+
+    /// The folders on disk of all projects that have one.
+    pub fn project_folders(&self) -> Result<Vec<(FolderId, ProjectFolder)>, CatalogError> {
+        let sql = format!(
+            "SELECT id, {PROJECT_SETTINGS_COLUMNS} FROM project_settings JOIN folders ON folder_id = id
+             WHERE disk_folder IS NOT NULL ORDER BY id"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let rows = statement.query_map([], |row| {
+            let settings = project_settings_from_row(row, 1)?;
+            Ok((FolderId(row.get(0)?), settings.disk_folder))
+        })?;
+        let folders: Vec<_> = rows.collect::<Result<_, _>>()?;
+        Ok(folders
+            .into_iter()
+            .filter_map(|(id, folder)| Some((id, folder?)))
+            .collect())
     }
 
     /// Change the name of an export preset in all projects that use it.
@@ -817,6 +868,10 @@ mod tests {
             default_develop_preset: Some("Portrait".into()),
             export_preset: Some("Web".into()),
             watermark: Some("{\"text\":\"© 2025\"}".into()),
+            disk_folder: Some(ProjectFolder {
+                originals: "Raw".into(),
+                ..ProjectFolder::new("/photos/wedding")
+            }),
         };
         assert!(catalog.set_project_settings(folder, &settings).is_err());
 
@@ -826,15 +881,17 @@ mod tests {
             catalog.project_settings(project).unwrap(),
             Some(settings.clone())
         );
+        let folder = settings.disk_folder.clone().unwrap();
+        assert_eq!(catalog.project_folders().unwrap(), [(project, folder)]);
 
         // Update (upsert).
         let updated = ProjectSettings {
             default_develop_preset: Some("Landscape".into()),
-            export_preset: None,
-            watermark: None,
+            ..ProjectSettings::default()
         };
         catalog.set_project_settings(project, &updated).unwrap();
         assert_eq!(catalog.project_settings(project).unwrap(), Some(updated));
+        assert_eq!(catalog.project_folders().unwrap(), []);
     }
 
     /// Paths of all keywords with their number of photos.
