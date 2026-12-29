@@ -86,7 +86,7 @@ impl Damaged {
         assert!(std::fs::read(&self.path).unwrap() == before, "changed");
         assert!(!self.path.with_extension("salvage").exists());
         match &result {
-            Ok(_) => assert_eq!(find_damage(&self.to).unwrap(), None),
+            Ok(_) => assert!(find_damage(&self.to).unwrap().is_none()),
             Err(_) => assert!(!self.to.exists()),
         }
         result
@@ -149,7 +149,7 @@ fn test_every_column_is_copied() {
 #[test]
 fn test_intact_catalog_stays_complete() {
     let damaged = Damaged::new();
-    assert_eq!(find_damage(&damaged.path).unwrap(), None);
+    assert!(find_damage(&damaged.path).unwrap().is_none());
     let report = damaged.repair().unwrap();
     assert!(report.is_complete());
     assert_eq!(report.photos, PHOTOS);
@@ -293,7 +293,7 @@ fn test_older_catalogs_are_repaired_and_updated() {
 
     conn.execute("INSERT INTO schema_version VALUES (1000)", [])
         .unwrap();
-    assert_eq!(find_damage(&path).unwrap(), None);
+    assert!(find_damage(&path).unwrap().is_none());
     let result = repair_catalog(&path, &to);
     assert!(matches!(
         result,
@@ -313,7 +313,7 @@ fn test_hopeless_files() {
 
     let moved = reset_catalog(&damaged.path).unwrap().unwrap();
     assert!(moved.exists());
-    assert_eq!(find_damage(&damaged.path).unwrap(), None);
+    assert!(find_damage(&damaged.path).unwrap().is_none());
     assert!(
         Catalog::open(&damaged.path)
             .unwrap()

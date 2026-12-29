@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use lumenark_catalog::RepairReport;
+use lumenark_catalog::{CatalogError, RepairReport};
 use lumenark_services::{RepairOutcome, UsableBackup};
 
 use super::{
@@ -21,8 +21,9 @@ const SHOWN_FILES: usize = 100;
 #[derive(Default)]
 pub(super) struct Recovery {
     step: Step,
-    /// What is wrong with the catalog.
-    damage: Option<String>,
+    /// What is wrong with the catalog, kept structured so that the kind table
+    /// renders it in the active catalog rather than caching English text.
+    damage: Option<CatalogError>,
     /// Number of the latest check. The result of an older one is about another catalog.
     check: u64,
 }
@@ -127,7 +128,7 @@ impl LumenarkApp {
     pub(crate) fn finish_catalog_check(
         &mut self,
         number: u64,
-        result: Result<Option<String>, TaskError>,
+        result: Result<Option<CatalogError>, TaskError>,
     ) {
         let window = &mut self.backup_window;
         if number != window.recovery.check {
@@ -169,10 +170,13 @@ impl LumenarkApp {
                 return;
             }
             Ok(RepairOutcome::Incomplete { report, backup }) => Step::Incomplete { report, backup },
-            // Services already flattened this error into a raw string
-            // (services backup/recovery.rs `repair`), so only the raw branch
-            // of the kind table is possible here.
-            Ok(RepairOutcome::Failed { reason, backup }) => failed(raw_reason(reason), backup),
+            // Services keep the error structured (services backup/recovery.rs
+            // `repair`), so its variant identity routes through the kind table
+            // like finish_replacing; unmapped variants keep the raw branch.
+            Ok(RepairOutcome::Failed { reason, backup }) => failed(
+                BackupErrorInfo::from_task(BackupOperation::Recovery, &reason),
+                backup,
+            ),
             // Reachable only from task-infrastructure panic reporting: the
             // repair closure always returns `Ok` (`move || Ok(backups.repair())`
             // below), so this `TaskError` is a `JoinError` from `tasks.rs`
@@ -230,7 +234,7 @@ impl LumenarkApp {
                 return true;
             }
             Step::Damaged => {
-                let damage = self.backup_window.recovery.damage.as_deref();
+                let damage = self.backup_window.recovery.damage.as_ref();
                 let can_repair = self.can_replace_catalog();
                 ui_damaged(ctx, localization, damage, can_repair, is_open)
             }
@@ -307,11 +311,12 @@ impl LumenarkApp {
             Choice::ShowBackups => {
                 let window = &mut self.backup_window;
                 window.recovery.step = Step::No;
-                window.problem = window
-                    .recovery
-                    .damage
-                    .clone()
-                    .map(BackupErrorInfo::from_check);
+                // from_catalog copies what it needs into owned text, so the
+                // structured damage error itself is not cloned.
+                let problem = window.recovery.damage.as_ref().map(|error| {
+                    BackupErrorInfo::from_catalog(BackupOperation::CatalogOpenProblem, error)
+                });
+                window.problem = problem;
                 self.open_backups();
             }
             Choice::AskToStartEmpty | Choice::Back => {
@@ -336,9 +341,10 @@ fn failed(reason: BackupErrorInfo, backup: Option<UsableBackup>) -> Step {
     }
 }
 
-/// Raw diagnostic text whose variant identity was lost before this boundary
-/// keeps the raw branch of the recovery kind table, byte-identical to the
-/// previous `Details: { $technical-details }` wrapper.
+/// Raw diagnostic text without a structured variant keeps the raw branch of
+/// the recovery kind table, byte-identical to the previous
+/// `Details: { $technical-details }` wrapper. Used when no damage value is
+/// present.
 fn raw_reason(details: String) -> BackupErrorInfo {
     BackupErrorInfo::from_details(BackupOperation::Recovery, details)
 }
@@ -381,7 +387,7 @@ fn ui_reason(ui: &mut egui::Ui, localization: &Localizer, reason: &BackupErrorIn
 fn ui_damaged(
     ctx: &egui::Context,
     localization: &Localizer,
-    damage: Option<&str>,
+    damage: Option<&CatalogError>,
     can_repair: bool,
     is_open: bool,
 ) -> Option<Choice> {
@@ -405,13 +411,14 @@ fn ui_damaged(
             let color = ui.visuals().warn_fg_color;
             ui.colored_label(color, localization.text(MessageId::RecoveryWait));
         }
-        // The damage text is a raw catalog diagnostic (origin R); it keeps
-        // the raw branch of the kind table.
-        ui_reason(
-            ui,
-            localization,
-            &raw_reason(damage.unwrap_or_default().to_string()),
-        );
+        // The damage is the structured CatalogError from find_damage; it
+        // routes through the kind table, byte-identical to the previous raw
+        // rendering. Without a damage value, the previous empty raw text.
+        let reason = match damage {
+            Some(error) => BackupErrorInfo::from_catalog(BackupOperation::Recovery, error),
+            None => raw_reason(String::new()),
+        };
+        ui_reason(ui, localization, &reason);
     })
 }
 
@@ -640,12 +647,78 @@ mod tests {
             previous_text(panic_report.as_ref())
         );
 
-        // A string already flattened in services (RepairOutcome::Failed reason)
-        // and the raw catalog damage text keep the raw branch byte-identically.
-        for details in ["flattened in services", ""] {
-            let info = raw_reason(details.to_string());
-            assert_eq!(info.kind, "raw");
-            assert_eq!(info.text(&localization), format!("Details: {details}"));
+        // No damage value (Step::Damaged reached without a check result)
+        // keeps the previous empty raw rendering.
+        let info = raw_reason(String::new());
+        assert_eq!(info.kind, "raw");
+        assert_eq!(info.text(&localization), "Details: ");
+    }
+
+    /// `RepairOutcome::Failed` now carries the `ServiceError` itself, and
+    /// `finish_repair` routes it through `BackupErrorInfo::from_task` like
+    /// `finish_replacing`. Mapped and unmapped variants must render
+    /// byte-identically to the previous `Details: {flattened Display}` text.
+    #[test]
+    fn repair_failures_route_through_the_kind_table_byte_identically() {
+        let localization = Localizer::bootstrap();
+        let cases: Vec<(ServiceError, &str)> = vec![
+            // Mapped by the kind table.
+            (ServiceError::RestoreFromItself, "restore-from-itself"),
+            (
+                ServiceError::Catalog(CatalogError::Damaged("bad bytes".into())),
+                "catalog-damaged",
+            ),
+            // Unmapped, keeping the raw branch.
+            (ServiceError::PhotoMissing, "raw"),
+            (
+                ServiceError::Catalog(CatalogError::Io(std::io::Error::other("disk full"))),
+                "raw",
+            ),
+        ];
+        for (error, kind) in cases {
+            // Passed as the unboxed ServiceError, like finish_repair receives
+            // it inside RepairOutcome::Failed; the from_task downcast sees the
+            // variant identity either way.
+            let info = BackupErrorInfo::from_task(BackupOperation::Recovery, &error);
+            assert_eq!(
+                info.kind, kind,
+                "the variant identity must route structurally"
+            );
+            let text = info.text(&localization);
+            assert_eq!(text, format!("Details: {error}"));
+        }
+    }
+
+    /// `find_damage` now returns the `CatalogError` itself, and `ui_damaged`
+    /// routes it through `BackupErrorInfo::from_catalog` with the Recovery
+    /// operation; the Show-backups choice uses CatalogOpenProblem. Mapped and
+    /// unmapped variants must render byte-identically to the previous raw
+    /// `Details: {Display}` / `The catalog cannot be opened: {Display}` text.
+    #[test]
+    fn catalog_damage_routes_through_the_kind_table_byte_identically() {
+        let localization = Localizer::bootstrap();
+        let cases: Vec<(CatalogError, &str)> = vec![
+            // Mapped by the kind table.
+            (CatalogError::Damaged("bad bytes".into()), "catalog-damaged"),
+            // Unmapped, keeping the raw branch.
+            (CatalogError::NameExists("Italy".into()), "raw"),
+            (CatalogError::Io(std::io::Error::other("disk full")), "raw"),
+        ];
+        for (error, kind) in cases {
+            let info = BackupErrorInfo::from_catalog(BackupOperation::Recovery, &error);
+            assert_eq!(
+                info.kind, kind,
+                "the variant identity must route structurally"
+            );
+            assert_eq!(info.text(&localization), format!("Details: {error}"));
+
+            let problem =
+                BackupErrorInfo::from_catalog(BackupOperation::CatalogOpenProblem, &error);
+            assert_eq!(problem.kind, kind);
+            assert_eq!(
+                problem.text(&localization),
+                format!("The catalog cannot be opened: {error}")
+            );
         }
     }
 }

@@ -907,7 +907,7 @@ mod tests {
         let catalog = &setup.backups.catalog;
         // Move everything from the log to the file.
         drop(setup.open());
-        assert_eq!(setup.backups.damage().unwrap(), None);
+        assert!(setup.backups.damage().unwrap().is_none());
         // The latest backup is damaged as well.
         damage(&newer.path, 1..page_count(&newer.path));
         let intact = std::fs::read(catalog).unwrap();
@@ -942,7 +942,7 @@ mod tests {
         assert_eq!(report.photos, 2);
         assert!(damaged.unwrap().exists());
         assert_eq!(setup.count(), 2);
-        assert_eq!(setup.backups.damage().unwrap(), None);
+        assert!(setup.backups.damage().unwrap().is_none());
     }
 
     #[test]
@@ -977,7 +977,7 @@ mod tests {
                 .exists()
         );
         assert!(!repaired.exists());
-        assert_eq!(setup.backups.damage().unwrap(), None);
+        assert!(setup.backups.damage().unwrap().is_none());
         assert_eq!(setup.count(), 1);
     }
 

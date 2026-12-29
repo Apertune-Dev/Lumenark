@@ -126,11 +126,6 @@ impl BackupErrorInfo {
         }
     }
 
-    /// What a check of the whole catalog found.
-    fn from_check(details: String) -> Self {
-        Self::from_details(BackupOperation::CatalogOpenProblem, details)
-    }
-
     fn from_task(
         operation: BackupOperation,
         error: &(dyn std::error::Error + Send + Sync + 'static),
