@@ -493,7 +493,7 @@ These are `format!`/literal strings generated in `lumenark-services` that flow t
 
 **Excluded:** none — all 22 generated-English string sites have verified UI display paths and are converted. The `Raw` variant handles the `ServiceError` fallback in `project_watch.rs:697` which is not a generated-English string but a structured error's Display output; it stays raw as `technical-details`.
 
-**Tests:** `trash_problem_display_is_byte_identical_to_previous_english` in `trash.rs` (services) proves Display byte-identity for all 23 variants. `trash_problem_messages_are_byte_identical_to_previous_english` in `library/view/tests.rs` (app) proves Fluent output byte-identity for all 23 variants through `TrashProblemText`, and also verifies Display byte-identity.
+**Tests:** `trash_problem_display_is_byte_identical_to_previous_english` in `trash.rs` (services) proves Display byte-identity for all 23 variants. `trash_problem_messages_are_byte_identical_to_previous_english` in `library/view/tests.rs` (app) proves Fluent output byte-identity for all 23 variants through `TrashProblemText` (which includes the "Technical details: " prefix matching the previous `TechnicalDetails` wrapper at the refresh-error display site), and also verifies Display byte-identity. `trash_wrapper_messages_are_byte_identical_for_structured_variants` verifies byte-identical output through all four wrapper messages (`StatusTrash`, `LibraryTrashFailure`, `LibrarySignTrashProblem`, `ErrorReceivedNotDeleted`) for a structured variant with path and error payloads.
 
 ### 2.2 `hub/received_files.rs`
 

@@ -305,7 +305,10 @@ fn trash_problem_messages_are_byte_identical_to_previous_english() {
     ];
 
     for (problem, expected) in cases {
-        assert_eq!(format_problem(&problem), expected, "key: {}", problem.key());
+        // TrashProblemText includes the "Technical details: " prefix that the
+        // previous TechnicalDetails wrapper added at the refresh-error display.
+        let prefixed = format!("Technical details: {expected}");
+        assert_eq!(format_problem(&problem), prefixed, "key: {}", problem.key());
         // The Display impl must also be byte-identical.
         assert_eq!(
             problem.to_string(),
@@ -314,4 +317,64 @@ fn trash_problem_messages_are_byte_identical_to_previous_english() {
             problem.key()
         );
     }
+}
+
+#[test]
+fn trash_wrapper_messages_are_byte_identical_for_structured_variants() {
+    let localization = Localizer::bootstrap();
+
+    // A structured variant with path and error payloads.
+    let problem = TrashProblem::MoveFailed {
+        path: "/photos/a.jpg".into(),
+        error: "permission denied".into(),
+    };
+    let expected_reason = "Could not move /photos/a.jpg to the trash: permission denied";
+    assert_eq!(problem.to_string(), expected_reason);
+
+    // StatusTrash with the problem as details.
+    let args = trash_args(1, 1, 2, Some(&problem));
+    assert_eq!(
+        localization.format(MessageId::StatusTrash, &args.as_args()),
+        format!("Moved 1 photo to the trash; 1 photo failed: {expected_reason}")
+    );
+
+    // LibraryTrashFailure with the problem as the reason.
+    let failure = TrashFailure {
+        ids: Vec::new(),
+        path: "/photos/a.jpg".into(),
+        reason: problem.clone(),
+        moved: vec!["/photos/a.jpg.xmp".into()],
+    };
+    assert_eq!(
+        trash_failure_text(&failure, &localization),
+        format!(
+            "/photos/a.jpg\nTechnical details: {expected_reason}\nAlready moved to trash:\n• /photos/a.jpg.xmp"
+        )
+    );
+
+    // LibrarySignTrashProblem with the problem.
+    let problem_args = crate::app::trash_problem_args(&problem);
+    let args = MessageArgs::new()
+        .with("problem-kind", problem_args.key)
+        .with("problem-path", problem_args.path.as_str())
+        .with("problem-other", problem_args.other.as_str())
+        .with("problem-catalog-id", problem_args.catalog_id.as_str())
+        .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+    assert_eq!(
+        localization.format(MessageId::LibrarySignTrashProblem, &args),
+        format!("Somebody removed photos for everyone, but {expected_reason}")
+    );
+
+    // ErrorReceivedNotDeleted with the problem.
+    let args = MessageArgs::new()
+        .with("count", 1usize)
+        .with("problem-kind", problem_args.key)
+        .with("problem-path", problem_args.path.as_str())
+        .with("problem-other", problem_args.other.as_str())
+        .with("problem-catalog-id", problem_args.catalog_id.as_str())
+        .with(TECHNICAL_DETAILS, problem_args.details.as_str());
+    assert_eq!(
+        localization.format(MessageId::ErrorReceivedNotDeleted, &args),
+        format!("1 photo could not be deleted and stay in the library: {expected_reason}")
+    );
 }

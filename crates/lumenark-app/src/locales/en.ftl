@@ -1684,8 +1684,9 @@ library-trash-failure = { $path }{ "\u000A" }Technical details: { $problem-kind 
 library-trash-see-report = See the report
 # problem-kind is a stable TrashProblem key; problem-path, problem-other, and
 # problem-catalog-id are raw payloads; technical-details is the raw OS or
-# service diagnostic.
-trash-problem-text = { $problem-kind ->
+# service diagnostic. The "Technical details: " prefix matches the previous
+# TechnicalDetails wrapper used at the refresh-error display site.
+trash-problem-text = Technical details: { $problem-kind ->
     [refresh-failed] Files were moved, but refreshing the library failed: { $technical-details }
     [recheck-photo-failed] Could not recheck the photo before processing: { $technical-details }
     [changed-before-processing] The catalog or files changed before processing. Its entries were kept; retry the trash action
