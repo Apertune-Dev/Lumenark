@@ -23,7 +23,7 @@ Every displayed error is classified into exactly one of three origins:
 
 A fourth code `M` marks a **mixed** origin: a structured outer variant carrying a raw `String` payload. The outer variant maps structurally; the payload stays raw technical details.
 
-A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Display` entirely to a wrapped error type owned by another crate, adding no app-owned prefix or context of its own (e.g., `#[error(transparent)]`). Variants that add an app-owned prefix around a wrapped error are classified `M` (mixed), not `T`.
+A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Display` entirely to a wrapped error type owned by another crate, adding no app-owned prefix or context of its own. This requires `#[error(transparent)]` — variants using `#[error("{0}")]` or any format string with additional text are classified `M` (mixed), not `T`.
 
 ## 1. Error type definitions by crate
 
@@ -69,7 +69,7 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `ImageError::Gpu` | `error.rs:90` | M | Raw `String` payload |
 | `ImageError::Io` | `error.rs:93` | M | Wraps `std::io::Error` (OS) with app-owned prefix |
 | `ImageError::InvalidDimensions { width, height }` | `error.rs:96` | S | Structured numeric fields |
-| `MergeError` (all variants) | `merge.rs:37` | S/T | Typed payloads (PathBuf, usize, nested errors); no raw String variants |
+| `MergeError` (all variants) | `merge.rs:37` | S/M | Typed payloads (PathBuf, usize, nested errors); `Write(TiffError)` adds app-owned prefix (M); no raw String variants |
 | `ChartProblem` | `color_chart.rs:257` | S | Unit variants `NotFound`/`TooBright`/`TooDark`/`Unusable`; mapped in app via `chart_problem_key` |
 | `FfiError` (jxl/webp) | `jxl/ffi.rs:61`, `webp/ffi.rs:55` | R | Private; `Missing(&'static str)` and `Failure(String)` |
 | `GreyProblem` | `grey.rs:16` | S | Unit variants `TooDark`/`TooBright`; Result-type, not Error |
@@ -79,9 +79,9 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | Type | File:Line | Origin | Notes |
 |---|---|---|---|
 | `AiError::NotConfigured` | `lib.rs:566` | M | Raw `String` payload |
-| `AiError::Configuration` | `lib.rs:569` | T | Wraps `AiConfigError` |
-| `AiError::Keychain` | `lib.rs:572` | T | Wraps `AiKeychainError` |
-| `AiError::Operation` | `lib.rs:575` | T | Wraps `AiOperationError` (has `key()`) |
+| `AiError::Configuration` | `lib.rs:569` | M | Wraps `AiConfigError` via `#[error("{0}")]` (not transparent) |
+| `AiError::Keychain` | `lib.rs:572` | M | Wraps `AiKeychainError` via `#[error("{0}")]` (not transparent) |
+| `AiError::Operation` | `lib.rs:575` | M | Wraps `AiOperationError` via `#[error("{0}")]` (not transparent); inner has `key()` |
 | `AiError::UnsupportedCapability` | `lib.rs:577` | M | Raw provider `String` + typed `AiCapability` |
 | `AiError::Provider` | `lib.rs:580` | M | Raw `String` payload |
 | `AiError::NoKeywords` | `lib.rs:584` | S | Unit variant |
@@ -94,7 +94,7 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `AiKeychainError` | `lib.rs:331` | S/M | `Missing`/`LockedOrUnavailable`/`NotWorking` unit; `Other(String)` raw |
 | `AiOperationError` | `lib.rs:345` | S/M | Has `key()`; all variants have stable keys; fields are raw Strings |
 | `ProviderHealthDisplay` | `lib.rs:206` | S/M | Descriptor with `key()`; `Raw(String)` variant is raw |
-| `ModelDownloadError` | `model_download.rs:210` | S/M/T | Mixed: structured numeric/path variants, raw String variants, Io wrapper |
+| `ModelDownloadError` | `model_download.rs:210` | S/M | Mixed: structured numeric/path variants, raw String variants, contextual Io/CleanupFailed wrappers (M, not T) |
 
 ### 1.4 `lumenark-hub`
 
@@ -143,7 +143,7 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 
 | Type | File:Line | Origin | Notes |
 |---|---|---|---|
-| `CatalogError::Database` | `error.rs:8` | T | Wraps `rusqlite::Error` (third-party) |
+| `CatalogError::Database` | `error.rs:8` | M | Wraps `rusqlite::Error` with app-owned prefix |
 | `CatalogError::NotFound` | `error.rs:14` | M | Raw `String` (path) |
 | `CatalogError::ImageNotFound` | `error.rs:17` | M | Raw `String` (image ID) |
 | `CatalogError::AlreadyExists` | `error.rs:20` | M | Raw `String` |
@@ -153,14 +153,14 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `CatalogError::InsideItself` | `error.rs:32` | S | Unit variant |
 | `CatalogError::SmartFolder` | `error.rs:35` | S | Unit variant |
 | `CatalogError::ProjectNesting` | `error.rs:38` | S | Unit variant |
-| `CatalogError::Rule` | `error.rs:41` | T | Wraps `serde_json::Error` |
+| `CatalogError::Rule` | `error.rs:41` | M | Wraps `serde_json::Error` with app-owned prefix |
 | `CatalogError::InvalidKeyword` | `error.rs:44` | S | Unit variant |
 | `CatalogError::Damaged` | `error.rs:47` | M | Raw `String` payload |
 | `CatalogError::EditedElsewhere` | `error.rs:50` | S | Unit variant; already mapped |
 | `CatalogError::NoOriginal` | `error.rs:53` | S | Unit variant; already mapped |
 | `CatalogError::NotAllowed` | `error.rs:56` | S | Unit variant; already mapped |
 | `CatalogError::InUse` | `error.rs:59` | S | Unit variant |
-| `CatalogError::Io` | `error.rs:62` | T | Wraps `std::io::Error` (OS) |
+| `CatalogError::Io` | `error.rs:62` | M | Wraps `std::io::Error` (OS) with app-owned prefix |
 | `CatalogError::Audit` | `error.rs:65` | M | Raw `String` payload |
 | `CatalogError::CustomFieldNotFound` | `error.rs:68` | M | Raw `String` (field ID); already mapped |
 | `CatalogError::CustomFieldInUse` | `error.rs:71` | M | Raw `String` (field ID); already mapped |
@@ -168,7 +168,7 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `CatalogError::CustomMetadataNameExists` | `error.rs:77` | M | Raw `String` (name); already mapped |
 | `CatalogError::InvalidCustomMetadata` | `error.rs:80` | M | Raw `String` payload; already mapped |
 | `CatalogError::InvalidComment` | `error.rs:83` | M | Raw `String` payload |
-| `CatalogError::Edits` | `error.rs:11` | T | Wraps `CoreError` |
+| `CatalogError::Edits` | `error.rs:11` | M | Wraps `CoreError` with app-owned prefix |
 
 ### 1.7 `lumenark-services` — `ServiceError` (82 variants)
 
@@ -176,8 +176,8 @@ Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by o
 
 | Origin | Count | Examples |
 |---|---:|---|
-| `S` (structured) | ~54 | `StillShared`, `PhotoMissing`, `FileMissing(PathBuf)`, `FileChanged(PathBuf)`, `BackupMissing(PathBuf)`, `RestoreFromItself`, `NoCameraJpeg`, `WouldOverwriteOriginal(PathBuf)`, `DestinationExists(PathBuf)`, `DestinationRequired`, `DestinationOnCamera`, `FolderMissing(PathBuf)`, `CameraNotWatchable`, `RelativeDestination`, `DamagedCopy`, `CameraLocked`, `CameraInUse`, `CameraNotAllowed`, `CameraDisconnected`, `Camera(mtp_rs::Error)`, `NestedRule`, `FileOfOtherPhoto(PathBuf)`, `DifferentFile(PathBuf)`, `NothingToReplace(PathBuf)`, `DifferentKind(PathBuf)`, `NoRepairSource`, `RepairNotFound`, `SourceMissing(PathBuf)`, `DestinationMissing(PathBuf)`, `CopyChanged(PathBuf)`, `CameraNotRecorded`, `PhotoNotOnCamera`, `JobMissing`, `JobRunning`, `JobNotStartable`, `JobVersion(u32)`, `TooLargeToEnlarge{width,height}`, `UnknownDenoiseNetwork`, `Cancelled`, `LayerNotFound(LayerId)`, `NotAGroup(LayerId)`, `NoSubject`, `NoPeople`, `NoFaces`, `NoSky`, `LensProfileLibraryFull`, `NoLines`, `NothingToGroup`, `NotABrush(usize)`, `MaskIndexOutOfBounds(usize)`, `CannotExportDngFromNonRaw(PathBuf)`, `PreviewTooLarge{actual,limit}` |
-| `M` (mixed: app-owned wrapper + raw/wrapped payload) | ~17 | `MergedNotAdded{path,reason}`, `PresetMissing(String)`, `PrintPdf(String)`, `CameraMissing(String)`, `CameraAmbiguous(String)`, `CameraPhotosMissing(String)`, `JobDamaged(String)`, `JobStore(io::Error)`, `Network(String)`, `Template(CoreError)`, `TemplateFile(String)`, `Profile(String)`, `Theme(String)`, `Plugin(PluginError)`, `LookFile{name,problem}`, `LensProfileFile{name,problem}`, `InvalidParameter(String)`, `CommentNotFound(String)`, `CommentConflict(String)` |
+| `S` (structured) | ~53 | `StillShared`, `PhotoMissing`, `FileMissing(PathBuf)`, `FileChanged(PathBuf)`, `BackupMissing(PathBuf)`, `RestoreFromItself`, `NoCameraJpeg`, `WouldOverwriteOriginal(PathBuf)`, `DestinationExists(PathBuf)`, `DestinationRequired`, `DestinationOnCamera`, `FolderMissing(PathBuf)`, `CameraNotWatchable`, `RelativeDestination`, `DamagedCopy`, `CameraLocked`, `CameraInUse`, `CameraNotAllowed`, `CameraDisconnected`, `NestedRule`, `FileOfOtherPhoto(PathBuf)`, `DifferentFile(PathBuf)`, `NothingToReplace(PathBuf)`, `DifferentKind(PathBuf)`, `NoRepairSource`, `RepairNotFound`, `SourceMissing(PathBuf)`, `DestinationMissing(PathBuf)`, `CopyChanged(PathBuf)`, `CameraNotRecorded`, `PhotoNotOnCamera`, `JobMissing`, `JobRunning`, `JobNotStartable`, `JobVersion(u32)`, `TooLargeToEnlarge{width,height}`, `UnknownDenoiseNetwork`, `Cancelled`, `LayerNotFound(LayerId)`, `NotAGroup(LayerId)`, `NoSubject`, `NoPeople`, `NoFaces`, `NoSky`, `LensProfileLibraryFull`, `NoLines`, `NothingToGroup`, `NotABrush(usize)`, `MaskIndexOutOfBounds(usize)`, `CannotExportDngFromNonRaw(PathBuf)`, `PreviewTooLarge{actual,limit}` |
+| `M` (mixed: app-owned wrapper + raw/wrapped payload) | ~18 | `MergedNotAdded{path,reason}`, `PresetMissing(String)`, `PrintPdf(String)`, `Camera(mtp_rs::Error)`, `CameraMissing(String)`, `CameraAmbiguous(String)`, `CameraPhotosMissing(String)`, `JobDamaged(String)`, `JobStore(io::Error)`, `Network(String)`, `Template(CoreError)`, `TemplateFile(String)`, `Profile(String)`, `Theme(String)`, `Plugin(PluginError)`, `LookFile{name,problem}`, `LensProfileFile{name,problem}`, `InvalidParameter(String)`, `CommentNotFound(String)`, `CommentConflict(String)` |
 | `T` (transparent wrapper, `#[error(transparent)]`) | ~8 | `Image(ImageError)`, `Merge(Box<MergeError>)`, `Catalog(CatalogError)`, `Io(io::Error)`, `Xmp(XmpError)`, `Print(PrintError)`, `Chart(ChartProblem)`, `People(PeopleError)` |
 
 **Currently mapped in `service_error_message` (app.rs:578):** only `CatalogError::{EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound}` and `ServiceError::{FileMissing, PhotoMissing, FileChanged}`. All other ~75 variants fall through to raw `error.to_string()` as `TECHNICAL_DETAILS`.
@@ -188,10 +188,10 @@ Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by o
 
 | Type | File:Line | Origin | Notes |
 |---|---|---|---|
-| `XmpError` | `metadata/xmp.rs:67` | S/M/T | `Damaged(roxmltree::Error)` T; `NoXmp`/`Unsupported` S; `Edits(CoreError)` T; `CaptureTime(String)`/`CustomMetadata(String)`/`Comments(String)` M |
+| `XmpError` | `metadata/xmp.rs:67` | S/M | `Damaged(roxmltree::Error)` M (app-owned prefix); `NoXmp`/`Unsupported` S; `Edits(CoreError)` M (app-owned prefix); `CaptureTime(String)`/`CustomMetadata(String)`/`Comments(String)` M |
 | `PrintError` | `print/backend/mod.rs:62` | S/M | `NoPrinters`/`Unsupported` S; `PrinterNotFound(String)`/`ServerUnreachable(String)`/`JobRejected(String)` M |
-| `PresetStoreError` | `preset_store.rs:21` | S/M/T | `Io`/`Json` T; `Invalid(String)` M |
-| `SyncError` | `hub/sync.rs:26` | S/T | `Hub(HubError)`/`Catalog(CatalogError)` T; `Cancelled` S |
+| `PresetStoreError` | `preset_store.rs:21` | S/M | `Io`/`Json` M (app-owned prefixes); `Invalid(String)` M |
+| `SyncError` | `hub/sync.rs:26` | S/M | `Hub(HubError)`/`Catalog(CatalogError)` M (app-owned prefixes); `Cancelled` S |
 | `TetherError` | (lumenark-tether) | S/M | Mapped in app via `tether_error_text` |
 | `NetworkError` | `develop/network.rs:17` | S/M | `Cancelled` S; `Failed(String)` M |
 
@@ -287,10 +287,10 @@ Extensive lists in the svc-errors agent report. Categories include:
 
 | Call site | File:Line | Before | After |
 |---|---|---|---|
-| Shared-projects window problem | `library/shared_projects/window.rs:189` | `ProjectProblem::Raw(e.to_string())` | `ProjectProblem::Hub(e)` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
-| Shared-projects task error | `library/shared_projects/window.rs:272` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
+| Shared-projects window problem | `library/shared_projects/window.rs:205` | `ProjectProblem::Raw(e.to_string())` | `ProjectProblem::Hub(e)` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
+| Shared-projects task error | `library/shared_projects/window.rs:288` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
 | Members window problem | `library/shared_projects/members.rs:344` | `ProjectProblem::Raw(to_hub_error(e).to_string())` | `ProjectProblem::Hub(to_hub_error(e))` → `hub_error_message()` (raw variants keep TechnicalDetails wrapper) |
-| Gallery connection error | `export/gallery_window.rs:320` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
+| Gallery connection error | `export/gallery_window.rs:319` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
 | Gallery task error | `export/gallery_window.rs:384` | `StatusMessage::legacy(e.to_string())` | `StatusMessage::localized(hub_error_message(&e))` |
 
 **Reverted after review:** The `library/feedback.rs` change (replacing `show_message_error(ErrorFeedbackChangeVisible, &e)` with `hub_error_message`) was reverted. It removed the operation wrapper and changed the stable log identifier, which requires explicit design authorization. The base behavior is retained.
