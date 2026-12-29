@@ -1227,12 +1227,25 @@ error-photo-missing = Das Foto fehlt, oder seine Festplatte ist nicht verbunden
             status.text(),
             "Das Foto fehlt, oder seine Festplatte ist nicht verbunden"
         );
-        let raw = import_service_error(
+        // Cancelled is now mapped; its English stays byte-identical. A deferred
+        // transparent wrapper keeps the raw fallback.
+        let (id, _) = crate::app::service_error_message(
+            MessageId::TechnicalDetails,
+            &ServiceError::Cancelled,
+        );
+        assert_eq!(id, MessageId::ErrorCancelled);
+        let mapped = import_service_error(
             &english,
             MessageId::TechnicalDetails,
             &ServiceError::Cancelled,
         );
-        assert_eq!(raw.text(), "Cancelled");
+        assert_eq!(mapped.text(), "Cancelled");
+        let raw = import_service_error(
+            &english,
+            MessageId::TechnicalDetails,
+            &ServiceError::Io(std::io::Error::other("disk failure")),
+        );
+        assert_eq!(raw.text(), "disk failure");
     }
 
     #[test]

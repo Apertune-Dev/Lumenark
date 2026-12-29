@@ -700,6 +700,196 @@ pub(crate) fn service_error_message(
                 owned_text_argument("version", &version),
             )
         }
+        _ => remaining_service_error_message(fallback, error),
+    }
+}
+
+/// The remaining structured unit, path, and named-value service error
+/// variants. The dispatch contract is the same as
+/// [`service_error_message`]: a mapped variant returns its stable message ID
+/// and owned arguments, and the message ID is the stable log identity. Split
+/// from the main mapper only to stay within the workspace function-line lint;
+/// unmatched errors delegate onward and finally keep the operation wrapper
+/// with raw technical details.
+fn remaining_service_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        // Sharing, camera rules, and remaining destination variants.
+        ServiceError::StillShared => (MessageId::ErrorStillShared, OwnedMessageArgs::default()),
+        ServiceError::NoCameraJpeg => (MessageId::ErrorNoCameraJpeg, OwnedMessageArgs::default()),
+        ServiceError::DestinationOnCamera => (
+            MessageId::ErrorDestinationOnCamera,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::CameraNotWatchable => (
+            MessageId::ErrorCameraNotWatchable,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::RelativeDestination => (
+            MessageId::ErrorRelativeDestination,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::NestedRule => (MessageId::ErrorNestedRule, OwnedMessageArgs::default()),
+        // Remaining typed path variants.
+        ServiceError::ReimportChanged(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorReimportChanged,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::FileOfOtherPhoto(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorFileOfOtherPhoto,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DifferentFile(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDifferentFile,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::DifferentKind(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorDifferentKind,
+                owned_text_argument("path", &path),
+            )
+        }
+        // Named value payloads: preset and camera names.
+        ServiceError::PresetMissing(preset) => (
+            MessageId::ErrorPresetMissing,
+            owned_text_argument("preset", preset),
+        ),
+        ServiceError::CameraAmbiguous(camera) => (
+            MessageId::ErrorCameraAmbiguous,
+            owned_text_argument("camera", camera),
+        ),
+        // Repair, detection, layer/mask, and denoise variants.
+        ServiceError::NoRepairSource => {
+            (MessageId::ErrorNoRepairSource, OwnedMessageArgs::default())
+        }
+        ServiceError::RepairNotFound => {
+            (MessageId::ErrorRepairNotFound, OwnedMessageArgs::default())
+        }
+        ServiceError::NoSubject => (MessageId::ErrorNoSubject, OwnedMessageArgs::default()),
+        ServiceError::NoPeople => (MessageId::ErrorNoPeople, OwnedMessageArgs::default()),
+        ServiceError::NoFaces => (MessageId::ErrorNoFaces, OwnedMessageArgs::default()),
+        ServiceError::NoSky => (MessageId::ErrorNoSky, OwnedMessageArgs::default()),
+        ServiceError::NoLines => (MessageId::ErrorNoLines, OwnedMessageArgs::default()),
+        ServiceError::NothingToGroup => {
+            (MessageId::ErrorNothingToGroup, OwnedMessageArgs::default())
+        }
+        ServiceError::LensProfileLibraryFull => (
+            MessageId::ErrorLensProfileLibraryFull,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::UnknownDenoiseNetwork => (
+            MessageId::ErrorUnknownDenoiseNetwork,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::Cancelled => (MessageId::ErrorCancelled, OwnedMessageArgs::default()),
+        _ => mixed_service_error_message(fallback, error),
+    }
+}
+
+/// The remaining typed numeric, layer-ID, and mixed raw-payload service error
+/// variants. Raw diagnostic payloads stay identified technical details,
+/// byte-identical to the previous Display output. Unmatched errors keep the
+/// operation wrapper with the raw Display as technical details; the deferred
+/// transparent wrappers, Template(CoreError), and the variants excluded by the
+/// UI-only filter (no mapper-routed UI display path) land here.
+fn mixed_service_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        // Typed numeric and layer-ID payloads, pre-formatted in Rust so the
+        // English output keeps its exact previous form without locale grouping.
+        ServiceError::NotABrush(index) => {
+            let index = index.to_string();
+            (
+                MessageId::ErrorNotABrush,
+                owned_text_argument("index", &index),
+            )
+        }
+        ServiceError::MaskIndexOutOfBounds(index) => {
+            let index = index.to_string();
+            (
+                MessageId::ErrorMaskIndexOutOfBounds,
+                owned_text_argument("index", &index),
+            )
+        }
+        ServiceError::LayerNotFound(layer) => {
+            let layer = format!("{layer:?}");
+            (
+                MessageId::ErrorLayerNotFound,
+                owned_text_argument("layer", &layer),
+            )
+        }
+        ServiceError::NotAGroup(layer) => {
+            let layer = format!("{layer:?}");
+            (
+                MessageId::ErrorNotAGroup,
+                owned_text_argument("layer", &layer),
+            )
+        }
+        // Mixed variants: the app-owned outer structure maps here; raw
+        // diagnostic payloads stay identified technical details, byte-identical
+        // to the previous Display output.
+        ServiceError::MergedNotAdded { path, reason } => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorMergedNotAdded,
+                MessageArgs::new()
+                    .with(TECHNICAL_DETAILS, reason.as_str())
+                    .with("path", path.as_str())
+                    .to_owned(),
+            )
+        }
+        ServiceError::Camera(error) => (
+            MessageId::ErrorCameraReported,
+            owned_text_argument(TECHNICAL_DETAILS, &error.to_string()),
+        ),
+        ServiceError::JobStore(error) => (
+            MessageId::ErrorJobStore,
+            owned_text_argument(TECHNICAL_DETAILS, &error.to_string()),
+        ),
+        ServiceError::JobDamaged(problem) => (
+            MessageId::ErrorJobDamaged,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        ServiceError::Network(problem) => (
+            MessageId::ErrorNetwork,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        ServiceError::TemplateFile(problem) => (
+            MessageId::ErrorTemplateFile,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
+        ServiceError::LookFile { name, problem } => (
+            MessageId::ErrorLookFile,
+            MessageArgs::new()
+                .with("name", name.as_str())
+                .with(TECHNICAL_DETAILS, problem.as_str())
+                .to_owned(),
+        ),
+        ServiceError::LensProfileFile { name, problem } => (
+            MessageId::ErrorLensProfileFile,
+            MessageArgs::new()
+                .with("name", name.as_str())
+                .with(TECHNICAL_DETAILS, problem.as_str())
+                .to_owned(),
+        ),
+        ServiceError::InvalidParameter(problem) => (
+            MessageId::ErrorInvalidParameter,
+            owned_text_argument(TECHNICAL_DETAILS, problem),
+        ),
         _ => {
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
@@ -1963,12 +2153,25 @@ mod tests {
             "The photo was edited somewhere else at the same time"
         );
 
-        let unmapped = ServiceError::StillShared;
+        // StillShared is now mapped; a deferred variant keeps the raw fallback.
+        let mapped = ServiceError::StillShared;
+        let (id, args) = service_error_message(MessageId::ErrorAssistantReadEdits, &mapped);
+        assert_eq!(id, MessageId::ErrorStillShared);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The project is still shared"
+        );
+
+        // Template(CoreError) stays deferred until the CoreError domain mapper
+        // exists, so it keeps the operation wrapper with raw technical details.
+        let unmapped = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
         let (id, args) = service_error_message(MessageId::ErrorAssistantReadEdits, &unmapped);
         assert_eq!(id, MessageId::ErrorAssistantReadEdits);
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Failed to read edits that were made elsewhere: The project is still shared"
+            "Failed to read edits that were made elsewhere: The template cannot be used: Invalid comment: bad comment"
         );
 
         let structured: crate::tasks::TaskError =
@@ -2200,6 +2403,377 @@ mod tests {
         }
     }
 
+    /// Assert that each mapped service error produces its registered message
+    /// with byte-identical English to the previous `Display` output, and that
+    /// the mapped ID replaces the operation fallback as the log identity,
+    /// matching the established pattern of the previously mapped variants.
+    fn assert_service_errors_map_byte_identical(
+        localization: &Localizer,
+        cases: &[(ServiceError, MessageId, &str)],
+    ) {
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, error);
+            assert_eq!(id, *expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                *expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Every newly mapped unit service error produces its registered message with byte-identical English to the previous `Display` output.
+    #[test]
+    fn remaining_unit_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 17] = [
+            (
+                ServiceError::StillShared,
+                MessageId::ErrorStillShared,
+                "The project is still shared",
+            ),
+            (
+                ServiceError::NoCameraJpeg,
+                MessageId::ErrorNoCameraJpeg,
+                "This photo has no JPEG of the camera",
+            ),
+            (
+                ServiceError::DestinationOnCamera,
+                MessageId::ErrorDestinationOnCamera,
+                "The destination folder is on a camera or memory card",
+            ),
+            (
+                ServiceError::CameraNotWatchable,
+                MessageId::ErrorCameraNotWatchable,
+                "Only folders can be watched, not cameras",
+            ),
+            (
+                ServiceError::RelativeDestination,
+                MessageId::ErrorRelativeDestination,
+                "The destination folder needs a complete path",
+            ),
+            (
+                ServiceError::NestedRule,
+                MessageId::ErrorNestedRule,
+                "A smart folder cannot be based on another smart folder",
+            ),
+            (
+                ServiceError::NoRepairSource,
+                MessageId::ErrorNoRepairSource,
+                "There is no other part of the photo that is large enough. Use a smaller size",
+            ),
+            (
+                ServiceError::RepairNotFound,
+                MessageId::ErrorRepairNotFound,
+                "The repair does not exist anymore",
+            ),
+            (
+                ServiceError::UnknownDenoiseNetwork,
+                MessageId::ErrorUnknownDenoiseNetwork,
+                "The noise of this photo was removed with a newer version of the app",
+            ),
+            (
+                ServiceError::Cancelled,
+                MessageId::ErrorCancelled,
+                "Cancelled",
+            ),
+            (
+                ServiceError::NoSubject,
+                MessageId::ErrorNoSubject,
+                "No subject stands out there. Draw the box closer around it, or use the brush",
+            ),
+            (
+                ServiceError::NoPeople,
+                MessageId::ErrorNoPeople,
+                "This was not found in the photo. People have to be big enough and visible",
+            ),
+            (
+                ServiceError::NoFaces,
+                MessageId::ErrorNoFaces,
+                "No faces were found in the photo. They have to be big enough and visible",
+            ),
+            (
+                ServiceError::NoSky,
+                MessageId::ErrorNoSky,
+                "No sky was found in this photo. Use the brush or a gradient instead",
+            ),
+            (
+                ServiceError::LensProfileLibraryFull,
+                MessageId::ErrorLensProfileLibraryFull,
+                "The lens profile library reached its file or decoded-size limit",
+            ),
+            (
+                ServiceError::NoLines,
+                MessageId::ErrorNoLines,
+                "There are not enough clear lines. Draw some along walls or edges",
+            ),
+            (
+                ServiceError::NothingToGroup,
+                MessageId::ErrorNothingToGroup,
+                "No layers to group",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+    }
+
+    /// Every newly mapped path and named-value service error produces its registered message with byte-identical English and owned value arguments.
+    #[test]
+    fn remaining_path_and_named_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 6] = [
+            (
+                ServiceError::ReimportChanged("/tmp/photo.xmp".into()),
+                MessageId::ErrorReimportChanged,
+                "The sidecar or catalog state changed after the re-import preview: /tmp/photo.xmp. Preview again",
+            ),
+            (
+                ServiceError::FileOfOtherPhoto("/tmp/other.jpg".into()),
+                MessageId::ErrorFileOfOtherPhoto,
+                "This file belongs to another photo of the library: /tmp/other.jpg",
+            ),
+            (
+                ServiceError::DifferentFile("/tmp/other.jpg".into()),
+                MessageId::ErrorDifferentFile,
+                "This is not the same photo, because its content is different: /tmp/other.jpg",
+            ),
+            (
+                ServiceError::DifferentKind("/tmp/photo.jpg".into()),
+                MessageId::ErrorDifferentKind,
+                "A RAW file and another format cannot replace each other: /tmp/photo.jpg",
+            ),
+            (
+                ServiceError::PresetMissing("Portrait".to_string()),
+                MessageId::ErrorPresetMissing,
+                "The develop preset \"Portrait\" does not exist any more",
+            ),
+            (
+                ServiceError::CameraAmbiguous("EOS R5".to_string()),
+                MessageId::ErrorCameraAmbiguous,
+                "Several cameras of this model are connected: EOS R5. Connect only the right one",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+    }
+
+    /// Every newly mapped typed numeric and layer-ID service error produces its registered message with byte-identical English and pre-formatted value arguments.
+    #[test]
+    fn remaining_typed_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let layer = lumenark_core::LayerId(uuid::Uuid::nil());
+        let cases: [(ServiceError, MessageId, &str); 4] = [
+            (
+                ServiceError::NotABrush(2),
+                MessageId::ErrorNotABrush,
+                "Mask component 2 is not a brush",
+            ),
+            (
+                ServiceError::MaskIndexOutOfBounds(7),
+                MessageId::ErrorMaskIndexOutOfBounds,
+                "Mask component index 7 out of bounds",
+            ),
+            (
+                ServiceError::LayerNotFound(layer),
+                MessageId::ErrorLayerNotFound,
+                "Layer not found: LayerId(00000000-0000-0000-0000-000000000000)",
+            ),
+            (
+                ServiceError::NotAGroup(layer),
+                MessageId::ErrorNotAGroup,
+                "Layer LayerId(00000000-0000-0000-0000-000000000000) is not a group",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+    }
+
+    /// Every newly mapped mixed service error maps its app-owned outer structure with byte-identical English while raw diagnostic payloads stay identified technical details.
+    #[test]
+    fn remaining_mixed_service_errors_map_byte_identical() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 8] = [
+            (
+                ServiceError::MergedNotAdded {
+                    path: "/tmp/merged.dng".into(),
+                    reason: "catalog busy".to_string(),
+                },
+                MessageId::ErrorMergedNotAdded,
+                "The merged photo is saved, but could not be added to the library: catalog busy (/tmp/merged.dng)",
+            ),
+            (
+                ServiceError::JobStore(std::io::Error::other("disk full")),
+                MessageId::ErrorJobStore,
+                "The progress of the import could not be stored: disk full",
+            ),
+            (
+                ServiceError::JobDamaged("bad json".to_string()),
+                MessageId::ErrorJobDamaged,
+                "The file of this import is damaged: bad json",
+            ),
+            (
+                ServiceError::Network("onnx runtime".to_string()),
+                MessageId::ErrorNetwork,
+                "The AI network failed: onnx runtime",
+            ),
+            (
+                ServiceError::TemplateFile("bad template".to_string()),
+                MessageId::ErrorTemplateFile,
+                "The template file cannot be used: bad template",
+            ),
+            (
+                ServiceError::LookFile {
+                    name: "Filmic".to_string(),
+                    problem: "bad look".to_string(),
+                },
+                MessageId::ErrorLookFile,
+                "“Filmic” cannot be used: bad look",
+            ),
+            (
+                ServiceError::LensProfileFile {
+                    name: "lens.xml".to_string(),
+                    problem: "bad profile".to_string(),
+                },
+                MessageId::ErrorLensProfileFile,
+                "“lens.xml” cannot be used as a lens profile: bad profile",
+            ),
+            (
+                ServiceError::InvalidParameter("exposure out of range".to_string()),
+                MessageId::ErrorInvalidParameter,
+                "Invalid parameter: exposure out of range",
+            ),
+        ];
+        assert_service_errors_map_byte_identical(&localization, &cases);
+
+        // Camera(mtp_rs::Error) cannot be constructed in the app crate because
+        // mtp_rs is not an app dependency; its arm maps the app-owned outer
+        // wrapper with the inner Display as technical details, the same shape
+        // as the tested JobStore arm. Verify the message composition directly.
+        let args = owned_text_argument(TECHNICAL_DETAILS, "device timeout");
+        assert_eq!(
+            localization.format(MessageId::ErrorCameraReported, &args.as_args()),
+            "The camera reported an error: device timeout"
+        );
+    }
+
+    /// Deferred variants keep the operation wrapper with the raw Display as
+    /// technical details: the transparent wrappers whose target domain mappers
+    /// do not exist yet, Template(CoreError) whose CoreError mapper is planned
+    /// for the domain-mapper PR, and variants without a mapper-routed UI
+    /// display path (UI-only filter). None of them is claimed as mapped; their
+    /// raw Display and log output stay byte-identical.
+    #[test]
+    fn deferred_service_error_wrappers_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 21] = [
+            ServiceError::Image(lumenark_image::ImageError::HdrFormat),
+            ServiceError::Merge(Box::new(lumenark_image::MergeError::SameExposure)),
+            ServiceError::Catalog(CatalogError::InUse),
+            ServiceError::Io(std::io::Error::other("disk failure")),
+            ServiceError::Print(lumenark_services::PrintError::NoPrinters),
+            ServiceError::Chart(lumenark_image::ChartProblem::NotFound),
+            ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+                "bad comment".into(),
+            )),
+            // Variants without a mapper-routed UI display path stay raw and
+            // untranslated (UI-only filter, 2026-12-29): their display sites
+            // use fixed-ID wrappers, legacy raw statuses, report-string
+            // flattening, or log-only paths, so service_error_message must
+            // keep the raw fallback for them.
+            ServiceError::NoPlayer("/tmp/video.mp4".into()),
+            ServiceError::Profile("it is another kind of file".to_string()),
+            ServiceError::Theme("bad theme".to_string()),
+            ServiceError::PrintPdf("PNG decode: bad".to_string()),
+            ServiceError::CommentNotFound("c-1".to_string()),
+            ServiceError::CommentConflict("c-1".to_string()),
+            ServiceError::Plugin(lumenark_services::PluginError::NotAPlugin),
+            // Flattened into import-job problem strings or per-file failure
+            // reasons before any mapper-routed display (recorded.rs),
+            // caught into sidecar report.unread, or flattened into export
+            // report.failed strings (batch.rs).
+            ServiceError::CameraNotRecorded,
+            ServiceError::CameraPhotosMissing("EOS R5".to_string()),
+            ServiceError::NothingToReplace("/tmp/gone.jpg".into()),
+            ServiceError::UnreadSidecar("/tmp/photo.xmp".into()),
+            ServiceError::TooLargeToEnlarge {
+                width: 8000,
+                height: 6000,
+            },
+            ServiceError::CannotExportDngFromNonRaw("/tmp/photo.jpg".into()),
+            // Constructed only in the MCP frontend's encoded PreviewJob::run
+            // (services preview.rs), which the MCP render mapper handles; the
+            // desktop app never runs that job, so no mapper-routed app UI
+            // display path exists.
+            ServiceError::PreviewTooLarge {
+                actual: 5_000_000,
+                limit: 4_194_304,
+            },
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+        // Xmp(XmpError) and People(PeopleError) share the same single fallback
+        // arm but their payload types are not re-exported to the app crate, so
+        // they cannot be constructed in app tests; error-inventory.md records
+        // them as deferred for the domain-mapper PR.
+    }
+
+    /// Newly mapped mixed and multi-argument variants keep owned arguments so
+    /// a cached status re-renders from its stable source after a language
+    /// change, with raw payloads preserved verbatim.
+    #[test]
+    fn newly_mapped_mixed_variants_keep_owned_args() {
+        let localization = Localizer::bootstrap();
+
+        // A multi-argument mixed variant re-renders from owned args.
+        let error = ServiceError::MergedNotAdded {
+            path: "/tmp/merged.dng".into(),
+            reason: "catalog busy".to_string(),
+        };
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorMergedNotAdded);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(
+            status.text(),
+            "The merged photo is saved, but could not be added to the library: catalog busy (/tmp/merged.dng)"
+        );
+        status.reload(&localization);
+        assert_eq!(
+            status.text(),
+            "The merged photo is saved, but could not be added to the library: catalog busy (/tmp/merged.dng)"
+        );
+
+        // A mixed variant keeps its raw payload and named value as owned args.
+        let error = ServiceError::LookFile {
+            name: "Filmic".to_string(),
+            problem: "bad look".to_string(),
+        };
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorLookFile);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "“Filmic” cannot be used: bad look");
+        status.reload(&localization);
+        assert_eq!(status.text(), "“Filmic” cannot be used: bad look");
+
+        // A raw-payload variant keeps the payload verbatim as owned args.
+        let error = ServiceError::Network("onnx runtime".to_string());
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorNetwork);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "The AI network failed: onnx runtime");
+        status.reload(&localization);
+        assert_eq!(status.text(), "The AI network failed: onnx runtime");
+    }
+
     /// Newly mapped variants keep their typed/raw arguments as owned values so
     /// a cached status re-renders after a language change, and unmapped
     /// variants still fall through to the operation wrapper with raw details.
@@ -2236,13 +2810,16 @@ mod tests {
             "This import was stored by another version of the app (format 7)"
         );
 
-        // An unmapped variant still falls through to the operation wrapper.
-        let unmapped = ServiceError::StillShared;
+        // A deferred variant still falls through to the operation wrapper.
+        // Template(CoreError) remains deferred for the domain-mapper PR.
+        let unmapped = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
         let (id, args) = service_error_message(MessageId::ErrorOpenImage, &unmapped);
         assert_eq!(id, MessageId::ErrorOpenImage);
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Failed to open image: The project is still shared"
+            format!("Failed to open image: {}", unmapped)
         );
 
         // A transparent wrapper (Image) is not pretended to be mapped; it

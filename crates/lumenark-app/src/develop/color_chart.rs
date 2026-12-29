@@ -525,14 +525,18 @@ mod tests {
     #[test]
     fn unstructured_errors_keep_the_raw_diagnostic_as_technical_details() {
         let localization = Localizer::bootstrap();
-        let error = ServiceError::NoFaces;
-        // The `other` branch shows the raw diagnostic, with the warning sign on
-        // the canvas and the operation context in the status bar.
+        // A deferred transparent wrapper keeps the raw diagnostic: the `other`
+        // branch shows it with the warning sign on the canvas and the operation
+        // context in the status bar.
+        let error = ServiceError::Io(std::io::Error::other("disk failure"));
         assert_eq!(canvas_problem(&localization, &error), format!("⚠ {error}"));
         assert_eq!(
             profile_error(&localization, &error),
             format!("Failed to make the profile: {error}")
         );
+        // NoFaces is now mapped, so the status bar keeps its shared mapping.
+        let (id, _) = profile_error_message(&ServiceError::NoFaces);
+        assert_eq!(id, MessageId::ErrorNoFaces);
     }
 
     #[test]
@@ -568,9 +572,10 @@ mod tests {
             profile_error(&localization, &ServiceError::Chart(ChartProblem::TooDark)),
             "C-profile-too-dark"
         );
-        // An unstructured error keeps the raw diagnostic verbatim through the
-        // canvas `other` branch and the separate status-bar fallback message.
-        let error = ServiceError::NoFaces;
+        // A deferred transparent wrapper keeps the raw diagnostic verbatim
+        // through the canvas `other` branch and the separate status-bar
+        // fallback message.
+        let error = ServiceError::Io(std::io::Error::other("disk failure"));
         assert_eq!(
             canvas_problem(&localization, &error),
             format!("⚠ C-other:{error}")
@@ -578,6 +583,12 @@ mod tests {
         assert_eq!(
             profile_error(&localization, &error),
             format!("C-profile-fallback:{error}")
+        );
+        // NoFaces is now mapped; the fixture does not contain its message, so
+        // it falls back to English per message.
+        assert_eq!(
+            profile_error(&localization, &ServiceError::NoFaces),
+            Localizer::bootstrap().text(MessageId::ErrorNoFaces)
         );
         // A message the synthetic fixture does not contain falls back to English.
         assert_eq!(

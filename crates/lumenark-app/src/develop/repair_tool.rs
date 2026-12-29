@@ -666,26 +666,39 @@ mod tests {
         use crate::app::service_error_message;
         use lumenark_services::ServiceError;
 
-        // Unmapped repair errors keep the operation's registered wrapper with
-        // the raw diagnostic as technical details, byte-identical to the
-        // previous "{context}: {error}" text.
-        for (error, wrapper, expected) in [
+        // NoRepairSource and RepairNotFound are now mapped to their shared
+        // messages, byte-identical to the previous raw Display output.
+        for (error, expected_id, expected) in [
             (
                 ServiceError::NoRepairSource,
-                MessageId::DevelopErrorNothingRepaired,
-                "Nothing repaired: There is no other part of the photo that is large enough. Use a smaller size",
+                MessageId::ErrorNoRepairSource,
+                "There is no other part of the photo that is large enough. Use a smaller size",
             ),
             (
                 ServiceError::RepairNotFound,
-                MessageId::DevelopErrorRepairChange,
-                "Failed to change repair: The repair does not exist anymore",
+                MessageId::ErrorRepairNotFound,
+                "The repair does not exist anymore",
             ),
         ] {
-            let (id, args) = service_error_message(wrapper, &error);
-            assert_eq!(id, wrapper);
+            let (id, args) = service_error_message(MessageId::DevelopErrorNothingRepaired, &error);
+            assert_eq!(id, expected_id);
             let localization = Localizer::bootstrap();
             assert_eq!(localization.format(id, &args.as_args()), expected);
+            assert_eq!(localization.format(id, &args.as_args()), error.to_string());
         }
+        // A deferred variant keeps the operation's registered wrapper with the
+        // raw diagnostic as technical details, byte-identical to the previous
+        // "{context}: {error}" text.
+        let deferred = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
+        let (id, args) = service_error_message(MessageId::DevelopErrorNothingRepaired, &deferred);
+        assert_eq!(id, MessageId::DevelopErrorNothingRepaired);
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Nothing repaired: {}", deferred)
+        );
         // A mapped structured error keeps its shared mapping.
         let (id, _) = service_error_message(
             MessageId::DevelopErrorNothingRepaired,

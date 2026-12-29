@@ -1593,12 +1593,26 @@ import-folder-missing = Fehlender Ordner: { $path }
     #[test]
     fn service_and_task_errors_keep_raw_fallback_and_map_structured_variants() {
         let localization = Localizer::bootstrap();
-        let raw = import_service_error(
+        // Cancelled is now mapped; its English stays byte-identical ("Cancelled").
+        let (id, _) = crate::app::service_error_message(
+            MessageId::TechnicalDetails,
+            &ServiceError::Cancelled,
+        );
+        assert_eq!(id, MessageId::ErrorCancelled);
+        let mapped = import_service_error(
             &localization,
             MessageId::TechnicalDetails,
             &ServiceError::Cancelled,
         );
-        assert_eq!(raw.text(), "Cancelled");
+        assert_eq!(mapped.text(), "Cancelled");
+
+        // A deferred transparent wrapper keeps the raw fallback byte-for-byte.
+        let raw = import_service_error(
+            &localization,
+            MessageId::TechnicalDetails,
+            &ServiceError::Io(std::io::Error::other("disk failure")),
+        );
+        assert_eq!(raw.text(), "disk failure");
 
         let structured = import_service_error(
             &localization,
@@ -1610,13 +1624,24 @@ import-folder-missing = Fehlender Ordner: { $path }
             "The photo is missing, or its drive is not connected"
         );
 
-        let raw_task: TaskError = Box::new(ServiceError::Cancelled);
+        let mapped_task: TaskError = Box::new(ServiceError::Cancelled);
+        let (id, _) =
+            crate::app::task_error_message(MessageId::TechnicalDetails, mapped_task.as_ref());
+        assert_eq!(id, MessageId::ErrorCancelled);
+        let mapped = import_task_error(
+            &localization,
+            MessageId::TechnicalDetails,
+            mapped_task.as_ref(),
+        );
+        assert_eq!(mapped.text(), "Cancelled");
+
+        let raw_task: TaskError = Box::new(ServiceError::Io(std::io::Error::other("disk failure")));
         let raw = import_task_error(
             &localization,
             MessageId::TechnicalDetails,
             raw_task.as_ref(),
         );
-        assert_eq!(raw.text(), "Cancelled");
+        assert_eq!(raw.text(), "disk failure");
 
         let structured_task: TaskError = Box::new(ServiceError::PhotoMissing);
         let structured = import_task_error(
