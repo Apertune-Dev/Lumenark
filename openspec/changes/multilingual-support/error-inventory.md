@@ -76,9 +76,9 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 
 ### 1.2.1 ImageError mapping status (2026-12-29 image-error increment, UI-only filter)
 
-Seven ImageError variants are mapped through the new `image_error_message` mapper (app.rs) and the `ServiceError::Image` delegation arm in `mixed_service_error_message`. Every included variant has a verified mapper-routed UI display path recorded below. Mixed variants keep raw payloads as identified `technical-details`. The mapper uses stable Rust variant identity; English strings are never matched.
+Seven ImageError variants are mapped live through the new `image_error_message` mapper (app.rs) and the `ServiceError::Image` delegation arm in `mixed_service_error_message`. An eighth variant (`Raw`) has its mapper arm implemented now for the follow-up Merge PR but is guarded to the raw fallback through `ServiceError::Image` today. Every live-mapped variant has a verified mapper-routed UI display path recorded below. Mixed variants keep raw payloads as identified `technical-details`. The mapper uses stable Rust variant identity; English strings are never matched.
 
-**Included variants (mapped):**
+**Included variants (7 live-mapped through ServiceError::Image + 1 mapper-ready for the Merge PR):**
 
 | Variant | Origin | App UI display path (file:line) | Notes |
 |---|---|---|---|
@@ -374,7 +374,8 @@ Extensive lists in the svc-errors agent report. Categories include:
 
 | Mapper | Location | Covers |
 |---|---|---|
-| `service_error_message` | `app.rs:578` (+ `remaining_service_error_message`, `mixed_service_error_message` category sub-mappers) | 63 ServiceError/CatalogError variants (7 previous + 20 first increment + 36 second increment under the UI-only filter, paths in 1.7.1); 9 domain-deferred + 14 UI-only-excluded variants explicitly not mapped |
+| `service_error_message` | `app.rs:578` (+ `remaining_service_error_message`, `mixed_service_error_message` category sub-mappers) | 63 ServiceError/CatalogError variants (7 previous + 20 first increment + 36 second increment under the UI-only filter, paths in 1.7.1); 8 remaining domain-deferred + 14 UI-only-excluded variants explicitly not mapped; `ServiceError::Image` delegates 7 UI-displayed ImageError variants through `image_error_message` |
+| `image_error_message` | `app.rs` (called from `mixed_service_error_message`) | 7 UI-displayed ImageError variants (Decode, Heif, Codec, UnsupportedFormat, LensCorrection, Io, InvalidDimensions) through the `ServiceError::Image` delegation; Raw mapped in the mapper for the follow-up Merge PR but guarded to raw fallback through ServiceError::Image; 14 excluded variants keep the raw fallback (section 1.2.1) |
 | `custom_metadata_error_message` | `app.rs:903` | 5 CatalogError custom-metadata variants |
 | `task_error_message` | `app.rs:948` | Downcasts to ServiceError, delegates |
 | `hub_error_message` | `settings/hub_settings.rs:190` | **All 18 HubError variants** |
@@ -416,10 +417,10 @@ Extensive lists in the svc-errors agent report. Categories include:
 | Catalog error displays in feedback.rs | `feedback.rs:230,278,302,322,373` | M | Bare `CatalogError` (not wrapped in ServiceError); needs catalog error mapper |
 | `FailedFile.reason` displays | `import.rs:320`, `library/view/removing.rs:266`, `library/missing_files.rs:232`, `library/pairs.rs:159`, `library/sidecar_writer.rs:251,286,464` | P/R | Persisted raw strings; correct as technical details; structural fix requires services-side descriptor change |
 | `TrashFailure.reason` displays | `library/view/removing.rs:158,266` | R | Generated English in services; structural fix requires services-side descriptor change |
-| 9 domain-deferred ServiceError variants (8 transparent wrappers + `Template(CoreError)`) | Various | T/M | Explicitly deferred for the domain-mapper PR; documented in section 1.7; not claimed as mapped |
+| 8 domain-deferred ServiceError variants (7 remaining transparent wrappers + `Template(CoreError)`; `ServiceError::Image` is partially mapped — see section 1.2.1) | Various | T/M | Explicitly deferred for the domain-mapper PR; documented in section 1.7; not claimed as mapped |
 | 14 UI-only-excluded ServiceError variants (`NoPlayer`, `Profile`, `Theme`, `PrintPdf`, `CommentNotFound`, `CommentConflict`, `Plugin`, `CameraNotRecorded`, `CameraPhotosMissing`, `NothingToReplace`, `UnreadSidecar`, `TooLargeToEnlarge`, `CannotExportDngFromNonRaw`, `PreviewTooLarge`) | Various | S/M | No mapper-routed UI display path (fixed-ID wrappers, legacy raw rendering, report-string flattening, log-only, or own separate mapper); raw Display/log preserved; documented in section 1.7 |
 | ~20 unmapped CatalogError variants | Various | S/M | Need new MessageId entries; separate increment |
-| ImageError/CoreError/MergeError displays | Various | S/M/T | No app-boundary mapper exists yet; separate increment |
+| CoreError/MergeError displays; excluded ImageError variants and `ImageError::Raw` through ServiceError::Image | Various | S/M/T | CoreError/MergeError app-boundary mappers do not exist yet; separate increment. Seven ImageError variants are mapped (section 1.2.1); excluded ImageError variants and Raw-through-ServiceError::Image keep the raw fallback |
 
 ## 4. Persisted/contract data (must not rewrite)
 
