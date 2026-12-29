@@ -11,6 +11,7 @@ It has layers like Capture One, a catalog like Lightroom Classic, an MCP server,
 
 Run all four before calling a change done. CI runs the same checks
 on Linux and Windows. A workflow of its own runs the tests on macOS, which takes longer.
+Release builds are only made after merging. If a change can break them, start the workflow `CI` by hand on its branch.
 
 ```bash
 cargo fmt --all -- --check
