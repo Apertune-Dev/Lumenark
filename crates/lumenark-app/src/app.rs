@@ -152,7 +152,7 @@ fn localizer_for(language: &LanguagePreference) -> Localizer {
     Localizer::with_preferences(&preferences)
 }
 
-fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
+pub(crate) fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
     MessageArgs::new().with(name, value).to_owned()
 }
 

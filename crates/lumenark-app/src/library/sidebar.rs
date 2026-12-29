@@ -1170,8 +1170,9 @@ pub(crate) fn ui_drag_label(ctx: &egui::Context, text: &str) {
 
 /// Ask the user for a confirmation. Returns the answer once there is one.
 ///
-/// Legacy English "Cancel" button; call sites outside the Library migration
-/// (Backup, Develop, Export) keep this signature until they migrate.
+/// Legacy English "Cancel" button; retained for out-of-scope owners and the
+/// final all-area audit.
+#[allow(dead_code)]
 pub(crate) fn ui_confirm(
     ctx: &egui::Context,
     title: &str,
@@ -1183,6 +1184,7 @@ pub(crate) fn ui_confirm(
 
 /// Like [`ui_confirm`], with more controls between the text and the buttons.
 /// Legacy English "Cancel" button, as [`ui_confirm`].
+#[allow(dead_code)]
 pub(crate) fn ui_confirm_with(
     ctx: &egui::Context,
     title: &str,

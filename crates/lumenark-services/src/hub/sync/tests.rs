@@ -50,7 +50,7 @@ struct Link<'a> {
 
 fn offline() -> SyncError {
     SyncError::Hub(HubError::Connection {
-        message: "Offline".into(),
+        problem: lumenark_hub::ConnectionProblem::Raw("Offline".into()),
         may_have_arrived: true,
     })
 }

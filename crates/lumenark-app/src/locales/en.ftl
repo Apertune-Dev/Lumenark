@@ -4973,3 +4973,116 @@ assistant-log-disabled-import = Finish the import or the comparison first
 assistant-log-disabled-missing = The library does not have these photos any more
 assistant-log-no-photos = No photos
 assistant-log-details = { $tool}{ "\u000A" }{ $detail }
+
+# Lumenark Hub settings, connection, setup, and recovery. Raw server addresses,
+# versions, computer names, dates, codes, and unstructured diagnostics stay raw
+# named values. Stable select keys are app-side values, never English text.
+hub-settings-title = Lumenark Hub
+hub-settings-description = A server that you or somebody you know runs, for galleries and shared projects. Lumenark works fully without it.
+hub-settings-toggle = Use a Lumenark Hub
+hub-status-waiting = Waiting for the Hub…
+hub-field-server = Server
+hub-field-port = Port
+hub-address-https-hint = Lumenark connects with HTTPS. Leave the port empty if you do not know it.
+hub-button-connect = Connect
+hub-setup-found = ✔ Found Hub { $version }. How do you want to connect this computer?
+hub-setup-kind-first = The Hub is new
+hub-setup-kind-add = I have another computer
+hub-setup-kind-join = I was invited
+hub-setup-kind-recover = I lost my computers
+hub-setup-desc-first = This becomes the first computer of the Hub. You get a recovery code that you need to keep in a safe place.
+hub-setup-desc-add = Open this page on a computer that is connected already, choose “Add a computer”, and enter the code here. This computer then gets all of your rights.
+hub-setup-desc-join = Enter the code that somebody gave you for their project. Codes work once, and for 15 minutes.
+hub-setup-desc-recover = Enter your recovery code. All your other computers lose their access. The code only works once, and you get a new one.
+hub-field-recovery-code = Recovery code
+hub-field-code = Code
+hub-field-computer-name = Name of this computer
+hub-field-your-name = Your name
+hub-field-your-name-hint = Others see it
+hub-button-set-up = Set up the Hub
+hub-button-connect-computer = Connect this computer
+hub-button-join-project = Join the project
+hub-button-recover = Recover access
+hub-connected-server = Server: { $server }
+hub-button-change-server = Change…
+hub-status-connected = ✔ Connected, version { $version }
+hub-guest-description = This Hub belongs to somebody else. You can take part in their projects, but not share your own or publish galleries.
+hub-computers-guest = Your computers with access:
+hub-computers-owner = Computers with access:
+hub-computer-since = since { $date }
+hub-computer-this = This computer
+hub-warning-lost-code = You have no recovery code that works, because the answer of the Hub with it was lost. Create a new one, so that you do not lose your access.
+hub-button-add-computer = Add a computer
+hub-button-add-computer-hint = For another person, share a project and invite them there
+hub-button-new-recovery-code = New recovery code…
+hub-button-new-recovery-code-hint = If you do not find yours, or somebody else has seen it
+hub-button-disconnect = Disconnect this computer
+hub-button-disconnect-local = Disconnect without telling the Hub
+hub-button-disconnect-local-hint = Deletes the key from this computer. The Hub still lists the computer until you remove it on another one
+hub-pairing-code-label = Enter this code on the other computer:
+hub-pairing-code-expiry = It works once, and for { $minutes } more minutes.
+hub-pairing-code-warning = Only for your own computers: whoever has this code gets all of your rights.
+hub-question-remove-title = Remove “{ $name }”?
+hub-question-remove-text = It loses its access to the Hub immediately. Its photos and edits stay on it.
+hub-question-disconnect-title = Disconnect this computer?
+# The only-kind select owns the conditional sentence and its leading space.
+hub-question-disconnect-text = This computer loses its access to the Hub. Your photos and edits stay here.{ $only-kind ->
+    [only] { " " }It is the only computer with access, so you can only get back with the recovery code.
+   *[other] { "" }
+}
+hub-question-change-server-title = Change the server?
+hub-question-change-server-text = Another server needs its own setup, and shared projects stop syncing. This computer keeps its access to the current one. If you do not want that, disconnect it first.
+hub-question-new-recovery-code-title = Create a new recovery code?
+hub-question-new-recovery-code-text = The one that you have now stops working immediately. All computers keep their access.
+hub-button-disconnect-confirm = Disconnect
+hub-button-create-confirm = Create
+hub-recovery-code-title = Save your recovery code
+hub-recovery-code-description = If you ever lose all your computers, this code is the only way back to your Hub. Earlier ones do not work any more. It is not shown again, and Lumenark does not store it.
+hub-recovery-code-saved-toggle = I saved the code in a safe place
+hub-button-done = Done
+hub-status-disconnected = This computer is disconnected from the Hub
+hub-status-disconnected-removal = Disconnected. Remove this computer from the list on another one as well
+hub-status-connected-success = This computer is connected to the Hub
+# Problem wrappers. The inner problem is rendered fresh from its own stable
+# source on every display, never cached as a prelocalized fragment.
+hub-problem-uncertain-setup = { $problem }. It may have worked anyway, so try again
+hub-problem-name-not-saved = The Hub did not get your name. Save it again. { $problem }
+hub-problem-key-refused-access-lost = The Hub does not accept the key of this computer any more. Connect it again. Your photos and edits are still here
+
+# Structured HubError variants mapped at the app boundary. String payloads are
+# classified by their production origin, never by matching English display
+# text. Raw payloads stay technical details.
+# kind is a stable AddressProblem key; server and host are raw values.
+hub-error-address = { $kind ->
+    [empty] Enter the address of the server
+    [invalid] “{ $server }” is not the address of a server
+    [has-credentials] The address must not contain a user name or password
+    [has-extra] Enter only the server, like { $host }, without what comes after it
+    [needs-https] Lumenark only connects with HTTPS, because others in the network could read the key otherwise. The Hub needs a certificate
+    [invalid-port] The port must be from 1 to 65535
+   *[other] { $kind }
+}
+# kind is a stable ConnectionProblem key; server is the raw origin.
+hub-error-connection = { $kind ->
+    [disconnected] { $server } has ended the connection
+    [certificate] This computer does not trust the certificate of { $server }. Install the certificate in the operating system, or check the address
+    [timeout] { $server } did not answer in time
+    [unreachable] { $server } cannot be reached. Check the address and the connection
+   *[raw] { $technical-details }
+}
+hub-error-not-a-hub = There is no Lumenark Hub at { $server }. Check the address and the port
+hub-error-hub-is-newer = This Hub is too new for this version of Lumenark. Update Lumenark (Hub { $version })
+hub-error-hub-is-older = This Hub is too old for this version of Lumenark. Update the Hub (Hub { $version })
+hub-error-key-refused = The Hub does not accept the key of this computer any more. Connect it again
+hub-error-already-set-up = This Hub is already set up. Add this computer with a code from a connected one
+hub-error-invalid-code = The code is wrong, was used, or has expired. Ask for a new one
+hub-error-not-allowed = You do not have the permission to do this. Ask the owner of the Hub
+hub-error-needs-https = The Hub does not accept connections without HTTPS
+hub-error-busy = The Hub got too many requests. Try again in { $seconds } seconds
+hub-error-not-found = The Hub does not have this any more
+hub-error-access-ended = You have no access to this project any more
+hub-error-not-ready = The file is not in the Hub yet
+hub-error-too-large = The Hub does not accept files of this size
+hub-error-refused = The Hub could not do this: { $technical-details }
+hub-error-hub = The Hub has a problem: { $technical-details }
+hub-error-local = { $technical-details }

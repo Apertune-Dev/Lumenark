@@ -3046,6 +3046,116 @@ define_messages! {
     AssistantLogNoPhotos => "assistant-log-no-photos" [],
     /// Raw MCP/audit tool and detail values, separated by an escaped LF.
     AssistantLogDetails => "assistant-log-details" ["tool", "detail"],
+
+    // Lumenark Hub settings, connection, setup, and recovery (ADR-056).
+    // Raw server addresses, versions, computer names, dates, codes, and
+    // unstructured diagnostics stay raw named values. Stable select keys are
+    // app-side values, never English display text.
+    HubSettingsTitle => "hub-settings-title" [],
+    HubSettingsDescription => "hub-settings-description" [],
+    HubSettingsToggle => "hub-settings-toggle" [],
+    HubStatusWaiting => "hub-status-waiting" [],
+    HubFieldServer => "hub-field-server" [],
+    HubFieldPort => "hub-field-port" [],
+    HubAddressHttpsHint => "hub-address-https-hint" [],
+    HubButtonConnect => "hub-button-connect" [],
+    /// `version` is the raw Hub version string.
+    HubSetupFound => "hub-setup-found" ["version"],
+    HubSetupKindFirst => "hub-setup-kind-first" [],
+    HubSetupKindAdd => "hub-setup-kind-add" [],
+    HubSetupKindJoin => "hub-setup-kind-join" [],
+    HubSetupKindRecover => "hub-setup-kind-recover" [],
+    HubSetupDescFirst => "hub-setup-desc-first" [],
+    HubSetupDescAdd => "hub-setup-desc-add" [],
+    HubSetupDescJoin => "hub-setup-desc-join" [],
+    HubSetupDescRecover => "hub-setup-desc-recover" [],
+    HubFieldRecoveryCode => "hub-field-recovery-code" [],
+    HubFieldCode => "hub-field-code" [],
+    HubFieldComputerName => "hub-field-computer-name" [],
+    HubFieldYourName => "hub-field-your-name" [],
+    HubFieldYourNameHint => "hub-field-your-name-hint" [],
+    HubButtonSetUp => "hub-button-set-up" [],
+    HubButtonConnectComputer => "hub-button-connect-computer" [],
+    HubButtonJoinProject => "hub-button-join-project" [],
+    HubButtonRecover => "hub-button-recover" [],
+    /// `server` is the raw Hub origin.
+    HubConnectedServer => "hub-connected-server" ["server"],
+    HubButtonChangeServer => "hub-button-change-server" [],
+    /// `version` is the raw Hub version string.
+    HubStatusConnected => "hub-status-connected" ["version"],
+    HubGuestDescription => "hub-guest-description" [],
+    HubComputersGuest => "hub-computers-guest" [],
+    HubComputersOwner => "hub-computers-owner" [],
+    /// `date` is the pre-formatted raw creation date.
+    HubComputerSince => "hub-computer-since" ["date"],
+    HubComputerThis => "hub-computer-this" [],
+    HubWarningLostCode => "hub-warning-lost-code" [],
+    HubButtonAddComputer => "hub-button-add-computer" [],
+    HubButtonAddComputerHint => "hub-button-add-computer-hint" [],
+    HubButtonNewRecoveryCode => "hub-button-new-recovery-code" [],
+    HubButtonNewRecoveryCodeHint => "hub-button-new-recovery-code-hint" [],
+    HubButtonDisconnect => "hub-button-disconnect" [],
+    HubButtonDisconnectLocal => "hub-button-disconnect-local" [],
+    HubButtonDisconnectLocalHint => "hub-button-disconnect-local-hint" [],
+    HubPairingCodeLabel => "hub-pairing-code-label" [],
+    /// `minutes` is the pre-formatted raw remaining minutes.
+    HubPairingCodeExpiry => "hub-pairing-code-expiry" ["minutes"],
+    HubPairingCodeWarning => "hub-pairing-code-warning" [],
+    /// `name` is the raw computer label.
+    HubQuestionRemoveTitle => "hub-question-remove-title" ["name"],
+    HubQuestionRemoveText => "hub-question-remove-text" [],
+    HubQuestionDisconnectTitle => "hub-question-disconnect-title" [],
+    /// `only-kind` is "only" when this is the last computer, else "other".
+    HubQuestionDisconnectText => "hub-question-disconnect-text" ["only-kind"],
+    HubQuestionChangeServerTitle => "hub-question-change-server-title" [],
+    HubQuestionChangeServerText => "hub-question-change-server-text" [],
+    HubQuestionNewRecoveryCodeTitle => "hub-question-new-recovery-code-title" [],
+    HubQuestionNewRecoveryCodeText => "hub-question-new-recovery-code-text" [],
+    HubButtonDisconnectConfirm => "hub-button-disconnect-confirm" [],
+    HubButtonCreateConfirm => "hub-button-create-confirm" [],
+    HubRecoveryCodeTitle => "hub-recovery-code-title" [],
+    HubRecoveryCodeDescription => "hub-recovery-code-description" [],
+    HubRecoveryCodeSavedToggle => "hub-recovery-code-saved-toggle" [],
+    HubButtonDone => "hub-button-done" [],
+    HubStatusDisconnected => "hub-status-disconnected" [],
+    HubStatusDisconnectedRemoval => "hub-status-disconnected-removal" [],
+    HubStatusConnectedSuccess => "hub-status-connected-success" [],
+    /// `problem` is the freshly rendered inner error, never a cached fragment.
+    HubProblemUncertainSetup => "hub-problem-uncertain-setup" ["problem"],
+    /// `problem` is the freshly rendered inner error, never a cached fragment.
+    HubProblemNameNotSaved => "hub-problem-name-not-saved" ["problem"],
+    HubProblemKeyRefusedAccessLost => "hub-problem-key-refused-access-lost" [],
+
+    // Structured HubError variants mapped at the app boundary. String
+    // payloads are classified by their production origin, never by matching
+    // English display text. Raw payloads stay technical details.
+    /// `kind` is a stable AddressProblem key; `server` and `host` are raw.
+    HubErrorAddress => "hub-error-address" ["kind", "server", "host"],
+    /// `kind` is a stable ConnectionProblem key; `server` is the raw origin.
+    HubErrorConnection => "hub-error-connection" ["kind", "server", TECHNICAL_DETAILS],
+    /// `server` is the raw Hub origin.
+    HubErrorNotAHub => "hub-error-not-a-hub" ["server"],
+    /// `version` is the raw Hub version.
+    HubErrorHubIsNewer => "hub-error-hub-is-newer" ["version"],
+    /// `version` is the raw Hub version.
+    HubErrorHubIsOlder => "hub-error-hub-is-older" ["version"],
+    HubErrorKeyRefused => "hub-error-key-refused" [],
+    HubErrorAlreadySetUp => "hub-error-already-set-up" [],
+    HubErrorInvalidCode => "hub-error-invalid-code" [],
+    HubErrorNotAllowed => "hub-error-not-allowed" [],
+    HubErrorNeedsHttps => "hub-error-needs-https" [],
+    /// `seconds` is the pre-formatted raw retry delay.
+    HubErrorBusy => "hub-error-busy" ["seconds"],
+    HubErrorNotFound => "hub-error-not-found" [],
+    HubErrorAccessEnded => "hub-error-access-ended" [],
+    HubErrorNotReady => "hub-error-not-ready" [],
+    HubErrorTooLarge => "hub-error-too-large" [],
+    /// Raw Hub refusal text, identified as technical details.
+    HubErrorRefused => "hub-error-refused" [TECHNICAL_DETAILS],
+    /// Raw Hub diagnostic, identified as technical details.
+    HubErrorHub => "hub-error-hub" [TECHNICAL_DETAILS],
+    /// Raw local diagnostic, identified as technical details.
+    HubErrorLocal => "hub-error-local" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.
@@ -4304,6 +4414,385 @@ mod tests {
             assert_eq!(
                 localization.format(MessageId::CustomFieldUsedFromSource, &args),
                 expected
+            );
+        }
+    }
+
+    #[test]
+    fn hub_settings_static_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let cases = [
+            (MessageId::HubSettingsTitle, "Lumenark Hub"),
+            (
+                MessageId::HubSettingsDescription,
+                "A server that you or somebody you know runs, for galleries and shared projects. Lumenark works fully without it.",
+            ),
+            (MessageId::HubSettingsToggle, "Use a Lumenark Hub"),
+            (MessageId::HubStatusWaiting, "Waiting for the Hub…"),
+            (MessageId::HubFieldServer, "Server"),
+            (MessageId::HubFieldPort, "Port"),
+            (
+                MessageId::HubAddressHttpsHint,
+                "Lumenark connects with HTTPS. Leave the port empty if you do not know it.",
+            ),
+            (MessageId::HubButtonConnect, "Connect"),
+            (MessageId::HubSetupKindFirst, "The Hub is new"),
+            (MessageId::HubSetupKindAdd, "I have another computer"),
+            (MessageId::HubSetupKindJoin, "I was invited"),
+            (MessageId::HubSetupKindRecover, "I lost my computers"),
+            (
+                MessageId::HubSetupDescFirst,
+                "This becomes the first computer of the Hub. You get a recovery code that you need to keep in a safe place.",
+            ),
+            (
+                MessageId::HubSetupDescAdd,
+                "Open this page on a computer that is connected already, choose “Add a computer”, and enter the code here. This computer then gets all of your rights.",
+            ),
+            (
+                MessageId::HubSetupDescJoin,
+                "Enter the code that somebody gave you for their project. Codes work once, and for 15 minutes.",
+            ),
+            (
+                MessageId::HubSetupDescRecover,
+                "Enter your recovery code. All your other computers lose their access. The code only works once, and you get a new one.",
+            ),
+            (MessageId::HubFieldRecoveryCode, "Recovery code"),
+            (MessageId::HubFieldCode, "Code"),
+            (MessageId::HubFieldComputerName, "Name of this computer"),
+            (MessageId::HubFieldYourName, "Your name"),
+            (MessageId::HubFieldYourNameHint, "Others see it"),
+            (MessageId::HubButtonSetUp, "Set up the Hub"),
+            (MessageId::HubButtonConnectComputer, "Connect this computer"),
+            (MessageId::HubButtonJoinProject, "Join the project"),
+            (MessageId::HubButtonRecover, "Recover access"),
+            (MessageId::HubButtonChangeServer, "Change…"),
+            (
+                MessageId::HubGuestDescription,
+                "This Hub belongs to somebody else. You can take part in their projects, but not share your own or publish galleries.",
+            ),
+            (MessageId::HubComputersGuest, "Your computers with access:"),
+            (MessageId::HubComputersOwner, "Computers with access:"),
+            (MessageId::HubComputerThis, "This computer"),
+            (
+                MessageId::HubWarningLostCode,
+                "You have no recovery code that works, because the answer of the Hub with it was lost. Create a new one, so that you do not lose your access.",
+            ),
+            (MessageId::HubButtonAddComputer, "Add a computer"),
+            (
+                MessageId::HubButtonAddComputerHint,
+                "For another person, share a project and invite them there",
+            ),
+            (MessageId::HubButtonNewRecoveryCode, "New recovery code…"),
+            (
+                MessageId::HubButtonNewRecoveryCodeHint,
+                "If you do not find yours, or somebody else has seen it",
+            ),
+            (MessageId::HubButtonDisconnect, "Disconnect this computer"),
+            (
+                MessageId::HubButtonDisconnectLocal,
+                "Disconnect without telling the Hub",
+            ),
+            (
+                MessageId::HubButtonDisconnectLocalHint,
+                "Deletes the key from this computer. The Hub still lists the computer until you remove it on another one",
+            ),
+            (
+                MessageId::HubPairingCodeLabel,
+                "Enter this code on the other computer:",
+            ),
+            (
+                MessageId::HubPairingCodeWarning,
+                "Only for your own computers: whoever has this code gets all of your rights.",
+            ),
+            (
+                MessageId::HubQuestionRemoveText,
+                "It loses its access to the Hub immediately. Its photos and edits stay on it.",
+            ),
+            (
+                MessageId::HubQuestionDisconnectTitle,
+                "Disconnect this computer?",
+            ),
+            (
+                MessageId::HubQuestionChangeServerTitle,
+                "Change the server?",
+            ),
+            (
+                MessageId::HubQuestionChangeServerText,
+                "Another server needs its own setup, and shared projects stop syncing. This computer keeps its access to the current one. If you do not want that, disconnect it first.",
+            ),
+            (
+                MessageId::HubQuestionNewRecoveryCodeTitle,
+                "Create a new recovery code?",
+            ),
+            (
+                MessageId::HubQuestionNewRecoveryCodeText,
+                "The one that you have now stops working immediately. All computers keep their access.",
+            ),
+            (MessageId::HubButtonDisconnectConfirm, "Disconnect"),
+            (MessageId::HubButtonCreateConfirm, "Create"),
+            (MessageId::HubRecoveryCodeTitle, "Save your recovery code"),
+            (
+                MessageId::HubRecoveryCodeDescription,
+                "If you ever lose all your computers, this code is the only way back to your Hub. Earlier ones do not work any more. It is not shown again, and Lumenark does not store it.",
+            ),
+            (
+                MessageId::HubRecoveryCodeSavedToggle,
+                "I saved the code in a safe place",
+            ),
+            (MessageId::HubButtonDone, "Done"),
+            (
+                MessageId::HubStatusDisconnected,
+                "This computer is disconnected from the Hub",
+            ),
+            (
+                MessageId::HubStatusDisconnectedRemoval,
+                "Disconnected. Remove this computer from the list on another one as well",
+            ),
+            (
+                MessageId::HubStatusConnectedSuccess,
+                "This computer is connected to the Hub",
+            ),
+            (
+                MessageId::HubProblemKeyRefusedAccessLost,
+                "The Hub does not accept the key of this computer any more. Connect it again. Your photos and edits are still here",
+            ),
+        ];
+        for (id, expected) in cases {
+            assert_eq!(localization.text(id), expected, "{}", id.as_str());
+        }
+    }
+
+    #[test]
+    fn hub_settings_dynamic_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(MessageId::HubSetupFound, "version", "0.1.1"),
+            "✔ Found Hub 0.1.1. How do you want to connect this computer?"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::HubConnectedServer,
+                "server",
+                "https://hub.example.com"
+            ),
+            "Server: https://hub.example.com"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubStatusConnected, "version", "0.1.1"),
+            "✔ Connected, version 0.1.1"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubComputerSince, "date", "2026-12-29"),
+            "since 2026-12-29"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubPairingCodeExpiry, "minutes", "10"),
+            "It works once, and for 10 more minutes."
+        );
+        assert_eq!(
+            text_arg(MessageId::HubQuestionRemoveTitle, "name", "Office"),
+            "Remove “Office”?"
+        );
+
+        // The disconnect question owns the conditional sentence and its space.
+        let args = MessageArgs::new().with("only-kind", "only");
+        assert_eq!(
+            localization.format(MessageId::HubQuestionDisconnectText, &args),
+            "This computer loses its access to the Hub. Your photos and edits stay here. It is the only computer with access, so you can only get back with the recovery code."
+        );
+        let args = MessageArgs::new().with("only-kind", "other");
+        assert_eq!(
+            localization.format(MessageId::HubQuestionDisconnectText, &args),
+            "This computer loses its access to the Hub. Your photos and edits stay here."
+        );
+
+        // Problem wrappers compose through complete Fluent messages.
+        assert_eq!(
+            text_arg(MessageId::HubProblemUncertainSetup, "problem", "Timeout"),
+            "Timeout. It may have worked anyway, so try again"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubProblemNameNotSaved, "problem", "Offline"),
+            "The Hub did not get your name. Save it again. Offline"
+        );
+    }
+
+    #[test]
+    fn hub_error_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+
+        // Simple variants without payloads.
+        let simple = [
+            (
+                MessageId::HubErrorKeyRefused,
+                "The Hub does not accept the key of this computer any more. Connect it again",
+            ),
+            (
+                MessageId::HubErrorAlreadySetUp,
+                "This Hub is already set up. Add this computer with a code from a connected one",
+            ),
+            (
+                MessageId::HubErrorInvalidCode,
+                "The code is wrong, was used, or has expired. Ask for a new one",
+            ),
+            (
+                MessageId::HubErrorNotAllowed,
+                "You do not have the permission to do this. Ask the owner of the Hub",
+            ),
+            (
+                MessageId::HubErrorNeedsHttps,
+                "The Hub does not accept connections without HTTPS",
+            ),
+            (
+                MessageId::HubErrorNotFound,
+                "The Hub does not have this any more",
+            ),
+            (
+                MessageId::HubErrorAccessEnded,
+                "You have no access to this project any more",
+            ),
+            (
+                MessageId::HubErrorNotReady,
+                "The file is not in the Hub yet",
+            ),
+            (
+                MessageId::HubErrorTooLarge,
+                "The Hub does not accept files of this size",
+            ),
+        ];
+        for (id, expected) in simple {
+            assert_eq!(localization.text(id), expected, "{}", id.as_str());
+        }
+
+        // Variants with raw payload arguments.
+        let text_arg = |id: MessageId, name: &str, value: &str| {
+            let args = MessageArgs::new().with(name, value);
+            localization.format(id, &args)
+        };
+        assert_eq!(
+            text_arg(
+                MessageId::HubErrorNotAHub,
+                "server",
+                "https://hub.example.com"
+            ),
+            "There is no Lumenark Hub at https://hub.example.com. Check the address and the port"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorHubIsNewer, "version", "0.2.0"),
+            "This Hub is too new for this version of Lumenark. Update Lumenark (Hub 0.2.0)"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorHubIsOlder, "version", "0.1.0"),
+            "This Hub is too old for this version of Lumenark. Update the Hub (Hub 0.1.0)"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorBusy, "seconds", "60"),
+            "The Hub got too many requests. Try again in 60 seconds"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorRefused, TECHNICAL_DETAILS, "bad code"),
+            "The Hub could not do this: bad code"
+        );
+        assert_eq!(
+            text_arg(MessageId::HubErrorHub, TECHNICAL_DETAILS, "database error"),
+            "The Hub has a problem: database error"
+        );
+        assert_eq!(
+            text_arg(
+                MessageId::HubErrorLocal,
+                TECHNICAL_DETAILS,
+                "keychain locked"
+            ),
+            "keychain locked"
+        );
+    }
+
+    #[test]
+    fn hub_error_select_messages_preserve_the_exact_english_output() {
+        let localization = crate::localization::Localizer::bootstrap();
+
+        // Address problems: every stable key maps to its exact English text.
+        let address_cases = [
+            ("empty", "", "", "Enter the address of the server"),
+            (
+                "invalid",
+                "two words",
+                "",
+                "“two words” is not the address of a server",
+            ),
+            (
+                "has-credentials",
+                "",
+                "",
+                "The address must not contain a user name or password",
+            ),
+            (
+                "has-extra",
+                "",
+                "hub.example.com",
+                "Enter only the server, like hub.example.com, without what comes after it",
+            ),
+            (
+                "needs-https",
+                "",
+                "",
+                "Lumenark only connects with HTTPS, because others in the network could read the key otherwise. The Hub needs a certificate",
+            ),
+            ("invalid-port", "", "", "The port must be from 1 to 65535"),
+        ];
+        for (kind, server, host, expected) in address_cases {
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("server", server)
+                .with("host", host);
+            assert_eq!(
+                localization.format(MessageId::HubErrorAddress, &args),
+                expected,
+                "kind={kind}"
+            );
+        }
+
+        // Connection problems: every stable key maps to its exact English text.
+        let connection_cases = [
+            (
+                "disconnected",
+                "https://hub.example.com",
+                "",
+                "https://hub.example.com has ended the connection",
+            ),
+            (
+                "certificate",
+                "https://hub.example.com",
+                "",
+                "This computer does not trust the certificate of https://hub.example.com. Install the certificate in the operating system, or check the address",
+            ),
+            (
+                "timeout",
+                "https://hub.example.com",
+                "",
+                "https://hub.example.com did not answer in time",
+            ),
+            (
+                "unreachable",
+                "https://hub.example.com",
+                "",
+                "https://hub.example.com cannot be reached. Check the address and the connection",
+            ),
+            ("raw", "", "Offline", "Offline"),
+        ];
+        for (kind, server, details, expected) in connection_cases {
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("server", server)
+                .with(TECHNICAL_DETAILS, details);
+            assert_eq!(
+                localization.format(MessageId::HubErrorConnection, &args),
+                expected,
+                "kind={kind}"
             );
         }
     }

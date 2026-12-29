@@ -106,8 +106,8 @@ pub use library::{
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_hub::{
-    Computer as HubComputer, HubAddress, HubError, HubMember, HubProject, HubVersion, PairingCode,
-    Share as HubShare, split_port,
+    AddressProblem, Computer as HubComputer, ConnectionProblem, HubAddress, HubError, HubMember,
+    HubProject, HubVersion, PairingCode, Share as HubShare, split_port,
 };
 pub use lumenark_image::{
     BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, format_shutter_speed,
