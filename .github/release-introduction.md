@@ -22,5 +22,6 @@ Windows and macOS can warn because the downloads are not signed by a developer t
 - HDR was never tried on a real HDR screen
 - Colors have not been checked on Windows, macOS, or screens with a wide color range
 - Lumenark Hub was only tried on one computer, not over the internet
+- All languages except English were translated by an AI and have not been read by somebody who speaks them well
 
 All known gaps are in the [roadmap](https://github.com/Apertune-Dev/Lumenark/blob/main/docs/roadmap.md#known-gaps). Please [report problems](https://github.com/Apertune-Dev/Lumenark/issues) with your system, your graphics card, and, for photos, the camera model.
