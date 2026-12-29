@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::app::LumenarkApp;
 use crate::export::gallery::PublishDialog;
 use crate::export::gallery_window::GalleryWindow;
+use crate::labeled_progress::labeled_progress;
 use crate::library::feedback::GalleryFeedback;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -306,11 +307,7 @@ impl LumenarkApp {
         if status.total > 0 {
             let share = status.done as f32 / status.total as f32;
             let text = format!("{} of {}", status.done, status.total);
-            ui.add(
-                egui::ProgressBar::new(share)
-                    .text(text)
-                    .desired_width(120.0),
-            );
+            labeled_progress(ui, share, 120.0, text);
         }
         match &status.waiting {
             Some(waiting) if !is_stopping => {

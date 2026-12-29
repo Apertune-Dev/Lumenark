@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::{LumenarkApp, task_error_message};
 use crate::import::history::ImportHistory;
 use crate::import::view::ImportView;
+use crate::labeled_progress::labeled_progress;
 use crate::library::sidebar::ui_choose;
 use crate::localization::{
     Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
@@ -198,10 +199,7 @@ impl LumenarkApp {
         }
         let args = MessageArgs::new().with("done", done).with("total", total);
         let text = localization.format(MessageId::ImportProgress, &args);
-        let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-            .desired_width(160.0)
-            .text(text);
-        ui.add(bar);
+        labeled_progress(ui, done as f32 / total.max(1) as f32, 160.0, text);
 
         let now = ui.input(|i| i.time);
         let (last_time, last_done) = running.last_refresh;
