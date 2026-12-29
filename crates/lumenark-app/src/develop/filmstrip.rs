@@ -6,9 +6,9 @@ use eframe::egui::{
 use lumenark_core::{ColorLabel, Flag, ImageId};
 
 use crate::app::LumenarkApp;
-use crate::library::filter::{ui_label_button, ui_stars};
+use crate::library::filter::{ui_label_button_localized, ui_stars};
 use crate::library::view::LibraryView;
-use crate::localization::{MessageArgs, MessageId};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -99,10 +99,13 @@ impl LumenarkApp {
                         let id = self.library.photos[index];
                         shown.push(id);
                         let is_current = position == Some(index);
-                        if self
-                            .library
-                            .ui_filmstrip_photo(ui, id, rect_of(index), is_current)
-                        {
+                        if self.library.ui_filmstrip_photo(
+                            ui,
+                            id,
+                            rect_of(index),
+                            is_current,
+                            &localization,
+                        ) {
                             clicked = Some(id);
                         }
                     }
@@ -224,7 +227,7 @@ impl LumenarkApp {
             ui.spacing_mut().item_spacing.x = 0.0;
             for label in ColorLabel::ALL.into_iter().rev() {
                 let is_on = image.label == Some(label);
-                if ui_label_button(ui, label, is_on) {
+                if ui_label_button_localized(ui, label, is_on, &localization) {
                     let label = (!is_on).then_some(label);
                     self.change_library(|library, catalog| library.set_label(catalog, &ids, label));
                 }
@@ -251,6 +254,7 @@ impl LibraryView {
         id: ImageId,
         rect: Rect,
         is_current: bool,
+        localization: &Localizer,
     ) -> bool {
         let Some(image) = self.library.image(id) else {
             return false;
@@ -259,12 +263,13 @@ impl LibraryView {
         let painter = ui.painter_at(rect);
         let visuals = ui.visuals();
         painter.rect_filled(rect, 3.0, visuals.widgets.inactive.weak_bg_fill);
-        self.paint_photo(
+        self.paint_photo_localized(
             ui,
             &painter,
             id,
             rect.shrink(3.0),
             visuals.weak_text_color(),
+            localization,
         );
         if image.rating > 0 {
             let font = FontId::proportional(11.0);
