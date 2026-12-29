@@ -2681,6 +2681,56 @@ define_messages! {
     ErrorShortcutsExport => "error-shortcuts-export" [TECHNICAL_DETAILS],
     StatusShortcutsImported => "status-shortcuts-imported" [],
     ErrorShortcutsImport => "error-shortcuts-import" [TECHNICAL_DETAILS],
+
+    // Screen colors on the Settings Color page. Color-space names, ICC file
+    // names, physical screen names, and screen IDs stay raw technical values.
+    SettingsScreenColorsAutomatic => "settings-screen-colors-automatic" [],
+    SettingsScreenColorsHint => "settings-screen-colors-hint" [],
+    SettingsScreenColorsProfileButton => "settings-screen-colors-profile-button" [],
+    SettingsScreenColorsProfileHint => "settings-screen-colors-profile-hint" [],
+    SettingsScreenColorsEachScreen => "settings-screen-colors-each-screen" [],
+    /// `kind` is a stable app-side key of where the screen colors come from.
+    SettingsScreenColorsNote => "settings-screen-colors-note" ["kind"],
+
+    // High dynamic range of a window. "HDR", "nits", and version numbers are
+    // technical tokens; `peak` and `headroom` are raw values formatted in Rust.
+    ScreensHdrButtonName => "screens-hdr-button-name" [],
+    ScreensHdrShowHighlights => "screens-hdr-show-highlights" [],
+    /// `kind` is a stable app-side key of why a window has no HDR.
+    ScreensHdrProblem => "screens-hdr-problem" ["kind"],
+    ScreensHdrPeakLabel => "screens-hdr-peak-label" [],
+    ScreensHdrPeakUnknown => "screens-hdr-peak-unknown" [],
+    /// `peak` is the raw base-10 brightness in nits, without locale grouping.
+    ScreensHdrPeakNits => "screens-hdr-peak-nits" ["peak"],
+    ScreensHdrPeakHint => "screens-hdr-peak-hint" [],
+    /// `headroom` is pre-rounded by the app to preserve the legacy display exactly.
+    ScreensHdrHeadroomNote => "screens-hdr-headroom-note" ["headroom"],
+
+    // The color profile of a screen.
+    ErrorScreenColorProfile => "error-screen-color-profile" [TECHNICAL_DETAILS],
+
+    // The screen of the second window. Screen names, connectors, and sizes are
+    // raw values; the app owns only their presentation.
+    ScreensSecondScreenDesktop => "screens-second-screen-desktop" [],
+    /// `screen` is the raw label of the chosen screen.
+    ScreensSecondScreenMissing => "screens-second-screen-missing" ["screen"],
+    /// `name` and `connector` are raw values of the physical screen.
+    ScreensSecondScreenLabel => "screens-second-screen-label" ["name", "connector"],
+    /// `screen` is the raw label; `width` and `height` are raw pixel counts.
+    ScreensSecondScreenSize => "screens-second-screen-size" ["screen", "width", "height"],
+    ScreensSecondScreenHint => "screens-second-screen-hint" [],
+    StatusSecondScreenDisconnected => "status-second-screen-disconnected" [],
+
+    // The second window. The button label reuses LibrarySecondWindow and the
+    // empty canvas reuses DevelopNoPhotoOpen; titles keep the product name raw.
+    ScreensSecondWindowButtonHint => "screens-second-window-button-hint" [],
+    /// `filename` is the raw file name of the open photo.
+    ScreensSecondWindowTitlePhoto => "screens-second-window-title-photo" ["filename"],
+    ScreensSecondWindowTitleNoPhoto => "screens-second-window-title-no-photo" [],
+    ErrorSecondWindowUpdate => "error-second-window-update" [TECHNICAL_DETAILS],
+    ScreensSecondWindowFullScreenHint => "screens-second-window-full-screen-hint" [],
+    ScreensSecondWindowFullScreen => "screens-second-window-full-screen" [],
+    ScreensSecondWindowLeaveFullScreen => "screens-second-window-leave-full-screen" [],
 }
 
 /// One named argument value of a message request.

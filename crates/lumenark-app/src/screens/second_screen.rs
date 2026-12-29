@@ -6,6 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 /// Desktops do not tell the app that a screen was connected or removed.
 const TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(2);
@@ -47,13 +48,17 @@ pub(crate) struct SecondScreens {
 }
 
 impl ScreenName {
-    /// The name for the user.
-    fn label(&self) -> String {
+    /// The name for the user. The name and the connector are raw values; only
+    /// their presentation comes from the catalog.
+    fn label(&self, localization: &Localizer) -> String {
         let connector = self.connector.trim_start_matches(r"\\.\");
         if self.name.is_empty() {
             connector.to_string()
         } else {
-            format!("{} ({connector})", self.name)
+            let args = MessageArgs::new()
+                .with("name", self.name.as_str())
+                .with("connector", connector);
+            localization.format(MessageId::ScreensSecondScreenLabel, &args)
         }
     }
 }
@@ -146,7 +151,10 @@ impl LumenarkApp {
         if is_gone && chosen.screen.is_some() {
             self.close_second_window();
             self.second_screens.is_waiting = true;
-            self.show_status("The screen of the second window was disconnected");
+            self.show_message(
+                MessageId::StatusSecondScreenDisconnected,
+                &MessageArgs::new(),
+            );
         } else if index.is_some()
             && !self.has_second_window()
             && (self.second_screens.is_waiting || (is_first && chosen.opens_with_app))
@@ -161,29 +169,42 @@ impl LumenarkApp {
 
     /// Render the choice of the screen.
     pub(crate) fn ui_second_screen(&mut self, ui: &mut egui::Ui) {
-        const DESKTOP: &str = "Where the desktop puts it";
+        let localization = self.localization.clone();
+        let desktop = localization.text(MessageId::ScreensSecondScreenDesktop);
 
         let connected = &self.second_screens.connected;
         let mut chosen = self.settings.second_screen.screen.clone();
         let settings = &self.settings.second_screen;
         let is_missing = chosen.is_some() && self.second_screens.index_of(settings).is_none();
-        let mut text = chosen.as_ref().map_or(DESKTOP.into(), ScreenName::label);
-        if is_missing {
-            text += ", not connected";
-        }
+        let text = match &chosen {
+            Some(screen) if is_missing => {
+                let label = screen.label(&localization);
+                let args = MessageArgs::new().with("screen", label.as_str());
+                localization.format(MessageId::ScreensSecondScreenMissing, &args)
+            }
+            Some(screen) => screen.label(&localization),
+            None => desktop.clone(),
+        };
         egui::ComboBox::from_id_salt("second_screen")
             .selected_text(text)
             .width(240.0)
             .truncate()
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut chosen, None, DESKTOP);
+                ui.selectable_value(&mut chosen, None, desktop);
                 for (screen, [width, height]) in connected.iter().zip(&self.second_screens.sizes) {
-                    let label = format!("{}, {width} × {height}", screen.label());
+                    let label = screen.label(&localization);
+                    let width = width.to_string();
+                    let height = height.to_string();
+                    let args = MessageArgs::new()
+                        .with("screen", label.as_str())
+                        .with("width", width.as_str())
+                        .with("height", height.as_str());
+                    let label = localization.format(MessageId::ScreensSecondScreenSize, &args);
                     ui.selectable_value(&mut chosen, Some(screen.clone()), label);
                 }
             })
             .response
-            .on_hover_text("The window fills this screen when it opens");
+            .on_hover_text(localization.text(MessageId::ScreensSecondScreenHint));
         if chosen != self.settings.second_screen.screen {
             let screens = &self.second_screens;
             let settings = &mut self.settings.second_screen;
@@ -237,5 +258,55 @@ mod tests {
         assert_eq!(find_in(&unnamed, &unnamed[1], false), Some(1));
         assert_eq!(find_in(&unnamed, &screen("", "DISPLAY3"), false), None);
         assert_eq!(find(&list, &SecondScreen::default()), None);
+    }
+
+    #[test]
+    fn exact_english_for_the_second_screen_messages() {
+        let localization = Localizer::bootstrap();
+        // Raw names and connectors stay verbatim; only the presentation is
+        // formatted. The Windows device prefix is trimmed as before.
+        let named = ScreenName {
+            name: "DEL U2720Q".into(),
+            connector: r"\\.\DISPLAY1".into(),
+        };
+        assert_eq!(named.label(&localization), "DEL U2720Q (DISPLAY1)");
+        let unnamed = ScreenName {
+            name: String::new(),
+            connector: "DP-3".into(),
+        };
+        assert_eq!(unnamed.label(&localization), "DP-3");
+
+        let label = named.label(&localization);
+        let args = MessageArgs::new().with("screen", label.as_str());
+        assert_eq!(
+            localization.format(MessageId::ScreensSecondScreenMissing, &args),
+            "DEL U2720Q (DISPLAY1), not connected"
+        );
+        let width = 2560.to_string();
+        let height = 1440.to_string();
+        let args = MessageArgs::new()
+            .with("screen", label.as_str())
+            .with("width", width.as_str())
+            .with("height", height.as_str());
+        assert_eq!(
+            localization.format(MessageId::ScreensSecondScreenSize, &args),
+            "DEL U2720Q (DISPLAY1), 2560 × 1440"
+        );
+        for (id, expected) in [
+            (
+                MessageId::ScreensSecondScreenDesktop,
+                "Where the desktop puts it",
+            ),
+            (
+                MessageId::ScreensSecondScreenHint,
+                "The window fills this screen when it opens",
+            ),
+            (
+                MessageId::StatusSecondScreenDisconnected,
+                "The screen of the second window was disconnected",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
     }
 }

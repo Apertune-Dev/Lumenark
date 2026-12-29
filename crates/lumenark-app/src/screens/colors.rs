@@ -10,6 +10,7 @@ use wgpu::rwh::{HasWindowHandle, RawWindowHandle};
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
+use crate::localization::MessageId;
 use crate::screens::settings::checked;
 use crate::tasks::TaskError;
 
@@ -181,7 +182,7 @@ impl LumenarkApp {
             return Display::bright(headroom);
         }
         self.settings.display_of(&screen).unwrap_or_else(|e| {
-            self.show_error("The color profile of the screen cannot be used", &e);
+            self.show_message_error(MessageId::ErrorScreenColorProfile, &e);
             self.settings.choose_screen_colors(&screen, None);
             self.settings.display_of(&screen).unwrap_or_default()
         })
@@ -193,6 +194,7 @@ mod tests {
     use lumenark_screen::Colors;
 
     use super::*;
+    use crate::localization::{Localizer, MessageArgs, TECHNICAL_DETAILS};
 
     #[test]
     fn test_only_changes_are_reported() {
@@ -211,5 +213,15 @@ mod tests {
         assert!(!window.finish(Err("no".into())));
         assert_eq!(*window.screen(), second);
         assert_eq!(*window.another().screen(), second);
+    }
+
+    #[test]
+    fn exact_english_for_the_screen_color_profile_error() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::ErrorScreenColorProfile, &args),
+            "The color profile of the screen cannot be used: disk failure"
+        );
     }
 }

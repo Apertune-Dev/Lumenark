@@ -4326,3 +4326,70 @@ status-shortcuts-exported = Exported to { $path }
 error-shortcuts-export = Failed to export the shortcuts: { $technical-details }
 status-shortcuts-imported = Imported the shortcuts
 error-shortcuts-import = Failed to import the shortcuts: { $technical-details }
+
+# Screen colors on the Settings Color page. Color-space names (sRGB, Display
+# P3, Adobe RGB), ICC file names, physical screen names, and screen IDs are
+# raw technical values and never translated. { $kind } is a stable app-side key.
+settings-screen-colors-automatic = Automatic
+settings-screen-colors-hint = The colors your screen can show
+settings-screen-colors-profile-button = Profile…
+settings-screen-colors-profile-hint = Use the profile of a calibrated screen (ICC file)
+settings-screen-colors-each-screen = Each screen has its own choice. For another one, move the window of Lumenark there first.
+settings-screen-colors-note = { $kind ->
+    [from-display-p3] macOS converts the colors for each of your screens, so there is nothing to choose. It gets them in Display P3, which contains more colors than sRGB.
+    [from-srgb-macos] macOS converts the colors for each of your screens, so there is nothing to choose.
+    [from-srgb] HDR or automatic color management is on for this screen, so Windows converts the colors. Your own choice is used again when both are off.
+    [own-choice] This is your own choice, whatever is set in the system.
+    [probably-from-srgb] Your desktop converts the colors for the screen and expects sRGB. Only choose something else if you know that yours does not do that.
+    [no-profile] No color profile is set for this screen in the system, so sRGB is used.
+    [unusable] The color profile that is set in the system cannot be used, so sRGB is used.
+   *[system-profile] The color profile that is set for this screen in the system is used.
+}
+
+# High dynamic range of a window. "HDR", "nits", "DisplayHDR 600", and version
+# numbers are technical tokens. { $kind } is a stable app-side key; { $peak }
+# is the raw base-10 brightness in nits; { $headroom } is pre-rounded by the
+# app to preserve the legacy display exactly.
+screens-hdr-button-name = HDR
+screens-hdr-show-highlights = Show highlights brighter than white
+screens-hdr-problem = { $kind ->
+    [no-brighter] This screen does not show anything brighter than white.
+    [off-windows] This screen has no HDR, or it is off in the settings of Windows, under System > Display.
+    [needs-wayland] On Linux this needs a desktop with Wayland, for example GNOME 48 or KDE Plasma 6.3 and later.
+    [desktop-unsupported] Your desktop does not support this. It needs GNOME 48 or KDE Plasma 6.3 and later.
+    [driver-too-old] HDR is off for this screen, or the driver of the graphics card is too old. It needs Mesa 25.1 and later, or a recent one from NVIDIA.
+   *[off-system] HDR is off in the settings of the system, under Displays, or the screen has none.
+}
+screens-hdr-peak-label = Brightest highlights of the screen
+screens-hdr-peak-unknown = Unknown
+screens-hdr-peak-nits = { $peak } nits
+screens-hdr-peak-hint = Your desktop does not tell this. It is in the technical data of the screen, for example 600 for DisplayHDR 600.
+screens-hdr-headroom-note = Highlights are up to { $headroom } times as bright as white. Soft proofs, thumbnails, and files for ordinary screens have no brighter highlights.
+
+# The color profile of a screen. { $technical-details } is the raw, untranslated
+# diagnostic of the image or operating-system library.
+error-screen-color-profile = The color profile of the screen cannot be used: { $technical-details }
+
+# The screen of the second window. Screen names, connectors, and pixel sizes
+# are raw values; the app owns only their presentation. { $screen } is the raw
+# label of a screen, { $name } and { $connector } its raw name and connector,
+# and { $width }/{ $height } raw pixel counts without locale grouping.
+screens-second-screen-desktop = Where the desktop puts it
+screens-second-screen-missing = { $screen }, not connected
+screens-second-screen-label = { $name } ({ $connector })
+screens-second-screen-size = { $screen }, { $width } × { $height }
+screens-second-screen-hint = The window fills this screen when it opens
+status-second-screen-disconnected = The screen of the second window was disconnected
+
+# The second window. The button label reuses library-second-window and the
+# empty canvas reuses develop-no-photo-open. The product name in the titles is
+# not translated; { $filename } is the raw file name of the open photo, and
+# { $technical-details } a raw, untranslated diagnostic. The dash in the titles
+# is an en dash with a space on each side, as before.
+screens-second-window-button-hint = Show the photo in a window for another screen
+screens-second-window-title-photo = { $filename } – Lumenark
+screens-second-window-title-no-photo = Second window – Lumenark
+error-second-window-update = Failed to update the second window: { $technical-details }
+screens-second-window-full-screen-hint = Without a frame
+screens-second-window-full-screen = Full screen
+screens-second-window-leave-full-screen = Leave full screen

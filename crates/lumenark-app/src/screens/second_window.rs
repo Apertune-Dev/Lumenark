@@ -12,6 +12,7 @@ use crate::develop::canvas::ImageCanvas;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::tool_bar::{Icon, view_button};
 use crate::icon;
+use crate::localization::{MessageArgs, MessageId};
 use crate::pen::is_finger;
 use crate::screens::colors::WindowScreen;
 use crate::screens::hdr::WindowHdr;
@@ -116,10 +117,15 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_second_window_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
-        let shortcuts = &self.settings.shortcuts;
-        let hint = "Show the photo in a window for another screen";
-        let hint = shortcuts.hint(hint, ShortcutAction::ToggleSecondWindow);
-        let label = (Icon::SecondWindow, "Second window");
+        let localization = self.localization.clone();
+        let hint = self.settings.shortcuts.localized_hint(
+            &localization,
+            MessageId::ScreensSecondWindowButtonHint,
+            ShortcutAction::ToggleSecondWindow,
+        );
+        // The same button name as in the Library, for the same action.
+        let name = localization.text(MessageId::LibrarySecondWindow);
+        let label = (Icon::SecondWindow, name.as_str());
         if view_button(ui, label, self.has_second_window(), has_name)
             .on_hover_text(hint)
             .clicked()
@@ -158,9 +164,18 @@ impl LumenarkApp {
         self.follow_selection(ctx);
         // Keys must not change photos behind a dialog of the main window.
         let is_blocked = ctx.memory(|memory| memory.top_modal_layer().is_some());
+        let localization = self.localization.clone();
+        // Complete messages keep the previous titles byte-identical, with the
+        // raw file name as a named argument. The shared window_title helper is
+        // not used: it would add the development suffix that these titles
+        // never had.
         let title = match &self.session {
-            Some(session) => format!("{} – Lumenark", session.image_ref().filename),
-            None => "Second window – Lumenark".to_string(),
+            Some(session) => {
+                let filename = &session.image_ref().filename;
+                let args = MessageArgs::new().with("filename", filename.as_str());
+                localization.format(MessageId::ScreensSecondWindowTitlePhoto, &args)
+            }
+            None => localization.text(MessageId::ScreensSecondWindowTitleNoPhoto),
         };
         let load = || Arc::new(icon::load());
         let icon = self.second_window.icon.get_or_insert_with(load);
@@ -224,13 +239,16 @@ impl LumenarkApp {
 
     /// Render the photo, and the tool that is used if `has_tools`.
     fn ui_second_canvas(&mut self, ui: &mut egui::Ui, has_tools: bool) {
+        let localization = self.localization.clone();
         self.second_window.pointer = None;
         let area = ui.available_rect_before_wrap();
         let Some(session) = &self.session else {
             ui.painter()
                 .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
             let color = theme::canvas_text_color(ui.ctx());
-            ui.centered_and_justified(|ui| ui.colored_label(color, "No photo is open"));
+            ui.centered_and_justified(|ui| {
+                ui.colored_label(color, localization.text(MessageId::DevelopNoPhotoOpen))
+            });
             return;
         };
         let geometry = session.graph().geometry;
@@ -266,7 +284,7 @@ impl LumenarkApp {
             self.canvas.set_view(new_view);
         }
         if let Err(e) = result {
-            self.show_error("Failed to update the second window", &*e);
+            self.show_message_error(MessageId::ErrorSecondWindowUpdate, &*e);
         }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         self.paint_focus_points(ui, area, &map);
@@ -280,7 +298,9 @@ impl LumenarkApp {
             .map(|at| map.to_photo(at));
         if has_tools {
             // The bar has a button for the full screen.
-            self.second_window.canvas.ui_zoom(ui, area, size);
+            self.second_window
+                .canvas
+                .ui_zoom_localized(ui, &localization, area, size);
         } else if ui.rect_contains_pointer(area) {
             self.ui_second_window_tools(ui, area, size);
         }
@@ -288,17 +308,23 @@ impl LumenarkApp {
 
     /// Render the buttons, which are only there while the pointer is in the window.
     fn ui_second_window_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, size: [u32; 2]) {
-        self.second_window.canvas.ui_zoom(ui, area, size);
+        let localization = self.localization.clone();
+        self.second_window
+            .canvas
+            .ui_zoom_localized(ui, &localization, area, size);
         let is_full_screen = is_full_screen(ui.ctx());
-        let shortcuts = &self.settings.shortcuts;
-        let hint = shortcuts.hint("Without a frame", ShortcutAction::ToggleFocusMode);
+        let hint = self.settings.shortcuts.localized_hint(
+            &localization,
+            MessageId::ScreensSecondWindowFullScreenHint,
+            ShortcutAction::ToggleFocusMode,
+        );
         let corner = egui::Rect::from_min_size(area.left_top(), vec2(200.0, 32.0));
         let builder = egui::UiBuilder::new().max_rect(corner.shrink(6.0));
         ui.scope_builder(builder, |ui| {
             let name = if is_full_screen {
-                "Leave full screen"
+                localization.text(MessageId::ScreensSecondWindowLeaveFullScreen)
             } else {
-                "Full screen"
+                localization.text(MessageId::ScreensSecondWindowFullScreen)
             };
             if ui.button(name).on_hover_text(hint).clicked() {
                 let command = ViewportCommand::Fullscreen(!is_full_screen);
@@ -310,4 +336,130 @@ impl LumenarkApp {
 
 pub(crate) fn is_full_screen(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::{Localizer, StatusMessage, TECHNICAL_DETAILS};
+    use crate::shortcuts::Shortcuts;
+
+    #[test]
+    fn exact_english_for_the_second_window_messages() {
+        let localization = Localizer::bootstrap();
+        // The titles keep their previous bytes, including the en dash.
+        let args = MessageArgs::new().with("filename", "photo.jpg");
+        assert_eq!(
+            localization.format(MessageId::ScreensSecondWindowTitlePhoto, &args),
+            "photo.jpg – Lumenark"
+        );
+        assert_eq!(
+            localization.text(MessageId::ScreensSecondWindowTitleNoPhoto),
+            "Second window – Lumenark"
+        );
+        // The button label and the empty canvas reuse the shared messages.
+        assert_eq!(
+            localization.text(MessageId::LibrarySecondWindow),
+            "Second window"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopNoPhotoOpen),
+            "No photo is open"
+        );
+        for (id, expected) in [
+            (
+                MessageId::ScreensSecondWindowButtonHint,
+                "Show the photo in a window for another screen",
+            ),
+            (
+                MessageId::ScreensSecondWindowFullScreenHint,
+                "Without a frame",
+            ),
+            (MessageId::ScreensSecondWindowFullScreen, "Full screen"),
+            (
+                MessageId::ScreensSecondWindowLeaveFullScreen,
+                "Leave full screen",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::ErrorSecondWindowUpdate, &args),
+            "Failed to update the second window: disk failure"
+        );
+    }
+
+    #[test]
+    fn hints_combine_the_text_with_the_shortcut() {
+        let localization = Localizer::bootstrap();
+        let mut shortcuts = Shortcuts::default();
+        // Without a key, the hint is the complete message alone.
+        shortcuts.set(ShortcutAction::ToggleSecondWindow, None);
+        assert_eq!(
+            shortcuts.localized_hint(
+                &localization,
+                MessageId::ScreensSecondWindowButtonHint,
+                ShortcutAction::ToggleSecondWindow,
+            ),
+            "Show the photo in a window for another screen"
+        );
+        shortcuts.set(ShortcutAction::ToggleFocusMode, None);
+        assert_eq!(
+            shortcuts.localized_hint(
+                &localization,
+                MessageId::ScreensSecondWindowFullScreenHint,
+                ShortcutAction::ToggleFocusMode,
+            ),
+            "Without a frame"
+        );
+        // With a key, the previous wrapper adds it in parentheses. The key
+        // token itself is platform-specific, so only the text is exact here.
+        let shortcuts = Shortcuts::default();
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::ScreensSecondWindowButtonHint,
+            ShortcutAction::ToggleSecondWindow,
+        );
+        assert!(
+            hint.starts_with("Show the photo in a window for another screen (")
+                && hint.ends_with(')'),
+            "{hint}"
+        );
+    }
+
+    #[test]
+    fn the_update_error_owns_its_arguments_and_rerenders_from_its_source() {
+        let localization = Localizer::bootstrap();
+        let details = String::from("disk failure");
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
+        let mut status = StatusMessage::localized(
+            &localization,
+            MessageId::ErrorSecondWindowUpdate,
+            &args,
+            true,
+        );
+        // The status owns its arguments; the borrowed values can go away.
+        drop(args);
+        drop(details);
+        assert_eq!(
+            status.text(),
+            "Failed to update the second window: disk failure"
+        );
+        assert!(status.is_error());
+        // A language change re-renders from the retained ID and arguments.
+        status.reload(&localization);
+        assert_eq!(
+            status.text(),
+            "Failed to update the second window: disk failure"
+        );
+    }
+
+    #[test]
+    fn the_viewport_identity_is_unchanged() {
+        assert_eq!(
+            viewport_id(),
+            egui::ViewportId::from_hash_of("second_window")
+        );
+    }
 }
