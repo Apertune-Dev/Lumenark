@@ -20,9 +20,9 @@ pub use jobs::{
     StoredPath, StoredProblem, StoringStep,
 };
 pub use photo_import::{
-    Destination, DuplicateAction, FailedFile, ImportComparison, ImportJob, ImportJobRun,
-    ImportOptions, ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices,
-    is_on_camera,
+    AddedByImport, Destination, DuplicateAction, FailedFile, ImportComparison, ImportJob,
+    ImportJobRun, ImportOptions, ImportProgress, ImportReport, ImportSource, ImportedPhoto,
+    find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use preset::{ImportPreset, StartingEdits, parse_keywords};

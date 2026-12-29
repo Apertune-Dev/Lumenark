@@ -83,7 +83,7 @@ pub use hub::{
     find_own_key, load_preview, preview_path, publish_estimate, shared_settings, sync_project,
 };
 pub use import::{
-    CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
+    AddedByImport, CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
     ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,
     ImportJobStore, ImportOptions, ImportOutcome, ImportPreset, ImportProgress, ImportReport,
     ImportScan, ImportSource, ImportStep, ImportedPhoto, LibraryMatch, LoadedImportJobs, MatchKind,
