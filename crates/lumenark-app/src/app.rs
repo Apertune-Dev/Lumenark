@@ -897,10 +897,265 @@ fn mixed_service_error_message(
             MessageId::ErrorInvalidParameter,
             owned_text_argument(TECHNICAL_DETAILS, problem),
         ),
+        // UI-displayed ImageError variants delegate to the focused image mapper.
+        // Raw is only displayed through MergeError::Image (merge_window.rs:213),
+        // not through ServiceError::Image directly today, so ServiceError::Image
+        // keeps the raw fallback for Raw; the ServiceError::Merge delegation
+        // below renders it localized through the verified Merge first-phase
+        // path. Excluded variants (MissingCodec, Encode, EncodeMemory, Video,
+        // CmykFormat, HdrFormat, UnsupportedEdit, Profile, LensDatabase,
+        // Watermark, Effect, LookFile, UnrenderableRepair, Gpu) have no
+        // mapper-routed UI display path and keep the raw fallback.
+        ServiceError::Image(image_error) => {
+            if matches!(image_error, lumenark_image::ImageError::Raw { .. }) {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            } else if let Some(mapped) = image_error_message(image_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
+        // UI-displayed MergeError variants delegate to the focused merge mapper
+        // (all MergeError variants are mapper-routed at merge_window.rs:213
+        // through show_task_error, except Cancelled). Cancelled keeps the raw
+        // fallback: the app guard at merge_window.rs:210-212 discards the error
+        // when the same progress object is cancelled and shows
+        // StatusMergingStopped instead. MergeError::Image delegates to
+        // image_error_message, so Raw and Io render localized through the
+        // verified Merge first-phase path with byte-identical Display.
+        ServiceError::Merge(merge_error) => {
+            if let Some(mapped) = merge_error_message(merge_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
         _ => {
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
         }
+    }
+}
+
+/// Map the UI-displayed ImageError variants at the app boundary. Only variants
+/// with a verified mapper-routed UI display path are mapped (recorded with
+/// exact app file:line evidence in error-inventory.md); internal, log-only,
+/// and MCP-only diagnostics return `None` and keep the raw fallback with
+/// byte-identical Display/log behavior. Mixed variants keep raw payloads as
+/// identified technical details. Stable Rust variant identity is used; English
+/// strings are never matched.
+///
+/// The `Raw` arm is displayed through the ServiceError::Merge delegation
+/// (MergeError::Image first-phase at merge_window.rs:213); ServiceError::Image
+/// does not display Raw directly today, so the ServiceError::Image delegation
+/// guards it to the raw fallback.
+fn image_error_message(
+    error: &lumenark_image::ImageError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_image::ImageError;
+    match error {
+        // Mixed: structured path + raw wrapped source. Verified UI path:
+        // develop/camera_jpeg.rs:142-147 via task_error_message.
+        ImageError::Decode { path, source } => {
+            let path = path.display().to_string();
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorImageDecode,
+                MessageArgs::new()
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, source.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: structured path + raw wrapped source. Verified UI path:
+        // develop/camera_jpeg.rs:142-147 via task_error_message.
+        ImageError::Heif { path, source } => {
+            let path = path.display().to_string();
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorImageHeif,
+                MessageArgs::new()
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, source.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: structured path/format/operation + raw message. Verified UI
+        // path: develop/camera_jpeg.rs:142-147 via task_error_message.
+        ImageError::Codec {
+            path,
+            format,
+            operation,
+            message,
+        } => {
+            let path = path.display().to_string();
+            let format = format.to_string();
+            let operation = operation.to_string();
+            Some((
+                MessageId::ErrorImageCodec,
+                MessageArgs::new()
+                    .with("operation", operation.as_str())
+                    .with("format", format.as_str())
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, message.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: raw extension value. Verified UI paths: develop/camera_jpeg.rs:142-147
+        // via task_error_message and library/pairs.rs:154 via show_service_error.
+        ImageError::UnsupportedFormat(format) => Some((
+            MessageId::ErrorImageUnsupportedFormat,
+            owned_text_argument("format", format),
+        )),
+        // Structured unit variant. Verified UI paths: app/opening.rs:239,297
+        // and multiple Develop mapper-routed sites. The special fixed-ID
+        // thumbnail_textures.rs path is untouched.
+        ImageError::LensCorrection => Some((
+            MessageId::ErrorImageLensCorrection,
+            OwnedMessageArgs::default(),
+        )),
+        // Mixed: raw OS diagnostic. Verified UI paths: develop/camera_jpeg.rs:142-147
+        // via task_error_message and the verified Merge first-phase path.
+        ImageError::Io(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorImageIo,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Structured numeric fields. Verified UI paths: develop/editor.rs:195,365,368,
+        // develop/loupe.rs:113, develop/camera_jpeg.rs:174.
+        ImageError::InvalidDimensions { width, height } => {
+            let width = width.to_string();
+            let height = height.to_string();
+            Some((
+                MessageId::ErrorImageInvalidDimensions,
+                MessageArgs::new()
+                    .with("width", width.as_str())
+                    .with("height", height.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: structured path + raw message. Verified only through
+        // MergeError::Image first-phase at library/merge_window.rs:213
+        // (services/develop/photo_merge.rs first phase; image/raw.rs:412-416),
+        // rendered localized through the ServiceError::Merge delegation.
+        // ServiceError::Image does not display Raw directly today.
+        ImageError::Raw { path, message } => {
+            let path = path.display().to_string();
+            Some((
+                MessageId::ErrorImageRaw,
+                MessageArgs::new()
+                    .with("path", path.as_str())
+                    .with(TECHNICAL_DETAILS, message.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Excluded variants keep the raw fallback (return None):
+        // MissingCodec (dedicated codec guidance already exists in
+        // localization/codec.rs; do not duplicate), Encode, EncodeMemory,
+        // Video, CmykFormat, HdrFormat, UnsupportedEdit, Profile, LensDatabase,
+        // Watermark, Effect, LookFile (ImageError version), UnrenderableRepair,
+        // Gpu. These are fixed-ID/legacy/raw, flattened, log-only, MCP-only,
+        // unreachable, or have no producer; see error-inventory.md.
+        _ => None,
+    }
+}
+
+/// The file name of a merge error path, with the same fallback as the previous
+/// Display output (lumenark-image merge.rs `name`, lines 101-103): the file
+/// name, or the whole path when it has none. Passing this instead of the full
+/// path keeps the mapped English byte-identical to the previous Display.
+fn merge_file_name(path: &std::path::Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// Map the UI-displayed MergeError variants at the app boundary. All MergeError
+/// variants are mapper-routed at library/merge_window.rs:213 through
+/// show_task_error except Cancelled, which the app guard at
+/// merge_window.rs:210-212 discards when the same progress object is cancelled
+/// (StatusMergingStopped is shown instead); Cancelled returns `None` and keeps
+/// the raw fallback with byte-identical Display/log behavior. File-name
+/// payloads use [`merge_file_name`] so the output stays byte-identical to the
+/// previous Display. Mixed variants keep raw payloads as identified technical
+/// details. `Image` delegates to [`image_error_message`], so Raw and Io render
+/// localized through the verified Merge first-phase path. Stable Rust variant
+/// identity is used; English strings are never matched.
+fn merge_error_message(
+    error: &lumenark_image::MergeError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_image::MergeError;
+    match error {
+        // Structured numeric payload, pre-formatted in Rust so the English
+        // output keeps its exact previous form without locale grouping.
+        // Verified UI path: library/merge_window.rs:213 via show_task_error.
+        MergeError::Count(max) => {
+            let max = max.to_string();
+            Some((
+                MessageId::ErrorMergeCount,
+                owned_text_argument("count", &max),
+            ))
+        }
+        // File-name payloads (file name only, merge.rs:101-103). Verified UI
+        // path: library/merge_window.rs:213 via show_task_error.
+        MergeError::NotRaw(path) => Some((
+            MessageId::ErrorMergeNotRaw,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherCamera(path) => Some((
+            MessageId::ErrorMergeOtherCamera,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherSize(path) => Some((
+            MessageId::ErrorMergeOtherSize,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::UnknownExposure(path) => Some((
+            MessageId::ErrorMergeUnknownExposure,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherScene(path) => Some((
+            MessageId::ErrorMergeOtherScene,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::OtherFocalLength(path) => Some((
+            MessageId::ErrorMergeOtherFocalLength,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        MergeError::NoOverlap(path) => Some((
+            MessageId::ErrorMergeNoOverlap,
+            owned_text_argument("name", &merge_file_name(path)),
+        )),
+        // Structured unit variants. Verified UI path:
+        // library/merge_window.rs:213 via show_task_error.
+        MergeError::SameExposure => Some((
+            MessageId::ErrorMergeSameExposure,
+            OwnedMessageArgs::default(),
+        )),
+        MergeError::Moved => Some((MessageId::ErrorMergeMoved, OwnedMessageArgs::default())),
+        // Mixed: raw wrapped TiffError diagnostic. Verified UI path:
+        // library/merge_window.rs:213 via show_task_error.
+        MergeError::Write(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorMergeWrite,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Transparent wrapper: delegate to the image mapper. Raw and Io arrive
+        // unflattened in the first merge phase (services/develop/photo_merge.rs;
+        // image/raw.rs:412-416) and render localized through this verified UI
+        // path with byte-identical Display.
+        MergeError::Image(image_error) => image_error_message(image_error),
+        // Excluded: Cancelled keeps the raw fallback (return None). The app
+        // guard at library/merge_window.rs:210-212 discards the error when the
+        // same progress object is cancelled and shows StatusMergingStopped
+        // instead, so the mapper-routed display at :213 never receives it.
+        MergeError::Cancelled => None,
     }
 }
 
@@ -2676,16 +2931,17 @@ mod tests {
 
     /// Deferred variants keep the operation wrapper with the raw Display as
     /// technical details: the transparent wrappers whose target domain mappers
-    /// do not exist yet, Template(CoreError) whose CoreError mapper is planned
+    /// do not exist yet (MergeError is now partially mapped through the
+    /// ServiceError::Merge delegation — see the merge error tests),
+    /// Template(CoreError) whose CoreError mapper is planned
     /// for the domain-mapper PR, and variants without a mapper-routed UI
     /// display path (UI-only filter). None of them is claimed as mapped; their
     /// raw Display and log output stay byte-identical.
     #[test]
     fn deferred_service_error_wrappers_keep_raw_fallback() {
         let localization = Localizer::bootstrap();
-        let cases: [ServiceError; 21] = [
+        let cases: [ServiceError; 20] = [
             ServiceError::Image(lumenark_image::ImageError::HdrFormat),
-            ServiceError::Merge(Box::new(lumenark_image::MergeError::SameExposure)),
             ServiceError::Catalog(CatalogError::InUse),
             ServiceError::Io(std::io::Error::other("disk failure")),
             ServiceError::Print(lumenark_services::PrintError::NoPrinters),
@@ -3288,5 +3544,425 @@ mod tests {
             assert_eq!(id, expected_id);
             assert_eq!(localization.format(id, &args.as_args()), expected);
         }
+    }
+
+    /// Every included ImageError variant maps through the ServiceError::Image
+    /// delegation to its registered message with byte-identical English to the
+    /// previous Display output, typed/raw arguments, and the stable message ID
+    /// as the log identity. Raw is mapped in image_error_message for the
+    /// follow-up Merge PR but ServiceError::Image keeps the raw fallback for it.
+    #[test]
+    fn image_errors_map_to_stable_messages_through_service_image() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 7] = [
+            (
+                ServiceError::Image(lumenark_image::ImageError::Decode {
+                    path: "/tmp/photo.jpg".into(),
+                    source: image::ImageError::IoError(std::io::Error::other("disk")),
+                }),
+                MessageId::ErrorImageDecode,
+                "Failed to decode image at /tmp/photo.jpg: disk",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::Heif {
+                    path: "/tmp/photo.heic".into(),
+                    source: lumenark_heif::HeifError::Decoder("bad heif".to_string()),
+                }),
+                MessageId::ErrorImageHeif,
+                "Failed to open /tmp/photo.heic: the photo cannot be decoded: bad heif",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::Codec {
+                    path: "/tmp/photo.jxl".into(),
+                    format: lumenark_core::ImageFormat::Jxl,
+                    operation: lumenark_core::CodecOperation::Open,
+                    message: "jxl decode failed".to_string(),
+                }),
+                MessageId::ErrorImageCodec,
+                "Failed to open jxl at /tmp/photo.jxl: jxl decode failed",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::UnsupportedFormat(
+                    "xyz".to_string(),
+                )),
+                MessageId::ErrorImageUnsupportedFormat,
+                "Unsupported image format: xyz",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::LensCorrection),
+                MessageId::ErrorImageLensCorrection,
+                "Lens correction is outside the supported numeric range",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::Io(std::io::Error::other(
+                    "disk failure",
+                ))),
+                MessageId::ErrorImageIo,
+                "IO error: disk failure",
+            ),
+            (
+                ServiceError::Image(lumenark_image::ImageError::InvalidDimensions {
+                    width: 0,
+                    height: 4000,
+                }),
+                MessageId::ErrorImageInvalidDimensions,
+                "Invalid image dimensions: 0x4000",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// The Raw variant is mapped in image_error_message and displayed through
+    /// the ServiceError::Merge delegation (MergeError::Image first-phase at
+    /// merge_window.rs:213), but ServiceError::Image does not display Raw
+    /// directly today: the ServiceError::Image delegation keeps the raw
+    /// fallback for Raw with byte-identical Display. This test pins that
+    /// limitation explicitly.
+    #[test]
+    fn image_raw_keeps_raw_fallback_through_service_image() {
+        let localization = Localizer::bootstrap();
+        let error = ServiceError::Image(lumenark_image::ImageError::Raw {
+            path: "/tmp/photo.cr3".into(),
+            message: "The decoder failed".to_string(),
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        // ServiceError::Image does not map Raw today; it keeps the operation
+        // wrapper with raw technical details. Raw renders localized through
+        // the ServiceError::Merge delegation (MergeError::Image) instead.
+        assert_eq!(id, MessageId::ErrorOpenImage);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to open image: {}", error),
+        );
+        // The image_error_message mapper itself does produce the mapped message
+        // for Raw, which the ServiceError::Merge delegation renders.
+        let mapped = image_error_message(&lumenark_image::ImageError::Raw {
+            path: "/tmp/photo.cr3".into(),
+            message: "The decoder failed".to_string(),
+        });
+        assert!(mapped.is_some());
+        let (map_id, map_args) = mapped.unwrap();
+        assert_eq!(map_id, MessageId::ErrorImageRaw);
+        assert_eq!(
+            localization.format(map_id, &map_args.as_args()),
+            "Failed to read RAW file /tmp/photo.cr3: The decoder failed",
+        );
+    }
+
+    /// Excluded ImageError variants keep the raw fallback with byte-identical
+    /// Display through the ServiceError::Image delegation. MissingCodec is
+    /// explicitly tested for deduplication: dedicated codec guidance already
+    /// exists in localization/codec.rs and must not be duplicated here.
+    #[test]
+    fn excluded_image_errors_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 14] = [
+            // MissingCodec: dedicated codec guidance exists in
+            // localization/codec.rs (missing_codec_hint); do not duplicate.
+            ServiceError::Image(lumenark_image::ImageError::MissingCodec {
+                path: "/tmp/photo.heic".into(),
+                source: lumenark_core::MissingCodec {
+                    format: lumenark_core::ImageFormat::Heic,
+                    operation: lumenark_core::CodecOperation::Open,
+                    provider: "libheif".to_string(),
+                    hint: "Install the HEIC codec".to_string(),
+                    kind: lumenark_core::MissingCodecKind::HeicDecode,
+                },
+            }),
+            ServiceError::Image(lumenark_image::ImageError::Encode {
+                path: "/tmp/out.jpg".into(),
+                source: image::ImageError::IoError(std::io::Error::other("encode failed")),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::EncodeMemory {
+                source: image::ImageError::IoError(std::io::Error::other("encode failed")),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::Video("/tmp/video.mp4".into())),
+            ServiceError::Image(lumenark_image::ImageError::CmykFormat(
+                lumenark_core::ImageFormat::Jpeg,
+            )),
+            ServiceError::Image(lumenark_image::ImageError::HdrFormat),
+            ServiceError::Image(lumenark_image::ImageError::UnsupportedEdit(
+                "unknown edit".to_string(),
+            )),
+            ServiceError::Image(lumenark_image::ImageError::Profile {
+                path: "/tmp/profile.icc".into(),
+                message: "bad profile".to_string(),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::LensDatabase(
+                "db error".to_string(),
+            )),
+            ServiceError::Image(lumenark_image::ImageError::Watermark(
+                "wm error".to_string(),
+            )),
+            ServiceError::Image(lumenark_image::ImageError::Effect {
+                name: "blur".to_string(),
+                message: "effect error".to_string(),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::LookFile {
+                name: "Filmic".to_string(),
+                message: "look error".to_string(),
+            }),
+            ServiceError::Image(lumenark_image::ImageError::UnrenderableRepair { index: 3 }),
+            ServiceError::Image(lumenark_image::ImageError::Gpu("gpu error".to_string())),
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+    }
+
+    /// Included ImageError variants keep owned arguments so a cached status
+    /// re-renders from its stable source after a language change, with raw
+    /// payloads preserved verbatim.
+    #[test]
+    fn image_errors_keep_owned_args_for_rerender() {
+        let localization = Localizer::bootstrap();
+
+        // A mixed variant with path + raw source keeps both as owned args.
+        let error = ServiceError::Image(lumenark_image::ImageError::Decode {
+            path: "/tmp/photo.jpg".into(),
+            source: image::ImageError::IoError(std::io::Error::other("disk")),
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorImageDecode);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "Failed to decode image at /tmp/photo.jpg: disk";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A structured numeric variant keeps pre-formatted numbers as owned args.
+        let error = ServiceError::Image(lumenark_image::ImageError::InvalidDimensions {
+            width: 0,
+            height: 4000,
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorImageInvalidDimensions);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "Invalid image dimensions: 0x4000");
+        status.reload(&localization);
+        assert_eq!(status.text(), "Invalid image dimensions: 0x4000");
+
+        // A unit variant re-renders from its stable source.
+        let error = ServiceError::Image(lumenark_image::ImageError::LensCorrection);
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorImageLensCorrection);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(
+            status.text(),
+            "Lens correction is outside the supported numeric range"
+        );
+        status.reload(&localization);
+        assert_eq!(
+            status.text(),
+            "Lens correction is outside the supported numeric range"
+        );
+    }
+
+    /// Every included MergeError variant maps through the ServiceError::Merge
+    /// delegation to its registered message with byte-identical English to the
+    /// previous Display output, file-name/typed/raw arguments, and the stable
+    /// message ID as the log identity. MergeError::Image delegates to
+    /// image_error_message, so Raw and Io render localized through the verified
+    /// Merge first-phase path with byte-identical Display.
+    #[test]
+    fn merge_errors_map_to_stable_messages_through_service_merge() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 13] = [
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Count(9))),
+                MessageId::ErrorMergeCount,
+                "Choose from 2 to 9 photos",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::NotRaw(
+                    "/tmp/photo.jpg".into(),
+                ))),
+                MessageId::ErrorMergeNotRaw,
+                "Only RAW photos can be merged. photo.jpg is none",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherCamera(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherCamera,
+                "photo.cr3 is from another camera",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherSize(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherSize,
+                "photo.cr3 has another size",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::UnknownExposure(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeUnknownExposure,
+                "photo.cr3 does not say how it was exposed",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherScene(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherScene,
+                "photo.cr3 shows something else than the other photos",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::SameExposure)),
+                MessageId::ErrorMergeSameExposure,
+                "The photos have the same exposure",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::OtherFocalLength(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeOtherFocalLength,
+                "photo.cr3 was taken with another focal length",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::NoOverlap(
+                    "/tmp/photo.cr3".into(),
+                ))),
+                MessageId::ErrorMergeNoOverlap,
+                "photo.cr3 does not overlap enough with the other photos",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Moved)),
+                MessageId::ErrorMergeMoved,
+                "The photos do not fit together. The camera may have moved to another place between them",
+            ),
+            (
+                // From<std::io::Error> builds Write(TiffError::IoError), whose
+                // Display is the raw OS diagnostic.
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::from(
+                    std::io::Error::other("disk full"),
+                ))),
+                MessageId::ErrorMergeWrite,
+                "The merged photo could not be saved: disk full",
+            ),
+            (
+                // Raw arrives unflattened in the first merge phase and renders
+                // localized through the Merge delegation.
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Image(
+                    lumenark_image::ImageError::Raw {
+                        path: "/tmp/photo.cr3".into(),
+                        message: "The decoder failed".to_string(),
+                    },
+                ))),
+                MessageId::ErrorImageRaw,
+                "Failed to read RAW file /tmp/photo.cr3: The decoder failed",
+            ),
+            (
+                ServiceError::Merge(Box::new(lumenark_image::MergeError::Image(
+                    lumenark_image::ImageError::Io(std::io::Error::other("disk failure")),
+                ))),
+                MessageId::ErrorImageIo,
+                "IO error: disk failure",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Cancelled keeps the raw fallback with byte-identical Display: the app
+    /// guard at merge_window.rs:210-212 discards the error when the same
+    /// progress object is cancelled and shows StatusMergingStopped instead, so
+    /// the mapper-routed display at merge_window.rs:213 never receives it.
+    /// Excluded ImageError variants also keep the raw fallback through the
+    /// Merge delegation (image_error_message returns None for them).
+    #[test]
+    fn excluded_merge_errors_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 2] = [
+            ServiceError::Merge(Box::new(lumenark_image::MergeError::Cancelled)),
+            ServiceError::Merge(Box::new(lumenark_image::MergeError::Image(
+                lumenark_image::ImageError::HdrFormat,
+            ))),
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+            assert_eq!(id, MessageId::ErrorMerge, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to merge the photos: {}", error),
+                "variant {error:?}"
+            );
+        }
+    }
+
+    /// Included MergeError variants keep owned arguments so a cached status
+    /// re-renders from its stable source after a language change, with
+    /// file-name and raw payloads preserved verbatim.
+    #[test]
+    fn merge_errors_keep_owned_args_for_rerender() {
+        let localization = Localizer::bootstrap();
+
+        // A file-name variant keeps the file name (not the full path) as an
+        // owned arg, byte-identical to the previous Display.
+        let error = ServiceError::Merge(Box::new(lumenark_image::MergeError::NoOverlap(
+            "/tmp/photo.cr3".into(),
+        )));
+        let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+        assert_eq!(id, MessageId::ErrorMergeNoOverlap);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "photo.cr3 does not overlap enough with the other photos";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A mixed variant keeps its raw diagnostic payload as an owned arg.
+        let error = ServiceError::Merge(Box::new(lumenark_image::MergeError::from(
+            std::io::Error::other("disk full"),
+        )));
+        let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+        assert_eq!(id, MessageId::ErrorMergeWrite);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "The merged photo could not be saved: disk full";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A unit variant re-renders from its stable source.
+        let error = ServiceError::Merge(Box::new(lumenark_image::MergeError::SameExposure));
+        let (id, args) = service_error_message(MessageId::ErrorMerge, &error);
+        assert_eq!(id, MessageId::ErrorMergeSameExposure);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "The photos have the same exposure");
+        status.reload(&localization);
+        assert_eq!(status.text(), "The photos have the same exposure");
     }
 }

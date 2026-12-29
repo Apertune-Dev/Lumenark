@@ -434,6 +434,43 @@ error-look-file = “{ $name }” cannot be used: { $technical-details }
 error-lens-profile-file = “{ $name }” cannot be used as a lens profile: { $technical-details }
 error-invalid-parameter = Invalid parameter: { $technical-details }
 
+# UI-displayed ImageError variants. Paths, format/operation names, and
+# pre-formatted numbers are values. { $technical-details } is the raw,
+# untranslated diagnostic payload of a mixed variant; it is identified as
+# technical details and is never claimed as translated. Only variants with a
+# verified mapper-routed UI display path are mapped; internal/log-only/MCP-only
+# diagnostics keep the raw fallback. error-image-raw is displayed through the
+# ServiceError::Merge delegation (MergeError::Image first-phase);
+# ServiceError::Image does not display Raw directly today.
+error-image-decode = Failed to decode image at { $path }: { $technical-details }
+error-image-heif = Failed to open { $path }: { $technical-details }
+error-image-codec = Failed to { $operation } { $format } at { $path }: { $technical-details }
+error-image-unsupported-format = Unsupported image format: { $format }
+error-image-lens-correction = Lens correction is outside the supported numeric range
+error-image-io = IO error: { $technical-details }
+error-image-invalid-dimensions = Invalid image dimensions: { $width }x{ $height }
+error-image-raw = Failed to read RAW file { $path }: { $technical-details }
+
+# UI-displayed MergeError variants. { $name } is the file name only, with the
+# same file_name fallback as the previous Display (merge.rs:101-103), so the
+# output stays byte-identical. { $technical-details } is the raw, untranslated
+# diagnostic payload of a mixed variant. Only variants with a verified
+# mapper-routed UI display path are mapped; Cancelled keeps the raw fallback
+# because the app guard at merge_window.rs:210-212 discards the error when the
+# same progress object is cancelled and shows library-status-merging-stopped
+# instead. MergeError::Image delegates to the ImageError messages above.
+error-merge-count = Choose from 2 to { $count } photos
+error-merge-not-raw = Only RAW photos can be merged. { $name } is none
+error-merge-other-camera = { $name } is from another camera
+error-merge-other-size = { $name } has another size
+error-merge-unknown-exposure = { $name } does not say how it was exposed
+error-merge-other-scene = { $name } shows something else than the other photos
+error-merge-same-exposure = The photos have the same exposure
+error-merge-other-focal-length = { $name } was taken with another focal length
+error-merge-no-overlap = { $name } does not overlap enough with the other photos
+error-merge-moved = The photos do not fit together. The camera may have moved to another place between them
+error-merge-write = The merged photo could not be saved: { $technical-details }
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI

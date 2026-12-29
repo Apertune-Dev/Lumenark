@@ -1,9 +1,9 @@
 # Displayed-Error Inventory and Origin Classification
 
 **Date:** 2026-12-29
-**Branch:** `feat/multilingual-service-errors-rest` (stacked on `feat/multilingual-service-errors`, PR #309; originally created on `feat/multilingual-error-inventory`, PR #308)
-**Base commit:** `d933842a4d12f8465a28f7f79620771405732ceae9b7d6ce6903a1ef659b4b2b` (PR #309 tip; inventory originally based on `8298729c51a01d77128518828bb777be5eb5154b511a2c9b6afba788d3c2d84f`)
-**Status:** Inventory complete; 63 ServiceError/CatalogError variants mapped through `service_error_message` (7 in PR #308 + 20 in the first 2026-12-29 service-error increment + 36 in the second 2026-12-29 increment under the UI-only filter, revised after two independent re-reviews); full mapping row (tasks.md section 5) remains open for parent splitting.
+**Branch:** `feat/multilingual-image-errors` (stacked on `feat/multilingual-service-errors-rest`, PR #314; originally created on `feat/multilingual-error-inventory`, PR #308)
+**Base commit:** `3e1ae4964f72ac0617591ee898bd97f78420811fb82dbe9c42ea6e4e82405e28` (PR #314 tip; inventory originally based on `8298729c51a01d77128518828bb777be5eb5154b511a2c9b6afba788d3c2d84f`)
+**Status:** Inventory complete; 63 ServiceError/CatalogError variants mapped through `service_error_message` (7 in PR #308 + 20 in the first 2026-12-29 service-error increment + 36 in the second 2026-12-29 increment under the UI-only filter, revised after two independent re-reviews); 7 ImageError variants mapped through the new `image_error_message` mapper and `ServiceError::Image` delegation in the 2026-12-29 image-error increment under the UI-only filter (Raw mapped in the mapper for the follow-up Merge PR but kept on raw fallback through ServiceError::Image); full mapping row (tasks.md section 5) remains open for parent splitting.
 
 ## Purpose
 
@@ -73,6 +73,73 @@ A fifth code `T` marks a **transparent wrapper**: the variant delegates its `Dis
 | `ChartProblem` | `color_chart.rs:257` | S | Unit variants `NotFound`/`TooBright`/`TooDark`/`Unusable`; mapped in app via `chart_problem_key` |
 | `FfiError` (jxl/webp) | `jxl/ffi.rs:61`, `webp/ffi.rs:55` | R | Private; `Missing(&'static str)` and `Failure(String)` |
 | `GreyProblem` | `grey.rs:16` | S | Unit variants `TooDark`/`TooBright`; Result-type, not Error |
+
+### 1.2.1 ImageError mapping status (2026-12-29 image-error increment, UI-only filter)
+
+Seven ImageError variants are mapped live through the new `image_error_message` mapper (app.rs) and the `ServiceError::Image` delegation arm in `mixed_service_error_message`. An eighth variant (`Raw`) has its mapper arm implemented now for the follow-up Merge PR but is guarded to the raw fallback through `ServiceError::Image` today. Every live-mapped variant has a verified mapper-routed UI display path recorded below. Mixed variants keep raw payloads as identified `technical-details`. The mapper uses stable Rust variant identity; English strings are never matched.
+
+**Included variants (7 live-mapped through ServiceError::Image + 1 mapper-ready for the Merge PR):**
+
+| Variant | Origin | App UI display path (file:line) | Notes |
+|---|---|---|---|
+| `Decode { path, source }` | M | `develop/camera_jpeg.rs:142-147` via `task_error_message` | Mixed: structured `path` + raw `source` as `technical-details` |
+| `Heif { path, source }` | M | `develop/camera_jpeg.rs:142-147` via `task_error_message` | Mixed: structured `path` + raw `source` as `technical-details` |
+| `Codec { path, format, operation, message }` | M | `develop/camera_jpeg.rs:142-147` via `task_error_message` | Mixed: structured `path`/`format`/`operation` + raw `message` as `technical-details` |
+| `UnsupportedFormat(String)` | M | `develop/camera_jpeg.rs:142-147` via `task_error_message`; `library/pairs.rs:154` via `show_service_error` | Raw extension value as named `format` argument |
+| `LensCorrection` (unit) | S | `app/opening.rs:239,297` via `show_service_error`; multiple Develop mapper-routed sites | Unit variant; the special fixed-ID `thumbnail_textures.rs:200` path is untouched |
+| `Io(io::Error)` | M | `develop/camera_jpeg.rs:142-147` via `task_error_message`; verified Merge first-phase path | Raw OS diagnostic as `technical-details` |
+| `InvalidDimensions { width, height }` | S | `develop/editor.rs:195,365,368`; `develop/loupe.rs:113`; `develop/camera_jpeg.rs:174` | Numeric args pre-formatted in Rust as `width`/`height` |
+| `Raw { path, message }` | M | Verified only through `MergeError::Image` first-phase at `library/merge_window.rs:213` (services `develop/photo_merge.rs` first phase; `image/raw.rs:412-416`) | Mapper arm implemented now for the follow-up Merge PR; `ServiceError::Image` does NOT display Raw directly today — the delegation guards Raw to the raw fallback until the Merge delegation arrives |
+
+**Excluded variants (keep raw fallback, byte-identical Display/log):**
+
+| Variant | Origin | Reason excluded |
+|---|---|---|
+| `MissingCodec { path, source }` | S | Dedicated codec guidance already exists in `localization/codec.rs` (`missing_codec_hint`); do not duplicate |
+| `Encode { path, source }` | M | No mapper-routed UI display path (fixed-ID/legacy/raw) |
+| `EncodeMemory { source }` | M | No mapper-routed UI display path (fixed-ID/legacy/raw) |
+| `Video(PathBuf)` | S | Fixed-ID wrapper path (`ErrorVideoPlay`); not mapper-routed |
+| `CmykFormat(ImageFormat)` | S | No mapper-routed UI display path |
+| `HdrFormat` | S | No mapper-routed UI display path |
+| `UnsupportedEdit(String)` | M | No mapper-routed UI display path |
+| `Profile { path, message }` | M | No mapper-routed UI display path |
+| `LensDatabase(String)` | M | No mapper-routed UI display path |
+| `Watermark(String)` | M | No mapper-routed UI display path |
+| `Effect { name, message }` | M | No mapper-routed UI display path |
+| `LookFile { name, message }` (ImageError version) | M | No mapper-routed UI display path (distinct from `ServiceError::LookFile` which is mapped) |
+| `UnrenderableRepair { index }` | S | No mapper-routed UI display path |
+| `Gpu(String)` | M | Log-only diagnostic; no mapper-routed UI display path |
+
+Tests in `app.rs` (`image_errors_map_to_stable_messages_through_service_image`, `image_raw_keeps_raw_fallback_through_service_image`, `excluded_image_errors_keep_raw_fallback`, `image_errors_keep_owned_args_for_rerender`) prove exact previous English, raw args, operation/log identity, raw fallback, MissingCodec deduplication, and the Raw/Merge documentation limitation.
+
+### 1.2.2 MergeError mapping status (2026-12-29 merge-error increment, UI-only filter)
+
+Twelve MergeError variants are included through the new `merge_error_message` mapper (app.rs) and the `ServiceError::Merge` delegation arm in `mixed_service_error_message`: eleven map to new MergeError messages and `Image(ImageError)` delegates to `image_error_message` (section 1.2.1), so `Raw` and `Io` render localized through the verified Merge first-phase path with byte-identical Display. Every MergeError variant except `Cancelled` is mapper-routed at `library/merge_window.rs:213` via `show_task_error(MessageId::ErrorMerge, …)` → `task_error_message` → `service_error_message`. File-name payloads pass the file name only, with the same `file_name` fallback as the previous Display (`merge.rs:101-103`), so the output stays byte-identical. Mixed variants keep raw payloads as identified `technical-details`. The mapper uses stable Rust variant identity; English strings are never matched.
+
+**Included variants (11 mapped to new messages + 1 delegating to image_error_message):**
+
+| Variant | Origin | App UI display path (file:line) | Notes |
+|---|---|---|---|
+| `Count(usize)` | S | `library/merge_window.rs:213` via `show_task_error` | Numeric arg pre-formatted in Rust as `count` |
+| `NotRaw(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only (`merge.rs:101-103`) as named `name` argument |
+| `OtherCamera(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only as `name` |
+| `OtherSize(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only as `name` |
+| `UnknownExposure(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only as `name` |
+| `OtherScene(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only as `name` |
+| `SameExposure` (unit) | S | `library/merge_window.rs:213` via `show_task_error` | Unit variant |
+| `OtherFocalLength(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only as `name` |
+| `NoOverlap(PathBuf)` | S | `library/merge_window.rs:213` via `show_task_error` | File name only as `name` |
+| `Moved` (unit) | S | `library/merge_window.rs:213` via `show_task_error` | Unit variant |
+| `Write(TiffError)` | M | `library/merge_window.rs:213` via `show_task_error` | Raw TiffError diagnostic as `technical-details` |
+| `Image(ImageError)` | T | `library/merge_window.rs:213` via `show_task_error` | Delegates to `image_error_message`; `Raw{path,message}` and `Io(io::Error)` arrive unflattened in the first merge phase (services `develop/photo_merge.rs` first phase; `image/raw.rs:412-416`) and render localized with byte-identical Display; second-phase decode errors are flattened into `MergedNotAdded` (mapped in PR #314) |
+
+**Excluded variants (keep raw fallback, byte-identical Display/log):**
+
+| Variant | Origin | Reason excluded |
+|---|---|---|
+| `Cancelled` | S | The app guard at `library/merge_window.rs:210-212` discards the error when the same progress object is cancelled (`progress.is_cancelled()`) and shows `StatusMergingStopped` instead, so the mapper-routed display at `:213` never receives it |
+
+Tests in `app.rs` (`merge_errors_map_to_stable_messages_through_service_merge`, `excluded_merge_errors_keep_raw_fallback`, `merge_errors_keep_owned_args_for_rerender`) prove exact previous English, file-name/raw args, operation/log identity, the Cancelled raw fallback, and the Raw/Io Merge-delegation display. The deferred test `deferred_service_error_wrappers_keep_raw_fallback` intentionally dropped its `Merge(SameExposure)` case, which is now covered by the exact-English merge test.
 
 ### 1.3 `lumenark-ai`
 
@@ -182,7 +249,7 @@ Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by o
 
 **Currently mapped in `service_error_message` (app.rs:578, with category sub-mappers `remaining_service_error_message` and `mixed_service_error_message` split out only for the workspace function-line lint):** `CatalogError::{EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound}` and `ServiceError::{FileMissing, PhotoMissing, FileChanged}` (7 variants, previous increment), plus 20 structured variants added in the first 2026-12-29 service-error increment: `ServiceError::{BackupMissing(PathBuf), RestoreFromItself, DamagedCopy, WouldOverwriteOriginal(PathBuf), DestinationExists(PathBuf), DestinationRequired, FolderMissing(PathBuf), SourceMissing(PathBuf), DestinationMissing(PathBuf), CopyChanged(PathBuf), CameraLocked, CameraInUse, CameraNotAllowed, CameraDisconnected, CameraMissing(String), PhotoNotOnCamera, JobMissing, JobRunning, JobNotStartable, JobVersion(u32)}`, plus 36 variants added in the second 2026-12-29 service-error increment **under the UI-only filter** (each has a verified mapper-routed UI display path, recorded with exact app file:line in section 1.7.1; the set was revised from an initial 43 after two independent re-reviews found seven variants without a mapper-routed UI display path): unit variants `ServiceError::{StillShared, NoCameraJpeg, DestinationOnCamera, CameraNotWatchable, RelativeDestination, NestedRule, NoRepairSource, RepairNotFound, UnknownDenoiseNetwork, Cancelled, NoSubject, NoPeople, NoFaces, NoSky, LensProfileLibraryFull, NoLines, NothingToGroup}`, typed path variants `ServiceError::{ReimportChanged, FileOfOtherPhoto, DifferentFile, DifferentKind}(PathBuf)`, named value variants `ServiceError::{PresetMissing(String) → preset, CameraAmbiguous(String) → camera}`, typed numeric/layer-ID variants `ServiceError::{NotABrush(usize), MaskIndexOutOfBounds(usize), LayerNotFound(LayerId), NotAGroup(LayerId)}` (numbers pre-formatted in Rust; `LayerId` passed as its derived-`Debug` text, matching the previous `{0:?}` Display), and mixed variants whose app-owned outer structure maps while raw payloads stay identified technical details: `ServiceError::{MergedNotAdded{path,reason}, Camera(mtp_rs::Error), JobStore(io::Error), JobDamaged(String), Network(String), TemplateFile(String), LookFile{name,problem}, LensProfileFile{name,problem}, InvalidParameter(String)}`. All other variants fall through to raw `error.to_string()` as `TECHNICAL_DETAILS`.
 
-**Deferred (explicit, not claimed as mapped):** the transparent wrappers `ServiceError::{Image(ImageError), Merge(Box<MergeError>), Catalog(CatalogError), Io(io::Error), Xmp(XmpError), Print(PrintError), Chart(ChartProblem), People(PeopleError)}` delegate their entire `Display` to wrapped error types whose app-boundary mappers do not exist yet (`ImageError`/`MergeError`/remaining `CatalogError`/`XmpError`/`PrintError`/`PeopleError` mappers are the domain-mapper increment; `ChartProblem` has only the separate contextual `chart_problem_key`/`chart_error_kind` mappers in develop/color_chart.rs, and wiring them into `service_error_message` would change operation/log behavior at call sites, so that decision belongs to the domain-mapper PR); the 4 already-mapped nested `CatalogError` arms stay unchanged and all other nested `CatalogError` variants remain deferred; and `ServiceError::Template(CoreError)`, a mixed variant whose wrapped domain payload's target mapper (CoreError) is planned for the domain-mapper PR, so the domain-mapper PR wires `Template` to the CoreError mapper in one change. `XmpError` and `PeopleError` payload types are not re-exported to the app crate, so `Xmp`/`People` values cannot be constructed in app tests.
+**Deferred (explicit, not claimed as mapped):** the transparent wrappers `ServiceError::{Catalog(CatalogError), Io(io::Error), Xmp(XmpError), Print(PrintError), Chart(ChartProblem), People(PeopleError)}` delegate their entire `Display` to wrapped error types whose app-boundary mappers do not exist yet (remaining `CatalogError`/`XmpError`/`PrintError`/`PeopleError` mappers are the domain-mapper increment; `ChartProblem` has only the separate contextual `chart_problem_key`/`chart_error_kind` mappers in develop/color_chart.rs, and wiring them into `service_error_message` would change operation/log behavior at call sites, so that decision belongs to the domain-mapper PR); `ServiceError::Image(ImageError)` is partially mapped — 7 UI-displayed variants delegate through `image_error_message` (see section 1.2.1), while excluded variants and Raw keep the raw fallback; `ServiceError::Merge(Box<MergeError>)` is partially mapped — 11 UI-displayed variants delegate through `merge_error_message` and `MergeError::Image` delegates to `image_error_message` (see section 1.2.2), while `Cancelled` keeps the raw fallback; the 4 already-mapped nested `CatalogError` arms stay unchanged and all other nested `CatalogError` variants remain deferred; and `ServiceError::Template(CoreError)`, a mixed variant whose wrapped domain payload's target mapper (CoreError) is planned for the domain-mapper PR, so the domain-mapper PR wires `Template` to the CoreError mapper in one change. `XmpError` and `PeopleError` payload types are not re-exported to the app crate, so `Xmp`/`People` values cannot be constructed in app tests.
 
 **Excluded under the UI-only filter (2026-12-29 scope change, revised after two independent re-reviews; raw Display and log output preserved byte-identical):** fourteen variants are not mapped because re-audit found no mapper-routed UI display path — their actual display sites use fixed-ID `show_message_error` wrappers, legacy raw `StatusMessage::legacy`/`to_string()` rendering, report-string flattening before any mapper-routed display, log-only paths, or the plugin window's own separate mapper:
 
@@ -336,7 +403,9 @@ Extensive lists in the svc-errors agent report. Categories include:
 
 | Mapper | Location | Covers |
 |---|---|---|
-| `service_error_message` | `app.rs:578` (+ `remaining_service_error_message`, `mixed_service_error_message` category sub-mappers) | 63 ServiceError/CatalogError variants (7 previous + 20 first increment + 36 second increment under the UI-only filter, paths in 1.7.1); 9 domain-deferred + 14 UI-only-excluded variants explicitly not mapped |
+| `service_error_message` | `app.rs:578` (+ `remaining_service_error_message`, `mixed_service_error_message` category sub-mappers) | 63 ServiceError/CatalogError variants (7 previous + 20 first increment + 36 second increment under the UI-only filter, paths in 1.7.1); 7 remaining domain-deferred + 14 UI-only-excluded variants explicitly not mapped; `ServiceError::Image` delegates 7 UI-displayed ImageError variants through `image_error_message`; `ServiceError::Merge` delegates 11 UI-displayed MergeError variants through `merge_error_message` plus `MergeError::Image` through `image_error_message` |
+| `image_error_message` | `app.rs` (called from `mixed_service_error_message`) | 7 UI-displayed ImageError variants (Decode, Heif, Codec, UnsupportedFormat, LensCorrection, Io, InvalidDimensions) through the `ServiceError::Image` delegation; Raw guarded to raw fallback through ServiceError::Image but rendered localized through the `ServiceError::Merge` delegation (MergeError::Image first-phase, section 1.2.2); 14 excluded variants keep the raw fallback (section 1.2.1) |
+| `merge_error_message` | `app.rs` (called from `mixed_service_error_message`) | 11 UI-displayed MergeError variants (Count, NotRaw, OtherCamera, OtherSize, UnknownExposure, OtherScene, SameExposure, OtherFocalLength, NoOverlap, Moved, Write) through the `ServiceError::Merge` delegation; `Image` delegates to `image_error_message`; `Cancelled` keeps the raw fallback (section 1.2.2) |
 | `custom_metadata_error_message` | `app.rs:903` | 5 CatalogError custom-metadata variants |
 | `task_error_message` | `app.rs:948` | Downcasts to ServiceError, delegates |
 | `hub_error_message` | `settings/hub_settings.rs:190` | **All 18 HubError variants** |
@@ -378,10 +447,10 @@ Extensive lists in the svc-errors agent report. Categories include:
 | Catalog error displays in feedback.rs | `feedback.rs:230,278,302,322,373` | M | Bare `CatalogError` (not wrapped in ServiceError); needs catalog error mapper |
 | `FailedFile.reason` displays | `import.rs:320`, `library/view/removing.rs:266`, `library/missing_files.rs:232`, `library/pairs.rs:159`, `library/sidecar_writer.rs:251,286,464` | P/R | Persisted raw strings; correct as technical details; structural fix requires services-side descriptor change |
 | `TrashFailure.reason` displays | `library/view/removing.rs:158,266` | R | Generated English in services; structural fix requires services-side descriptor change |
-| 9 domain-deferred ServiceError variants (8 transparent wrappers + `Template(CoreError)`) | Various | T/M | Explicitly deferred for the domain-mapper PR; documented in section 1.7; not claimed as mapped |
+| 7 domain-deferred ServiceError variants (6 remaining transparent wrappers + `Template(CoreError)`; `ServiceError::Image` and `ServiceError::Merge` are partially mapped — see sections 1.2.1 and 1.2.2) | Various | T/M | Explicitly deferred for the domain-mapper PR; documented in section 1.7; not claimed as mapped |
 | 14 UI-only-excluded ServiceError variants (`NoPlayer`, `Profile`, `Theme`, `PrintPdf`, `CommentNotFound`, `CommentConflict`, `Plugin`, `CameraNotRecorded`, `CameraPhotosMissing`, `NothingToReplace`, `UnreadSidecar`, `TooLargeToEnlarge`, `CannotExportDngFromNonRaw`, `PreviewTooLarge`) | Various | S/M | No mapper-routed UI display path (fixed-ID wrappers, legacy raw rendering, report-string flattening, log-only, or own separate mapper); raw Display/log preserved; documented in section 1.7 |
 | ~20 unmapped CatalogError variants | Various | S/M | Need new MessageId entries; separate increment |
-| ImageError/CoreError/MergeError displays | Various | S/M/T | No app-boundary mapper exists yet; separate increment |
+| CoreError displays; excluded ImageError variants and `ImageError::Raw` through ServiceError::Image; `MergeError::Cancelled` | Various | S/M/T | CoreError app-boundary mapper does not exist yet; separate increment. Seven ImageError variants are mapped (section 1.2.1) and eleven MergeError variants plus the `MergeError::Image` delegation (section 1.2.2); excluded ImageError variants, Raw-through-ServiceError::Image, and MergeError::Cancelled keep the raw fallback |
 
 ## 4. Persisted/contract data (must not rewrite)
 
@@ -408,8 +477,8 @@ Extensive lists in the svc-errors agent report. Categories include:
 |---|---:|
 | Error types inventoried across 7 crates | ~15 enum/struct types |
 | Total error variants classified | ~250+ |
-| Variants already mapped to MessageId | ~117 (Hub: 18, AI: ~25, Plugin: 8, Service: 64, CustomMetadata: 5, Backup: ~6, Tether: ~5, Chart: 4, Codec: ~10) |
-| Variants classified but not yet mapped | ~133 |
+| Variants already mapped to MessageId | ~136 (Hub: 18, AI: ~25, Plugin: 8, Service: 64, ImageError: 7, MergeError: 11, CustomMetadata: 5, Backup: ~6, Tether: ~5, Chart: 4, Codec: ~10) |
+| Variants classified but not yet mapped | ~114 |
 | Generated English string producers in services | ~200+ sites |
 | Persisted/contract data fields | ~10 |
 | App display call sites fixed in this increment | 6 |
@@ -421,9 +490,11 @@ The full row (tasks.md line 145) is too large for one coherent PR. Recommended s
 
 1. **Done (PR #308):** Inventory document + Hub error display path fixes (6 call sites)
 2. **Done (PR #309):** Extend `service_error_message` for 20 structured ServiceError variants (camera, import/job, file operations/backup/destination)
-3. **Done (this PR):** Extend `service_error_message` for 36 ServiceError variants under the **UI-only filter** — only variants with a verified mapper-routed UI display path (exact app file:line recorded in 1.7.1; set revised from 43 after two independent re-reviews found seven without a mapper-routed UI display path); mixed variants keep raw payloads as identified technical details; 14 variants without a mapper-routed UI path explicitly excluded with raw Display/log preserved; 9 variants domain-deferred (8 transparent wrappers + `Template(CoreError)`)
-4. **Next:** Add app-boundary mappers for ImageError, CoreError, MergeError, XmpError, PrintError, PeopleError, and remaining CatalogError variants; wire the 8 deferred transparent wrappers and `Template(CoreError)` to them
-5. **Next:** Services-side descriptor conversion for trash.rs generated strings (22 sites) — requires services crate changes
-6. **Next:** Services-side descriptor conversion for import/job FailedFile.reason — requires append-only persistence migration
-7. **Next:** Services-side descriptor conversion for develop/validation.rs, layer_template.rs, and other generated English producers
-8. **Final:** All-area literal/cache audit (tasks.md line 146) — separate row
+3. **Done (PR #314):** Extend `service_error_message` for 36 ServiceError variants under the **UI-only filter** — only variants with a verified mapper-routed UI display path (exact app file:line recorded in 1.7.1; set revised from 43 after two independent re-reviews found seven without a mapper-routed UI display path); mixed variants keep raw payloads as identified technical details; 14 variants without a mapper-routed UI path explicitly excluded with raw Display/log preserved; 9 variants domain-deferred (8 transparent wrappers + `Template(CoreError)`)
+4. **Done (PR #317):** Add `image_error_message` mapper for 7 UI-displayed ImageError variants under the **UI-only filter** and wire the `ServiceError::Image` delegation arm — only variants with a verified mapper-routed UI display path (exact app file:line recorded in 1.2.1); mixed variants keep raw payloads as identified technical details; 14 variants without a mapper-routed UI path explicitly excluded with raw Display/log preserved; Raw mapped in the mapper for the follow-up Merge PR but kept on raw fallback through ServiceError::Image
+5. **Done (this PR):** Add `merge_error_message` mapper for 11 UI-displayed MergeError variants under the **UI-only filter** and wire the `ServiceError::Merge` delegation arm — every MergeError variant except `Cancelled` is mapper-routed at `library/merge_window.rs:213` (exact app file:line recorded in 1.2.2); file-name payloads pass the file name only (`merge.rs:101-103`) to stay byte-identical; `MergeError::Image` delegates to `image_error_message` so Raw and Io render localized through the verified Merge first-phase path; `Cancelled` explicitly excluded (the app guard at `merge_window.rs:210-212` shows `StatusMergingStopped` instead) with raw Display/log preserved
+6. **Next:** Add app-boundary mappers for CoreError, XmpError, PrintError, PeopleError, and remaining CatalogError variants; wire the remaining deferred transparent wrappers and `Template(CoreError)` to them
+7. **Next:** Services-side descriptor conversion for trash.rs generated strings (22 sites) — requires services crate changes
+8. **Next:** Services-side descriptor conversion for import/job FailedFile.reason — requires append-only persistence migration
+9. **Next:** Services-side descriptor conversion for develop/validation.rs, layer_template.rs, and other generated English producers
+10. **Final:** All-area literal/cache audit (tasks.md line 146) — separate row
