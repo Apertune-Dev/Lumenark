@@ -8,6 +8,27 @@ use lumenark_services::{DodgeBurn, LightChange, Tones};
 use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tabs::DevelopTab;
+use crate::localization::{MessageArgs, MessageId};
+
+/// The stable select key of a light change for the app messages. This is a
+/// stable identifier, not display text.
+fn light_change_key(change: LightChange) -> &'static str {
+    match change {
+        LightChange::Dodge => "dodge",
+        LightChange::Burn => "burn",
+    }
+}
+
+/// The stable select key of the reacting tones for the app messages. This is a
+/// stable identifier, not display text.
+fn tones_key(tones: Tones) -> &'static str {
+    match tones {
+        Tones::All => "all",
+        Tones::Shadows => "shadows",
+        Tones::Midtones => "midtones",
+        Tones::Highlights => "highlights",
+    }
+}
 
 impl LumenarkApp {
     /// Start to dodge or burn, with the layer for it if there is one already.
@@ -91,34 +112,49 @@ impl LumenarkApp {
 
     /// Let the user choose what to paint.
     pub(crate) fn ui_dodge_burn(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let Some(kind) = self.mask_tools.dodge_burn() else {
             return;
         };
         let mut chosen = kind;
-        ui.strong("Dodge and burn");
+        ui.strong(localization.text(MessageId::DevelopDodgeBurnTitle));
         ui.horizontal(|ui| {
             for change in LightChange::ALL {
                 let help = match change {
-                    LightChange::Dodge => "Make parts of the photo lighter",
-                    LightChange::Burn => "Make parts of the photo darker",
+                    LightChange::Dodge => MessageId::DevelopDodgeBurnDodgeHint,
+                    LightChange::Burn => MessageId::DevelopDodgeBurnBurnHint,
                 };
-                ui.selectable_value(&mut chosen.change, change, change.name())
-                    .on_hover_text(help);
+                let label = localization.format(
+                    MessageId::DevelopDodgeBurnChange,
+                    &MessageArgs::new().with("change", light_change_key(change)),
+                );
+                ui.selectable_value(&mut chosen.change, change, label)
+                    .on_hover_text(localization.text(help));
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Change");
+            ui.label(localization.text(MessageId::DevelopDodgeBurnChangeLabel));
+            // The stored layer names (DodgeBurn::name) stay raw; only these
+            // choice labels are localized.
+            let selected = localization.format(
+                MessageId::DevelopDodgeBurnTones,
+                &MessageArgs::new().with("tones", tones_key(chosen.tones)),
+            );
             egui::ComboBox::from_id_salt("dodge and burn tones")
-                .selected_text(chosen.tones.name())
+                .selected_text(selected)
                 .show_ui(ui, |ui| {
                     for tones in Tones::ALL {
-                        ui.selectable_value(&mut chosen.tones, tones, tones.name());
+                        let label = localization.format(
+                            MessageId::DevelopDodgeBurnTones,
+                            &MessageArgs::new().with("tones", tones_key(tones)),
+                        );
+                        ui.selectable_value(&mut chosen.tones, tones, label);
                     }
                 })
                 .response
-                .on_hover_text("Which parts react, by their brightness in the unedited photo");
+                .on_hover_text(localization.text(MessageId::DevelopDodgeBurnTonesHint));
         });
-        ui.weak("Paint over a place again to make it stronger. Alt removes some of it.");
+        ui.weak(localization.text(MessageId::DevelopDodgeBurnHint));
         if self.is_dodging() {
             self.ui_brush_settings(ui);
         }

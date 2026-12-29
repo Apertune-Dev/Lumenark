@@ -5,6 +5,7 @@ use lumenark_image::{GreyProblem, GreySample};
 
 use crate::app::LumenarkApp;
 use crate::develop::mask_tools::{CanvasTool, picked_position};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
 
 const SWATCH: f32 = 30.0;
@@ -39,7 +40,8 @@ impl LumenarkApp {
         };
         // A click tells what went wrong.
         if let Ok(sample) = session.grey_sample(position, self.selection.primary()) {
-            paint_sample(ui, area, pointer, &sample);
+            let localization = self.localization.clone();
+            paint_sample(ui, &localization, area, pointer, &sample);
         }
     }
 
@@ -50,7 +52,7 @@ impl LumenarkApp {
         };
         let sample = match session.pick_white_balance(position, layer) {
             Ok(sample) => sample,
-            Err(e) => return self.show_error("Failed to pick white balance", &e),
+            Err(e) => return self.show_service_error(MessageId::DevelopErrorGreyPick, &e),
         };
         // The tool stays if it did not work, for another try.
         if sample.white_balance.is_ok() {
@@ -58,34 +60,38 @@ impl LumenarkApp {
             self.mask_tools.tool = CanvasTool::None;
             self.mark_edits_dirty();
         }
-        self.show_status(match sample.white_balance {
-            Err(GreyProblem::TooDark) => "Too dark to see a color there. Click on a brighter gray",
-            Err(GreyProblem::TooBright) => {
-                "Too bright there, so its color is lost. Click on a darker gray"
-            }
-            Ok(_) if sample.is_out_of_range() => {
-                "This color is too strong to become gray. The white balance is at its limit"
-            }
-            Ok(_) => "White balance set",
-        });
+        let id = match sample.white_balance {
+            Err(GreyProblem::TooDark) => MessageId::DevelopStatusGreyTooDark,
+            Err(GreyProblem::TooBright) => MessageId::DevelopStatusGreyTooBright,
+            Ok(_) if sample.is_out_of_range() => MessageId::DevelopStatusGreyOutOfRange,
+            Ok(_) => MessageId::DevelopStatusGreySet,
+        };
+        self.show_message(id, &MessageArgs::new());
     }
 }
 
 /// Paint the color, its values in percent, and a hint next to the pointer.
-fn paint_sample(ui: &egui::Ui, area: Rect, pointer: Pos2, sample: &GreySample) {
+fn paint_sample(
+    ui: &egui::Ui,
+    localization: &Localizer,
+    area: Rect,
+    pointer: Pos2,
+    sample: &GreySample,
+) {
     let hint = match sample.white_balance {
-        Err(GreyProblem::TooDark) => "Too dark",
-        Err(GreyProblem::TooBright) => "Too bright",
-        Ok(_) if sample.is_grey() => "Gray already",
-        Ok(_) if sample.is_out_of_range() => "Too colorful",
-        Ok(_) => "Click to make gray",
+        Err(GreyProblem::TooDark) => MessageId::DevelopGreyHintTooDark,
+        Err(GreyProblem::TooBright) => MessageId::DevelopGreyHintTooBright,
+        Ok(_) if sample.is_grey() => MessageId::DevelopGreyHintGray,
+        Ok(_) if sample.is_out_of_range() => MessageId::DevelopGreyHintColorful,
+        Ok(_) => MessageId::DevelopGreyHintClick,
     };
     let [red, green, blue] = sample.color.map(|value| (value * 100.0).round() as u8);
     let painter = ui.painter_at(area);
     let layout =
         |text: String| painter.layout_no_wrap(text, FontId::proportional(12.0), Color32::WHITE);
+    // The RGB percent readout is a raw technical value and stays verbatim.
     let values = layout(format!("R {red}  G {green}  B {blue} %"));
-    let hint = layout(hint.into());
+    let hint = layout(localization.text(hint));
     let width = values.size().x.max(hint.size().x);
     let size = vec2(SWATCH + width + 3.0 * PADDING, SWATCH + 2.0 * PADDING);
 

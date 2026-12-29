@@ -7,7 +7,8 @@ use lumenark_core::{AiDenoise, ImageId};
 use lumenark_services::{DenoiseProgress, DenoisedPhoto, ServiceError};
 
 use crate::app::LumenarkApp;
-use crate::develop::adjustments_panel::strength;
+use crate::develop::adjustments_panel::strength_localized;
+use crate::localization::{MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
 
@@ -39,19 +40,23 @@ impl DenoiseTool {
 impl LumenarkApp {
     /// Render the controls for the whole photo.
     pub(crate) fn ui_denoise(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let Some(session) = &self.session else { return };
         let photo = session.image_ref().id;
         let before = session.graph().ai_denoise;
         let mut settings = before.unwrap_or_default();
         let mut is_on = before.is_some();
-        ui.toggle(&mut is_on, "AI noise removal").on_hover_text(
-            "For photos taken with little light. A neural network on this computer removes the noise \
-             and keeps the details. The photo is not sent anywhere",
-        );
+        ui.toggle(
+            &mut is_on,
+            localization.text(MessageId::DevelopDenoiseToggle),
+        )
+        .on_hover_text(localization.text(MessageId::DevelopDenoiseToggleHint));
         ui.add_enabled_ui(is_on, |ui| {
-            strength(
+            strength_localized(
                 ui,
-                "Amount",
+                &localization,
+                MessageId::DevelopDenoiseAmount,
+                &MessageArgs::new(),
                 &mut settings.amount,
                 AiDenoise::DEFAULT_AMOUNT,
             );
@@ -59,7 +64,10 @@ impl LumenarkApp {
         let running = self.denoise_tool.running.as_ref();
         if let Some(running) = running.filter(|r| r.photo == photo && r.is_slow && is_on) {
             let done = running.progress.get();
-            ui.weak(format!("Removing noise… {:.0}%", done * 100.0));
+            // The raw formatted percentage; the % unit stays in the message.
+            let percent = format!("{:.0}", done * 100.0);
+            let args = MessageArgs::new().with("percent", percent.as_str());
+            ui.weak(localization.format(MessageId::DevelopDenoiseProgress, &args));
             let bar = egui::ProgressBar::new(done).desired_height(6.0);
             ui.add(bar);
             ui.ctx()
@@ -131,11 +139,12 @@ impl LumenarkApp {
         let denoised = match result {
             Ok(denoised) => denoised,
             Err(e) => {
+                // A cancelled run is not an error; keep this suppression.
                 if let Some(ServiceError::Cancelled) = e.downcast_ref() {
                     return;
                 }
                 self.denoise_tool.failed = running.map(|r| (r.photo, r.settings));
-                return self.show_error("Failed to remove the noise", e.as_ref());
+                return self.show_task_error(MessageId::DevelopErrorDenoise, e.as_ref());
             }
         };
         let problem = denoised.problem.clone();
@@ -147,10 +156,12 @@ impl LumenarkApp {
         session.show_denoised(*denoised);
         self.show_changed_noise();
         if let Some(problem) = problem {
+            // The raw fallback problem text goes only through technical-details
+            // in the localized wrapper, and stays verbatim after a language
+            // change because the status keeps the message ID and owned args.
             let problem = problem.lines().next().unwrap_or_default();
-            self.show_status(format!(
-                "Removed noise without the graphics card, which is slower ({problem})"
-            ));
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem);
+            self.show_message(MessageId::DevelopStatusDenoiseFallback, &args);
         }
     }
 
@@ -158,5 +169,44 @@ impl LumenarkApp {
         self.invalidate_previews();
         self.compare_preview.invalidate();
         self.histogram.invalidate();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::Localizer;
+
+    #[test]
+    fn denoise_progress_is_one_complete_message_with_a_percent_arg() {
+        let localization = Localizer::bootstrap();
+        // Mirror ui_denoise: the raw formatted percentage; the % unit and the
+        // ellipsis stay in the message, so nothing is concatenated.
+        let progress = |done: f32| {
+            let percent = format!("{:.0}", done * 100.0);
+            let args = MessageArgs::new().with("percent", percent.as_str());
+            localization.format(MessageId::DevelopDenoiseProgress, &args)
+        };
+        assert_eq!(progress(0.43), "Removing noise… 43%");
+        assert_eq!(progress(0.0), "Removing noise… 0%");
+        assert_eq!(progress(1.0), "Removing noise… 100%");
+    }
+
+    #[test]
+    fn denoise_fallback_wraps_the_raw_problem_as_technical_details() {
+        let localization = Localizer::bootstrap();
+        // The raw fallback problem text goes only through technical-details in
+        // the localized wrapper and stays verbatim.
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusDenoiseFallback, &args),
+            "Removed noise without the graphics card, which is slower (disk failure)"
+        );
+        // The operation error keeps its context with the raw diagnostic.
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::DevelopErrorDenoise, &args),
+            "Failed to remove the noise: disk failure"
+        );
     }
 }

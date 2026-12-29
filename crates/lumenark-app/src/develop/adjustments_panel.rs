@@ -8,10 +8,30 @@ use lumenark_core::{
     NoiseReduction, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, Vignette,
     WhiteBalance,
 };
+use lumenark_services::LightSliderKind;
 
 use crate::controls::{rail, section};
 use crate::develop::color_tools::{ColorTools, black_white};
+use crate::develop::history_format::adjustment_key;
 use crate::develop::mask_tools::CanvasTool;
+use crate::localization::{Localizer, MessageArgs, MessageId};
+
+/// The stable select key of a white-balance preset for the app messages,
+/// derived from its core name so that reordering [`WhiteBalance::PRESETS`]
+/// never attaches the wrong translation. This is a stable identifier, not
+/// display text. An unknown name maps to `other`, whose branch shows the raw
+/// preset name verbatim instead of mislabeling it as a known preset.
+fn wb_preset_key(name: &str) -> &'static str {
+    match name {
+        "Daylight" => "daylight",
+        "Cloudy" => "cloudy",
+        "Shade" => "shade",
+        "Tungsten" => "tungsten",
+        "Fluorescent" => "fluorescent",
+        "Flash" => "flash",
+        _ => "other",
+    }
+}
 
 const LABEL_WIDTH: f32 = 76.0;
 /// Largest side of the curve editor, in points.
@@ -42,12 +62,14 @@ enum Channel {
 impl Channel {
     const ALL: [Self; 4] = [Self::Rgb, Self::Red, Self::Green, Self::Blue];
 
-    fn name(self) -> &'static str {
+    /// The stable select key of the channel for the app messages. This is a
+    /// stable identifier, not display text.
+    fn key(self) -> &'static str {
         match self {
-            Self::Rgb => "RGB",
-            Self::Red => "Red",
-            Self::Green => "Green",
-            Self::Blue => "Blue",
+            Self::Rgb => "rgb",
+            Self::Red => "red",
+            Self::Green => "green",
+            Self::Blue => "blue",
         }
     }
 
@@ -72,10 +94,12 @@ impl Channel {
 
 impl AdjustmentTools {
     /// Show some adjustments of a layer, or of the background. They are reset to `start`. Returns
-    /// whether they changed.
-    pub fn ui(
+    /// whether they changed. All labels come from the active catalog; the
+    /// section identities stay the stable adjustment kinds.
+    pub fn ui_localized(
         &mut self,
         ui: &mut egui::Ui,
+        localization: &Localizer,
         layer: Option<LayerId>,
         kinds: &[AdjustmentKind],
         (adjustments, start): (&mut Adjustments, &Adjustments),
@@ -87,23 +111,35 @@ impl AdjustmentTools {
             let mut neutral = adjustments.clone();
             neutral.apply_selective(start, &[kind]);
             let is_edited = neutral != *adjustments;
-            let output = section(ui, kind, kind.name(), true, is_edited, |ui| {
+            let title = localization.format(
+                MessageId::DevelopAdjustmentName,
+                &MessageArgs::new().with("kind", adjustment_key(kind)),
+            );
+            let output = section(ui, kind, title, true, is_edited, |ui| {
                 changed |= match kind {
                     AdjustmentKind::NoiseReduction => noise_reduction(
                         ui,
+                        localization,
                         &mut adjustments.noise_reduction,
                         &start.noise_reduction,
                     ),
-                    AdjustmentKind::Skin => skin(ui, &mut adjustments.skin),
-                    AdjustmentKind::Sharpening => {
-                        sharpening(ui, &mut adjustments.sharpening, &start.sharpening)
-                    }
+                    AdjustmentKind::Skin => skin(ui, localization, &mut adjustments.skin),
+                    AdjustmentKind::Sharpening => sharpening(
+                        ui,
+                        localization,
+                        &mut adjustments.sharpening,
+                        &start.sharpening,
+                    ),
                     AdjustmentKind::WhiteBalance => {
-                        let changed = white_balance(ui, &mut adjustments.white_balance);
+                        let changed =
+                            white_balance(ui, localization, &mut adjustments.white_balance);
                         let is_picking = *tool == CanvasTool::PickGrey;
                         if ui
-                            .selectable_label(is_picking, "Pick gray")
-                            .on_hover_text("Click on something in the photo that should be gray")
+                            .selectable_label(
+                                is_picking,
+                                localization.text(MessageId::DevelopWbPickGray),
+                            )
+                            .on_hover_text(localization.text(MessageId::DevelopWbPickGrayHint))
                             .clicked()
                         {
                             *tool = if is_picking {
@@ -114,18 +150,30 @@ impl AdjustmentTools {
                         }
                         changed
                     }
-                    AdjustmentKind::Light => light(ui, &mut adjustments.light),
-                    AdjustmentKind::Curves => self.curves(ui, &mut adjustments.curves),
+                    AdjustmentKind::Light => light(ui, localization, &mut adjustments.light),
+                    AdjustmentKind::Curves => {
+                        self.curves(ui, localization, &mut adjustments.curves)
+                    }
                     AdjustmentKind::Mixer if adjustments.black_white.enabled => {
-                        ui.weak("Not used in black and white");
+                        ui.weak(localization.text(MessageId::DevelopMixerNotUsedBw));
                         false
                     }
-                    AdjustmentKind::Mixer => self.color.mixer(ui, &mut adjustments.mixer, tool),
-                    AdjustmentKind::BlackWhite => black_white(ui, &mut adjustments.black_white),
-                    AdjustmentKind::Vignette => vignette(ui, &mut adjustments.vignette),
-                    AdjustmentKind::Grain => grain(ui, &mut adjustments.grain),
-                    AdjustmentKind::Grading => self.color.grading(ui, &mut adjustments.grading),
-                    AdjustmentKind::Color => color(ui, &mut adjustments.color),
+                    AdjustmentKind::Mixer => {
+                        self.color
+                            .mixer(ui, localization, &mut adjustments.mixer, tool)
+                    }
+                    AdjustmentKind::BlackWhite => {
+                        black_white(ui, localization, &mut adjustments.black_white)
+                    }
+                    AdjustmentKind::Vignette => {
+                        vignette(ui, localization, &mut adjustments.vignette)
+                    }
+                    AdjustmentKind::Grain => grain(ui, localization, &mut adjustments.grain),
+                    AdjustmentKind::Grading => {
+                        self.color
+                            .grading(ui, localization, &mut adjustments.grading)
+                    }
+                    AdjustmentKind::Color => color(ui, localization, &mut adjustments.color),
                 };
             });
             if output.is_reset {
@@ -143,15 +191,27 @@ impl AdjustmentTools {
         }
     }
 
-    fn curves(&mut self, ui: &mut egui::Ui, curves: &mut ToneCurves) -> bool {
+    fn curves(
+        &mut self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        curves: &mut ToneCurves,
+    ) -> bool {
         ui.horizontal(|ui| {
             for channel in Channel::ALL {
                 let is_edited = !channel.curve(curves).is_neutral();
-                let name = channel.name();
+                let name = localization.format(
+                    MessageId::DevelopChannelName,
+                    &MessageArgs::new().with("channel", channel.key()),
+                );
                 let label = if is_edited {
-                    format!("{name} •")
+                    // The edited marker wraps the complete channel-name message.
+                    localization.format(
+                        MessageId::DevelopChannelEdited,
+                        &MessageArgs::new().with("name", name.as_str()),
+                    )
                 } else {
-                    name.to_string()
+                    name
                 };
                 if ui
                     .selectable_label(self.channel == channel, label)
@@ -169,10 +229,11 @@ impl AdjustmentTools {
 
         ui.horizontal(|ui| {
             let selected = self.point.filter(|index| curve.can_remove(*index));
-            let button = egui::Button::new("Remove point").small();
+            let button =
+                egui::Button::new(localization.text(MessageId::DevelopCurveRemovePoint)).small();
             if ui
                 .add_enabled(selected.is_some(), button)
-                .on_disabled_hover_text("Click the curve to add or select a point")
+                .on_disabled_hover_text(localization.text(MessageId::DevelopCurveRemovePointHint))
                 .clicked()
                 && let Some(index) = selected
             {
@@ -181,6 +242,7 @@ impl AdjustmentTools {
                 changed = true;
             }
             if let Some([before, after]) = self.point.and_then(|index| curve.points().get(index)) {
+                // A raw numeric readout; the values and the arrow stay verbatim.
                 let percent = |value: &f32| (value * 100.0).round();
                 ui.weak(format!("{} → {}", percent(before), percent(after)));
             }
@@ -189,16 +251,16 @@ impl AdjustmentTools {
     }
 }
 
-fn white_balance(ui: &mut egui::Ui, values: &mut WhiteBalance) -> bool {
+fn white_balance(ui: &mut egui::Ui, localization: &Localizer, values: &mut WhiteBalance) -> bool {
     let mut changed = false;
 
-    // Kelvin input with preset buttons.
+    // Kelvin input with preset buttons. The " K" suffix is a raw unit.
     ui.horizontal(|ui| {
         let size = vec2(LABEL_WIDTH, ui.spacing().interact_size.y);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(size, layout, |ui| {
             ui.set_min_width(LABEL_WIDTH);
-            ui.label("Kelvin");
+            ui.label(localization.text(MessageId::DevelopWbKelvin));
         });
         let mut kelvin = values.kelvin();
         let response = ui.add(
@@ -213,11 +275,17 @@ fn white_balance(ui: &mut egui::Ui, values: &mut WhiteBalance) -> bool {
         }
     });
 
-    // Preset buttons.
+    // Preset buttons. The value is still applied by index, but the stable key
+    // comes from the core name, and the raw name feeds the `other` branch, so
+    // an unknown future preset is shown verbatim and never mislabeled.
     ui.horizontal_wrapped(|ui| {
-        ui.label("Presets:");
+        ui.label(localization.text(MessageId::DevelopWbPresets));
         for (index, (name, _, _)) in WhiteBalance::PRESETS.iter().enumerate() {
-            if ui.small_button(*name).clicked() {
+            let args = MessageArgs::new()
+                .with("preset", wb_preset_key(name))
+                .with("name", *name);
+            let label = localization.format(MessageId::DevelopWbPresetName, &args);
+            if ui.small_button(label).clicked() {
                 values.apply_preset(index);
                 changed = true;
             }
@@ -225,127 +293,388 @@ fn white_balance(ui: &mut egui::Ui, values: &mut WhiteBalance) -> bool {
     });
 
     changed
-        | percentage(ui, "Temperature", &mut values.temperature)
-        | percentage(ui, "Tint", &mut values.tint)
+        | percentage_localized(
+            ui,
+            localization,
+            MessageId::DevelopWbTemperature,
+            &MessageArgs::new(),
+            &mut values.temperature,
+        )
+        | percentage_localized(
+            ui,
+            localization,
+            MessageId::DevelopWbTint,
+            &MessageArgs::new(),
+            &mut values.tint,
+        )
 }
 
-fn light(ui: &mut egui::Ui, values: &mut Light) -> bool {
-    slider(
+fn light(ui: &mut egui::Ui, localization: &Localizer, values: &mut Light) -> bool {
+    // The seven light sliders reuse the shared develop-light-slider-name select.
+    let slider_args = |kind: LightSliderKind| MessageArgs::new().with("slider", kind.key());
+    slider_localized(
         ui,
-        "Exposure",
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Exposure),
         &mut values.exposure,
         (Light::EXPOSURE_RANGE, 0.0),
         0.05,
         |value| format!("{value:+.2}"),
-    ) | percentage(ui, "Brightness", &mut values.brightness)
-        | percentage(ui, "Contrast", &mut values.contrast)
-        | percentage(ui, "Highlights", &mut values.highlights)
-        | percentage(ui, "Shadows", &mut values.shadows)
-        | percentage(ui, "Whites", &mut values.whites)
-        | percentage(ui, "Blacks", &mut values.blacks)
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Brightness),
+        &mut values.brightness,
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Contrast),
+        &mut values.contrast,
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Highlights),
+        &mut values.highlights,
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Shadows),
+        &mut values.shadows,
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Whites),
+        &mut values.whites,
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopLightSliderName,
+        &slider_args(LightSliderKind::Blacks),
+        &mut values.blacks,
+    )
 }
 
-fn color(ui: &mut egui::Ui, values: &mut ColorStrength) -> bool {
-    percentage(ui, "Vibrance", &mut values.vibrance)
-        | percentage(ui, "Saturation", &mut values.saturation)
+fn color(ui: &mut egui::Ui, localization: &Localizer, values: &mut ColorStrength) -> bool {
+    percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopColorVibrance,
+        &MessageArgs::new(),
+        &mut values.vibrance,
+    ) | percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopColorSaturation,
+        &MessageArgs::new(),
+        &mut values.saturation,
+    )
 }
 
-fn sharpening(ui: &mut egui::Ui, values: &mut Sharpening, default: &Sharpening) -> bool {
-    let mut changed = strength(ui, "Amount", &mut values.amount, default.amount);
-    // The others have no effect without it.
+fn sharpening(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    values: &mut Sharpening,
+    default: &Sharpening,
+) -> bool {
+    let mut changed = strength_localized(
+        ui,
+        localization,
+        MessageId::DevelopSharpeningAmount,
+        &MessageArgs::new(),
+        &mut values.amount,
+        default.amount,
+    );
+    // The others have no effect without it. The " px" suffix is a raw unit.
     ui.add_enabled_ui(!values.is_neutral(), |ui| {
         let range = (Sharpening::RADIUS_RANGE, default.radius);
-        changed |= slider(ui, "Radius", &mut values.radius, range, 0.1, |value| {
-            format!("{value:.1} px")
-        });
-        changed |= strength(ui, "Threshold", &mut values.threshold, default.threshold);
+        changed |= slider_localized(
+            ui,
+            localization,
+            MessageId::DevelopSharpeningRadius,
+            &MessageArgs::new(),
+            &mut values.radius,
+            range,
+            0.1,
+            |value| format!("{value:.1} px"),
+        );
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopSharpeningThreshold,
+            &MessageArgs::new(),
+            &mut values.threshold,
+            default.threshold,
+        );
     })
     .response
-    .on_hover_text("Radius: size of the details. Threshold: leaves out noise and smooth areas.");
+    .on_hover_text(localization.text(MessageId::DevelopSharpeningHint));
     changed
 }
 
 fn noise_reduction(
     ui: &mut egui::Ui,
+    localization: &Localizer,
     values: &mut NoiseReduction,
     default: &NoiseReduction,
 ) -> bool {
-    let mut changed = strength(ui, "Luminance", &mut values.luminance, default.luminance);
+    let mut changed = strength_localized(
+        ui,
+        localization,
+        MessageId::DevelopNoiseLuminance,
+        &MessageArgs::new(),
+        &mut values.luminance,
+        default.luminance,
+    );
     ui.add_enabled_ui(!values.is_neutral(), |ui| {
-        changed |= strength(ui, "Keep detail", &mut values.detail, default.detail);
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopNoiseKeepDetail,
+            &MessageArgs::new(),
+            &mut values.detail,
+            default.detail,
+        );
     });
-    changed | strength(ui, "Color", &mut values.color, default.color)
+    changed
+        | strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopNoiseColor,
+            &MessageArgs::new(),
+            &mut values.color,
+            default.color,
+        )
 }
 
-fn skin(ui: &mut egui::Ui, values: &mut SkinSmoothing) -> bool {
+fn skin(ui: &mut egui::Ui, localization: &Localizer, values: &mut SkinSmoothing) -> bool {
     let default = SkinSmoothing::default();
     let response = ui.vertical(|ui| {
-        let mut changed = strength(ui, "Smoothness", &mut values.amount, default.amount);
-        changed |= strength(ui, "Even color", &mut values.color, default.color);
+        let mut changed = strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopSkinSmoothness,
+            &MessageArgs::new(),
+            &mut values.amount,
+            default.amount,
+        );
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopSkinEvenColor,
+            &MessageArgs::new(),
+            &mut values.color,
+            default.color,
+        );
         ui.add_enabled_ui(!values.is_neutral(), |ui| {
-            changed |= strength(ui, "Keep pores", &mut values.texture, default.texture);
+            changed |= strength_localized(
+                ui,
+                localization,
+                MessageId::DevelopSkinKeepPores,
+                &MessageArgs::new(),
+                &mut values.texture,
+                default.texture,
+            );
             let sizes = (SkinSmoothing::SIZE_RANGE, default.size);
             let pixels = |value: f64| format!("{value:.0} px");
-            changed |= slider(ui, "Size", &mut values.size, sizes, 1.0, pixels);
+            changed |= slider_localized(
+                ui,
+                localization,
+                MessageId::DevelopSkinSize,
+                &MessageArgs::new(),
+                &mut values.size,
+                sizes,
+                1.0,
+                pixels,
+            );
         });
         changed
     });
-    response.response.on_hover_text(
-        "For a layer that selects skin. Even color: weakens red areas. Size: of the largest \
-         unevenness in the photo, about the width of a pimple.",
-    );
+    response
+        .response
+        .on_hover_text(localization.text(MessageId::DevelopSkinHint));
     response.inner
 }
 
-fn vignette(ui: &mut egui::Ui, values: &mut Vignette) -> bool {
+fn vignette(ui: &mut egui::Ui, localization: &Localizer, values: &mut Vignette) -> bool {
     let default = Vignette::default();
-    let mut changed = percentage(ui, "Amount", &mut values.amount);
-    ui.add_enabled_ui(!values.is_neutral(), |ui| {
-        changed |= strength(ui, "Midpoint", &mut values.midpoint, default.midpoint);
-        changed |= percentage(ui, "Roundness", &mut values.roundness);
-        changed |= strength(ui, "Feather", &mut values.feather, default.feather);
-    })
-    .response
-    .on_hover_text(
-        "Midpoint: distance from the center. Roundness: left is a rectangle, right a circle. \
-         Feather: how soft the edge is.",
+    let mut changed = percentage_localized(
+        ui,
+        localization,
+        MessageId::DevelopVignetteAmount,
+        &MessageArgs::new(),
+        &mut values.amount,
     );
-    changed
-}
-
-fn grain(ui: &mut egui::Ui, values: &mut Grain) -> bool {
-    let default = Grain::default();
-    let mut changed = strength(ui, "Amount", &mut values.amount, default.amount);
     ui.add_enabled_ui(!values.is_neutral(), |ui| {
-        changed |= strength(ui, "Size", &mut values.size, default.size);
-        changed |= strength(ui, "Roughness", &mut values.roughness, default.roughness);
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopVignetteMidpoint,
+            &MessageArgs::new(),
+            &mut values.midpoint,
+            default.midpoint,
+        );
+        changed |= percentage_localized(
+            ui,
+            localization,
+            MessageId::DevelopVignetteRoundness,
+            &MessageArgs::new(),
+            &mut values.roundness,
+        );
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopVignetteFeather,
+            &MessageArgs::new(),
+            &mut values.feather,
+            default.feather,
+        );
     })
     .response
-    .on_hover_text("Zoom to 100% to judge it. Small pictures show less of it.");
+    .on_hover_text(localization.text(MessageId::DevelopVignetteHint));
     changed
 }
 
-/// A slider for a value that cannot be negative.
-pub fn strength(ui: &mut egui::Ui, name: &str, value: &mut f32, default: f32) -> bool {
-    slider(ui, name, value, (STRENGTH_RANGE, default), 1.0, |value| {
-        format!("{value:.0}")
+fn grain(ui: &mut egui::Ui, localization: &Localizer, values: &mut Grain) -> bool {
+    let default = Grain::default();
+    let mut changed = strength_localized(
+        ui,
+        localization,
+        MessageId::DevelopGrainAmount,
+        &MessageArgs::new(),
+        &mut values.amount,
+        default.amount,
+    );
+    ui.add_enabled_ui(!values.is_neutral(), |ui| {
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopGrainSize,
+            &MessageArgs::new(),
+            &mut values.size,
+            default.size,
+        );
+        changed |= strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopGrainRoughness,
+            &MessageArgs::new(),
+            &mut values.roughness,
+            default.roughness,
+        );
     })
+    .response
+    .on_hover_text(localization.text(MessageId::DevelopGrainHint));
+    changed
 }
 
-pub fn percentage(ui: &mut egui::Ui, name: &str, value: &mut f32) -> bool {
-    slider(ui, name, value, (ADJUSTMENT_RANGE, 0.0), 1.0, |value| {
-        if value == 0.0 {
-            "0".to_string()
-        } else {
-            format!("{value:+.0}")
-        }
-    })
+/// A localized slider for a value that cannot be negative. The label and reset
+/// hint come from the active catalog. `args` carries the stable select key for
+/// select messages and is empty for plain ones.
+pub fn strength_localized(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    id: MessageId,
+    args: &MessageArgs,
+    value: &mut f32,
+    default: f32,
+) -> bool {
+    let name = localization.format(id, args);
+    let hint = localization.text(MessageId::DevelopSliderResetHint);
+    slider_impl(
+        ui,
+        &name,
+        &hint,
+        value,
+        (STRENGTH_RANGE, default),
+        1.0,
+        |value| format!("{value:.0}"),
+    )
+}
+
+/// A localized percentage slider: the label and reset hint come from the
+/// active catalog.
+pub fn percentage_localized(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    id: MessageId,
+    args: &MessageArgs,
+    value: &mut f32,
+) -> bool {
+    let name = localization.format(id, args);
+    let hint = localization.text(MessageId::DevelopSliderResetHint);
+    slider_impl(
+        ui,
+        &name,
+        &hint,
+        value,
+        (ADJUSTMENT_RANGE, 0.0),
+        1.0,
+        percentage_format,
+    )
+}
+
+fn percentage_format(value: f64) -> String {
+    if value == 0.0 {
+        "0".to_string()
+    } else {
+        format!("{value:+.0}")
+    }
 }
 
 /// A slider with a range and the value that a double-click on its name restores. Returns whether it changed.
+///
+/// Raw-label compatibility wrapper, kept unchanged for unmigrated call sites.
+/// Migrated calls use [`slider_localized`].
 pub fn slider(
     ui: &mut egui::Ui,
     name: &str,
+    value: &mut f32,
+    (range, default): (RangeInclusive<f32>, f32),
+    step: f64,
+    format: impl Fn(f64) -> String,
+) -> bool {
+    slider_impl(
+        ui,
+        name,
+        "Double-click to reset",
+        value,
+        (range, default),
+        step,
+        format,
+    )
+}
+
+/// Localized variant of [`slider`]: the label and the reset hint come from the
+/// active catalog. `args` carries the stable select key for select messages.
+#[allow(clippy::too_many_arguments)]
+pub fn slider_localized(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    id: MessageId,
+    args: &MessageArgs,
+    value: &mut f32,
+    (range, default): (RangeInclusive<f32>, f32),
+    step: f64,
+    format: impl Fn(f64) -> String,
+) -> bool {
+    let name = localization.format(id, args);
+    let hint = localization.text(MessageId::DevelopSliderResetHint);
+    slider_impl(ui, &name, &hint, value, (range, default), step, format)
+}
+
+/// The shared slider implementation, so the raw-label compatibility wrappers
+/// and the localized variants never duplicate the widget. `name` is the label
+/// and `reset_hint` its hover text; each caller supplies both.
+fn slider_impl(
+    ui: &mut egui::Ui,
+    name: &str,
+    reset_hint: &str,
     value: &mut f32,
     (range, default): (RangeInclusive<f32>, f32),
     step: f64,
@@ -360,7 +689,7 @@ pub fn slider(
                 ui.add(egui::Label::new(name).sense(Sense::click()))
             })
             .inner
-            .on_hover_text("Double-click to reset");
+            .on_hover_text(reset_hint);
         let mut changed = rail(ui, value, range, step, format);
         if label.double_clicked() {
             *value = default;
@@ -456,4 +785,124 @@ fn to_curve(area: Rect, position: Pos2) -> [f32; 2] {
         ((position.x - area.left()) / area.width()).clamp(0.0, 1.0),
         ((area.bottom() - position.y) / area.height()).clamp(0.0, 1.0),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wb_preset_keys_match_the_known_names_and_never_mislabel() {
+        // The key is derived from the preset NAME, not its array index, so
+        // reordering PRESETS cannot attach the wrong translation.
+        for (name, expected_key) in [
+            ("Daylight", "daylight"),
+            ("Cloudy", "cloudy"),
+            ("Shade", "shade"),
+            ("Tungsten", "tungsten"),
+            ("Fluorescent", "fluorescent"),
+            ("Flash", "flash"),
+        ] {
+            assert_eq!(wb_preset_key(name), expected_key, "{name}");
+        }
+        // Every built-in preset name is covered by the name-based mapping.
+        for (name, _, _) in WhiteBalance::PRESETS {
+            assert_ne!(wb_preset_key(name), "other", "built-in {name}");
+        }
+        // An unknown future preset is never mislabeled as a known one.
+        assert_eq!(wb_preset_key("Moonlight"), "other");
+        assert_eq!(wb_preset_key(""), "other");
+    }
+
+    #[test]
+    fn wb_preset_names_keep_exact_english_and_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        for (name, _, _) in WhiteBalance::PRESETS {
+            let args = MessageArgs::new()
+                .with("preset", wb_preset_key(name))
+                .with("name", name);
+            // Each built-in preset keeps its exact previous English label.
+            assert_eq!(
+                localization.format(MessageId::DevelopWbPresetName, &args),
+                name,
+                "{name}"
+            );
+        }
+        // The `other` branch shows an unknown preset's raw name verbatim.
+        let args = MessageArgs::new()
+            .with("preset", wb_preset_key("Moonlight"))
+            .with("name", "Moonlight");
+        assert_eq!(
+            localization.format(MessageId::DevelopWbPresetName, &args),
+            "Moonlight"
+        );
+    }
+
+    #[test]
+    fn channel_names_keep_exact_english_and_rgb_token() {
+        let localization = Localizer::bootstrap();
+        for (channel, expected) in [
+            (Channel::Rgb, "RGB"),
+            (Channel::Red, "Red"),
+            (Channel::Green, "Green"),
+            (Channel::Blue, "Blue"),
+        ] {
+            let args = MessageArgs::new().with("channel", channel.key());
+            assert_eq!(
+                localization.format(MessageId::DevelopChannelName, &args),
+                expected
+            );
+        }
+        // RGB is a technical token and keeps its stable key.
+        assert_eq!(Channel::Rgb.key(), "rgb");
+        // The edited marker wraps a complete channel-name message.
+        let name = localization.format(
+            MessageId::DevelopChannelName,
+            &MessageArgs::new().with("channel", Channel::Red.key()),
+        );
+        let edited = localization.format(
+            MessageId::DevelopChannelEdited,
+            &MessageArgs::new().with("name", name.as_str()),
+        );
+        assert_eq!(edited, "Red •");
+    }
+
+    #[test]
+    fn section_titles_and_light_sliders_reuse_the_shared_messages() {
+        let localization = Localizer::bootstrap();
+        // Section titles reuse DevelopAdjustmentName with adjustment_key.
+        for (kind, expected) in [
+            (AdjustmentKind::Light, "Light"),
+            (AdjustmentKind::Curves, "Curves"),
+            (AdjustmentKind::Mixer, "Color mixer"),
+            (AdjustmentKind::BlackWhite, "Black & white"),
+            (AdjustmentKind::WhiteBalance, "White balance"),
+            (AdjustmentKind::Grain, "Grain"),
+        ] {
+            let args = MessageArgs::new().with("kind", adjustment_key(kind));
+            assert_eq!(
+                localization.format(MessageId::DevelopAdjustmentName, &args),
+                expected,
+                "{kind:?}"
+            );
+        }
+        // The seven light sliders reuse DevelopLightSliderName with the stable
+        // LightSliderKind key.
+        for (slider, expected) in [
+            (LightSliderKind::Exposure, "Exposure"),
+            (LightSliderKind::Brightness, "Brightness"),
+            (LightSliderKind::Contrast, "Contrast"),
+            (LightSliderKind::Highlights, "Highlights"),
+            (LightSliderKind::Shadows, "Shadows"),
+            (LightSliderKind::Whites, "Whites"),
+            (LightSliderKind::Blacks, "Blacks"),
+        ] {
+            let args = MessageArgs::new().with("slider", slider.key());
+            assert_eq!(
+                localization.format(MessageId::DevelopLightSliderName, &args),
+                expected,
+                "{slider:?}"
+            );
+        }
+    }
 }

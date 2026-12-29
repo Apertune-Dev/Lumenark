@@ -7,10 +7,9 @@ use lumenark_core::{FocusArea, FocusInfo, ImageId};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::tool_bar::{Icon, view_button};
+use crate::localization::{MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
-
-const NOT_AVAILABLE: &str = "The camera stored no focus points in this photo";
 
 /// The photos whose focus points are shown, until the app closes.
 #[derive(Default)]
@@ -32,7 +31,10 @@ impl LumenarkApp {
     /// Show or hide them for the open photo.
     pub(crate) fn toggle_focus_points(&mut self) {
         if !self.has_focus_points() {
-            return self.show_status(NOT_AVAILABLE);
+            return self.show_message(
+                MessageId::DevelopFocusPointsUnavailable,
+                &MessageArgs::new(),
+            );
         }
         let Some(session) = &self.session else { return };
         let id = session.image_ref().id;
@@ -60,18 +62,21 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_focus_points_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
         let is_shown = self.shows_focus_points();
+        let name = localization.text(MessageId::DevelopFocusPointsName);
         let button = ui.add_enabled_ui(self.has_focus_points(), |ui| {
-            view_button(ui, (Icon::Focus, "Focus points"), is_shown, has_name)
+            view_button(ui, (Icon::Focus, name.as_str()), is_shown, has_name)
         });
         if button
             .inner
-            .on_hover_text(shortcuts.hint(
-                "Show where the camera focused",
+            .on_hover_text(shortcuts.localized_hint(
+                &localization,
+                MessageId::DevelopFocusPointsHint,
                 ShortcutAction::ToggleFocusPoints,
             ))
-            .on_disabled_hover_text(NOT_AVAILABLE)
+            .on_disabled_hover_text(localization.text(MessageId::DevelopFocusPointsUnavailable))
             .clicked()
         {
             self.toggle_focus_points();
@@ -139,6 +144,7 @@ mod tests {
     use lumenark_core::Geometry;
 
     use super::*;
+    use crate::localization::{Localizer, StatusMessage};
 
     #[test]
     fn test_outline_follows_a_turned_photo() {
@@ -160,5 +166,43 @@ mod tests {
         let outlines = outline(&area, &map);
         assert_eq!(outlines.len(), 2);
         assert_eq!(Rect::from_points(&outlines[0]).width(), 24.0);
+    }
+
+    #[test]
+    fn exact_english_for_the_focus_points_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopFocusPointsName, "Focus points"),
+            (
+                MessageId::DevelopFocusPointsHint,
+                "Show where the camera focused",
+            ),
+            (
+                MessageId::DevelopFocusPointsUnavailable,
+                "The camera stored no focus points in this photo",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn the_unavailable_status_rerenders_from_its_source() {
+        let localization = Localizer::bootstrap();
+        let mut status = StatusMessage::localized(
+            &localization,
+            MessageId::DevelopFocusPointsUnavailable,
+            &MessageArgs::new(),
+            false,
+        );
+        assert_eq!(
+            status.text(),
+            "The camera stored no focus points in this photo"
+        );
+        status.reload(&localization);
+        assert_eq!(
+            status.text(),
+            "The camera stored no focus points in this photo"
+        );
     }
 }

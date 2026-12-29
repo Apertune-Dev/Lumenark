@@ -60,7 +60,7 @@ bundle before signing the enclosing app.
 - [ ] Photos can be dragged onto folders and keywords, and selected with Shift and Ctrl (Cmd on macOS)
 - [ ] Undo brings back a deleted folder and a removed photo
 - [ ] Undo after an import asks first. It removes only the new photos and their new folders, the files stay on disk, and Redo brings back the photos with their edits. **Stop import** asks as well, and the import goes on until then
-- [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does
+- [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does. Each choice goes on to the next photo, Ctrl+Z takes it back, and Enter after the last one only opens the question. If some photos of a burst are blurred, the others are marked as **Sharper**, and one of them stays
 - [ ] With **Look for similar photos** on, the import view finds a burst and a renamed copy on the same memory card and shows each as one stack that opens below its row. If some photos of a burst are blurred, the others are marked as **Sharper**, and the comparison starts with one of them. **Review groups…** compares them: X, P, and B go on to the next photo, Enter skips the rest, and Ctrl+Z takes it back. Skipped photos are not imported, and the Library does not find those again that were kept together
 
 ## Develop

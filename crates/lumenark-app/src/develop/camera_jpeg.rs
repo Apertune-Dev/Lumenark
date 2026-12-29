@@ -8,19 +8,22 @@ use eframe::egui_wgpu::RenderState;
 use lumenark_core::{ImageFormat, ImageRef};
 use lumenark_services::{ImageSession, Shown, open_camera_jpeg};
 
-use crate::app::{LumenarkApp, Module};
+use crate::app::{LumenarkApp, Module, task_error_message};
 use crate::background::Background;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::tool_bar::{Icon, view_button};
+use crate::localization::MessageId;
 use crate::shortcuts::ShortcutAction;
+use crate::tasks::TaskError;
 use crate::theme;
 
 /// The JPEG that is shown.
 pub(crate) struct CameraJpeg {
     /// Stays on for the next photos, to look through many of them.
     is_on: bool,
-    /// The latest one, or why it could not be read.
-    opened: Option<(PathBuf, Result<Box<ImageSession>, String>)>,
+    /// The latest one, or why it could not be read. The error keeps its
+    /// structured source, so it maps to a registered message when shown.
+    opened: Option<(PathBuf, Result<Box<ImageSession>, TaskError>)>,
     opening: Option<(PathBuf, Background<Box<ImageSession>>)>,
     pub preview: PreviewTexture,
 }
@@ -48,7 +51,7 @@ impl CameraJpeg {
             let Some(result) = work.result() else {
                 return false;
             };
-            let result = result.map_err(|e| e.to_string());
+            // The structured error is kept, not flattened to a string.
             self.opened = Some((read.clone(), result));
             self.opening = None;
         }
@@ -101,10 +104,14 @@ impl LumenarkApp {
         if self.photo_with_jpeg().is_none() {
             return;
         }
-        let hint = "Show the JPEG that the camera made, without your edits";
-        let shortcuts = &self.settings.shortcuts;
-        let hint = shortcuts.hint(hint, ShortcutAction::ShowCameraJpeg);
-        let icon = (Icon::Camera, "Camera JPEG");
+        let localization = self.localization.clone();
+        let hint = self.settings.shortcuts.localized_hint(
+            &localization,
+            MessageId::DevelopCameraJpegHint,
+            ShortcutAction::ShowCameraJpeg,
+        );
+        let name = localization.text(MessageId::DevelopCameraJpegName);
+        let icon = (Icon::Camera, name.as_str());
         if view_button(ui, icon, self.camera_jpeg.is_on, has_name)
             .on_hover_text(hint)
             .clicked()
@@ -124,15 +131,25 @@ impl LumenarkApp {
             self.camera_jpeg.opening = Some((path, Background::start(ui.ctx(), work)));
         }
 
+        let localization = self.localization.clone();
         let opened = self.camera_jpeg.opened.as_ref().map(|(_, result)| result);
         let session = match opened {
             Some(Ok(session)) => session,
-            Some(Err(reason)) => {
-                paint_text(ui, area, &format!("The JPEG cannot be shown: {reason}"));
+            Some(Err(e)) => {
+                // The structured error maps at the display boundary; unknown
+                // diagnostics stay raw technical details.
+                let (id, args) =
+                    task_error_message(MessageId::DevelopErrorCameraJpegCannotShow, e.as_ref());
+                let text = localization.format(id, &args.as_args());
+                paint_text(ui, area, &text);
                 return None;
             }
             None => {
-                paint_text(ui, area, "Opening the JPEG…");
+                paint_text(
+                    ui,
+                    area,
+                    &localization.text(MessageId::DevelopCameraJpegOpening),
+                );
                 return None;
             }
         };
@@ -154,9 +171,9 @@ impl LumenarkApp {
             })
         });
         if let Err(e) = result {
-            self.show_error("Failed to show the JPEG", &*e);
+            self.show_task_error(MessageId::DevelopErrorCameraJpegShow, e.as_ref());
         }
-        self.canvas.ui_zoom(ui, area, size);
+        self.canvas.ui_zoom_localized(ui, &localization, area, size);
         clicked.inner
     }
 }
@@ -180,6 +197,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+    use crate::localization::{Localizer, MessageArgs, TECHNICAL_DETAILS};
 
     #[test]
     fn test_only_one_file_is_read_at_a_time() {
@@ -203,7 +221,68 @@ mod tests {
         }
         // It is not tried again and again.
         assert!(!jpeg.needs(first));
+        // The stored error keeps its structured source, not a flattened string.
+        let Some((_, Err(error))) = &jpeg.opened else {
+            panic!("the failed read is stored");
+        };
+        assert_eq!(error.to_string(), "damaged");
         jpeg.close();
         assert!(jpeg.needs(first) && !jpeg.is_on);
+    }
+
+    #[test]
+    fn exact_english_for_the_camera_jpeg_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopCameraJpegName, "Camera JPEG"),
+            (
+                MessageId::DevelopCameraJpegHint,
+                "Show the JPEG that the camera made, without your edits",
+            ),
+            (MessageId::DevelopCameraJpegOpening, "Opening the JPEG…"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::DevelopErrorCameraJpegCannotShow, &args),
+            "The JPEG cannot be shown: disk failure"
+        );
+        assert_eq!(
+            localization.format(MessageId::DevelopErrorCameraJpegShow, &args),
+            "Failed to show the JPEG: disk failure"
+        );
+    }
+
+    #[test]
+    fn structured_errors_map_and_keep_their_fallback() {
+        use lumenark_services::ServiceError;
+
+        let localization = Localizer::bootstrap();
+        // An unmapped error keeps the operation's registered wrapper with the
+        // raw diagnostic as technical details, byte-identical to the previous
+        // "The JPEG cannot be shown: {error}" text.
+        let error: TaskError = Box::new(ServiceError::NoCameraJpeg);
+        let (id, args) =
+            task_error_message(MessageId::DevelopErrorCameraJpegCannotShow, error.as_ref());
+        assert_eq!(id, MessageId::DevelopErrorCameraJpegCannotShow);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The JPEG cannot be shown: This photo has no JPEG of the camera"
+        );
+        // A mapped structured error keeps its shared mapping.
+        let error: TaskError = Box::new(ServiceError::PhotoMissing);
+        let (id, _) =
+            task_error_message(MessageId::DevelopErrorCameraJpegCannotShow, error.as_ref());
+        assert_eq!(id, MessageId::ErrorPhotoMissing);
+        // An unstructured OS diagnostic stays raw technical details.
+        let error: TaskError = Box::new(std::io::Error::other("os diagnostic"));
+        let (id, args) =
+            task_error_message(MessageId::DevelopErrorCameraJpegCannotShow, error.as_ref());
+        assert_eq!(id, MessageId::DevelopErrorCameraJpegCannotShow);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The JPEG cannot be shown: os diagnostic"
+        );
     }
 }

@@ -527,9 +527,11 @@ define_messages! {
     StatusCaptureTimeChanged => "library-status-capture-time-changed" ["count"],
     StatusCaptureTimeOffsetChanged => "library-status-capture-time-offset-changed" ["count"],
     StatusCaptureTimeReset => "library-status-capture-time-reset" ["count"],
-    LibraryProvenanceEstimated => "library-provenance-estimated" [],
-    LibraryProvenanceEdited => "library-provenance-edited" [],
-    LibraryProvenanceLegacy => "library-provenance-legacy" [],
+    /// The capture-time description as one complete message. `time`, `offset`,
+    /// and `zone` are raw formatted values; `suffix-kind` and
+    /// `provenance-kind` are stable select keys computed from the actual
+    /// optional values, so the catalog controls wording, separators, and order.
+    LibraryCaptureTimeDescription => "library-capture-time-description" ["time", "offset", "zone", "suffix-kind", "provenance-kind"],
 
     // Library comment thread.
     LibraryComments => "library-comments" [],
@@ -657,10 +659,11 @@ define_messages! {
     LibrarySimilarUndecided => "library-similar-undecided" [],
     LibrarySimilarStays => "library-similar-stays" [],
     LibrarySimilarSimilar => "library-similar-similar" [],
-    LibrarySimilarSwap => "library-similar-swap" [],
-    LibrarySimilarSwapHint => "library-similar-swap-hint" [],
-    LibrarySimilarKeepOthers => "library-similar-keep-others" [],
-    LibrarySimilarKeepOthersHint => "library-similar-keep-others-hint" [],
+    LibrarySimilarBetterHint => "library-similar-better-hint" [],
+    LibrarySimilarRemoveRest => "library-similar-remove-rest" [],
+    LibrarySimilarRemoveRestHint => "library-similar-remove-rest-hint" [],
+    LibrarySimilarMeasuring => "library-similar-measuring" [],
+    LibrarySimilarUndecidedCount => "library-similar-undecided-count" ["count"],
     LibrarySimilarApply => "library-similar-apply" [],
     LibrarySimilarApplyConfirm => "library-similar-apply-confirm" [],
     LibrarySimilarApplyDisabledHint => "library-similar-apply-disabled-hint" [],
@@ -1220,6 +1223,966 @@ define_messages! {
     ImportSharpestHint => "import-sharpest-hint" [],
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
+
+    // Develop shell: the tool tabs, the info tab, and the history panel
+    // chrome. Tab identities use the stable DevelopTab key, never these labels.
+    DevelopTabLight => "develop-tab-light" [],
+    DevelopTabColor => "develop-tab-color" [],
+    DevelopTabDetail => "develop-tab-detail" [],
+    DevelopTabMask => "develop-tab-mask" [],
+    DevelopTabLens => "develop-tab-lens" [],
+    DevelopTabCrop => "develop-tab-crop" [],
+    DevelopTabInfo => "develop-tab-info" [],
+    DevelopTabHistory => "develop-tab-history" [],
+    DevelopTabLightHelp => "develop-tab-light-help" [],
+    DevelopTabColorHelp => "develop-tab-color-help" [],
+    DevelopTabDetailHelp => "develop-tab-detail-help" [],
+    DevelopTabMaskHelp => "develop-tab-mask-help" [],
+    DevelopTabLensHelp => "develop-tab-lens-help" [],
+    DevelopTabCropHelp => "develop-tab-crop-help" [],
+    DevelopTabInfoHelp => "develop-tab-info-help" [],
+    DevelopTabHistoryHelp => "develop-tab-history-help" [],
+
+    // Develop info tab. Filenames, camera and lens metadata, coordinates, and
+    // dimensions are raw values and stay verbatim in their arguments.
+    DevelopInfoFile => "develop-info-file" [],
+    DevelopInfoFormat => "develop-info-format" [],
+    DevelopInfoSize => "develop-info-size" [],
+    DevelopInfoCropped => "develop-info-cropped" [],
+    DevelopInfoHdr => "develop-info-hdr" [],
+    /// The HDR value sentence; `stops` is the raw number, formatted by the app.
+    DevelopInfoHdrValue => "develop-info-hdr-value" ["stops"],
+    DevelopInfoTaken => "develop-info-taken" [],
+    DevelopInfoCamera => "develop-info-camera" [],
+    DevelopInfoLens => "develop-info-lens" [],
+    DevelopInfoFocalLength => "develop-info-focal-length" [],
+    DevelopInfoAperture => "develop-info-aperture" [],
+    DevelopInfoIso => "develop-info-iso" [],
+    DevelopInfoShutter => "develop-info-shutter" [],
+    DevelopInfoLocation => "develop-info-location" [],
+    DevelopInfoFocusArea => "develop-info-focus-area" [],
+    DevelopInfoFocusDistance => "develop-info-focus-distance" [],
+
+    // Develop history panel chrome.
+    DevelopHistorySnapshotNameHint => "develop-history-snapshot-name-hint" [],
+    DevelopHistoryNewSnapshot => "develop-history-new-snapshot" [],
+    DevelopHistoryRenameSnapshot => "develop-history-rename-snapshot" [],
+    DevelopHistorySnapshotsSection => "develop-history-snapshots-section" [],
+    DevelopHistoryStepsSection => "develop-history-steps-section" [],
+
+    // Develop history step descriptors. Services deliver presentation-neutral
+    // descriptors; these complete messages format them in the active catalog.
+    // Snapshot names, author names, look names, and layer names are raw values.
+    DevelopHistoryUnedited => "develop-history-unedited" [],
+    DevelopHistoryFirstEdits => "develop-history-first-edits" [],
+    /// A step that returned to an earlier state (no changed parts).
+    DevelopHistoryBack => "develop-history-back" [],
+    /// A summary of one changed part; `part` is a complete part message.
+    DevelopHistoryOnePart => "develop-history-one-part" ["part"],
+    /// A summary of two changed parts; each is a complete part message.
+    DevelopHistoryTwoParts => "develop-history-two-parts" ["first", "second"],
+    /// More changes than are listed, as a count.
+    DevelopHistoryCount => "develop-history-count" ["count"],
+    /// The author wrapper; `author` is a raw name, `step` a complete message.
+    DevelopHistoryAuthor => "develop-history-author" ["author", "step"],
+    DevelopHistoryPartCameraProfile => "develop-history-part-camera-profile" [],
+    DevelopHistoryPartAiNoiseRemoval => "develop-history-part-ai-noise-removal" [],
+    DevelopHistoryPartRepair => "develop-history-part-repair" [],
+    DevelopHistoryPartLensCorrection => "develop-history-part-lens-correction" [],
+    DevelopHistoryPartCrop => "develop-history-part-crop" [],
+    /// An adjustment group name; `kind` is a stable select key. Shared with
+    /// the adjustments panels through `history_format::adjustment_key`.
+    DevelopAdjustmentName => "develop-adjustment-name" ["kind"],
+    /// One light slider name; `slider` is a stable select key from
+    /// `LightSliderKind::key`. Shared with the adjustments panels.
+    DevelopLightSliderName => "develop-light-slider-name" ["slider"],
+    /// `name` is the raw look name.
+    DevelopHistoryPartLook => "develop-history-part-look" ["name"],
+    DevelopHistoryPartNoLook => "develop-history-part-no-look" [],
+    /// One added layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerAddedOne => "develop-history-part-layer-added-one" ["name"],
+    /// Several added layers, as a count.
+    DevelopHistoryPartLayerAddedCount => "develop-history-part-layer-added-count" ["count"],
+    /// One removed layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerRemovedOne => "develop-history-part-layer-removed-one" ["name"],
+    /// Several removed layers, as a count.
+    DevelopHistoryPartLayerRemovedCount => "develop-history-part-layer-removed-count" ["count"],
+    /// Several layers changed, or layers were added and removed.
+    DevelopHistoryPartLayersChanged => "develop-history-part-layers-changed" [],
+    /// One changed layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerOne => "develop-history-part-layer-one" ["name"],
+    DevelopHistoryPartLayerOrder => "develop-history-part-layer-order" [],
+
+    // Develop editor shell: dock titles, the variant selector, and statuses.
+    DevelopDockLayers => "develop-dock-layers" [],
+    DevelopVariantOriginal => "develop-variant-original" [],
+    /// `number` is the raw variant number.
+    DevelopVariantCopy => "develop-variant-copy" ["number"],
+    DevelopVariantNewCopy => "develop-variant-new-copy" [],
+    DevelopVariantNewCopyHint => "develop-variant-new-copy-hint" [],
+    /// `number` is the raw variant number.
+    DevelopStatusVariantCreated => "develop-status-variant-created" ["number"],
+    DevelopErrorVariantCreate => "develop-error-variant-create" [TECHNICAL_DETAILS],
+    /// `kind` is a stable select key (original/copy), and `number` is the raw
+    /// variant number, supplied for both branches. The cached status keeps
+    /// only these stable values, never a preformatted name, so it rerenders
+    /// after a language change.
+    DevelopStatusVariantShown => "develop-status-variant-shown" ["kind", "number"],
+    DevelopErrorVariantOpen => "develop-error-variant-open" [TECHNICAL_DETAILS],
+    DevelopErrorHistogram => "develop-error-histogram" [TECHNICAL_DETAILS],
+    DevelopNoPhotoOpen => "develop-no-photo-open" [],
+    DevelopBackgroundTitle => "develop-background-title" [],
+    DevelopBackgroundHint => "develop-background-hint" [],
+    DevelopDustRepairCount => "develop-dust-repair-count" ["count"],
+    DevelopErrorPreviewUpdate => "develop-error-preview-update" [TECHNICAL_DETAILS],
+    DevelopErrorPreviewBeforeUpdate => "develop-error-preview-before-update" [TECHNICAL_DETAILS],
+    DevelopErrorMaskEdit => "develop-error-mask-edit" [TECHNICAL_DETAILS],
+    DevelopStatusNoMixerColor => "develop-status-no-mixer-color" [],
+    DevelopErrorMixerColorPick => "develop-error-mixer-color-pick" [TECHNICAL_DETAILS],
+    /// `color` is a stable select key of the mixer color, so the whole status
+    /// is localized; it is not raw text.
+    DevelopStatusMixerColorChosen => "develop-status-mixer-color-chosen" ["color"],
+    /// `names` are the raw missing add-on names, joined only at render.
+    DevelopMissingAddOnsWarning => "develop-missing-add-ons-warning" ["names"],
+
+    // Adjustments panel: the white-balance, curves, and detail controls. Section
+    // titles reuse DevelopAdjustmentName and the seven light sliders reuse
+    // DevelopLightSliderName. Kelvin values, pixel and degree units, and the
+    // numeric curve readout are raw values and stay verbatim.
+    DevelopWbPickGray => "develop-wb-pick-gray" [],
+    DevelopWbPickGrayHint => "develop-wb-pick-gray-hint" [],
+    DevelopWbKelvin => "develop-wb-kelvin" [],
+    DevelopWbPresets => "develop-wb-presets" [],
+    /// `preset` is a stable select key of a white-balance preset (by index);
+    /// `name` is the raw preset name, shown verbatim by the `other` branch so an
+    /// unknown future preset is never mislabeled as a known one.
+    DevelopWbPresetName => "develop-wb-preset-name" ["preset", "name"],
+    DevelopWbTemperature => "develop-wb-temperature" [],
+    DevelopWbTint => "develop-wb-tint" [],
+    /// `channel` is a stable select key of a curve channel. RGB is a technical
+    /// token and stays unchanged.
+    DevelopChannelName => "develop-channel-name" ["channel"],
+    /// A channel with unsaved changes; `name` is a complete channel-name message.
+    DevelopChannelEdited => "develop-channel-edited" ["name"],
+    DevelopCurveRemovePoint => "develop-curve-remove-point" [],
+    DevelopCurveRemovePointHint => "develop-curve-remove-point-hint" [],
+    DevelopMixerNotUsedBw => "develop-mixer-not-used-bw" [],
+    DevelopSharpeningAmount => "develop-sharpening-amount" [],
+    DevelopSharpeningRadius => "develop-sharpening-radius" [],
+    DevelopSharpeningThreshold => "develop-sharpening-threshold" [],
+    DevelopSharpeningHint => "develop-sharpening-hint" [],
+    DevelopNoiseLuminance => "develop-noise-luminance" [],
+    DevelopNoiseKeepDetail => "develop-noise-keep-detail" [],
+    DevelopNoiseColor => "develop-noise-color" [],
+    DevelopSkinSmoothness => "develop-skin-smoothness" [],
+    DevelopSkinEvenColor => "develop-skin-even-color" [],
+    DevelopSkinKeepPores => "develop-skin-keep-pores" [],
+    DevelopSkinSize => "develop-skin-size" [],
+    DevelopSkinHint => "develop-skin-hint" [],
+    DevelopVignetteAmount => "develop-vignette-amount" [],
+    DevelopVignetteMidpoint => "develop-vignette-midpoint" [],
+    DevelopVignetteRoundness => "develop-vignette-roundness" [],
+    DevelopVignetteFeather => "develop-vignette-feather" [],
+    DevelopVignetteHint => "develop-vignette-hint" [],
+    DevelopGrainAmount => "develop-grain-amount" [],
+    DevelopGrainSize => "develop-grain-size" [],
+    DevelopGrainRoughness => "develop-grain-roughness" [],
+    DevelopGrainHint => "develop-grain-hint" [],
+    DevelopColorVibrance => "develop-color-vibrance" [],
+    DevelopColorSaturation => "develop-color-saturation" [],
+    /// The hover text of every adjustment slider label.
+    DevelopSliderResetHint => "develop-slider-reset-hint" [],
+
+    // Color tools: the color mixer, color grading, and black and white. Mixer
+    // colors, tones, and filters use stable select keys; the swatch colors
+    // themselves are pixels and never localized.
+    /// `color` is a stable select key of a mixer color, from `mixer_color_key`.
+    DevelopMixerColorName => "develop-mixer-color-name" ["color"],
+    /// Shared by the mixer and the hue-range wheel.
+    DevelopPickFromPhoto => "develop-pick-from-photo" [],
+    DevelopMixerPickHint => "develop-mixer-pick-hint" [],
+    DevelopMixerHue => "develop-mixer-hue" [],
+    /// `before` and `after` are stable select keys of the neighboring mixer
+    /// colors, so the whole hint is one complete message.
+    DevelopMixerHueHint => "develop-mixer-hue-hint" ["before", "after"],
+    DevelopMixerSaturation => "develop-mixer-saturation" [],
+    DevelopMixerLuminance => "develop-mixer-luminance" [],
+    /// `tone` is a stable select key of a grading tone.
+    DevelopToneName => "develop-tone-name" ["tone"],
+    DevelopGradingWheelHint => "develop-grading-wheel-hint" [],
+    DevelopGradingHue => "develop-grading-hue" [],
+    DevelopGradingSaturation => "develop-grading-saturation" [],
+    DevelopGradingLuminance => "develop-grading-luminance" [],
+    DevelopGradingBlending => "develop-grading-blending" [],
+    DevelopGradingBalance => "develop-grading-balance" [],
+    DevelopGradingHint => "develop-grading-hint" [],
+    DevelopBwRemoveColor => "develop-bw-remove-color" [],
+    DevelopBwRemoveColorHint => "develop-bw-remove-color-hint" [],
+    DevelopBwFilter => "develop-bw-filter" [],
+    /// `filter` is a stable select key of a black-and-white filter; `name` is
+    /// the raw filter name, shown verbatim by the `other` branch so an unknown
+    /// value is never mislabeled as a known filter.
+    DevelopBwFilterName => "develop-bw-filter-name" ["filter", "name"],
+    DevelopBwFilterCustom => "develop-bw-filter-custom" [],
+    DevelopBwFilterHint => "develop-bw-filter-hint" [],
+
+    // Hue-range wheel for masks. The degree unit and the color readout are raw.
+    DevelopHuePickHint => "develop-hue-pick-hint" [],
+    DevelopHueWheelHint => "develop-hue-wheel-hint" [],
+    DevelopHueHue => "develop-hue-hue" [],
+    DevelopHueWidth => "develop-hue-width" [],
+    DevelopHueLeastSaturated => "develop-hue-least-saturated" [],
+    DevelopHueMostSaturated => "develop-hue-most-saturated" [],
+    DevelopHueSmoothness => "develop-hue-smoothness" [],
+    DevelopErrorHuePick => "develop-error-hue-pick" [TECHNICAL_DETAILS],
+    DevelopStatusHueGray => "develop-status-hue-gray" [],
+
+    // Grey picker for the white balance. The RGB percent readout is a raw
+    // technical value and stays verbatim.
+    DevelopErrorGreyPick => "develop-error-grey-pick" [TECHNICAL_DETAILS],
+    DevelopStatusGreyTooDark => "develop-status-grey-too-dark" [],
+    DevelopStatusGreyTooBright => "develop-status-grey-too-bright" [],
+    DevelopStatusGreyOutOfRange => "develop-status-grey-out-of-range" [],
+    DevelopStatusGreySet => "develop-status-grey-set" [],
+    DevelopGreyHintTooDark => "develop-grey-hint-too-dark" [],
+    DevelopGreyHintTooBright => "develop-grey-hint-too-bright" [],
+    DevelopGreyHintGray => "develop-grey-hint-gray" [],
+    DevelopGreyHintColorful => "develop-grey-hint-colorful" [],
+    DevelopGreyHintClick => "develop-grey-hint-click" [],
+
+    // Histogram. The style choices reuse HistogramBrightness and the raw RGB
+    // token; HistogramStyle serialization is unchanged.
+    DevelopHistogramHint => "develop-histogram-hint" [],
+    /// The HDR hint; `stops` is the raw number of stops above white.
+    DevelopHistogramHintHdr => "develop-histogram-hint-hdr" ["stops"],
+    /// `kind` is a stable select key (shadows/highlights); `percent` is the raw
+    /// formatted percentage or dash.
+    DevelopHistogramClipping => "develop-histogram-clipping" ["kind", "percent"],
+    DevelopHistogramClippingShadowsHint => "develop-histogram-clipping-shadows-hint" [],
+    DevelopHistogramClippingHighlightsHint => "develop-histogram-clipping-highlights-hint" [],
+    DevelopHistogramClippingHighlightsHdrHint => "develop-histogram-clipping-highlights-hdr-hint" [],
+
+    // AI noise removal. The raw fallback problem text goes only through
+    // technical-details in the localized wrapper.
+    DevelopDenoiseToggle => "develop-denoise-toggle" [],
+    DevelopDenoiseToggleHint => "develop-denoise-toggle-hint" [],
+    DevelopDenoiseAmount => "develop-denoise-amount" [],
+    /// `percent` is the raw formatted progress percentage.
+    DevelopDenoiseProgress => "develop-denoise-progress" ["percent"],
+    DevelopErrorDenoise => "develop-error-denoise" [TECHNICAL_DETAILS],
+    DevelopStatusDenoiseFallback => "develop-status-denoise-fallback" [TECHNICAL_DETAILS],
+
+    // Dodge and burn choices. The stored layer names (DodgeBurn::name) are raw
+    // persisted values and are never localized; only the choice labels are.
+    DevelopDodgeBurnTitle => "develop-dodge-burn-title" [],
+    /// `change` is a stable select key (dodge/burn).
+    DevelopDodgeBurnChange => "develop-dodge-burn-change" ["change"],
+    DevelopDodgeBurnDodgeHint => "develop-dodge-burn-dodge-hint" [],
+    DevelopDodgeBurnBurnHint => "develop-dodge-burn-burn-hint" [],
+    DevelopDodgeBurnChangeLabel => "develop-dodge-burn-change-label" [],
+    /// `tones` is a stable select key of the reacting brightness range.
+    DevelopDodgeBurnTones => "develop-dodge-burn-tones" ["tones"],
+    DevelopDodgeBurnTonesHint => "develop-dodge-burn-tones-hint" [],
+    DevelopDodgeBurnHint => "develop-dodge-burn-hint" [],
+
+    // Color chart camera profiles. The editable default profile name and the
+    // made profile's name are raw persisted values and stay verbatim. Chart
+    // reading errors keep their structured ServiceError and are mapped at
+    // render; unknown diagnostics appear only as technical details.
+    DevelopChartNewProfile => "develop-chart-new-profile" [],
+    DevelopChartNewProfileHint => "develop-chart-new-profile-hint" [],
+    DevelopChartNotFound => "develop-chart-not-found" [],
+    DevelopErrorChartSearch => "develop-error-chart-search" [TECHNICAL_DETAILS],
+    DevelopChartTitle => "develop-chart-title" [],
+    DevelopChartSearching => "develop-chart-searching" [],
+    /// `before` and `after` are the raw formatted average color differences.
+    DevelopChartDifference => "develop-chart-difference" ["before", "after"],
+    DevelopChartDifferenceHint => "develop-chart-difference-hint" [],
+    /// `best` is the raw formatted achievable difference.
+    DevelopChartCastWarning => "develop-chart-cast-warning" ["best"],
+    /// A chart reading problem. `kind` is a stable select key of the domain
+    /// problem (not-found/too-bright/too-dark/unusable) from
+    /// `ServiceError::Chart`, or `other` for unstructured errors, which show
+    /// the raw diagnostic as technical details.
+    DevelopChartProblem => "develop-chart-problem" ["kind", TECHNICAL_DETAILS],
+    DevelopChartMoveCorners => "develop-chart-move-corners" [],
+    DevelopChartName => "develop-chart-name" [],
+    DevelopChartSetWb => "develop-chart-set-wb" [],
+    DevelopChartSetWbHint => "develop-chart-set-wb-hint" [],
+    DevelopChartSetExposure => "develop-chart-set-exposure" [],
+    DevelopChartSetExposureHint => "develop-chart-set-exposure-hint" [],
+    DevelopChartMakeProfile => "develop-chart-make-profile" [],
+    DevelopChartFindAgain => "develop-chart-find-again" [],
+    /// `name` is the raw made-profile name.
+    DevelopChartProfileMade => "develop-chart-profile-made" ["name"],
+    /// Making a profile from a chart failed. `kind` is a stable select key of
+    /// the chart domain problem, and the branches keep the whole "Failed to
+    /// make the profile: ..." sentence. This status-bar message is distinct
+    /// from the canvas warning DevelopChartProblem. Non-chart errors use the
+    /// shared ServiceError mapping with DevelopErrorChartProfileFallback.
+    DevelopErrorChartProfile => "develop-error-chart-profile" ["kind", TECHNICAL_DETAILS],
+    /// Fallback for a non-chart profile-creation error whose structured
+    /// ServiceError variant has no shared mapping; raw diagnostic only.
+    DevelopErrorChartProfileFallback => "develop-error-chart-profile-fallback" [TECHNICAL_DETAILS],
+
+    // Develop presets, layer templates, and shared camera-profile text.
+    // Preset, template, and profile names, camera names, paths, and diagnostics
+    // are raw values and stay verbatim. The `*-kind` arguments are stable
+    // select keys ("zero"/"nonzero"), so each status is one complete message
+    // whose clauses a translation can reorder; no preformatted count or
+    // translated clause is embedded in a cached status.
+
+    // Shared camera-profile presentation, from develop::profile_text.
+    /// `profile` is a stable select key of the camera profile; `name` is the
+    /// raw stored name, shown verbatim by the `file` branch so an imported
+    /// profile is never mislabeled as a built-in one.
+    DevelopProfileName => "develop-profile-name" ["profile", "name"],
+    /// `profile` is a stable select key of the camera profile.
+    DevelopProfileHint => "develop-profile-hint" ["profile"],
+    /// `camera-kind` is "known" with the raw camera name in `camera`, or "any".
+    DevelopProfileImportedHint => "develop-profile-imported-hint" ["camera-kind", "camera"],
+
+    // Copy, paste, reset, and profile choice in the Develop toolbar and the
+    // Library edits menu.
+    DevelopCopyEdits => "develop-copy-edits" [],
+    DevelopCopyEditsHint => "develop-copy-edits-hint" [],
+    DevelopPasteEdits => "develop-paste-edits" [],
+    /// The toolbar paste hint, combined with its shortcut by ShortcutHint.
+    DevelopPasteEditsHint => "develop-paste-edits-hint" [],
+    DevelopPasteEditsDisabledHint => "develop-paste-edits-disabled-hint" [],
+    /// The Library menu paste hint for all selected photos.
+    DevelopPasteEditsHintSelection => "develop-paste-edits-hint-selection" [],
+    DevelopPasteEditsDisabledHintSelection => "develop-paste-edits-disabled-hint-selection" [],
+    DevelopPasteRepairs => "develop-paste-repairs" [],
+    DevelopUsePresetMenu => "develop-use-preset-menu" [],
+    DevelopResetEdits => "develop-reset-edits" [],
+    DevelopCameraProfileMenu => "develop-camera-profile-menu" [],
+    DevelopCameraProfileDisabledHint => "develop-camera-profile-disabled-hint" [],
+    /// `count` is the numeric number of copied settings.
+    DevelopStatusCopiedSettings => "develop-status-copied-settings" ["count"],
+    DevelopStatusNothingToCopy => "develop-status-nothing-to-copy" [],
+    DevelopErrorCopyEdits => "develop-error-copy-edits" [TECHNICAL_DETAILS],
+    DevelopStatusNothingToPaste => "develop-status-nothing-to-paste" [],
+    DevelopErrorChangeEdits => "develop-error-change-edits" [TECHNICAL_DETAILS],
+    /// `count` is the numeric number of photos being checked.
+    DevelopStatusCheckingProfile => "develop-status-checking-profile" ["count"],
+    DevelopErrorCheckProfile => "develop-error-check-profile" [TECHNICAL_DETAILS],
+
+    // The result of a change of edits, mapped from the owned PendingOperation
+    // descriptor in edit_presets.rs. `changed`, `unfit`, and `failed` are
+    // numeric arguments with their own plurals; `unfit-kind` and `failed-kind`
+    // are stable select keys that include or omit the complete clauses.
+    /// Nothing changed; this shape does not name the operation.
+    DevelopStatusNothingChanged => "develop-status-nothing-changed" ["unfit-kind", "unfit", "failed-kind", "failed"],
+    /// `settings` is the numeric number of pasted settings.
+    DevelopStatusPasted => "develop-status-pasted" ["settings", "changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+    /// `name` is the raw camera-profile name.
+    DevelopStatusProfileUsed => "develop-status-profile-used" ["name", "changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+    /// `name` is the raw preset name.
+    DevelopStatusPresetUsed => "develop-status-preset-used" ["name", "changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+    DevelopStatusReset => "develop-status-reset" ["changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+
+    // The reset confirmation, with complete title, text, and accept messages.
+    /// `count` is the numeric number of photos to reset.
+    DevelopResetQuestion => "develop-reset-question" ["count"],
+    DevelopResetText => "develop-reset-text" [],
+    DevelopResetAccept => "develop-reset-accept" [],
+
+    // The presets panel and its save and manage dialogs. DialogCancel is
+    // shared; the action labels are scoped to the Develop dialogs.
+    DevelopPresetsTitle => "develop-presets-title" [],
+    DevelopSaveAsPreset => "develop-save-as-preset" [],
+    DevelopSaveAsPresetHint => "develop-save-as-preset-hint" [],
+    DevelopSaveAsPresetDisabledHint => "develop-save-as-preset-disabled-hint" [],
+    DevelopRenameOrDelete => "develop-rename-or-delete" [],
+    DevelopNoPresets => "develop-no-presets" [],
+    DevelopSavePresetTitle => "develop-save-preset-title" [],
+    DevelopPresetNameHint => "develop-preset-name-hint" [],
+    DevelopPresetReplaceWarning => "develop-preset-replace-warning" [],
+    DevelopActionSave => "develop-action-save" [],
+    DevelopActionReplace => "develop-action-replace" [],
+    DevelopActionRename => "develop-action-rename" [],
+    DevelopActionDelete => "develop-action-delete" [],
+    DevelopActionClose => "develop-action-close" [],
+    DevelopActionImport => "develop-action-import" [],
+    DevelopActionExport => "develop-action-export" [],
+    DevelopActionExportAll => "develop-action-export-all" [],
+    /// `name` is the raw preset name.
+    DevelopStatusPresetSaved => "develop-status-preset-saved" ["name"],
+    /// `name` is the raw new preset name.
+    DevelopStatusPresetRenamed => "develop-status-preset-renamed" ["name"],
+    DevelopStatusPresetNameTaken => "develop-status-preset-name-taken" [],
+    DevelopErrorPresetRename => "develop-error-preset-rename" [TECHNICAL_DETAILS],
+    /// `name` is the raw deleted preset name.
+    DevelopStatusPresetDeleted => "develop-status-preset-deleted" ["name"],
+    DevelopErrorImportPresetsSave => "develop-error-import-presets-save" [TECHNICAL_DETAILS],
+    DevelopErrorPresetsSave => "develop-error-presets-save" [TECHNICAL_DETAILS],
+    /// A standalone count label beside a preset name in the manage list,
+    /// formatted immediately for that widget, never embedded in a status.
+    DevelopSettingCount => "develop-setting-count" ["count"],
+
+    // The shared manage list of preset_dialog.rs.
+    DevelopManageEmpty => "develop-manage-empty" [],
+    DevelopRenameDisabledHint => "develop-rename-disabled-hint" [],
+
+    // Layer templates: the toolbar menu, the dialogs, the reports, and the
+    // mask-doubt signs. Template names and paths are raw values; raw name lists
+    // are joined only as raw list values when the status is rendered.
+    DevelopAddLayerTemplateMenu => "develop-add-layer-template-menu" [],
+    DevelopTemplatesMenu => "develop-templates-menu" [],
+    DevelopTemplatesMenuHint => "develop-templates-menu-hint" [],
+    DevelopNoTemplates => "develop-no-templates" [],
+    DevelopSaveAsTemplate => "develop-save-as-template" [],
+    DevelopSaveAsTemplateHint => "develop-save-as-template-hint" [],
+    DevelopSaveAsTemplateDisabledHint => "develop-save-as-template-disabled-hint" [],
+    DevelopManageTemplates => "develop-manage-templates" [],
+    /// `count` is the numeric number of layers the template adds.
+    DevelopTemplateAddHint => "develop-template-add-hint" ["count"],
+    /// A standalone count label beside a template name in the manage list,
+    /// formatted immediately for that widget, never embedded in a status.
+    DevelopLayerCount => "develop-layer-count" ["count"],
+    /// `doubt` is a stable select key of the mask doubt (painted/found-subject/
+    /// missing-subject); the click instruction is part of the complete hint.
+    DevelopMaskDoubtHint => "develop-mask-doubt-hint" ["doubt"],
+    /// `added` and `missing` are numeric; `missing-kind` and `check-kind` are
+    /// stable select keys ("zero"/"nonzero").
+    DevelopStatusLayersAdded => "develop-status-layers-added" ["added", "missing-kind", "missing", "check-kind"],
+    DevelopLayerTemplatesTitle => "develop-layer-templates-title" [],
+    /// `name` is the raw template name.
+    DevelopStatusTemplateSaved => "develop-status-template-saved" ["name"],
+    /// `name` is the raw new template name.
+    DevelopStatusTemplateRenamed => "develop-status-template-renamed" ["name"],
+    /// `name` is the raw deleted template name.
+    DevelopStatusTemplateDeleted => "develop-status-template-deleted" ["name"],
+    DevelopStatusNoLayersToSave => "develop-status-no-layers-to-save" [],
+    DevelopErrorTemplateSave => "develop-error-template-save" [TECHNICAL_DETAILS],
+    DevelopErrorTemplatesSave => "develop-error-templates-save" [TECHNICAL_DETAILS],
+    DevelopErrorTemplatesImport => "develop-error-templates-import" [TECHNICAL_DETAILS],
+    /// `count` is the numeric number of imported templates; `path` is the raw
+    /// path; `renamed-kind` and `mask-check-kind` are stable select keys;
+    /// `names` are the raw final template names, joined only at render.
+    DevelopStatusTemplatesImported => "develop-status-templates-imported" ["count", "path", "renamed-kind", "names", "mask-check-kind"],
+    DevelopStatusTemplateGone => "develop-status-template-gone" [],
+    /// `count` is the numeric number of exported templates; `path` is raw.
+    DevelopStatusTemplatesExported => "develop-status-templates-exported" ["count", "path"],
+    DevelopErrorTemplatesExport => "develop-error-templates-export" [TECHNICAL_DETAILS],
+    /// `name` is the raw template name.
+    DevelopStatusAddingTemplate => "develop-status-adding-template" ["name"],
+    /// `name` is the raw template name; `count` is the numeric photo count.
+    DevelopStatusAddingTemplateTo => "develop-status-adding-template-to" ["name", "count"],
+    DevelopErrorAddLayers => "develop-error-add-layers" [TECHNICAL_DETAILS],
+    /// `changed`, `check`, and `failed` are numeric; `check-kind` and
+    /// `failed-kind` are stable select keys ("zero"/"nonzero").
+    DevelopStatusTemplatesAdded => "develop-status-templates-added" ["changed", "check-kind", "check", "failed-kind", "failed"],
+    /// The app-supplied filter name of the native template file dialogs. The
+    /// default filename payloads stay unchanged raw values.
+    DevelopTemplateFileFilter => "develop-template-file-filter" [],
+    DevelopSaveTemplateTitle => "develop-save-template-title" [],
+    DevelopTemplateNameHint => "develop-template-name-hint" [],
+    /// `count` is the raw numeric number of selected layers.
+    DevelopTemplateOnlySelected => "develop-template-only-selected" ["count"],
+    /// `count` is the raw numeric number of all layers.
+    DevelopTemplateWholeStack => "develop-template-whole-stack" ["count"],
+    DevelopTemplateMasksNote => "develop-template-masks-note" [],
+    DevelopTemplateReplaceWarning => "develop-template-replace-warning" [],
+
+    // The lens panel. Lens names, camera names, and diagnostics are raw values
+    // and stay verbatim. Unit suffixes (" mm", "f/…") and the numeric slider
+    // formats stay raw, like the other Develop units. The `*-kind` arguments
+    // are stable select keys, so each text is one complete message.
+    DevelopLensCorrect => "develop-lens-correct" [],
+    DevelopLensCorrectHint => "develop-lens-correct-hint" [],
+    DevelopLensProfileTitle => "develop-lens-profile-title" [],
+    DevelopLensManualTitle => "develop-lens-manual-title" [],
+    DevelopLensReset => "develop-lens-reset" [],
+    DevelopLensFringesTitle => "develop-lens-fringes-title" [],
+    DevelopLensZoomHint => "develop-lens-zoom-hint" [],
+    DevelopLensAppliesHint => "develop-lens-applies-hint" [],
+    // Slider labels shared by the manual group and the profile amounts.
+    DevelopLensDistortion => "develop-lens-distortion" [],
+    DevelopLensCorners => "develop-lens-corners" [],
+    DevelopLensRedCyan => "develop-lens-red-cyan" [],
+    DevelopLensBlueYellow => "develop-lens-blue-yellow" [],
+    DevelopLensPurple => "develop-lens-purple" [],
+    DevelopLensGreen => "develop-lens-green" [],
+    DevelopLensUseProfile => "develop-lens-use-profile" [],
+    DevelopLensUseProfileHint => "develop-lens-use-profile-hint" [],
+    DevelopLensChoose => "develop-lens-choose" [],
+    /// The hover text of the Import… button, which reuses DevelopActionImport.
+    DevelopLensImportHint => "develop-lens-import-hint" [],
+    DevelopLensSourceDatabase => "develop-lens-source-database" [],
+    DevelopLensSourceDatabaseHint => "develop-lens-source-database-hint" [],
+    DevelopLensSourceEmbedded => "develop-lens-source-embedded" [],
+    /// Also the weak text below an embedded profile; same words, one message.
+    DevelopLensSourceEmbeddedHint => "develop-lens-source-embedded-hint" [],
+    /// `name` is the raw detected lens name.
+    DevelopLensFound => "develop-lens-found" ["name"],
+    DevelopLensPhotoContainsProfile => "develop-lens-photo-contains-profile" [],
+    /// `stored-kind` is "known" with the raw stored lens name in `lens`, or
+    /// "unknown" without one.
+    DevelopLensNotFound => "develop-lens-not-found" ["stored-kind", "lens"],
+    DevelopLensFinishedPhotoHint => "develop-lens-finished-photo-hint" [],
+    DevelopLensSearchHint => "develop-lens-search-hint" [],
+    /// `source` is a stable select key ("imported"/"lensfun"); `name` is the
+    /// raw lens name, shown verbatim by both branches.
+    DevelopLensChoiceName => "develop-lens-choice-name" ["source", "name"],
+    /// `found-kind` is a stable select key ("none"/"some"/"capped"); `count`
+    /// and `shown` are numeric.
+    DevelopLensSearchCount => "develop-lens-search-count" ["found-kind", "count", "shown"],
+    DevelopLensFocalLengthHint => "develop-lens-focal-length-hint" [],
+    DevelopLensApertureHint => "develop-lens-aperture-hint" [],
+    /// `profile-kind` is a stable select key ("embedded"/"database").
+    DevelopLensAmountMissingHint => "develop-lens-amount-missing-hint" ["profile-kind"],
+    DevelopLensRemoveFringes => "develop-lens-remove-fringes" [],
+    DevelopErrorLensCorrection => "develop-error-lens-correction" [TECHNICAL_DETAILS],
+    DevelopStatusLensProfileUnusable => "develop-status-lens-profile-unusable" [],
+    DevelopErrorLensProfilesImport => "develop-error-lens-profiles-import" [TECHNICAL_DETAILS],
+    /// The app-supplied filter name of the native lens-profile file dialog.
+    DevelopLensFileFilter => "develop-lens-file-filter" [],
+    DevelopStatusLensProfileAlreadyImported => "develop-status-lens-profile-already-imported" [],
+    /// The structured import report. `added` and `more` are numeric;
+    /// `renamed-shape` is a stable select key ("none"/"one"/"two"/"three"/
+    /// "more") that selects how many raw old/new name pairs the message
+    /// shows, so no renamed list is flattened into an English string.
+    DevelopStatusLensProfilesImported => "develop-status-lens-profiles-imported" ["added", "renamed-shape", "old-1", "new-1", "old-2", "new-2", "old-3", "new-3", "more"],
+
+    // The look panel. Look and profile names, camera names, and diagnostics
+    // are raw values and stay verbatim. Camera-profile presentation reuses
+    // the shared develop-profile-* messages through develop::profile_text.
+    DevelopLookProfileLabel => "develop-look-profile-label" [],
+    DevelopLookProfileLabelHint => "develop-look-profile-label-hint" [],
+    /// The raw file diagnostic is identified as technical details.
+    DevelopLookProfileNotUsed => "develop-look-profile-not-used" [TECHNICAL_DETAILS],
+    /// `camera` is the raw camera name.
+    DevelopLookDefaultForCamera => "develop-look-default-for-camera" ["camera"],
+    /// `group` is a stable select key ("color"/"film"/"cinema"/"black-white"/
+    /// "imported") of the look group, never the translated label.
+    DevelopLookGroup => "develop-look-group" ["group"],
+    DevelopLookEmptyHint => "develop-look-empty-hint" [],
+    /// The hover text of the Import… button, which reuses DevelopActionImport.
+    DevelopLookImportButtonHint => "develop-look-import-button-hint" [],
+    /// `name` is the raw look name; the raw file diagnostic is identified as
+    /// technical details.
+    DevelopLookNotUsed => "develop-look-not-used" ["name", TECHNICAL_DETAILS],
+    DevelopLookAmount => "develop-look-amount" [],
+    /// The display name of the tile that stands for the photo without a look.
+    /// The functional name of that synthetic look stays unchanged.
+    DevelopLookNone => "develop-look-none" [],
+    /// `look-kind` is "none" or "some" with the raw look name in `name`.
+    DevelopLookSectionTitle => "develop-look-section-title" ["look-kind", "name"],
+    DevelopLookRemoveFromList => "develop-look-remove-from-list" [],
+    /// `name` is the raw shown name of the imported file.
+    DevelopLookRemoveHint => "develop-look-remove-hint" ["name"],
+    DevelopErrorLookPreviews => "develop-error-look-previews" [TECHNICAL_DETAILS],
+    DevelopErrorLookListStore => "develop-error-look-list-store" [TECHNICAL_DETAILS],
+    DevelopErrorLookImport => "develop-error-look-import" [TECHNICAL_DETAILS],
+    /// The structured import status. `kind` is a stable select key
+    /// ("look"/"profile-camera"/"profile"); `name` and `camera` are raw.
+    DevelopStatusLookImported => "develop-status-look-imported" ["kind", "name", "camera"],
+    /// The app-supplied filter name of the native look file dialog.
+    DevelopLookFileFilter => "develop-look-file-filter" [],
+
+    // The Layers panel, the area tools, the people tool, and the node view.
+    // Layer, group, and default names, retouch and effect names, look names,
+    // and diagnostics are raw values and stay verbatim. shape_name and
+    // parts_name keep their raw functional names for stored layer names; the
+    // display mappings here are presentation only. Unit-like readouts
+    // (exposure, opacity percent) and icons stay raw. The select arguments
+    // (`collapsed-kind`, `found-kind`, `moved-kind`, `note`, `part`,
+    // `retouch`, `mode`, `combine`, `shape`) are stable keys, never display
+    // text.
+
+    // The layer stack, its toolbar, and the layer menu. Rename and Delete
+    // reuse DevelopActionRename and DevelopActionDelete; "No photo is open"
+    // reuses DevelopNoPhotoOpen; "Background" reuses DevelopBackgroundTitle.
+    DevelopLayersAddMenu => "develop-layers-add-menu" [],
+    DevelopLayersAddQuestion => "develop-layers-add-question" [],
+    DevelopLayersWholePhoto => "develop-layers-whole-photo" [],
+    DevelopLayersAddMenuHint => "develop-layers-add-menu-hint" [],
+    DevelopLayersActionGroup => "develop-layers-action-group" [],
+    DevelopLayersActionDuplicate => "develop-layers-action-duplicate" [],
+    DevelopLayersActionUngroup => "develop-layers-action-ungroup" [],
+    DevelopLayersSaveAsTemplate => "develop-layers-save-as-template" [],
+    /// The toolbar button hints, combined with their shortcut by ShortcutHint.
+    DevelopLayersGroupHint => "develop-layers-group-hint" [],
+    DevelopLayersDuplicateHint => "develop-layers-duplicate-hint" [],
+    DevelopLayersDeleteHint => "develop-layers-delete-hint" [],
+    DevelopLayersSelectFirstHint => "develop-layers-select-first-hint" [],
+    DevelopLayersNodesToggle => "develop-layers-nodes-toggle" [],
+    DevelopLayersNodesToggleHint => "develop-layers-nodes-toggle-hint" [],
+    /// Also the hover text of the background node in the node view.
+    DevelopLayersBackgroundHint => "develop-layers-background-hint" [],
+    /// Also the plain hover text of the eye button in the node view.
+    DevelopLayersShowHide => "develop-layers-show-hide" [],
+    /// `collapsed-kind` is a stable select key ("collapsed"/"expanded").
+    DevelopLayersGroupVisibilityHint => "develop-layers-group-visibility-hint" ["collapsed-kind"],
+    DevelopLayersColorTagHint => "develop-layers-color-tag-hint" [],
+    DevelopLayersMoveDownHint => "develop-layers-move-down-hint" [],
+    DevelopLayersMoveUpHint => "develop-layers-move-up-hint" [],
+    /// `modifiers` is the raw formatted command modifier of the platform.
+    DevelopLayersNameHint => "develop-layers-name-hint" ["modifiers"],
+    DevelopLayersOpacity => "develop-layers-opacity" [],
+    DevelopLayersBlendMode => "develop-layers-blend-mode" [],
+    /// `count` is the numeric number of layers in the group.
+    DevelopLayersGroupCount => "develop-layers-group-count" ["count"],
+    DevelopLayersAddFor => "develop-layers-add-for" [],
+
+    // The mask section, the mask shape settings, and the brush settings.
+    DevelopLayersAddAreaMenu => "develop-layers-add-area-menu" [],
+    DevelopLayersAddAreaHint => "develop-layers-add-area-hint" [],
+    DevelopLayersShowMask => "develop-layers-show-mask" [],
+    DevelopLayersShowMaskHint => "develop-layers-show-mask-hint" [],
+    DevelopLayersWholePhotoMaskNote => "develop-layers-whole-photo-mask-note" [],
+    DevelopLayersEditMaskHint => "develop-layers-edit-mask-hint" [],
+    DevelopLayersRemoveHint => "develop-layers-remove-hint" [],
+    DevelopLayersFeather => "develop-layers-feather" [],
+    DevelopLayersEdgeSmoothness => "develop-layers-edge-smoothness" [],
+    DevelopLayersEdgeSmoothnessHint => "develop-layers-edge-smoothness-hint" [],
+    DevelopLayersDensity => "develop-layers-density" [],
+    DevelopLayersInvert => "develop-layers-invert" [],
+    DevelopLayersLinearGradientNote => "develop-layers-linear-gradient-note" [],
+    DevelopLayersRadialGradientNote => "develop-layers-radial-gradient-note" [],
+    DevelopLayersBrushPaint => "develop-layers-brush-paint" [],
+    DevelopLayersBrushPaintHint => "develop-layers-brush-paint-hint" [],
+    DevelopLayersBrushErase => "develop-layers-brush-erase" [],
+    DevelopLayersBrushEraseHint => "develop-layers-brush-erase-hint" [],
+    DevelopLayersBrushClear => "develop-layers-brush-clear" [],
+    DevelopLayersDarkest => "develop-layers-darkest" [],
+    DevelopLayersBrightest => "develop-layers-brightest" [],
+    /// Also the smoothness slider of the color range in the area tools.
+    DevelopLayersSmoothness => "develop-layers-smoothness" [],
+    /// Also the pick label of the color range in the area tools.
+    DevelopLayersPickFromPhoto => "develop-layers-pick-from-photo" [],
+    DevelopLayersPickLuminanceHint => "develop-layers-pick-luminance-hint" [],
+    DevelopLayersSubjectNote => "develop-layers-subject-note" [],
+    /// Also the weak note of the people mask in the people tool.
+    DevelopLayersSkyNote => "develop-layers-sky-note" [],
+    DevelopLayersBrushSize => "develop-layers-brush-size" [],
+    DevelopLayersBrushHardness => "develop-layers-brush-hardness" [],
+    DevelopLayersBrushStrength => "develop-layers-brush-strength" [],
+    DevelopLayersPenPressure => "develop-layers-pen-pressure" [],
+    DevelopLayersBrushNote => "develop-layers-brush-note" [],
+
+    // The area tools: the color range and the canvas note of the active tool.
+    DevelopAreasRemoveColorHint => "develop-areas-remove-color-hint" [],
+    DevelopAreasPickColorHint => "develop-areas-pick-color-hint" [],
+    DevelopAreasTolerance => "develop-areas-tolerance" [],
+    /// `note` is a stable select key of the canvas note (camera-jpeg, before,
+    /// guides, repair, brush-dodge, brush-burn, brush, linear, radial,
+    /// luminance, range-color, hue, subject, mixer-color, grey, color-chart).
+    DevelopCanvasNote => "develop-canvas-note" ["note"],
+
+    // The people tool and the retouch menu. The part and retouch names that
+    // are stored as layer names stay raw through parts_name and Retouch::name;
+    // these selects are the display mapping with stable keys.
+    /// `part` is a stable select key of a person part.
+    DevelopPersonPartName => "develop-person-part-name" ["part"],
+    /// `part` is a stable select key of a person part.
+    DevelopPersonPartHint => "develop-person-part-hint" ["part"],
+    /// Also the "People" menu button of the layers panel.
+    DevelopPeopleName => "develop-people-name" [],
+    DevelopPeopleRetouchLabel => "develop-people-retouch-label" [],
+    DevelopPeopleRemoveBlemishes => "develop-people-remove-blemishes" [],
+    DevelopPeopleRemoveBlemishesHint => "develop-people-remove-blemishes-hint" [],
+    DevelopPeopleRemoveRedEyes => "develop-people-remove-red-eyes" [],
+    DevelopPeopleRemoveRedEyesHint => "develop-people-remove-red-eyes-hint" [],
+    /// `retouch` is a stable select key ("smooth-skin"/"brighten-eyes"/"whiten-teeth").
+    DevelopRetouchName => "develop-retouch-name" ["retouch"],
+    /// `retouch` is a stable select key, shared with DevelopRetouchName.
+    DevelopRetouchHint => "develop-retouch-hint" ["retouch"],
+    DevelopPeopleChoose => "develop-people-choose" [],
+    DevelopPeopleChooseHint => "develop-people-choose-hint" [],
+    DevelopPeopleEveryone => "develop-people-everyone" [],
+    DevelopPeopleEveryoneHint => "develop-people-everyone-hint" [],
+    DevelopPeoplePersonHint => "develop-people-person-hint" [],
+    /// `number` is the numeric 1-based index of the portrait.
+    DevelopPeoplePersonNumber => "develop-people-person-number" ["number"],
+
+    // The node view. The window title is display-only; the window keeps the
+    // stable identity salt "Nodes" in node_view.rs.
+    DevelopNodesTitle => "develop-nodes-title" [],
+    DevelopNodesPhoto => "develop-nodes-photo" [],
+    DevelopNodesLook => "develop-nodes-look" [],
+    DevelopNodesResult => "develop-nodes-result" [],
+    DevelopNodesMask => "develop-nodes-mask" [],
+    DevelopNodesDragLayerHint => "develop-nodes-drag-layer-hint" [],
+    DevelopNodesDragMaskHint => "develop-nodes-drag-mask-hint" [],
+    /// The node summary wrappers take each part as a complete message or raw
+    /// value in a named argument, so translations reorder the parts instead
+    /// of assembling fragments; a single part needs no wrapper.
+    DevelopNodesSummaryTwo => "develop-nodes-summary-two" ["first", "second"],
+    DevelopNodesSummaryThree => "develop-nodes-summary-three" ["first", "second", "third"],
+    /// `count` is the numeric number of layers in the group.
+    DevelopNodesLayerCount => "develop-nodes-layer-count" ["count"],
+    DevelopNodesMaskEmpty => "develop-nodes-mask-empty" [],
+    /// `shape` is the display name of the first mask component, formatted as
+    /// a complete message; `count` is the numeric number of the other ones.
+    DevelopNodesMaskSummary => "develop-nodes-mask-summary" ["shape", "count"],
+
+    // Shared selects of the layers and mask UI. The English branches are
+    // byte-identical to the previous Debug and literal texts.
+    /// `mode` is a stable select key of a blend mode.
+    DevelopBlendModeName => "develop-blend-mode-name" ["mode"],
+    /// `combine` is a stable select key of a mask combine mode.
+    DevelopMaskCombineName => "develop-mask-combine-name" ["combine"],
+    /// `shape` is a stable select key of a mask shape or area tool; `parts`
+    /// is the display name of the people parts, formatted as a complete
+    /// message and used only by the `people` branch.
+    DevelopMaskShapeName => "develop-mask-shape-name" ["shape", "parts"],
+
+    // Statuses of the layers, areas, people, and nodes. Counts are numeric
+    // arguments with plurals or stable select keys; names are raw values.
+    /// `count` is the numeric number of deleted layers.
+    DevelopStatusLayersDeleted => "develop-status-layers-deleted" ["count"],
+    /// `count` is the numeric number of duplicated layers.
+    DevelopStatusLayersDuplicated => "develop-status-layers-duplicated" ["count"],
+    /// `count` is the numeric number of grouped layers.
+    DevelopStatusLayersGrouped => "develop-status-layers-grouped" ["count"],
+    DevelopStatusGroupDissolved => "develop-status-group-dissolved" [],
+    /// `name` is the raw name of the added layer.
+    DevelopStatusLayerAdded => "develop-status-layer-added" ["name"],
+    DevelopStatusLookingForSubject => "develop-status-looking-for-subject" [],
+    DevelopStatusSubjectSelected => "develop-status-subject-selected" [],
+    DevelopStatusLookingForSky => "develop-status-looking-for-sky" [],
+    DevelopStatusSkySelected => "develop-status-sky-selected" [],
+    /// Also the label while the people mask searches in the people tool.
+    DevelopStatusLookingForPeople => "develop-status-looking-for-people" [],
+    /// `found-kind` is a stable select key ("none"/"one"/"many"); `count` is
+    /// the numeric number of faces and is used only by the `many` branch.
+    DevelopStatusFacesFound => "develop-status-faces-found" ["found-kind", "count"],
+    DevelopStatusNoFaceFound => "develop-status-no-face-found" [],
+    /// `name` is the raw stored name of the selected parts.
+    DevelopStatusPartsSelected => "develop-status-parts-selected" ["name"],
+    /// `moved-kind` is a stable select key ("exchanged"/"moved").
+    DevelopStatusMaskMoved => "develop-status-mask-moved" ["moved-kind"],
+
+    // Errors of the layers, areas, people, and nodes. Structured service and
+    // task errors map at the app boundary; unmapped diagnostics stay raw
+    // technical details after the colon, byte-identical to the old contexts.
+    DevelopErrorLayersDelete => "develop-error-layers-delete" [TECHNICAL_DETAILS],
+    DevelopErrorLayersDuplicate => "develop-error-layers-duplicate" [TECHNICAL_DETAILS],
+    DevelopErrorLayersToggle => "develop-error-layers-toggle" [TECHNICAL_DETAILS],
+    DevelopErrorLayersGroup => "develop-error-layers-group" [TECHNICAL_DETAILS],
+    DevelopErrorLayersUngroup => "develop-error-layers-ungroup" [TECHNICAL_DETAILS],
+    /// Shared by the layers panel and the node view.
+    DevelopErrorLayerToggle => "develop-error-layer-toggle" [TECHNICAL_DETAILS],
+    /// Shared by the layers panel and the node view.
+    DevelopErrorLayerMove => "develop-error-layer-move" [TECHNICAL_DETAILS],
+    DevelopErrorLayerColorTag => "develop-error-layer-color-tag" [TECHNICAL_DETAILS],
+    DevelopErrorLayerThumbnail => "develop-error-layer-thumbnail" [TECHNICAL_DETAILS],
+    DevelopErrorLayerRename => "develop-error-layer-rename" [TECHNICAL_DETAILS],
+    DevelopErrorLayerOpacity => "develop-error-layer-opacity" [TECHNICAL_DETAILS],
+    DevelopErrorLayerBlendMode => "develop-error-layer-blend-mode" [TECHNICAL_DETAILS],
+    DevelopErrorLayerAdjustments => "develop-error-layer-adjustments" [TECHNICAL_DETAILS],
+    DevelopErrorMaskCombine => "develop-error-mask-combine" [TECHNICAL_DETAILS],
+    DevelopErrorMaskRemove => "develop-error-mask-remove" [TECHNICAL_DETAILS],
+    DevelopErrorMaskFeather => "develop-error-mask-feather" [TECHNICAL_DETAILS],
+    DevelopErrorMaskEdgeSmoothness => "develop-error-mask-edge-smoothness" [TECHNICAL_DETAILS],
+    DevelopErrorMaskDensity => "develop-error-mask-density" [TECHNICAL_DETAILS],
+    DevelopErrorMaskInvert => "develop-error-mask-invert" [TECHNICAL_DETAILS],
+    /// Shared by the layers panel, the area tools, and the people tool.
+    DevelopErrorMaskChange => "develop-error-mask-change" [TECHNICAL_DETAILS],
+    DevelopErrorMaskClearStrokes => "develop-error-mask-clear-strokes" [TECHNICAL_DETAILS],
+    DevelopErrorMaskAdd => "develop-error-mask-add" [TECHNICAL_DETAILS],
+    DevelopErrorLayerAdd => "develop-error-layer-add" [TECHNICAL_DETAILS],
+    DevelopErrorRangeColorPick => "develop-error-range-color-pick" [TECHNICAL_DETAILS],
+    /// Shared by the area tools and the people tool.
+    DevelopErrorNothingSelected => "develop-error-nothing-selected" [TECHNICAL_DETAILS],
+    DevelopErrorNothingChanged => "develop-error-nothing-changed" [TECHNICAL_DETAILS],
+    DevelopErrorMaskMove => "develop-error-mask-move" [TECHNICAL_DETAILS],
+
+    // The crop tool. Fixed ratio names stay raw numeric readouts in Rust;
+    // only the worded ones come from the catalog.
+    DevelopCropRatioLabel => "develop-crop-ratio-label" [],
+    DevelopCropRatioFree => "develop-crop-ratio-free" [],
+    DevelopCropRatioOriginal => "develop-crop-ratio-original" [],
+    DevelopCropSwap => "develop-crop-swap" [],
+    DevelopCropSwapHint => "develop-crop-swap-hint" [],
+    DevelopCropStraighten => "develop-crop-straighten" [],
+    DevelopCropPerspectiveVertical => "develop-crop-perspective-vertical" [],
+    DevelopCropPerspectiveHorizontal => "develop-crop-perspective-horizontal" [],
+    DevelopCropTurnLeft => "develop-crop-turn-left" [],
+    DevelopCropTurnLeftHint => "develop-crop-turn-left-hint" [],
+    DevelopCropTurnRight => "develop-crop-turn-right" [],
+    DevelopCropTurnRightHint => "develop-crop-turn-right-hint" [],
+    DevelopCropFlip => "develop-crop-flip" [],
+    DevelopCropFlipHint => "develop-crop-flip-hint" [],
+    DevelopCropReset => "develop-crop-reset" [],
+    DevelopCropResetHint => "develop-crop-reset-hint" [],
+    /// Shared by the crop and the repair tool.
+    DevelopDone => "develop-done" [],
+    DevelopCropDoneHint => "develop-crop-done-hint" [],
+    DevelopCropStraightenByLines => "develop-crop-straighten-by-lines" [],
+    /// `upright` is a stable select key ("level"/"vertical"/"full").
+    DevelopCropUprightName => "develop-crop-upright-name" ["upright"],
+    /// `upright` is a stable select key, shared with DevelopCropUprightName.
+    DevelopCropUprightHint => "develop-crop-upright-hint" ["upright"],
+    DevelopCropDrawLines => "develop-crop-draw-lines" [],
+    DevelopCropDrawLinesHint => "develop-crop-draw-lines-hint" [],
+    DevelopCropRemoveLines => "develop-crop-remove-lines" [],
+    DevelopCropRemoveLinesHint => "develop-crop-remove-lines-hint" [],
+    DevelopStatusCropLineTooStrong => "develop-status-crop-line-too-strong" [],
+    DevelopStatusLookingForLines => "develop-status-looking-for-lines" [],
+    DevelopStatusPhotoStraightened => "develop-status-photo-straightened" [],
+
+    // The repair tool. The kind selects use stable keys ("heal"/"clone"/"red-eye").
+    DevelopErrorRepairsPlace => "develop-error-repairs-place" [TECHNICAL_DETAILS],
+    DevelopErrorRepairMove => "develop-error-repair-move" [TECHNICAL_DETAILS],
+    DevelopErrorRepairSourceMove => "develop-error-repair-source-move" [TECHNICAL_DETAILS],
+    DevelopErrorNothingRepaired => "develop-error-nothing-repaired" [TECHNICAL_DETAILS],
+    DevelopErrorRepairDelete => "develop-error-repair-delete" [TECHNICAL_DETAILS],
+    DevelopStatusRepairDeleted => "develop-status-repair-deleted" [],
+    DevelopErrorRepairChange => "develop-error-repair-change" [TECHNICAL_DETAILS],
+    /// `number` is the raw 1-based index of the selected repair, `count` the raw total.
+    DevelopRepairSelected => "develop-repair-selected" ["number", "count"],
+    DevelopRepairNew => "develop-repair-new" [],
+    /// `kind` is a stable select key of a repair kind.
+    DevelopRepairKindName => "develop-repair-kind-name" ["kind"],
+    /// `kind` is a stable select key, shared with DevelopRepairKindName.
+    DevelopRepairKindHint => "develop-repair-kind-hint" ["kind"],
+    DevelopRepairSize => "develop-repair-size" [],
+    DevelopRepairSoftness => "develop-repair-softness" [],
+    DevelopRepairOtherSource => "develop-repair-other-source" [],
+    DevelopRepairOtherSourceHint => "develop-repair-other-source-hint" [],
+    /// Combined with its shortcut by ShortcutHint, like the toolbar hints.
+    DevelopRepairDeleteHint => "develop-repair-delete-hint" [],
+    DevelopRepairDeleteAll => "develop-repair-delete-all" [],
+    DevelopErrorRepairsDelete => "develop-error-repairs-delete" [TECHNICAL_DETAILS],
+    /// `count` is the raw number of deleted repairs.
+    DevelopStatusRepairsDeleted => "develop-status-repairs-deleted" ["count"],
+    DevelopRepairNote => "develop-repair-note" [],
+
+    // The repair search. Result statuses are complete messages with raw numeric
+    // arguments, so a cached status renders again in another catalog.
+    DevelopRepairSearchDust => "develop-repair-search-dust" [],
+    /// Shared by the dust and the blemish sensitivity sliders.
+    DevelopRepairSearchSensitivity => "develop-repair-search-sensitivity" [],
+    DevelopRepairSearchDustHint => "develop-repair-search-dust-hint" [],
+    DevelopRepairSearchFindDust => "develop-repair-search-find-dust" [],
+    DevelopRepairSearchSkin => "develop-repair-search-skin" [],
+    DevelopRepairSearchBlemishesHint => "develop-repair-search-blemishes-hint" [],
+    DevelopRepairSearchFindBlemishes => "develop-repair-search-find-blemishes" [],
+    DevelopRepairSearchEyes => "develop-repair-search-eyes" [],
+    DevelopRepairSearchRedEyesHint => "develop-repair-search-red-eyes-hint" [],
+    DevelopRepairSearchFindRedEyes => "develop-repair-search-find-red-eyes" [],
+    DevelopRepairSearchAll => "develop-repair-search-all" [],
+    DevelopRepairSearchCopy => "develop-repair-search-copy" [],
+    DevelopRepairSearchCopyHint => "develop-repair-search-copy-hint" [],
+    DevelopRepairSearchPaste => "develop-repair-search-paste" [],
+    DevelopRepairSearchPasteHint => "develop-repair-search-paste-hint" [],
+    DevelopStatusLookingForDust => "develop-status-looking-for-dust" [],
+    DevelopStatusLookingForBlemishes => "develop-status-looking-for-blemishes" [],
+    DevelopStatusLookingForRedEyes => "develop-status-looking-for-red-eyes" [],
+    DevelopStatusPastingRepairs => "develop-status-pasting-repairs" [],
+    DevelopStatusNoRepairsToCopy => "develop-status-no-repairs-to-copy" [],
+    /// `count` is the raw number of copied repairs.
+    DevelopStatusRepairsCopied => "develop-status-repairs-copied" ["count"],
+    DevelopErrorRepairsFind => "develop-error-repairs-find" [TECHNICAL_DETAILS],
+    DevelopStatusNoRedEyesFound => "develop-status-no-red-eyes-found" [],
+    /// `outside` is the raw number of found repairs without a source.
+    DevelopStatusNoRedEyesFoundWithOutside => "develop-status-no-red-eyes-found-with-outside" ["outside"],
+    DevelopStatusNothingNewToRepair => "develop-status-nothing-new-to-repair" [],
+    /// `outside` is the raw number of found repairs without a source.
+    DevelopStatusNothingNewToRepairWithOutside => "develop-status-nothing-new-to-repair-with-outside" ["outside"],
+    /// `count` is the raw number of added repairs.
+    DevelopStatusRepairsAdded => "develop-status-repairs-added" ["count"],
+    /// `count` is the raw number of added repairs, `outside` of those without a source.
+    DevelopStatusRepairsAddedWithOutside => "develop-status-repairs-added-with-outside" ["count", "outside"],
+    /// `count` is the raw number of photos to repair.
+    DevelopStatusRepairingPhotos => "develop-status-repairing-photos" ["count"],
+    /// Shared by pasting into the open photo and into library photos.
+    DevelopErrorRepairsPaste => "develop-error-repairs-paste" [TECHNICAL_DETAILS],
+    /// `changed` is the raw number of changed photos.
+    DevelopStatusRepairsPasted => "develop-status-repairs-pasted" ["changed"],
+    /// `changed` is the raw number of changed photos, `outside` of repairs without a source.
+    DevelopStatusRepairsPastedWithOutside => "develop-status-repairs-pasted-with-outside" ["changed", "outside"],
+    /// `changed` is the raw number of changed photos, `failed` of failed photos.
+    DevelopStatusRepairsPastedWithFailed => "develop-status-repairs-pasted-with-failed" ["changed", "failed"],
+    /// All three counts are raw numbers of photos or repairs.
+    DevelopStatusRepairsPastedWithOutsideAndFailed => "develop-status-repairs-pasted-with-outside-and-failed" ["changed", "outside", "failed"],
+
+    // The canvas and its zoom. { $kind } is a stable select key
+    // ("fit"/"scale"); { $percent } is the raw numeric readout, formatted in
+    // Rust so it stays byte-identical.
+    DevelopCanvasZoom => "develop-canvas-zoom" ["kind", "percent"],
+    DevelopCanvasZoomInHint => "develop-canvas-zoom-in-hint" [],
+    DevelopCanvasFitHint => "develop-canvas-fit-hint" [],
+    DevelopCanvasZoomOutHint => "develop-canvas-zoom-out-hint" [],
+    DevelopCanvasChooseInLibrary => "develop-canvas-choose-in-library" [],
+
+    // The focus mode. The photo name is a raw stored filename; the zoom is a
+    // complete message formatted as a named argument for immediate display.
+    /// { $name } is the raw filename of the shown photo.
+    DevelopFocusOpening => "develop-focus-opening" ["name"],
+    /// { $name } is the raw filename, { $zoom } the complete zoom message.
+    DevelopFocusZoom => "develop-focus-zoom" ["name", "zoom"],
+    DevelopFocusBefore => "develop-focus-before" [],
+    DevelopFocusBeforeHint => "develop-focus-before-hint" [],
+    DevelopFocusCompareHint => "develop-focus-compare-hint" [],
+    /// Combined with its shortcut by ShortcutHint, like the toolbar hints.
+    DevelopFocusShowPanels => "develop-focus-show-panels" [],
+    /// { $hint } is the complete shortcut hint, formatted as a named argument.
+    DevelopFocusExit => "develop-focus-exit" [],
+    DevelopFocusExitHint => "develop-focus-exit-hint" ["hint"],
+
+    // The focus points.
+    DevelopFocusPointsName => "develop-focus-points-name" [],
+    /// Combined with its shortcut by ShortcutHint.
+    DevelopFocusPointsHint => "develop-focus-points-hint" [],
+    DevelopFocusPointsUnavailable => "develop-focus-points-unavailable" [],
+
+    // The camera JPEG.
+    DevelopCameraJpegName => "develop-camera-jpeg-name" [],
+    /// Combined with its shortcut by ShortcutHint.
+    DevelopCameraJpegHint => "develop-camera-jpeg-hint" [],
+    DevelopCameraJpegOpening => "develop-camera-jpeg-opening" [],
+    DevelopErrorCameraJpegCannotShow => "develop-error-camera-jpeg-cannot-show" [TECHNICAL_DETAILS],
+    DevelopErrorCameraJpegShow => "develop-error-camera-jpeg-show" [TECHNICAL_DETAILS],
+
+    // The loupe. The "100%" corner label is a pure numeric readout and stays
+    // raw in Rust.
+    DevelopLoupeHint => "develop-loupe-hint" [],
+    DevelopErrorLoupeUpdate => "develop-error-loupe-update" [TECHNICAL_DETAILS],
+
+    // The filmstrip. All counts and dimensions are raw numbers.
+    DevelopFilmstripEmpty => "develop-filmstrip-empty" [],
+    /// `position` is the raw 1-based position, `count` the raw number of photos.
+    DevelopFilmstripPosition => "develop-filmstrip-position" ["position", "count"],
+    /// `name` is the raw filename, `variant` the raw copy number.
+    DevelopFilmstripVariant => "develop-filmstrip-variant" ["name", "variant"],
+    /// `cropped` is a stable select key ("cropped"/"neutral"); `width` and
+    /// `height` are the raw pixel dimensions.
+    DevelopFilmstripSize => "develop-filmstrip-size" ["cropped", "width", "height"],
+
+    // The Develop tool bar. `tool` is a stable select key of the button name.
+    DevelopToolName => "develop-tool-name" ["tool"],
+    /// Plain help messages, combined with their shortcut by ShortcutHint.
+    DevelopToolCursorHelp => "develop-tool-cursor-help" [],
+    DevelopToolRepairHelp => "develop-tool-repair-help" [],
+    DevelopToolGreyHelp => "develop-tool-grey-help" [],
+    DevelopToolDodgeHelp => "develop-tool-dodge-help" [],
+    DevelopToolCompareHint => "develop-tool-compare-hint" [],
+    DevelopToolFilmstripHint => "develop-tool-filmstrip-hint" [],
+    DevelopToolExportHint => "develop-tool-export-hint" [],
+    DevelopToolExportName => "develop-tool-export-name" [],
+    DevelopToolMaskName => "develop-tool-mask-name" [],
+    DevelopToolPeopleSelectLabel => "develop-tool-people-select-label" [],
+    /// Help messages with the mask suffix. `command` is the raw formatted
+    /// COMMAND modifier; `shortcut` is the raw formatted key of the action.
+    /// The bound and unbound variants are separate complete messages, so no
+    /// prelocalized fragment is passed into another sentence.
+    DevelopToolBrushHelp => "develop-tool-brush-help" ["shortcut", "command"],
+    DevelopToolBrushHelpNoShortcut => "develop-tool-brush-help-no-shortcut" ["command"],
+    DevelopToolLinearHelp => "develop-tool-linear-help" ["command"],
+    DevelopToolRadialHelp => "develop-tool-radial-help" ["command"],
+    DevelopToolBrightnessHelp => "develop-tool-brightness-help" ["command"],
+    DevelopToolColorHelp => "develop-tool-color-help" ["command"],
+    DevelopToolWheelHelp => "develop-tool-wheel-help" ["command"],
+    DevelopToolSubjectHelp => "develop-tool-subject-help" ["command"],
+    DevelopToolSkyHelp => "develop-tool-sky-help" ["command"],
+    DevelopToolPeopleHelp => "develop-tool-people-help" ["command"],
+    DevelopToolMaskHelp => "develop-tool-mask-help" ["shortcut"],
+    DevelopToolMaskHelpNoShortcut => "develop-tool-mask-help-no-shortcut" [],
 }
 
 /// One named argument value of a message request.
