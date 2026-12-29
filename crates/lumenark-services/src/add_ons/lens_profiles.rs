@@ -10,7 +10,7 @@ use lumenark_image::{LensDatabase, LensImportReport};
 use tempfile::NamedTempFile;
 use tracing::warn;
 
-use crate::add_ons::{Files, RestoredAddOns};
+use crate::add_ons::{AddOnFailure, Files, RestoredAddOns};
 use crate::error::ServiceError;
 
 /// Largest source file accepted from a file picker.
@@ -279,7 +279,7 @@ impl RestoreState {
             Ok(checked) => checked,
             Err(problem) => {
                 warn!(name, %problem, "Cannot restore lens profile");
-                report.failed.push(name);
+                report.failed.push(AddOnFailure::Raw(name));
                 return;
             }
         };
@@ -288,7 +288,7 @@ impl RestoreState {
             Ok(false) => {}
             Err(e) => {
                 warn!(name, error = %e, "Cannot restore lens profile");
-                report.failed.push(name);
+                report.failed.push(AddOnFailure::Raw(name));
             }
         }
     }
@@ -335,7 +335,9 @@ impl RestoreState {
                 Err(e) => warn!(path = %path.display(), error = %e, "Cannot clean up lens profile"),
             }
         }
-        report.failed.push("lens-profiles".into());
+        report
+            .failed
+            .push(AddOnFailure::Raw("lens-profiles".into()));
     }
 }
 

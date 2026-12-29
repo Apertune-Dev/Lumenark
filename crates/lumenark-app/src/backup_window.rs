@@ -4,19 +4,19 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, Utc};
 use eframe::egui;
-use lumenark_catalog::{Catalog, needs_update};
+use lumenark_catalog::{Catalog, CatalogError, needs_update};
 use lumenark_services::{
-    BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport, RestoredAddOns,
-    RestoredSettings,
+    AddOnFailure, AddOnKind, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups,
+    RestoreReport, RestoredAddOns, RestoredSettings, ServiceError,
 };
 
 use crate::app::LumenarkApp;
 use crate::export::run::progress_bar;
 use crate::library::description_editor::DescriptionReader;
 use crate::library::shared_projects::SharedProjects;
-use crate::library::sidebar::ui_confirm_with;
-use crate::library::view::photo_count;
-use crate::localization::MessageId;
+use crate::library::sidebar::ui_confirm_with_localized;
+use crate::library::view::photo_count_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::print::print_progress_bar;
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
@@ -33,66 +33,244 @@ pub(crate) struct BackupWindow {
     is_restoring: bool,
     updating: Updating,
     closing: Closing,
-    /// Why there is no catalog.
-    problem: Option<String>,
+    /// Why there is no catalog. Kept as a neutral descriptor and rendered
+    /// again in the active catalog, rather than cached as English text.
+    problem: Option<BackupErrorInfo>,
     /// Shown until the user closes it, because photos can look different.
     add_ons: Option<RestoredAddOns>,
 }
 
+/// The raw identity of a backup in the restore question. In particular, do
+/// not store the English phrase "the backup from …" as a prelocalized name.
+#[derive(Clone, Debug)]
+enum QuestionName {
+    File(String),
+    BackupTime(String),
+}
+
 struct Question {
     path: PathBuf,
-    /// Names the backup in the question.
-    name: String,
+    name: QuestionName,
     with_settings: bool,
 }
 
+fn question_title(localization: &Localizer, name: &QuestionName) -> String {
+    match name {
+        QuestionName::File(name) => {
+            let args = MessageArgs::new().with("name", name.as_str());
+            localization.format(MessageId::BackupRestoreFileQuestion, &args)
+        }
+        QuestionName::BackupTime(time) => {
+            let args = MessageArgs::new().with("time", time.as_str());
+            localization.format(MessageId::BackupRestoreListQuestion, &args)
+        }
+    }
+}
+
+/// The operation whose error presentation a descriptor belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BackupOperation {
+    Update,
+    Closing,
+    Create,
+    List,
+    Restore,
+    CatalogOpenStatus,
+    CatalogOpenProblem,
+}
+
+/// Presentation-neutral backup error data. Structured service/catalog variants
+/// are mapped by their Rust identity; all other diagnostics remain raw
+/// technical details. No display string is matched to infer a failure kind.
+#[derive(Clone, Debug)]
+struct BackupErrorInfo {
+    operation: BackupOperation,
+    kind: &'static str,
+    path: String,
+    found: String,
+    supported: String,
+    details: String,
+}
+
+impl BackupErrorInfo {
+    fn raw(operation: BackupOperation, error: &dyn std::error::Error) -> Self {
+        Self {
+            operation,
+            kind: "raw",
+            path: String::new(),
+            found: String::new(),
+            supported: String::new(),
+            details: error.to_string(),
+        }
+    }
+
+    fn from_task(
+        operation: BackupOperation,
+        error: &(dyn std::error::Error + Send + Sync + 'static),
+    ) -> Self {
+        let mut info = Self::raw(operation, error);
+        let Some(service) = error.downcast_ref::<ServiceError>() else {
+            return info;
+        };
+        match service {
+            ServiceError::RestoreFromItself => info.kind = "restore-from-itself",
+            ServiceError::BackupMissing(path) => {
+                info.kind = "backup-missing";
+                info.path = path.display().to_string();
+            }
+            ServiceError::DamagedCopy => info.kind = "damaged-copy",
+            ServiceError::Catalog(error) => info.map_catalog(error),
+            _ => {}
+        }
+        info
+    }
+
+    fn from_catalog(operation: BackupOperation, error: &CatalogError) -> Self {
+        let mut info = Self::raw(operation, error);
+        info.map_catalog(error);
+        info
+    }
+
+    fn map_catalog(&mut self, error: &CatalogError) {
+        match error {
+            CatalogError::UnsupportedVersion { found, supported } => {
+                self.kind = "catalog-unsupported-version";
+                self.found = found.to_string();
+                self.supported = supported.to_string();
+            }
+            CatalogError::NotFound(path) => {
+                self.kind = "catalog-not-found";
+                self.path = path.clone();
+            }
+            CatalogError::InUse => self.kind = "catalog-in-use",
+            CatalogError::Damaged(details) => {
+                self.kind = "catalog-damaged";
+                // The catalog variant supplies the stable wrapper; only its
+                // payload is a raw diagnostic.
+                self.details = details.clone();
+            }
+            _ => {}
+        }
+    }
+
+    fn with_operation(&self, operation: BackupOperation) -> Self {
+        let mut info = self.clone();
+        info.operation = operation;
+        info
+    }
+
+    fn message_id(&self) -> MessageId {
+        match self.operation {
+            BackupOperation::Update => MessageId::BackupErrorUpdate,
+            BackupOperation::Closing => MessageId::BackupErrorClosing,
+            BackupOperation::Create => MessageId::BackupErrorCreate,
+            BackupOperation::List => MessageId::BackupErrorList,
+            BackupOperation::Restore => MessageId::BackupErrorRestore,
+            BackupOperation::CatalogOpenStatus => MessageId::BackupCatalogOpenStatus,
+            BackupOperation::CatalogOpenProblem => MessageId::BackupCatalogOpenProblem,
+        }
+    }
+
+    fn args(&self) -> MessageArgs<'_> {
+        MessageArgs::new()
+            .with("kind", self.kind)
+            .with("path", self.path.as_str())
+            .with("found", self.found.as_str())
+            .with("supported", self.supported.as_str())
+            .with(TECHNICAL_DETAILS, self.details.as_str())
+    }
+
+    fn text(&self, localization: &Localizer) -> String {
+        localization.format(self.message_id(), &self.args())
+    }
+}
+
+/// Render a list through complete one/two/many catalog messages. The recursive
+/// `rest` value is created for this call only and is never cached. Raw names
+/// remain raw arguments; stable failure descriptions are rendered afresh.
+fn add_on_list(localization: &Localizer, names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => {
+            let args = MessageArgs::new().with("name", name.as_str());
+            localization.format(MessageId::BackupAddOnListOne, &args)
+        }
+        [first, second] => {
+            let args = MessageArgs::new()
+                .with("first", first.as_str())
+                .with("second", second.as_str());
+            localization.format(MessageId::BackupAddOnListTwo, &args)
+        }
+        [first, rest @ ..] => {
+            let rest = add_on_list(localization, rest);
+            let args = MessageArgs::new()
+                .with("first", first.as_str())
+                .with("rest", rest.as_str());
+            localization.format(MessageId::BackupAddOnListMany, &args)
+        }
+    }
+}
+
+fn add_on_failure_list(localization: &Localizer, failures: &[AddOnFailure]) -> String {
+    let names: Vec<String> = failures
+        .iter()
+        .map(|failure| match failure {
+            AddOnFailure::Raw(name) => name.clone(),
+            AddOnFailure::LookList => localization.text(MessageId::BackupAddOnFailureLookList),
+            AddOnFailure::PluginDisabledList => {
+                localization.text(MessageId::BackupAddOnFailurePluginDisabledList)
+            }
+        })
+        .collect();
+    add_on_list(localization, &names)
+}
+
 /// Tell why photos can look different after restoring. Returns whether the user closes it.
-fn ui_add_on_report(ctx: &egui::Context, add_ons: &RestoredAddOns) -> bool {
+fn ui_add_on_report(
+    ctx: &egui::Context,
+    add_ons: &RestoredAddOns,
+    localization: &Localizer,
+) -> bool {
     let mut is_done = false;
     let modal = egui::Modal::new(egui::Id::unique("restored add-ons")).show(ctx, |ui| {
         ui.set_width(420.0);
-        ui.heading("Some photos can look different");
+        ui.heading(localization.text(MessageId::BackupAddOnsTitle));
         egui::ScrollArea::vertical()
             .max_height(360.0)
             .show(ui, |ui| {
                 if !add_ons.missing.is_empty() {
                     ui.add_space(4.0);
-                    ui.label("Photos use these, but they are not on this computer:");
+                    ui.label(localization.text(MessageId::BackupAddOnsMissingLabel));
                     egui::Grid::new("missing add-ons")
                         .num_columns(3)
                         .show(ui, |ui| {
                             for missing in &add_ons.missing {
-                                ui.weak(missing.kind.name());
+                                ui.weak(add_on_kind_label(localization, missing.kind));
+                                // Add-on names are raw user/plugin values, not catalog text.
                                 ui.label(&missing.name);
-                                ui.weak(photo_count(missing.photo_count));
+                                ui.weak(photo_count_localized(localization, missing.photo_count));
                                 ui.end_row();
                             }
                         });
-                    ui.label(
-                        "Import looks and camera profiles under “Looks” in Develop, and install \
-                         plugins in the settings. The photos keep their edits, and look as before \
-                         afterwards.",
-                    );
+                    ui.label(localization.text(MessageId::BackupAddOnsMissingHelp));
                 }
-                for (text, names) in [
-                    (
-                        "These are damaged in the backup, or could not be saved:",
-                        &add_ons.failed,
-                    ),
-                    (
-                        "These plugins are installed in another version, which was kept:",
-                        &add_ons.other_versions,
-                    ),
-                ] {
-                    if !names.is_empty() {
-                        ui.add_space(4.0);
-                        ui.label(text);
-                        ui.strong(names.join(", "));
-                    }
+                if !add_ons.failed.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(localization.text(MessageId::BackupAddOnsFailedLabel));
+                    ui.strong(add_on_failure_list(localization, &add_ons.failed));
+                }
+                if !add_ons.other_versions.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(localization.text(MessageId::BackupAddOnsOtherVersionsLabel));
+                    // These are raw plugin names, formatted as list arguments
+                    // without translating or joining prose in Rust.
+                    ui.strong(add_on_list(localization, &add_ons.other_versions));
                 }
             });
         ui.add_space(8.0);
-        is_done = ui.button("Close").clicked();
+        is_done = ui
+            .button(localization.text(MessageId::ActionClose))
+            .clicked();
     });
     is_done || modal.should_close()
 }
@@ -121,7 +299,7 @@ enum Updating {
     No,
     BackingUp,
     /// The backup failed for this reason, so the user decides.
-    Failed(String),
+    Failed(BackupErrorInfo),
 }
 
 /// What happens before the app closes.
@@ -137,7 +315,7 @@ enum Closing {
     Asking,
     BackingUp,
     /// The backup failed, for this reason.
-    Failed(String),
+    Failed(BackupErrorInfo),
     /// Nothing is left to ask.
     Ready,
 }
@@ -151,10 +329,6 @@ enum Action {
     ChooseFile,
     Ask(Question),
 }
-
-const CONTENT: &str = "A backup contains your library, all edits, presets, and settings. Also \
-                       imported looks, camera and lens profiles, plugins, and the color profiles that \
-                       you chose, but not the photos themselves.";
 
 impl LumenarkApp {
     fn backups(&self) -> Backups {
@@ -192,13 +366,15 @@ impl LumenarkApp {
             Ok(backup) => {
                 self.open_updated_catalog(ctx);
                 if let Some(backup) = backup.filter(|_| self.catalog.is_some()) {
-                    let path = backup.path.display();
-                    self.show_status(format!(
-                        "The library was updated for this version. A backup is in {path}"
-                    ));
+                    let path = backup.path.display().to_string();
+                    let args = MessageArgs::new().with("path", path.as_str());
+                    self.show_message(MessageId::BackupStatusUpdated, &args);
                 }
             }
-            Err(e) => self.backup_window.updating = Updating::Failed(e.to_string()),
+            Err(e) => {
+                let info = BackupErrorInfo::from_task(BackupOperation::Update, e.as_ref());
+                self.backup_window.updating = Updating::Failed(info);
+            }
         }
     }
 
@@ -217,25 +393,32 @@ impl LumenarkApp {
         let reason = match &self.backup_window.updating {
             Updating::No => return false,
             Updating::BackingUp => {
-                ui_progress(ctx, "Backing up the library before it is updated…");
+                ui_progress(
+                    ctx,
+                    &self.localization.text(MessageId::BackupUpdateProgress),
+                );
                 return true;
             }
             Updating::Failed(reason) => reason,
         };
+        let reason = reason.text(&self.localization);
         let (mut tries_again, mut continues, mut closes) = (false, false, false);
         egui::Modal::new(egui::Id::unique("updating")).show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.heading("The library was not backed up");
-            ui.colored_label(ui.visuals().error_fg_color, reason);
-            ui.label(
-                "This version of Lumenark has to update your library. Older versions cannot open \
-                 it afterwards, and without a backup you cannot go back.",
-            );
+            ui.heading(self.localization.text(MessageId::UpdatingFailedTitle));
+            ui.colored_label(ui.visuals().error_fg_color, reason.as_str());
+            ui.label(self.localization.text(MessageId::UpdatingWarning));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                tries_again = ui.button("Try again").clicked();
-                continues = ui.button("Update without backup").clicked();
-                closes = ui.button("Close Lumenark").clicked();
+                tries_again = ui
+                    .button(self.localization.text(MessageId::ActionTryAgain))
+                    .clicked();
+                continues = ui
+                    .button(self.localization.text(MessageId::UpdatingContinue))
+                    .clicked();
+                closes = ui
+                    .button(self.localization.text(MessageId::UpdatingClose))
+                    .clicked();
             });
         });
         if tries_again {
@@ -269,8 +452,12 @@ impl LumenarkApp {
                 self.description_reader = DescriptionReader::default();
             }
             Err(e) => {
-                self.show_error("Catalog unavailable, edits will not be saved", &e);
-                self.backup_window.problem = Some(e.to_string());
+                let problem =
+                    BackupErrorInfo::from_catalog(BackupOperation::CatalogOpenProblem, &e);
+                let status = problem.with_operation(BackupOperation::CatalogOpenStatus);
+                let args = status.args();
+                self.show_message_error_with_args(status.message_id(), &args, &e);
+                self.backup_window.problem = Some(problem);
                 self.backup_window.is_open = true;
             }
         }
@@ -288,7 +475,7 @@ impl LumenarkApp {
             return;
         }
         if self.hub.needs_the_app() {
-            self.show_status("Save the recovery code of the Hub before you close Lumenark");
+            self.show_message(MessageId::BackupCloseHubRecovery, &MessageArgs::new());
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             return;
         }
@@ -310,7 +497,10 @@ impl LumenarkApp {
                 match self.backups().is_due(&self.settings.backup) {
                     Ok(true) => self.backup_window.closing = Closing::Asking,
                     Ok(false) => return,
-                    Err(e) => self.backup_window.closing = Closing::Failed(e.to_string()),
+                    Err(e) => {
+                        let info = BackupErrorInfo::from_task(BackupOperation::Closing, &e);
+                        self.backup_window.closing = Closing::Failed(info);
+                    }
                 }
             }
             // The question is still open.
@@ -326,6 +516,7 @@ impl LumenarkApp {
     /// Render the question before the app closes. Returns whether it is shown.
     fn ui_closing(&mut self, ctx: &egui::Context) -> bool {
         self.ask_before_closing(ctx);
+        let localization = self.localization.clone();
         let (title, text, accept, close) = match &self.backup_window.closing {
             Closing::No | Closing::Ready => return false,
             Closing::Working | Closing::WaitingForWork => {
@@ -333,44 +524,47 @@ impl LumenarkApp {
                 return true;
             }
             Closing::BackingUp => {
-                ui_progress(ctx, "Backing up the catalog…");
+                ui_progress(ctx, &localization.text(MessageId::BackupProgress));
                 return true;
             }
             Closing::Asking => (
-                "Back up the catalog before closing?",
-                CONTENT.into(),
-                "Back up and close",
-                "Close without backup",
+                localization.text(MessageId::ClosingBackupQuestion),
+                localization.text(MessageId::BackupContent),
+                localization.text(MessageId::ClosingBackupAccept),
+                localization.text(MessageId::ClosingBackupWithout),
             ),
             Closing::Failed(reason) => (
-                "The catalog was not backed up",
-                reason.clone(),
-                "Try again",
-                "Close anyway",
+                localization.text(MessageId::ClosingBackupFailedTitle),
+                reason.text(&localization),
+                localization.text(MessageId::ActionTryAgain),
+                localization.text(MessageId::ClosingBackupCloseAnyway),
             ),
         };
         let is_question = matches!(self.backup_window.closing, Closing::Asking);
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::unique("closing")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading(title);
-            ui.label(text);
+            ui.heading(title.as_str());
+            ui.label(text.as_str());
             if is_question {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label("Ask me");
-                    ui_interval(ui, &mut self.settings.backup.interval);
+                    ui.label(localization.text(MessageId::BackupAskMe));
+                    ui_interval(ui, &mut self.settings.backup.interval, &localization);
                 });
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button(accept).clicked() {
+                if ui.button(accept.as_str()).clicked() {
                     answer = Some(Closing::BackingUp);
                 }
-                if ui.button(close).clicked() {
+                if ui.button(close.as_str()).clicked() {
                     answer = Some(Closing::Ready);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
                     answer = Some(Closing::No);
                 }
             });
@@ -399,15 +593,14 @@ impl LumenarkApp {
         let localization = &self.localization;
         let (question, waiting, (bar, text), hint) = if let Some(progress) = export {
             (
-                "Photos are still being exported".to_string(),
+                localization.text(MessageId::ClosingExportTitle),
                 if progress.is_cancelled() {
-                    "Lumenark closes after the current photo"
+                    localization.text(MessageId::ClosingExportWaitingCurrent)
                 } else {
-                    "Lumenark closes after the export"
-                }
-                .to_string(),
+                    localization.text(MessageId::ClosingExportWaiting)
+                },
                 progress_bar(progress, localization),
-                "If you stop now, you can continue with the rest the next time.".to_string(),
+                localization.text(MessageId::ClosingExportHint),
             )
         } else if let Some(progress) = print {
             (
@@ -436,10 +629,18 @@ impl LumenarkApp {
             ui.label(hint);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if !is_waiting && ui.button("Finish, then close").clicked() {
+                if !is_waiting
+                    && ui
+                        .button(localization.text(MessageId::ClosingWorkFinish))
+                        .clicked()
+                {
                     answer = Some(Closing::WaitingForWork);
                 }
-                if !is_cancelled && ui.button("Stop and close").clicked() {
+                if !is_cancelled
+                    && ui
+                        .button(localization.text(MessageId::ClosingWorkStop))
+                        .clicked()
+                {
                     if let Some(progress) = export {
                         progress.cancel();
                     }
@@ -448,7 +649,11 @@ impl LumenarkApp {
                     }
                     answer = Some(Closing::WaitingForWork);
                 }
-                if ui.button("Cancel").on_hover_text("Do not close").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .on_hover_text(localization.text(MessageId::ClosingWorkCancelHint))
+                    .clicked()
+                {
                     answer = Some(Closing::No);
                 }
             });
@@ -457,6 +662,11 @@ impl LumenarkApp {
         if let Some(answer) = answer {
             self.backup_window.closing = answer;
         }
+    }
+
+    fn show_backup_error(&mut self, info: BackupErrorInfo, error: &dyn std::error::Error) {
+        let args = info.args();
+        self.show_message_error_with_args(info.message_id(), &args, error);
     }
 
     pub(crate) fn finish_backup(
@@ -470,23 +680,37 @@ impl LumenarkApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     Closing::Ready
                 }
-                Err(e) => Closing::Failed(e.to_string()),
+                Err(e) => {
+                    let info = BackupErrorInfo::from_task(BackupOperation::Closing, e.as_ref());
+                    Closing::Failed(info)
+                }
             };
             return;
         }
         self.backup_window.is_backing_up = false;
         self.backup_window.files = None;
         match result {
-            Ok(backup) => self.show_status(format!("Backed up to {}", backup.path.display())),
-            Err(e) => self.show_error("Failed to back up the catalog", e.as_ref()),
+            Ok(backup) => {
+                let path = backup.path.display().to_string();
+                let args = MessageArgs::new().with("path", path.as_str());
+                self.show_message(MessageId::BackupStatusBackedUp, &args);
+            }
+            Err(e) => {
+                let info = BackupErrorInfo::from_task(BackupOperation::Create, e.as_ref());
+                self.show_backup_error(info, e.as_ref());
+            }
         }
     }
 
     pub(crate) fn show_backup_list(&mut self, result: Result<Vec<BackupFile>, TaskError>) {
-        self.backup_window.files = Some(result.unwrap_or_else(|e| {
-            self.show_error("Failed to read the backup folder", e.as_ref());
-            Vec::new()
-        }));
+        self.backup_window.files = Some(match result {
+            Ok(files) => files,
+            Err(e) => {
+                let info = BackupErrorInfo::from_task(BackupOperation::List, e.as_ref());
+                self.show_backup_error(info, e.as_ref());
+                Vec::new()
+            }
+        });
     }
 
     fn restore(&mut self, ctx: &egui::Context, question: Question) {
@@ -539,67 +763,97 @@ impl LumenarkApp {
         match result {
             Ok(_) if self.catalog.is_none() => {} // already shown
             Ok(report) => {
-                if let RestoredSettings::Failed(e) = &report.settings {
-                    problem = Some(format!("The settings and presets were not restored: {e}"));
+                if let RestoredSettings::Failed(details) = &report.settings {
+                    // This payload is raw I/O diagnostic text, not a translated
+                    // app-owned failure. Keep it in a named technical argument.
+                    let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
+                    problem = Some(StatusMessage::localized(
+                        &self.localization,
+                        MessageId::BackupSettingsRestoreFailed,
+                        &args,
+                        true,
+                    ));
                 }
-                let count = report.image_count;
-                let plural = if count == 1 { "" } else { "s" };
-                let mut text = format!("Catalog restored, with {count} photo{plural}");
-                if let Some(damaged) = report.damaged {
-                    text += &format!(". The damaged one is kept as {}", damaged.display());
-                }
-                if report.settings == RestoredSettings::Missing {
-                    text += ". The backup contains no settings and presets";
-                }
-                if let Some(problem) = problem {
-                    text += &format!(". {problem}");
-                }
+                let damaged = report
+                    .damaged
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default();
+                let damaged_kind = if report.damaged.is_some() {
+                    "nonzero"
+                } else {
+                    "zero"
+                };
+                let settings_kind = if report.settings == RestoredSettings::Missing {
+                    "missing"
+                } else {
+                    "other"
+                };
+                let added = report.add_ons.added;
+                let added_kind = if added == 0 { "zero" } else { "nonzero" };
+                // All optional sections and both plurals belong to this one
+                // complete catalog message. No translated fragment is joined
+                // or cached in Rust; `added` remains only an aggregate count.
+                let args = MessageArgs::new()
+                    .with("count", report.image_count)
+                    .with("damaged-kind", damaged_kind)
+                    .with("damaged", damaged.as_str())
+                    .with("settings-kind", settings_kind)
+                    .with("added-kind", added_kind)
+                    .with("added", added);
+                let status = StatusMessage::localized_with_problem(
+                    &self.localization,
+                    MessageId::BackupRestoreSummary,
+                    &args,
+                    problem,
+                    false,
+                );
+                self.show_status_message(status);
                 let add_ons = report.add_ons;
-                if add_ons.added > 0 {
-                    let plural = if add_ons.added == 1 { "" } else { "s" };
-                    let files = format!("look{plural}, profile{plural}, or plugin{plural}");
-                    text += &format!(". Added {} {files}", add_ons.added);
-                }
-                self.show_status(text);
                 let is_complete = add_ons.failed.is_empty()
                     && add_ons.other_versions.is_empty()
                     && add_ons.missing.is_empty();
                 self.backup_window.add_ons = (!is_complete).then_some(add_ons);
             }
-            Err(e) => self.show_error("The catalog was not restored", e.as_ref()),
+            Err(e) => {
+                let info = BackupErrorInfo::from_task(BackupOperation::Restore, e.as_ref());
+                self.show_backup_error(info, e.as_ref());
+            }
         }
     }
 
     /// Render the window if it is open, or the question before the app closes.
     pub(crate) fn ui_backups(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
         if self.backup_window.is_restoring {
-            ui_progress(ctx, "Restoring the catalog…");
+            ui_progress(ctx, &localization.text(MessageId::BackupRestoringProgress));
             return;
         }
         if self.ui_updating(ctx) || self.ui_closing(ctx) {
             return;
         }
         if let Some(add_ons) = &self.backup_window.add_ons {
-            if ui_add_on_report(ctx, add_ons) {
+            if ui_add_on_report(ctx, add_ons, &localization) {
                 self.backup_window.add_ons = None;
             }
             return;
         }
         if let Some(question) = &mut self.backup_window.question {
-            let text = "The library and all edits go back to how they were then. Changes since \
-                        then are lost, unless you restore the backup that is created now. Photo \
-                        files do not change. The import history is cleared, also of imports that \
-                        are not finished.";
-            let title = format!("Restore {}?", question.name);
-            let answer = ui_confirm_with(ctx, &title, text, "Restore", |ui| {
-                ui.add_space(4.0);
-                ui.toggle(
-                    &mut question.with_settings,
-                    "Also restore settings and presets",
-                )
-                .on_hover_text("Also adds missing color profiles (ICC). The settings of backups stay as they are");
-                ui.weak("Missing looks, camera profiles, and plugins are always added.");
-            });
+            // The question keeps raw identity data, so its title can be
+            // rendered again after a language change without resetting it.
+            let title = question_title(&localization, &question.name);
+            let text = localization.text(MessageId::BackupRestoreQuestionText);
+            let accept = localization.text(MessageId::BackupRestoreAccept);
+            let answer =
+                ui_confirm_with_localized(ctx, &localization, &title, &text, &accept, |ui| {
+                    ui.add_space(4.0);
+                    ui.toggle(
+                        &mut question.with_settings,
+                        localization.text(MessageId::BackupRestoreWithSettings),
+                    )
+                    .on_hover_text(localization.text(MessageId::BackupRestoreWithSettingsHint));
+                    ui.weak(localization.text(MessageId::BackupRestoreMissingAddOns));
+                });
             if let Some(answer) = answer {
                 let question = self.backup_window.question.take();
                 if let Some(question) = question.filter(|_| answer) {
@@ -633,7 +887,10 @@ impl LumenarkApp {
             && !self.backup_window.is_backing_up;
         let mut is_open = true;
         let mut action = None;
-        let window = egui::Window::new("Catalog backups")
+        let window = egui::Window::new(localization.text(MessageId::BackupWindowTitle))
+            // The title is translated, but the permanent legacy English ID
+            // preserves the window's identity and open state.
+            .id(egui::Id::unique("Catalog backups"))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(460.0);
@@ -641,16 +898,22 @@ impl LumenarkApp {
             let window = &self.backup_window;
             if let Some(problem) = &window.problem {
                 let color = ui.visuals().error_fg_color;
-                ui.colored_label(color, format!("The catalog cannot be opened: {problem}"));
-                ui.label("Restore a backup to continue. A damaged catalog is kept.");
+                ui.colored_label(color, problem.text(&localization));
+                ui.label(localization.text(MessageId::BackupCatalogRestoreHint));
                 ui.separator();
             }
             let can_back_up = self.catalog.is_some() && !window.is_backing_up;
-            action = ui_settings(ui, &mut self.settings.backup, &folder, can_back_up);
+            action = ui_settings(
+                ui,
+                &mut self.settings.backup,
+                &folder,
+                can_back_up,
+                &localization,
+            );
             ui.separator();
             let files = window.files.as_deref().unwrap_or_default();
             ui.add_enabled_ui(can_restore, |ui| {
-                action = ui_files(ui, files).or(action.take());
+                action = ui_files(ui, files, &localization).or(action.take());
             });
         });
         self.backup_window.is_open = is_open;
@@ -661,11 +924,21 @@ impl LumenarkApp {
 
     /// Render the page of the settings.
     pub(crate) fn ui_backup_page(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let folder = self.backups().folder().to_path_buf();
         let can_back_up = self.catalog.is_some() && !self.backup_window.is_backing_up;
-        let action = ui_settings(ui, &mut self.settings.backup, &folder, can_back_up);
+        let action = ui_settings(
+            ui,
+            &mut self.settings.backup,
+            &folder,
+            can_back_up,
+            &localization,
+        );
         ui.add_space(4.0);
-        if ui.button("Restore a backup…").clicked() {
+        if ui
+            .button(localization.text(MessageId::BackupRestorePageButton))
+            .clicked()
+        {
             self.open_backups();
         }
         if let Some(action) = action {
@@ -677,7 +950,7 @@ impl LumenarkApp {
         match action {
             Action::BackUp => {
                 self.backup_window.is_backing_up = true;
-                self.show_status("Backing up the catalog…");
+                self.show_message(MessageId::BackupProgress, &MessageArgs::new());
                 self.save_settings();
                 let backups = self.backups();
                 let work = move || backups.create(BackupKind::Manual);
@@ -691,13 +964,14 @@ impl LumenarkApp {
                 }
             }
             Action::ChooseFile => {
-                let dialog = rfd::FileDialog::new().add_filter("Catalogs", &["lumcat", "apcat"]);
+                let filter = self.localization.text(MessageId::BackupFileFilterCatalogs);
+                let dialog = rfd::FileDialog::new().add_filter(filter, &["lumcat", "apcat"]);
                 if let Some(path) = dialog.pick_file() {
                     let name = path.file_name().unwrap_or_default();
                     let name = name.to_string_lossy().into_owned();
                     self.backup_window.question = Some(Question {
                         path,
-                        name,
+                        name: QuestionName::File(name),
                         with_settings: true,
                     });
                 }
@@ -717,16 +991,31 @@ fn ui_progress(ctx: &egui::Context, text: &str) {
     });
 }
 
-fn ui_interval(ui: &mut egui::Ui, interval: &mut BackupInterval) {
+fn interval_label(localization: &Localizer, interval: BackupInterval) -> String {
+    let args = MessageArgs::new().with("interval", interval.key());
+    localization.format(MessageId::BackupIntervalName, &args)
+}
+
+fn backup_kind_label(localization: &Localizer, kind: BackupKind) -> String {
+    let args = MessageArgs::new().with("kind", kind.key());
+    localization.format(MessageId::BackupKindName, &args)
+}
+
+fn add_on_kind_label(localization: &Localizer, kind: AddOnKind) -> String {
+    let args = MessageArgs::new().with("kind", kind.key());
+    localization.format(MessageId::BackupAddOnKindName, &args)
+}
+
+fn ui_interval(ui: &mut egui::Ui, interval: &mut BackupInterval, localization: &Localizer) {
     egui::ComboBox::from_id_salt("backup interval")
-        .selected_text(interval.name())
+        .selected_text(interval_label(localization, *interval))
         .show_ui(ui, |ui| {
             for value in BackupInterval::ALL {
-                ui.selectable_value(interval, value, value.name());
+                ui.selectable_value(interval, value, interval_label(localization, value));
             }
         })
         .response
-        .on_hover_text("Only if something changed since the last backup");
+        .on_hover_text(localization.text(MessageId::BackupIntervalHint));
 }
 
 fn ui_settings(
@@ -734,35 +1023,41 @@ fn ui_settings(
     settings: &mut BackupSettings,
     folder: &Path,
     can_back_up: bool,
+    localization: &Localizer,
 ) -> Option<Action> {
     let mut action = None;
-    ui.weak(CONTENT);
+    ui.weak(localization.text(MessageId::BackupContent));
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label("Ask when closing");
-        ui_interval(ui, &mut settings.interval);
-        ui.label("and keep");
+        ui.label(localization.text(MessageId::BackupAskWhenClosing));
+        ui_interval(ui, &mut settings.interval, localization);
+        ui.label(localization.text(MessageId::BackupAndKeep));
         ui.add(egui::DragValue::new(&mut settings.keep).range(BackupSettings::KEEP_RANGE))
-            .on_hover_text("Older ones are deleted, except for those you create here");
+            .on_hover_text(localization.text(MessageId::BackupKeepHint));
     });
     ui.horizontal(|ui| {
         if ui
-            .button("Folder…")
-            .on_hover_text("Choose one on another drive, in case this one fails")
+            .button(localization.text(MessageId::BackupFolderButton))
+            .on_hover_text(localization.text(MessageId::BackupFolderHint))
             .clicked()
         {
             action = Some(Action::ChooseFolder);
         }
-        if settings.folder.is_some() && ui.button("Default").clicked() {
+        if settings.folder.is_some()
+            && ui
+                .button(localization.text(MessageId::BackupDefaultFolder))
+                .clicked()
+        {
             settings.folder = None;
             action = Some(Action::Refresh);
         }
+        // The folder is a raw path and remains byte-identical in both places.
         let text = folder.display().to_string();
         ui.add(egui::Label::new(egui::RichText::new(&text).weak()).truncate())
             .on_hover_text(text);
     });
     ui.add_space(4.0);
-    let button = egui::Button::new("Back up now");
+    let button = egui::Button::new(localization.text(MessageId::BackupBackUpNow));
     if ui.add_enabled(can_back_up, button).clicked() {
         action = Some(Action::BackUp);
     }
@@ -770,10 +1065,10 @@ fn ui_settings(
 }
 
 /// The list of backups, each with a button to restore it.
-fn ui_files(ui: &mut egui::Ui, files: &[BackupFile]) -> Option<Action> {
+fn ui_files(ui: &mut egui::Ui, files: &[BackupFile], localization: &Localizer) -> Option<Action> {
     let mut action = None;
     if files.is_empty() {
-        ui.weak("No backups in this folder.");
+        ui.weak(localization.text(MessageId::BackupNoBackups));
     }
     egui::ScrollArea::vertical()
         .max_height(260.0)
@@ -784,14 +1079,19 @@ fn ui_files(ui: &mut egui::Ui, files: &[BackupFile]) -> Option<Action> {
                 .spacing(egui::vec2(16.0, 6.0))
                 .show(ui, |ui| {
                     for file in files {
+                        // Timestamp formatting is a raw regional/technical
+                        // readout, not a translated sentence.
                         let time = local_time(file.created);
                         ui.label(&time);
-                        ui.label(file.kind.name());
-                        ui.weak(size_text(file.size));
-                        if ui.button("Restore…").clicked() {
+                        ui.label(backup_kind_label(localization, file.kind));
+                        ui.weak(size_text_localized(localization, file.size));
+                        if ui
+                            .button(localization.text(MessageId::BackupRestoreButton))
+                            .clicked()
+                        {
                             action = Some(Action::Ask(Question {
                                 path: file.path.clone(),
-                                name: format!("the backup from {time}"),
+                                name: QuestionName::BackupTime(time.clone()),
                                 with_settings: true,
                             }));
                         }
@@ -801,8 +1101,8 @@ fn ui_files(ui: &mut egui::Ui, files: &[BackupFile]) -> Option<Action> {
         });
     ui.add_space(4.0);
     if ui
-        .button("Restore from file…")
-        .on_hover_text("For example after moving to another computer")
+        .button(localization.text(MessageId::BackupRestoreFromFile))
+        .on_hover_text(localization.text(MessageId::BackupRestoreFromFileHint))
         .clicked()
     {
         action = Some(Action::ChooseFile);
@@ -815,6 +1115,7 @@ pub(crate) fn local_time(time: DateTime<Utc>) -> String {
     time.format("%Y-%m-%d %H:%M").to_string()
 }
 
+/// Legacy raw size readout retained for out-of-scope callers.
 pub(crate) fn size_text(bytes: u64) -> String {
     let kilobytes = bytes as f64 / 1000.0;
     if kilobytes < 1000.0 {
@@ -824,13 +1125,233 @@ pub(crate) fn size_text(bytes: u64) -> String {
     }
 }
 
+fn size_text_localized(localization: &Localizer, bytes: u64) -> String {
+    let kilobytes = bytes as f64 / 1000.0;
+    if kilobytes < 1000.0 {
+        let size = format!("{kilobytes:.0}");
+        let args = MessageArgs::new().with("size", size.as_str());
+        localization.format(MessageId::BackupSizeKilobytes, &args)
+    } else {
+        let size = format!("{:.1}", kilobytes / 1000.0);
+        let args = MessageArgs::new().with("size", size.as_str());
+        localization.format(MessageId::BackupSizeMegabytes, &args)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn settings_problem(localization: &Localizer, details: &str) -> StatusMessage {
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, details);
+        StatusMessage::localized(
+            localization,
+            MessageId::BackupSettingsRestoreFailed,
+            &args,
+            true,
+        )
+    }
+
+    fn summary(
+        localization: &Localizer,
+        count: usize,
+        damaged: Option<&str>,
+        settings_missing: bool,
+        problem: Option<StatusMessage>,
+        added: usize,
+    ) -> String {
+        let damaged_text = damaged.unwrap_or_default().to_string();
+        let args = MessageArgs::new()
+            .with("count", count)
+            .with(
+                "damaged-kind",
+                if damaged.is_some() { "nonzero" } else { "zero" },
+            )
+            .with("damaged", damaged_text.as_str())
+            .with(
+                "settings-kind",
+                if settings_missing { "missing" } else { "other" },
+            )
+            .with("added-kind", if added == 0 { "zero" } else { "nonzero" })
+            .with("added", added);
+        StatusMessage::localized_with_problem(
+            localization,
+            MessageId::BackupRestoreSummary,
+            &args,
+            problem,
+            false,
+        )
+        .text()
+        .to_string()
+    }
+
     #[test]
     fn test_size_text() {
+        let localization = Localizer::bootstrap();
         assert_eq!(size_text(81_920), "82 KB");
         assert_eq!(size_text(12_345_678), "12.3 MB");
+        assert_eq!(size_text_localized(&localization, 81_920), "82 KB");
+        assert_eq!(size_text_localized(&localization, 12_345_678), "12.3 MB");
+    }
+
+    #[test]
+    fn backup_choices_have_stable_keys_and_exact_english() {
+        let localization = Localizer::bootstrap();
+        for (value, key, expected) in [
+            (BackupInterval::Always, "always", "Every time"),
+            (BackupInterval::Daily, "daily", "Once a day"),
+            (BackupInterval::Weekly, "weekly", "Once a week"),
+            (BackupInterval::Never, "never", "Never"),
+        ] {
+            assert_eq!(value.key(), key);
+            assert_eq!(value.name(), expected);
+            assert_eq!(interval_label(&localization, value), expected);
+        }
+        for (value, key, expected) in [
+            (BackupKind::OnExit, "on-exit", "When closing"),
+            (BackupKind::Manual, "manual", "Manual"),
+            (
+                BackupKind::BeforeRestore,
+                "before-restore",
+                "Before restoring",
+            ),
+            (
+                BackupKind::BeforeUpdate,
+                "before-update",
+                "Before an update",
+            ),
+        ] {
+            assert_eq!(value.key(), key);
+            assert_eq!(value.name(), expected);
+            assert_eq!(backup_kind_label(&localization, value), expected);
+        }
+        for (value, key, expected) in [
+            (AddOnKind::Look, "look", "Look"),
+            (AddOnKind::CameraProfile, "camera-profile", "Camera profile"),
+            (AddOnKind::Plugin, "plugin", "Plugin"),
+        ] {
+            assert_eq!(value.key(), key);
+            assert_eq!(value.name(), expected);
+            assert_eq!(add_on_kind_label(&localization, value), expected);
+        }
+    }
+
+    #[test]
+    fn restore_questions_keep_raw_names_and_exact_english() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            question_title(&localization, &QuestionName::File("client.lumcat".into())),
+            "Restore client.lumcat?"
+        );
+        assert_eq!(
+            question_title(
+                &localization,
+                &QuestionName::BackupTime("2026-12-29 05:44".into()),
+            ),
+            "Restore the backup from 2026-12-29 05:44?"
+        );
+    }
+
+    #[test]
+    fn restore_summary_is_complete_and_preserves_exact_english() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            summary(&localization, 1, None, false, None, 0),
+            "Catalog restored, with 1 photo"
+        );
+        assert_eq!(
+            summary(&localization, 2, Some("/tmp/damaged.lumcat"), true, None, 1,),
+            "Catalog restored, with 2 photos. The damaged one is kept as /tmp/damaged.lumcat. The backup contains no settings and presets. Added 1 look, profile, or plugin"
+        );
+        assert_eq!(
+            summary(
+                &localization,
+                0,
+                None,
+                false,
+                Some(settings_problem(&localization, "disk full")),
+                2,
+            ),
+            "Catalog restored, with 0 photos. The settings and presets were not restored: disk full. Added 2 looks, profiles, or plugins"
+        );
+        assert_eq!(
+            summary(
+                &localization,
+                3,
+                Some("damaged.lumcat"),
+                true,
+                Some(settings_problem(&localization, "ICC missing")),
+                4,
+            ),
+            "Catalog restored, with 3 photos. The damaged one is kept as damaged.lumcat. The backup contains no settings and presets. The settings and presets were not restored: ICC missing. Added 4 looks, profiles, or plugins"
+        );
+    }
+
+    #[test]
+    fn backup_errors_use_structure_and_raw_technical_details() {
+        let localization = Localizer::bootstrap();
+        let structured = ServiceError::RestoreFromItself;
+        let info = BackupErrorInfo::from_task(BackupOperation::Restore, &structured);
+        assert_eq!(info.kind, "restore-from-itself");
+        assert_eq!(
+            info.text(&localization),
+            "The catalog was not restored: This file is the catalog itself. Choose a backup"
+        );
+
+        // Even identical English text remains raw when its Rust identity is
+        // an unstructured I/O error; no display-string matching is involved.
+        let raw = std::io::Error::other("This file is the catalog itself. Choose a backup");
+        let info = BackupErrorInfo::from_task(BackupOperation::Restore, &raw);
+        assert_eq!(info.kind, "raw");
+        assert_eq!(
+            info.text(&localization),
+            "The catalog was not restored: This file is the catalog itself. Choose a backup"
+        );
+
+        let missing = ServiceError::BackupMissing(PathBuf::from("/tmp/missing.lumcat"));
+        let info = BackupErrorInfo::from_task(BackupOperation::List, &missing);
+        assert_eq!(info.kind, "backup-missing");
+        assert_eq!(
+            info.text(&localization),
+            "Failed to read the backup folder: The backup disappeared: /tmp/missing.lumcat"
+        );
+
+        let unsupported = CatalogError::UnsupportedVersion {
+            found: 99,
+            supported: 7,
+        };
+        let info = BackupErrorInfo::from_catalog(BackupOperation::CatalogOpenProblem, &unsupported);
+        assert_eq!(info.kind, "catalog-unsupported-version");
+        assert_eq!(
+            info.text(&localization),
+            "The catalog cannot be opened: Catalog schema version 99 is newer than supported version 7"
+        );
+
+        let damaged = ServiceError::Catalog(CatalogError::Damaged("bad bytes".into()));
+        let info = BackupErrorInfo::from_task(BackupOperation::Update, &damaged);
+        assert_eq!(info.kind, "catalog-damaged");
+        assert_eq!(
+            info.text(&localization),
+            "The catalog is damaged: bad bytes"
+        );
+    }
+
+    #[test]
+    fn add_on_failure_lists_use_stable_identities_and_exact_english() {
+        let localization = Localizer::bootstrap();
+        let failures = vec![
+            AddOnFailure::Raw("Swapped".into()),
+            AddOnFailure::LookList,
+            AddOnFailure::PluginDisabledList,
+            AddOnFailure::Raw("lens-profiles".into()),
+        ];
+        assert_eq!(
+            add_on_failure_list(&localization, &failures),
+            "Swapped, the list of looks, the list of plugins that are switched off, lens-profiles"
+        );
+        let names = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(add_on_list(&localization, &names), "a, b");
+        let empty: Vec<String> = Vec::new();
+        assert_eq!(add_on_list(&localization, &empty), "");
     }
 }

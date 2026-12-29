@@ -6,7 +6,7 @@ use lumenark_catalog::ExtraFile;
 use lumenark_image::Shot;
 
 use super::*;
-use crate::add_ons::{AddOns, pack, unpack};
+use crate::add_ons::{AddOnFailure, AddOns, pack, unpack};
 
 pub(crate) const VALID_XML: &str = r#"<lensdatabase version="2">
     <lens>
@@ -340,7 +340,11 @@ fn gapped_restore_cleans_up_and_reports_no_additions() {
 
     library.restore(files, &mut report);
     assert_eq!(report.added, 0, "{report:?}");
-    assert!(report.failed.iter().any(|name| name == "lens-profiles"));
+    assert!(
+        report
+            .failed
+            .contains(&AddOnFailure::Raw("lens-profiles".into()))
+    );
     assert!(xml_paths(&folder).unwrap().is_empty());
 }
 

@@ -10,7 +10,7 @@ use lumenark_image::{Effect, EffectPart, set_effects};
 use lumenark_plugin::{Manifest, Part, Plugin, PluginError};
 use tracing::{info, warn};
 
-use crate::add_ons::{Files, RestoredAddOns, write_whole};
+use crate::add_ons::{AddOnFailure, Files, RestoredAddOns, write_whole};
 use crate::error::ServiceError;
 
 const EXTENSION: &str = "wasm";
@@ -184,7 +184,7 @@ impl Plugins {
                 Ok(plugin) => plugin,
                 Err(e) => {
                     warn!(file, error = %e, "The backup contains a plugin that cannot be used");
-                    report.failed.push(file);
+                    report.failed.push(AddOnFailure::Raw(file));
                     continue;
                 }
             };
@@ -201,7 +201,7 @@ impl Plugins {
             }
             if let Err(e) = write_whole(&path, plugin.wasm()) {
                 warn!(id, error = %e, "Cannot restore a plugin");
-                report.failed.push(name.clone());
+                report.failed.push(AddOnFailure::Raw(name.clone()));
                 continue;
             }
             let is_enabled = !disabled.contains(id);
@@ -216,9 +216,7 @@ impl Plugins {
             .and_then(|()| self.save_disabled());
         if let Err(e) = saved {
             warn!(error = %e, "Cannot save which plugins are switched off");
-            report
-                .failed
-                .push("the list of plugins that are switched off".into());
+            report.failed.push(AddOnFailure::PluginDisabledList);
         }
     }
 

@@ -58,6 +58,14 @@ enum StatusSource {
         id: MessageId,
         args: OwnedMessageArgs,
     },
+    /// A complete outer message with an optional, independently localized
+    /// problem. The inner status retains its own source and is reloaded before
+    /// every outer render; its formatted text is never cached in the outer args.
+    LocalizedWithProblem {
+        id: MessageId,
+        args: OwnedMessageArgs,
+        problem: Option<Box<StatusMessage>>,
+    },
     /// Structured loaded-photo data, including an unformatted foreign-field list.
     LoadedPhoto(LoadedPhotoStatus),
 }
@@ -98,6 +106,31 @@ impl StatusMessage {
             source: StatusSource::Localized {
                 id,
                 args: args.to_owned(),
+            },
+            technical_notice: None,
+            text: String::new(),
+            is_error,
+        };
+        status.rebuild(localization);
+        status
+    }
+
+    /// Record a complete outer message and an optional problem status. The
+    /// outer catalog message owns the `problem` and `problem-kind` arguments;
+    /// the inner status is rendered from its stable source on every rebuild,
+    /// rather than storing a prelocalized nested fragment in the outer args.
+    pub fn localized_with_problem(
+        localization: &Localizer,
+        id: MessageId,
+        args: &MessageArgs,
+        problem: Option<StatusMessage>,
+        is_error: bool,
+    ) -> Self {
+        let mut status = Self {
+            source: StatusSource::LocalizedWithProblem {
+                id,
+                args: args.to_owned(),
+                problem: problem.map(Box::new),
             },
             technical_notice: None,
             text: String::new(),
@@ -157,9 +190,28 @@ impl StatusMessage {
 
     /// Rebuild the rendered cache from the stable source and current catalog.
     fn rebuild(&mut self, localization: &Localizer) {
+        // Reload the nested source first, so the outer message never retains a
+        // formatted problem from the previous catalog.
+        if let StatusSource::LocalizedWithProblem {
+            problem: Some(problem),
+            ..
+        } = &mut self.source
+        {
+            problem.reload(localization);
+        }
         let base = match &self.source {
             StatusSource::Legacy(text) => text.clone(),
             StatusSource::Localized { id, args } => localization.format(*id, &args.as_args()),
+            StatusSource::LocalizedWithProblem { id, args, problem } => {
+                let args = args.as_args();
+                let args = match problem {
+                    Some(problem) => args
+                        .with("problem-kind", "present")
+                        .with("problem", problem.text()),
+                    None => args.with("problem-kind", "none").with("problem", ""),
+                };
+                localization.format(*id, &args)
+            }
             StatusSource::LoadedPhoto(photo) => photo.render(localization),
         };
         self.text = if let Some(notice) = &self.technical_notice {

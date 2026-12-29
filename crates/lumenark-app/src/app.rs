@@ -1062,7 +1062,7 @@ impl LumenarkApp {
 
     /// Use the settings and presets that were restored from a backup. Returns what does not work
     /// with them, for example if this computer does not have the color profile of the screen.
-    pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<String> {
+    pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<StatusMessage> {
         let (file, settings) = SettingsFile::load(settings_path());
         let backup = std::mem::take(&mut self.settings.backup);
         self.settings_file = file;
@@ -1085,9 +1085,10 @@ impl LumenarkApp {
         if let Some(problem) = &mut problem {
             problem.reload(&self.localization);
         }
-        // The backup report is still a legacy raw string until that UI area is
-        // migrated; format its problem only after the new catalog is active.
-        problem.map(|problem| problem.text().to_string())
+        // Keep the problem's stable source for the restore report. It is
+        // reloaded with the new catalog and rendered again by the report,
+        // rather than flattened into a cached English string.
+        problem
     }
 
     /// Re-resolve the active catalog after a local preference was replaced.

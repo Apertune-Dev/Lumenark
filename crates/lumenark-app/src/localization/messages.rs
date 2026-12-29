@@ -291,6 +291,97 @@ define_messages! {
     ClosingPrintWaiting => "closing-print-waiting" [],
     ClosingPrintHint => "closing-print-hint" [],
 
+    // Backup, restore, add-on reports, and Backup-owned closing dialogs.
+    BackupWindowTitle => "backup-window-title" [],
+    BackupContent => "backup-content" [],
+    BackupFileFilterCatalogs => "backup-file-filter-catalogs" [],
+    /// `interval` is a stable BackupInterval key.
+    BackupIntervalName => "backup-interval-name" ["interval"],
+    BackupIntervalHint => "backup-interval-hint" [],
+    /// `kind` is a stable BackupKind key.
+    BackupKindName => "backup-kind-name" ["kind"],
+    /// `kind` is a stable AddOnKind key.
+    BackupAddOnKindName => "backup-add-on-kind-name" ["kind"],
+    /// `size` is the raw, previously formatted numeric readout; units stay exact.
+    BackupSizeKilobytes => "backup-size-kilobytes" ["size"],
+    BackupSizeMegabytes => "backup-size-megabytes" ["size"],
+    BackupAskWhenClosing => "backup-ask-when-closing" [],
+    BackupAskMe => "backup-ask-me" [],
+    BackupAndKeep => "backup-and-keep" [],
+    BackupKeepHint => "backup-keep-hint" [],
+    BackupFolderButton => "backup-folder-button" [],
+    BackupFolderHint => "backup-folder-hint" [],
+    BackupDefaultFolder => "backup-default-folder" [],
+    BackupBackUpNow => "backup-back-up-now" [],
+    BackupNoBackups => "backup-no-backups" [],
+    BackupRestoreButton => "backup-restore-button" [],
+    BackupRestoreFromFile => "backup-restore-from-file" [],
+    BackupRestoreFromFileHint => "backup-restore-from-file-hint" [],
+    BackupRestorePageButton => "backup-restore-page-button" [],
+    BackupProgress => "backup-progress" [],
+    BackupRestoringProgress => "backup-restoring-progress" [],
+    BackupUpdateProgress => "backup-update-progress" [],
+    /// `path` is the raw backup path.
+    BackupStatusBackedUp => "backup-status-backed-up" ["path"],
+    /// `path` is the raw backup path.
+    BackupStatusUpdated => "backup-status-updated" ["path"],
+    BackupCloseHubRecovery => "backup-close-hub-recovery" [],
+    BackupCatalogRestoreHint => "backup-catalog-restore-hint" [],
+    /// Stable `kind` keys select structured failures; `path`, `found`,
+    /// `supported`, and `technical-details` are raw values. Unknown errors use
+    /// the `raw` branch and retain their diagnostic verbatim.
+    BackupErrorUpdate => "backup-error-update" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorClosing => "backup-error-closing" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorCreate => "backup-error-create" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorList => "backup-error-list" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupErrorRestore => "backup-error-restore" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupCatalogOpenStatus => "backup-catalog-open-status" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    BackupCatalogOpenProblem => "backup-catalog-open-problem" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
+    ClosingBackupQuestion => "closing-backup-question" [],
+    ClosingBackupAccept => "closing-backup-accept" [],
+    ClosingBackupWithout => "closing-backup-without" [],
+    ClosingBackupFailedTitle => "closing-backup-failed-title" [],
+    ClosingBackupCloseAnyway => "closing-backup-close-anyway" [],
+    ClosingExportTitle => "closing-export-title" [],
+    ClosingExportWaitingCurrent => "closing-export-waiting-current" [],
+    ClosingExportWaiting => "closing-export-waiting" [],
+    ClosingExportHint => "closing-export-hint" [],
+    ClosingWorkFinish => "closing-work-finish" [],
+    ClosingWorkStop => "closing-work-stop" [],
+    ClosingWorkCancelHint => "closing-work-cancel-hint" [],
+    UpdatingFailedTitle => "updating-failed-title" [],
+    UpdatingWarning => "updating-warning" [],
+    UpdatingContinue => "updating-continue" [],
+    UpdatingClose => "updating-close" [],
+    /// `name` is the raw chosen filename.
+    BackupRestoreFileQuestion => "backup-restore-file-question" ["name"],
+    /// `time` is the raw, previously formatted backup timestamp.
+    BackupRestoreListQuestion => "backup-restore-list-question" ["time"],
+    BackupRestoreQuestionText => "backup-restore-question-text" [],
+    BackupRestoreAccept => "backup-restore-accept" [],
+    BackupRestoreWithSettings => "backup-restore-with-settings" [],
+    BackupRestoreWithSettingsHint => "backup-restore-with-settings-hint" [],
+    BackupRestoreMissingAddOns => "backup-restore-missing-add-ons" [],
+    /// Presence arguments use stable zero/nonzero, missing/other, and
+    /// none/present keys. `count` and `added` are numeric plural operands;
+    /// `added` is only an aggregate count, never a per-kind breakdown.
+    /// `damaged` and `problem` are raw path/complete problem values.
+    BackupRestoreSummary => "backup-restore-summary" ["count", "damaged-kind", "damaged", "settings-kind", "problem-kind", "problem", "added-kind", "added"],
+    /// `technical-details` is the raw I/O diagnostic from RestoredSettings::Failed.
+    BackupSettingsRestoreFailed => "backup-settings-restore-failed" [TECHNICAL_DETAILS],
+    BackupAddOnsTitle => "backup-add-ons-title" [],
+    BackupAddOnsMissingLabel => "backup-add-ons-missing-label" [],
+    BackupAddOnsMissingHelp => "backup-add-ons-missing-help" [],
+    BackupAddOnsFailedLabel => "backup-add-ons-failed-label" [],
+    BackupAddOnsOtherVersionsLabel => "backup-add-ons-other-versions-label" [],
+    BackupAddOnFailureLookList => "backup-add-on-failure-look-list" [],
+    BackupAddOnFailurePluginDisabledList => "backup-add-on-failure-plugin-disabled-list" [],
+    /// Complete one/two/many list messages. `rest` is freshly rendered for
+    /// each call and is never cached as a prelocalized nested fragment.
+    BackupAddOnListOne => "backup-add-on-list-one" ["name"],
+    BackupAddOnListTwo => "backup-add-on-list-two" ["first", "second"],
+    BackupAddOnListMany => "backup-add-on-list-many" ["first", "rest"],
+
     // Shared with the parent Import session (coordinated 2026-12-28): these two
     // IDs are owned by that session. Identical copies live here so this branch
     // compiles and tests independently; integration keeps exactly one copy of

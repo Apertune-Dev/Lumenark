@@ -32,10 +32,10 @@ mod thumbnails;
 mod video_player;
 
 pub use add_ons::{
-    AddOnKind, AddOns, CheckedLensProfiles, CheckedLook, ImportedLook, InstalledPlugin,
-    LensProfileImportReport, LensProfileLibrary, LookFileKind, LookLibrary, LookPreviews,
-    MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES, MissingAddOn,
-    Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
+    AddOnFailure, AddOnKind, AddOns, CheckedLensProfiles, CheckedLook, ImportedLook,
+    InstalledPlugin, LensProfileImportReport, LensProfileLibrary, LookFileKind, LookLibrary,
+    LookPreviews, MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
+    MissingAddOn, Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
 };
 pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
 pub use api_keys::{ApiKeyStore, SavedKey};

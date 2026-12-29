@@ -294,6 +294,190 @@ closing-print-title = A print is still being prepared
 closing-print-waiting = Lumenark closes after the print
 closing-print-hint = If you stop now, nothing is printed or saved.
 
+# Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
+# filenames, backup/add-on names, timestamps, and diagnostics are raw values.
+backup-window-title = Catalog backups
+backup-content = A backup contains your library, all edits, presets, and settings. Also imported looks, camera and lens profiles, plugins, and the color profiles that you chose, but not the photos themselves.
+backup-file-filter-catalogs = Catalogs
+# { $interval } is a stable BackupInterval key.
+backup-interval-name = { $interval ->
+    [always] Every time
+    [daily] Once a day
+    [weekly] Once a week
+   *[never] Never
+}
+backup-interval-hint = Only if something changed since the last backup
+# { $kind } is a stable BackupKind key.
+backup-kind-name = { $kind ->
+    [on-exit] When closing
+    [manual] Manual
+    [before-restore] Before restoring
+   *[before-update] Before an update
+}
+# { $kind } is a stable AddOnKind key.
+backup-add-on-kind-name = { $kind ->
+    [look] Look
+    [camera-profile] Camera profile
+   *[plugin] Plugin
+}
+# { $size } is the raw numeric readout, formatted before localization.
+backup-size-kilobytes = { $size } KB
+backup-size-megabytes = { $size } MB
+backup-ask-when-closing = Ask when closing
+backup-ask-me = Ask me
+backup-and-keep = and keep
+backup-keep-hint = Older ones are deleted, except for those you create here
+backup-folder-button = Folder…
+backup-folder-hint = Choose one on another drive, in case this one fails
+backup-default-folder = Default
+backup-back-up-now = Back up now
+backup-no-backups = No backups in this folder.
+backup-restore-button = Restore…
+backup-restore-from-file = Restore from file…
+backup-restore-from-file-hint = For example after moving to another computer
+backup-restore-page-button = Restore a backup…
+backup-progress = Backing up the catalog…
+backup-restoring-progress = Restoring the catalog…
+backup-update-progress = Backing up the library before it is updated…
+backup-status-backed-up = Backed up to { $path }
+backup-status-updated = The library was updated for this version. A backup is in { $path }
+backup-close-hub-recovery = Save the recovery code of the Hub before you close Lumenark
+backup-catalog-restore-hint = Restore a backup to continue. A damaged catalog is kept.
+# Error messages use stable structured-kind keys. The raw branch is an
+# unstructured diagnostic and remains verbatim technical details. Path,
+# version, and diagnostic arguments are raw values, never translated prose.
+backup-error-update = { $kind ->
+    [restore-from-itself] This file is the catalog itself. Choose a backup
+    [backup-missing] The backup disappeared: { $path }
+    [damaged-copy] The copy differs from the original file
+    [catalog-unsupported-version] Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Catalog not found at path: { $path }
+    [catalog-in-use] The catalog is in use
+    [catalog-damaged] The catalog is damaged: { $technical-details }
+   *[raw] { $technical-details }
+}
+backup-error-closing = { $kind ->
+    [restore-from-itself] This file is the catalog itself. Choose a backup
+    [backup-missing] The backup disappeared: { $path }
+    [damaged-copy] The copy differs from the original file
+    [catalog-unsupported-version] Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Catalog not found at path: { $path }
+    [catalog-in-use] The catalog is in use
+    [catalog-damaged] The catalog is damaged: { $technical-details }
+   *[raw] { $technical-details }
+}
+backup-error-create = { $kind ->
+    [restore-from-itself] Failed to back up the catalog: This file is the catalog itself. Choose a backup
+    [backup-missing] Failed to back up the catalog: The backup disappeared: { $path }
+    [damaged-copy] Failed to back up the catalog: The copy differs from the original file
+    [catalog-unsupported-version] Failed to back up the catalog: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Failed to back up the catalog: Catalog not found at path: { $path }
+    [catalog-in-use] Failed to back up the catalog: The catalog is in use
+    [catalog-damaged] Failed to back up the catalog: The catalog is damaged: { $technical-details }
+   *[raw] Failed to back up the catalog: { $technical-details }
+}
+backup-error-list = { $kind ->
+    [restore-from-itself] Failed to read the backup folder: This file is the catalog itself. Choose a backup
+    [backup-missing] Failed to read the backup folder: The backup disappeared: { $path }
+    [damaged-copy] Failed to read the backup folder: The copy differs from the original file
+    [catalog-unsupported-version] Failed to read the backup folder: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Failed to read the backup folder: Catalog not found at path: { $path }
+    [catalog-in-use] Failed to read the backup folder: The catalog is in use
+    [catalog-damaged] Failed to read the backup folder: The catalog is damaged: { $technical-details }
+   *[raw] Failed to read the backup folder: { $technical-details }
+}
+backup-error-restore = { $kind ->
+    [restore-from-itself] The catalog was not restored: This file is the catalog itself. Choose a backup
+    [backup-missing] The catalog was not restored: The backup disappeared: { $path }
+    [damaged-copy] The catalog was not restored: The copy differs from the original file
+    [catalog-unsupported-version] The catalog was not restored: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] The catalog was not restored: Catalog not found at path: { $path }
+    [catalog-in-use] The catalog was not restored: The catalog is in use
+    [catalog-damaged] The catalog was not restored: The catalog is damaged: { $technical-details }
+   *[raw] The catalog was not restored: { $technical-details }
+}
+backup-catalog-open-status = { $kind ->
+    [restore-from-itself] Catalog unavailable, edits will not be saved: This file is the catalog itself. Choose a backup
+    [backup-missing] Catalog unavailable, edits will not be saved: The backup disappeared: { $path }
+    [damaged-copy] Catalog unavailable, edits will not be saved: The copy differs from the original file
+    [catalog-unsupported-version] Catalog unavailable, edits will not be saved: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Catalog unavailable, edits will not be saved: Catalog not found at path: { $path }
+    [catalog-in-use] Catalog unavailable, edits will not be saved: The catalog is in use
+    [catalog-damaged] Catalog unavailable, edits will not be saved: The catalog is damaged: { $technical-details }
+   *[raw] Catalog unavailable, edits will not be saved: { $technical-details }
+}
+backup-catalog-open-problem = { $kind ->
+    [restore-from-itself] The catalog cannot be opened: This file is the catalog itself. Choose a backup
+    [backup-missing] The catalog cannot be opened: The backup disappeared: { $path }
+    [damaged-copy] The catalog cannot be opened: The copy differs from the original file
+    [catalog-unsupported-version] The catalog cannot be opened: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] The catalog cannot be opened: Catalog not found at path: { $path }
+    [catalog-in-use] The catalog cannot be opened: The catalog is in use
+    [catalog-damaged] The catalog cannot be opened: The catalog is damaged: { $technical-details }
+   *[raw] The catalog cannot be opened: { $technical-details }
+}
+closing-backup-question = Back up the catalog before closing?
+closing-backup-accept = Back up and close
+closing-backup-without = Close without backup
+closing-backup-failed-title = The catalog was not backed up
+closing-backup-close-anyway = Close anyway
+closing-export-title = Photos are still being exported
+closing-export-waiting-current = Lumenark closes after the current photo
+closing-export-waiting = Lumenark closes after the export
+closing-export-hint = If you stop now, you can continue with the rest the next time.
+closing-work-finish = Finish, then close
+closing-work-stop = Stop and close
+closing-work-cancel-hint = Do not close
+updating-failed-title = The library was not backed up
+updating-warning = This version of Lumenark has to update your library. Older versions cannot open it afterwards, and without a backup you cannot go back.
+updating-continue = Update without backup
+updating-close = Close Lumenark
+# { $name } is a raw chosen filename; { $time } is a raw formatted timestamp.
+backup-restore-file-question = Restore { $name }?
+backup-restore-list-question = Restore the backup from { $time }?
+backup-restore-question-text = The library and all edits go back to how they were then. Changes since then are lost, unless you restore the backup that is created now. Photo files do not change. The import history is cleared, also of imports that are not finished.
+backup-restore-accept = Restore
+backup-restore-with-settings = Also restore settings and presets
+backup-restore-with-settings-hint = Also adds missing color profiles (ICC). The settings of backups stay as they are
+backup-restore-missing-add-ons = Missing looks, camera profiles, and plugins are always added.
+# One complete message owns all restore-report punctuation and word order.
+# Presence keys are stable: zero/nonzero, missing/other, and none/present.
+# { $count } and { $added } are numeric plural operands. { $added } is only an
+# aggregate count: these legacy aggregate branches do not claim per-kind counts.
+# { $damaged } is a raw path; { $problem } is rendered from its own stable status.
+backup-restore-summary = Catalog restored, with { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}{ $damaged-kind ->
+    [zero] { "" }
+   *[nonzero] . The damaged one is kept as { $damaged }
+}{ $settings-kind ->
+    [missing] . The backup contains no settings and presets
+   *[other] { "" }
+}{ $problem-kind ->
+    [none] { "" }
+   *[present] . { $problem }
+}{ $added-kind ->
+    [zero] { "" }
+   *[nonzero] . Added { $added ->
+        [one] { $added } look, profile, or plugin
+       *[other] { $added } looks, profiles, or plugins
+    }
+}
+backup-settings-restore-failed = The settings and presets were not restored: { $technical-details }
+backup-add-ons-title = Some photos can look different
+backup-add-ons-missing-label = Photos use these, but they are not on this computer:
+backup-add-ons-missing-help = Import looks and camera profiles under “Looks” in Develop, and install plugins in the settings. The photos keep their edits, and look as before afterwards.
+backup-add-ons-failed-label = These are damaged in the backup, or could not be saved:
+backup-add-ons-other-versions-label = These plugins are installed in another version, which was kept:
+backup-add-on-failure-look-list = the list of looks
+backup-add-on-failure-plugin-disabled-list = the list of plugins that are switched off
+# Raw names and freshly rendered stable failure descriptions use these complete
+# list messages. The recursive `rest` value is never cached.
+backup-add-on-list-one = { $name }
+backup-add-on-list-two = { $first }, { $second }
+backup-add-on-list-many = { $first }, { $rest }
+
 # Shared with the parent Import session; integration keeps one copy of each.
 # { $technical-details } is a raw, untranslated diagnostic, identified as
 # technical details and never claimed as translated.
