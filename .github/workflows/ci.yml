@@ -10,6 +10,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Also makes the release builds, so they can be checked before merging.
+  workflow_dispatch:
 
 # Only the newest state of a pull request matters. On main, every commit has a group of its own.
 # In a shared one, GitHub cancels runs that wait when another merge follows, even without
@@ -50,6 +52,14 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # Pull requests make no release build. This finds code that only fails to compile in one.
+      - name: Check without debug assertions
+        # Dependencies keep them, so they are not checked a second time.
+        run: >
+          cargo check --workspace
+          --config 'profile.dev.debug-assertions=false'
+          --config 'profile.dev.package."*".debug-assertions=true'
 
   # ────────────────────────────────────────────
   # Documents: links, specs, and lists must fit to each other and to the code
@@ -242,7 +252,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fedora: ["40", "41"]
+        fedora: ["44"]
     runs-on: ubuntu-latest
     container:
       image: fedora:${{ matrix.fedora }}
@@ -288,6 +298,9 @@ jobs:
   # ────────────────────────────────────────────
   build:
     name: Build (${{ matrix.os }})
+    # Slow, and rarely fails if the tests pass. Without a cache, because nobody waits for it, and
+    # all caches must fit into 10 GB.
+    if: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -298,11 +311,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux dependencies
         if: matrix.os == 'ubuntu-latest'
@@ -333,10 +341,11 @@ jobs:
   # ────────────────────────────────────────────
   build-fedora:
     name: Build (Fedora ${{ matrix.fedora }})
+    if: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
-        fedora: ["40", "41"]
+        fedora: ["44"]
     runs-on: ubuntu-latest
     container:
       image: fedora:${{ matrix.fedora }}
@@ -386,9 +395,13 @@ jobs:
     steps:
       - name: Fail if any job did not succeed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+          # Pull requests skip these on purpose.
+          SKIPPED: ${{ github.event_name == 'pull_request' && '["build", "build-fedora"]' || '[]' }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e --argjson skipped "$SKIPPED" '
+            all(to_entries[];
+              .value.result == "success"
+              or (.value.result == "skipped" and (.key as $job | $skipped | index($job) != null)))
+          ' <<< "$NEEDS"
