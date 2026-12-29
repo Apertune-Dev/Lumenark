@@ -230,7 +230,7 @@ settings-read-ahead = 預先讀取下一張和上一張相片
 settings-read-ahead-hint = 相片會開啟得更快，但最多需要 1 GB 記憶體
 settings-histogram = 直方圖
 histogram-brightness = 亮度
-settings-show-map = 在「資訊」標籤中為帶有位置的相片顯示地圖
+settings-show-map = 在「資訊」分頁中為帶有位置的相片顯示地圖
 settings-map-privacy = 地圖來自 OpenStreetMap，該服務可以看到您瀏覽的區域。不顯示地圖時，Lumenark 不會與其連接，但仍會顯示座標和地點。
 settings-restore-panel-layout = 還原面板配置
 settings-restore-panel-layout-hint = 將相片旁邊的面板放回最初的位置
@@ -3592,7 +3592,7 @@ develop-retouch-name =
 # is byte-identical.
 develop-retouch-hint =
     { $retouch ->
-        [smooth-skin] 新增一個使皮膚更均勻並保留毛孔的圖層。可以在「細節」標籤中變更
+        [smooth-skin] 新增一個使皮膚更均勻並保留毛孔的圖層。可以在「細節」分頁中變更
         [brighten-eyes] 新增一個使所有眼睛更明亮清晰的圖層
        *[whiten-teeth] 新增一個使牙齒更亮、更少泛黃的圖層
     }
