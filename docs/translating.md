@@ -80,10 +80,13 @@ owner accepts a language by merging the pull request.
 | German (`de`) | 2026-12-29 by an AI agent (Claude by Anthropic) from the English texts, without data of users | Not yet |
 | Finnish (`fi`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | French (`fr`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Japanese (`ja`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Korean (`ko`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Polish (`pl`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Portuguese (Portugal) (`pt-pt`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Simplified Chinese (`zh-hans`) | 2026-12-29 by an AI agent (Claude by Anthropic) from the English texts, without data of users | Not yet |
 | Spanish (`es`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Thai (`th`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Traditional Chinese (`zh-hant`), for Taiwan, Hong Kong, and Macau with words as in Taiwan | 2026-12-29 converted from the Simplified texts with OpenCC, then corrected by an AI agent (Claude by Anthropic) | Not yet |
 
 ## For developers
