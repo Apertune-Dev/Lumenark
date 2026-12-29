@@ -1528,8 +1528,7 @@ mod tests {
         };
 
         let mut entries = app_catalog_registry().unwrap().entries().to_vec();
-        let source = Box::leak(
-            r#"# lumenark: tag = de
+        let source = r#"# lumenark: tag = de
 # lumenark: autonym = Deutsch
 # lumenark: script = Latn
 # lumenark: direction = ltr
@@ -1538,11 +1537,7 @@ mod tests {
 # lumenark: technical = validated
 
 import-folder-missing = Fehlender Ordner: { $path }
-"#
-            .to_string()
-            .into_bytes()
-            .into_boxed_slice(),
-        );
+"#;
         entries.push(CatalogEntry {
             metadata: CatalogMetadata {
                 tag: "de".to_string(),
@@ -1555,7 +1550,7 @@ import-folder-missing = Fehlender Ordner: { $path }
                 technical: Technical::Validated,
             },
             aliases: &[],
-            source,
+            source: source.as_bytes().into(),
         });
         let registry = CatalogRegistry::new(entries).unwrap();
         Localizer::load(&registry, app_message_registry(), &["de"])

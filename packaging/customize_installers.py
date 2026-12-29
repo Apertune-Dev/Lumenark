@@ -1,4 +1,4 @@
-"""Add and verify notice handling in pinned cargo-dist global artifacts.
+"""Add and verify the handling of notices and languages in pinned cargo-dist global artifacts.
 
 cargo-dist 0.34.0 generates the installer templates. This script deliberately uses
 exact markers so a tool upgrade cannot silently drop the redistribution files.
@@ -30,6 +30,10 @@ SHELL_INJECTION = """    # Lumenark: preserve redistribution notices with the in
     ensure mkdir -p \"$_notice_install_dir\"
     ensure cp \"$_src_dir/LICENSE\" \"$_notice_install_dir/LICENSE\"
     ensure cp \"$_src_dir/NOTICE\" \"$_notice_install_dir/NOTICE\"
+    # The app looks for its languages here.
+    _language_install_dir=\"$_receipt_install_dir/share/lumenark/locales\"
+    ensure mkdir -p \"$_language_install_dir\"
+    ensure cp \"$_src_dir/locales/\"*.ftl \"$_language_install_dir/\"
 
 """
 SHELL_REPLACEMENT = """    ignore rm -rf \"$_install_temp\" \"$_lib_install_temp\"
@@ -58,6 +62,10 @@ POWERSHELL_INSTALL_INJECTION = """  # Lumenark: preserve redistribution notices 
   $null = New-Item -Force -ItemType Directory -Path $notice_dest_dir
   Copy-Item (Join-Path $notice_source_dir \"LICENSE\") -Destination $notice_dest_dir -ErrorAction Stop
   Copy-Item (Join-Path $notice_source_dir \"NOTICE\") -Destination $notice_dest_dir -ErrorAction Stop
+  # The app looks for its languages here.
+  $language_dest_dir = Join-Path $receipt_dest_dir \"share/lumenark/locales\"
+  $null = New-Item -Force -ItemType Directory -Path $language_dest_dir
+  Copy-Item (Join-Path $notice_source_dir \"locales/*.ftl\") -Destination $language_dest_dir -Force -ErrorAction Stop
 
 """
 POWERSHELL_INSTALL_REPLACEMENT = POWERSHELL_INSTALL_INJECTION + POWERSHELL_INSTALL_MARKER
@@ -66,7 +74,9 @@ HOMEBREW_MARKER = """    leftover_contents = Dir[\"*\"] - doc_files
 """
 HOMEBREW_INJECTION = """    # Lumenark: install NOTICE explicitly rather than relying on leftovers.
     pkgshare.install \"NOTICE\"
-    leftover_contents = Dir[\"*\"] - doc_files - [\"NOTICE\"]
+    # The app looks for its languages here.
+    (share/\"lumenark\").install \"locales\"
+    leftover_contents = Dir[\"*\"] - doc_files - [\"NOTICE\", \"locales\"]
 """
 
 

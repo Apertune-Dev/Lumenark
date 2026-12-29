@@ -331,7 +331,7 @@ impl LibraryView {
 
         ui.horizontal(|ui| {
             let field = egui::TextEdit::singleline(&mut editor.text)
-                .hint_text("Places/Italy")
+                .hint_text(localization.text(MessageId::LibraryKeywordExampleHint))
                 .desired_width((ui.available_width() - 48.0).max(60.0));
             let field = ui.add(field);
             let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

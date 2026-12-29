@@ -826,37 +826,40 @@ library-capture-time-description = { $suffix-kind ->
     /// A localizer whose active catalog is the synthetic formatting fixture
     /// above, with the complete English source catalog as the fallback.
     pub(crate) fn synthetic_localizer() -> Localizer {
-        let entry =
-            |tag: &str, autonym: &str, origin: Origin, review: Review, source: &'static [u8]| {
-                CatalogEntry {
-                    metadata: CatalogMetadata {
-                        tag: tag.to_string(),
-                        autonym: autonym.to_string(),
-                        script: "Latn".to_string(),
-                        variant: None,
-                        direction: Direction::Ltr,
-                        origin,
-                        review,
-                        technical: Technical::Validated,
-                    },
-                    aliases: &[],
-                    source,
-                }
-            };
+        let entry = |tag: &str,
+                     autonym: &str,
+                     origin: Origin,
+                     review: Review,
+                     source: std::borrow::Cow<'static, [u8]>| {
+            CatalogEntry {
+                metadata: CatalogMetadata {
+                    tag: tag.to_string(),
+                    autonym: autonym.to_string(),
+                    script: "Latn".to_string(),
+                    variant: None,
+                    direction: Direction::Ltr,
+                    origin,
+                    review,
+                    technical: Technical::Validated,
+                },
+                aliases: &[],
+                source,
+            }
+        };
         let registry = CatalogRegistry::new(vec![
             entry(
                 "en",
                 "English",
                 Origin::EnglishSource,
                 Review::Reviewed,
-                include_bytes!("../locales/en.ftl"),
+                std::borrow::Cow::Borrowed(include_bytes!("../locales/en.ftl")),
             ),
             entry(
                 "de",
                 "Synthetic",
                 Origin::AiAssisted,
                 Review::Unreviewed,
-                SYNTHETIC.as_bytes(),
+                SYNTHETIC.as_bytes().into(),
             ),
         ])
         .unwrap();

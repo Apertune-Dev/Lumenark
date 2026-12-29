@@ -911,8 +911,7 @@ mod tests {
     /// re-rendering tests. Test fixtures live here, not in production catalogs.
     fn german_localizer() -> Localizer {
         let mut entries = app_catalog_registry().unwrap().entries().to_vec();
-        let source = Box::leak(
-            r#"# lumenark: tag = de
+        let source = r#"# lumenark: tag = de
 # lumenark: autonym = Deutsch
 # lumenark: script = Latn
 # lumenark: direction = ltr
@@ -929,11 +928,7 @@ import-tether-subfolders = { $subfolders ->
 }
 import-tether-error-disconnected = Die Verbindung zur Kamera wurde unterbrochen
 error-photo-missing = Das Foto fehlt, oder seine Festplatte ist nicht verbunden
-"#
-            .to_string()
-            .into_bytes()
-            .into_boxed_slice(),
-        );
+"#;
         entries.push(CatalogEntry {
             metadata: CatalogMetadata {
                 tag: "de".to_string(),
@@ -946,7 +941,7 @@ error-photo-missing = Das Foto fehlt, oder seine Festplatte ist nicht verbunden
                 technical: Technical::Validated,
             },
             aliases: &[],
-            source,
+            source: source.as_bytes().into(),
         });
         let registry = CatalogRegistry::new(entries).unwrap();
         Localizer::load(&registry, app_message_registry(), &["de"])

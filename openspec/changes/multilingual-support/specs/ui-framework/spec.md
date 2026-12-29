@@ -138,11 +138,11 @@ For each OS preference in order, matching SHALL try registered aliases and the c
 
 A complete English source catalog SHALL be bundled with the application. Every registered UI message SHALL have an English entry. Other catalogs MAY be incomplete and SHALL use per-message English fallback.
 
-Each catalog SHALL declare a valid BCP 47 tag, an autonym, its Unicode script, any variant such as Shahmukhi, its text direction, permanent origin, current review status, and technical status. AI-assisted origin SHALL remain recorded after review, and an unreviewed AI-assisted catalog SHALL carry its draft marker in both registry metadata and the catalog file header. Automated checks SHALL reject malformed catalogs, duplicate or unknown message IDs, missing English entries for registered messages, named-argument mismatches, missing origin, review, technical, script, variant, or direction metadata, and origin/review/technical combinations outside the selector matrix, including `english-source` without `reviewed` + `validated`. Plural categories MAY differ when required by the target language's rules.
+Each catalog SHALL declare a valid BCP 47 tag, an autonym, its Unicode script, any variant such as Shahmukhi, its text direction, permanent origin, current review status, and technical status. AI-assisted origin SHALL remain recorded after review, and an unreviewed AI-assisted catalog SHALL carry its draft marker in both registry metadata and the catalog file header. Automated checks of the shipped catalogs SHALL reject malformed catalogs, duplicate or unknown message IDs, missing English entries for registered messages, named-argument mismatches, missing origin, review, technical, script, variant, or direction metadata, and origin/review/technical combinations outside the selector matrix, including `english-source` without `reviewed` + `validated`. Plural categories MAY differ when required by the target language's rules.
 
-Catalogs SHALL be bundled as Fluent `.ftl` files in `crates/lumenark-app/src/locales/`. Every catalog SHALL be treated as untrusted input and SHALL remain a candidate until every check passes. The loader SHALL use this pipeline:
+Catalogs SHALL be Fluent `.ftl` files in `crates/lumenark-app/src/locales/`. English SHALL be embedded in the program, and every other catalog SHALL be loaded from a file as described in **Language Files**. Every catalog SHALL be treated as untrusted input and SHALL remain a candidate until every check passes. The loader SHALL use this pipeline:
 
-1. Bound raw source bytes and decode the `include_bytes!` source as UTF-8. Invalid UTF-8 and a BOM SHALL be rejected at load time rather than causing an optional file to fail compilation.
+1. Bound raw source bytes and decode the embedded or read source as UTF-8. Invalid UTF-8 and a BOM SHALL be rejected at load time rather than causing an optional file to fail compilation.
 2. Inspect literal Unicode and run a bounded contextual lexer over placeables, strings, comments, and Fluent string escapes. The lexer SHALL enforce nesting depth before recursive parsing and SHALL decode an escape exactly once only in a Fluent string-literal context. Only `\\`, `\"`, and fixed-width `\u`/`\U` escapes SHALL be accepted. Backslash parity, malformed hex, surrogates, values above U+10FFFF, `\{`, and unknown escapes SHALL be rejected: fluent-bundle 0.16 does not faithfully decode parser-accepted `\{` and substitutes U+FFFD for invalid scalars, which SHALL be treated as rejection rather than successful sanitization. Metadata and comments are not string-literal contexts; escapes SHALL NOT be recursively decoded, and lexer/parser string-literal disagreement SHALL reject the catalog.
 3. Parse once into `FluentResource`, validate its AST and every message/argument shape, then construct the bundle from that same resource. Raw source limits SHALL bound parser allocation; AST pattern limits SHALL be checked before bundle construction or availability.
 4. Only after every check passes SHALL the catalog enter the available-catalog map, language index, aliases, or selector.
@@ -188,7 +188,7 @@ Safety validation SHALL fail closed: a malicious optional catalog SHALL be rejec
 - **AND** omitted messages SHALL use English while present messages use the translation
 
 #### Scenario: Invalid translated message
-- **WHEN** a present translation omits a required named argument or contains an unknown message ID
+- **WHEN** a present translation in a shipped catalog omits a required named argument or contains an unknown message ID
 - **THEN** the automated catalog check SHALL fail
 
 #### Scenario: Missing catalog metadata
@@ -222,27 +222,60 @@ Safety validation SHALL fail closed: a malicious optional catalog SHALL be rejec
 - **THEN** validation SHALL decode it exactly once and actual `FluentBundle` formatting SHALL produce the validated text
 - **AND** `\{`, unknown escapes, invalid scalars, and U+FFFD substitution SHALL be rejected rather than accepted as decoder agreement
 
+### Requirement: Language Files
+
+Every release package SHALL contain the `.ftl` files of all shipped languages, including the English source for translators, in a folder that the application finds without configuration. The application SHALL also load `.ftl` files from a folder of the user, next to the catalog. The General page of Settings SHALL offer to open that folder.
+
+If several files have the same language, the first one that can be used SHALL win, with files of the user before shipped ones. The embedded English texts SHALL NOT be replaced by a file. The number and size of files that are read SHALL be limited, and the application SHALL NOT download or change language files.
+
+A file from a folder can be older or newer than the application. A message in it that is unknown, has no text, or has other arguments than registered SHALL be left out, so that English is used for it. Safety checks SHALL still cover those messages and reject the whole file.
+
+Settings SHALL show which files cannot be used and why, how many messages of a file do not fit, and how many messages the effective language translates if it is incomplete. A language with right-to-left direction SHALL NOT be offered until the application can show it.
+
+#### Scenario: Add a language
+- **WHEN** a user puts a valid language file into the folder and chooses a language again, or restarts the application
+- **THEN** the new language SHALL be in the selector
+
+#### Scenario: Correct a shipped language
+- **WHEN** the folder of the user has a file for a shipped language
+- **THEN** the file of the user SHALL be used
+- **AND** the shipped file SHALL be used if the file of the user is rejected
+
+#### Scenario: File for another version
+- **WHEN** a language file has messages that this version does not know, or that use other arguments
+- **THEN** English SHALL be used for these messages, and the others SHALL be translated
+- **AND** Settings SHALL show how many messages do not fit
+
+#### Scenario: Mistake in a file
+- **WHEN** a language file cannot be parsed
+- **THEN** Settings SHALL name the file and the line of the problem
+- **AND** the application SHALL continue with the other languages
+
+#### Scenario: No files
+- **WHEN** no folder with languages exists
+- **THEN** the application SHALL start in English
+
 ### Requirement: Translation Catalog Provenance
 
-The AI catalog provider SHALL be the AI agent that produces the new text needing translation. Every AI translation batch SHALL record a unique batch ID, the producing agent, model and version or an explicit unresolved-identity blocker, generation date, immutable source-message revision, per-file SHA-256, output terms, privacy review, redistribution/commercial-output rights, distribution license, and validation result in `openspec/changes/multilingual-support/provenance.md`. Producer output SHALL start only as `ai-assisted + unreviewed + unvalidated` and SHALL remain outside the bundled directory until independent rights and safety approvals permit promotion. An independent safety validator SHALL record technical validation, an independent rights reviewer SHALL approve distribution, and an independent native reviewer SHALL change review status; each SHALL record identity and date. Every status or content transition SHALL create a new artifact version with a new per-file SHA-256. Safety validation and rights approval SHALL reference the exact final artifact hash after the last status edit. The producing agent SHALL report its facts and SHALL NOT approve its own output rights, native review, or technical status. Missing model identity or unclear output/redistribution rights SHALL block bundling.
+`docs/translating.md` SHALL record for every shipped language who or what wrote its first version, when, and whether somebody who speaks the language well has read it. AI-assisted catalogs SHALL start as `ai-assisted` and `unreviewed`. An AI agent SHALL NOT mark a catalog as reviewed. Private data SHALL NOT be used for translations.
+
+The automated checks SHALL pass for a catalog before it ships, and the project owner SHALL accept it by merging it. A review SHALL change only the label of a language, not whether it is available.
 
 #### Scenario: Agent-produced draft
-- **WHEN** an AI agent produces or changes translation text
-- **THEN** that agent SHALL be recorded as the provider with its batch provenance
-- **AND** the output SHALL start as `ai-assisted + unreviewed + unvalidated` and remain outside the bundled catalog directory until independent rights and safety approvals permit promotion
-- **AND** only the respective independent gates MAY change its review or technical status while it awaits promotion
-- **AND** native review SHALL remain pending until an independent native reviewer records it
+- **WHEN** an AI agent adds a language
+- **THEN** it SHALL be recorded, marked as `ai-assisted` and `unreviewed`, and shown as **AI draft**
 
-#### Scenario: Independent catalog approval
-- **WHEN** safety, rights, or native review is completed
-- **THEN** the corresponding independent reviewer SHALL record identity, date, and result linked to the batch ID and exact artifact-version hashes
-- **AND** every status transition SHALL be versioned and re-hashed, with final safety validation and rights approval referencing the final bytes
-- **AND** the producer SHALL NOT be treated as having approved its own output
+#### Scenario: Review
+- **WHEN** somebody who speaks the language well has read all texts of an AI-assisted catalog
+- **THEN** its label SHALL become **AI-assisted · reviewed**
 
-#### Scenario: Unclear output rights or identity
-- **WHEN** the producing model/version is unresolved or output/redistribution rights are unclear
-- **THEN** the batch SHALL be marked blocked from bundling
-- **AND** no catalog from that batch SHALL be represented as approved, reviewed, or production-ready
+### Requirement: UI Code Without Text
+
+An automated check SHALL fail if UI code passes text to users that does not come from a catalog. The German catalog SHALL translate every message, so that it can serve as a sample.
+
+#### Scenario: Forgotten text
+- **WHEN** a developer adds a button with a literal label
+- **THEN** the check SHALL fail and name the file and line
 
 ### Requirement: Localized Layout and Input
 

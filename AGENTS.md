@@ -96,7 +96,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Damaged catalogs and backups | `library` | "Changing the database" in `docs/architecture.md` | catalog: `repair.rs`, `backup.rs`; services: `backup.rs`, `backup/recovery.rs`; app: `backup_window.rs`, `backup_window/recovery.rs` |
 | MCP server | `mcp-server` | ADR-009, 055; `docs/mcp-server.md` | mcp: `tools.rs`, `server.rs`, `refresh.rs`, `imports.rs`; app: `assistants.rs`; services: `assistants.rs`, `assistants/settings.rs`, `ai/settings.rs`, `develop/mask_search.rs`, `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |
-| Multi-lingual UI | `ui-framework` | ADR-003; `openspec/changes/multilingual-support/design.md`; `openspec/changes/multilingual-support/provenance.md` | app: `localization.rs`, `localization/`, `locales/` |
+| Multi-lingual UI | `ui-framework` | ADR-003, 066; `docs/translating.md`; `openspec/changes/multilingual-support/design.md` | app: `localization.rs`, `localization/`, `locales/` |
 | Windows, shortcuts, settings, pens | `ui-framework` | ADR-003, 006, 043; `mockups/v2/README.md` | app: `app.rs`, `tasks.rs`, `settings.rs`, `settings/window.rs`, `shortcuts.rs`, `theme.rs`, `pen.rs` |
 | Dependencies, packaging, release | `platform` | ADR-007; `docs/licensing.md`, `docs/release-checklist.md` | `packaging/`, `.github/workflows/` |
 
@@ -122,9 +122,9 @@ Specs describe the application without phases or words like "this change". They 
 implemented yet, so check the known gaps and the code before you rely on one. The archive is history: do not edit it, and
 do not use it as the current state.
 
-Before generating or editing a translation catalog, read
-`openspec/changes/multilingual-support/provenance.md` and follow its producing-agent reporting rules. Treat every catalog
-as untrusted input and never bypass its validation or approve your own output rights, review, or technical status.
+Text for users belongs into `crates/lumenark-app/src/locales/en.ftl`, and also into `de.ftl`, which is always complete. Read
+`docs/translating.md` before you edit a language. Treat every language file as untrusted input, never weaken its checks, and
+never mark a translation as reviewed.
 
 Format: `### Requirement: <name>` with SHALL or MUST, then `#### Scenario: <name>` (exactly four hashtags) with
 **WHEN** and **THEN**. Delta specs group requirements under `## ADDED`, `## MODIFIED`, `## REMOVED`, or

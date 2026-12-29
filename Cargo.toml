@@ -274,8 +274,8 @@ targets = [
 installers = ["shell", "powershell", "npm", "homebrew"]
 install-path = "CARGO_HOME"
 install-updater = false
-# LICENSE and README.md are included automatically; add the generated notices.
-include = ["NOTICE"]
+# LICENSE and README.md are included automatically; add the generated notices and the languages.
+include = ["NOTICE", "crates/lumenark-app/src/locales/"]
 
 [workspace.metadata.dist.github-custom-runners]
 # Dist would use a container with an outdated Rust

@@ -9,7 +9,7 @@
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
-use super::catalog::CatalogError;
+use super::catalog::{CatalogError, line_at};
 
 /// Maximum raw catalog source size, measured before UTF-8 decoding or allocation.
 pub(crate) const MAX_SOURCE_BYTES: usize = 4_194_304;
@@ -98,7 +98,7 @@ pub(crate) fn catalog_error(tag: &str, error: SafetyError) -> CatalogError {
 }
 
 /// Convert a raw-scanner failure to a stable public catalog error.
-pub(crate) fn scan_error(tag: &str, error: ScanError) -> CatalogError {
+pub(crate) fn scan_error(tag: &str, source: &str, error: ScanError) -> CatalogError {
     match error {
         ScanError::Safety(error) => catalog_error(tag, error),
         ScanError::Unsupported(what) => CatalogError::UnsupportedEntry {
@@ -107,7 +107,7 @@ pub(crate) fn scan_error(tag: &str, error: ScanError) -> CatalogError {
         },
         ScanError::Syntax { offset } => CatalogError::MalformedFluent {
             tag: tag.to_string(),
-            reason: format!("lexical syntax error at byte {offset}"),
+            reason: format!("syntax error in line {}", line_at(source, offset)),
         },
     }
 }

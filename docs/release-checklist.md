@@ -44,6 +44,9 @@ bundle before signing the enclosing app.
 - [ ] The Fedora SRPM's embedded source tarball has both files at its single source root
 - [ ] Shell and PowerShell installations have both files in `share/doc/lumenark` under the installation prefix
 - [ ] Homebrew installations have `NOTICE` in pkgshare and retain the expected license file
+- [ ] German can be chosen in Settings → General in each kind of installation: archive, RPM, macOS app, Homebrew, and the
+      shell and PowerShell installers
+- [ ] **Open language folder** shows the folder on Linux, Windows, and macOS, and a file that is put there can be chosen
 
 ## Start and window
 

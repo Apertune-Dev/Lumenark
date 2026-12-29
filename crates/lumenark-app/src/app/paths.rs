@@ -65,6 +65,11 @@ pub(super) fn plugins_path() -> PathBuf {
     default_catalog().with_file_name("plugins")
 }
 
+/// Folder with the user's languages, next to the catalog.
+pub(crate) fn languages_path() -> PathBuf {
+    default_catalog().with_file_name("languages")
+}
+
 /// Location of thumbnails in the user's cache directory.
 pub(super) fn thumbnail_path() -> PathBuf {
     app_folders()

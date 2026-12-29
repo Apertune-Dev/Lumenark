@@ -283,12 +283,12 @@ status-photo-loaded-foreign-edits = Geladen: { $filename } ({ $width }x{ $height
             CatalogEntry {
                 metadata: metadata("en", "English", Origin::EnglishSource, Review::Reviewed),
                 aliases: &[],
-                source: ENGLISH.as_bytes(),
+                source: ENGLISH.as_bytes().into(),
             },
             CatalogEntry {
                 metadata: metadata("de", "Deutsch", Origin::AiAssisted, Review::Unreviewed),
                 aliases: &[],
-                source: GERMAN.as_bytes(),
+                source: GERMAN.as_bytes().into(),
             },
         ])
         .unwrap();

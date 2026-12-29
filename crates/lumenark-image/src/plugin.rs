@@ -366,7 +366,11 @@ mod tests {
             let available = renderer.render_available(&prepared, &edits).unwrap();
             assert_eq!(available.to_rgba8(), unedited.to_rgba8());
         }
-        assert!(renderer.take_notice().unwrap().contains("it stopped"));
+        let Some(crate::RenderNotice::WithoutEffect { message, .. }) = renderer.take_notice()
+        else {
+            panic!("no notice");
+        };
+        assert!(message.contains("it stopped"));
         assert_eq!(effect_problem("average"), None);
         assert_eq!(effect_version("average").unwrap(), "1");
     }

@@ -26,6 +26,10 @@ startup-error-description = Lumenark had to close: { $technical-details }
 # Application shell and status foundation. Product names, credit names,
 # license identifiers, URLs, paths, and raw diagnostics are not translated.
 status-ready = Ready
+# { $technical-details } is why the graphics card cannot be used.
+status-uses-cpu = Using the slower CPU renderer ({ $technical-details })
+status-without-effect = The effect “{ $name }” cannot be used: { $technical-details }
+error-folder-open = Failed to open the folder: { $technical-details }
 status-with-technical-details = { $status } — { $technical-details }
 app-version = Version { $version }
 settings-label = Settings
@@ -186,7 +190,7 @@ codec-detail = { $detail ->
 codec-format-video = Video
 # The legacy English description contains literal backslash-n sequences, not
 # newline characters. The Fluent string literals preserve those exact bytes.
-codec-settings-description = JPEG, PNG, TIFF, and RAW photos are built in. HEIC, AVIF, WebP, and JPEG XL use {"\\n"}the codec libraries installed on this computer, so what opens depends on what is {"\\n"}installed. Apple ProRAW has its own JPEG XL decoder inside Lumenark and does not {"\\n"}need libjxl. After installing a codec, press Rescan.
+codec-settings-description = JPEG, PNG, TIFF, and RAW photos are built in. HEIC, AVIF, WebP, and JPEG XL use the codec libraries installed on this computer, so what opens depends on what is installed. Apple ProRAW has its own JPEG XL decoder inside Lumenark and does not need libjxl. After installing a codec, press Rescan.
 codec-settings-rescan = Rescan
 codec-settings-rescan-hint = Load the codec libraries again, for example after installing one
 codec-settings-rescan-status = The codec libraries were scanned again
@@ -217,6 +221,18 @@ language-catalog-not-loaded = The catalog “{ $requested }” could not be load
 language-explicit-fallback = “{ $requested }” is unavailable; using { $active-name } ({ $active-tag }).
 language-explicit-matched = “{ $requested }” is matched by { $active-name } ({ $active-tag }).
 language-system-fallback = No system language matches an installed catalog; using { $active-name } ({ $active-tag }).
+# The button opens the folder where users put language files.
+language-open-folder = Open language folder
+language-open-folder-hint = Put language files (.ftl) into this folder to add or correct a language, then choose the language again
+language-progress = { $translated } of { $total } texts are translated. English is used for the others.
+# { $file } is the name of a language file, and { $technical-details } the untranslated reason.
+language-file-broken = “{ $file }” cannot be used: { $technical-details }
+language-file-says-english = “{ $file }” still says that it is English. Change the lines at its top that start with “# lumenark:”
+language-file-right-to-left = “{ $file }” cannot be used: Lumenark cannot show text from right to left yet
+language-file-outdated = { $count ->
+    [one] “{ $file }” has 1 text that does not fit this version of Lumenark. English is used for it.
+   *[other] “{ $file }” has { $count } texts that do not fit this version of Lumenark. English is used for them.
+}
 language-system-effective = Effective language: { $active-name } ({ $active-tag }).
 settings-profiles-title = Settings profile
 settings-profiles-description = Different sets of settings, for example for home and for a studio.
@@ -1079,6 +1095,8 @@ library-file = File
 library-jpeg = JPEG
 library-taken = Taken
 library-size = Size
+# An example of a keyword below another one.
+library-keyword-example-hint = Places/Italy
 library-keyword-remove-hint = { $path }{ "\u000A" }Click to remove
 library-keyword-removable = { $name } ✖
 library-keyword-removable-count = { $name } ({ $count }) ✖
@@ -4650,6 +4668,8 @@ gallery-bring-back-comments-disabled = Visitors may not comment
 gallery-bring-back-ratings = Stars and colors
 gallery-bring-back-ratings-disabled = Visitors may not rate
 gallery-link-ends = The link ends
+# The order of year, month, and day must stay.
+gallery-date-hint = YYYY-MM-DD
 gallery-date-invalid = Enter a day in the future, like 2027-01-31
 gallery-publish-heading = { $count ->
     [one] Publish { $count } photo

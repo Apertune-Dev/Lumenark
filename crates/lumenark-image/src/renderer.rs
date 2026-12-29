@@ -45,13 +45,22 @@ pub struct Renderer {
     fallback: Mutex<Fallback>,
 }
 
+/// Something that the user should know about how a photo is rendered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenderNotice {
+    /// The CPU is used, which is slower. Contains the reason.
+    UsesCpu(String),
+    /// The photo is shown without an effect of a plugin.
+    WithoutEffect { name: String, message: String },
+}
+
 /// Why the CPU is used instead of the GPU.
 #[derive(Default)]
 struct Fallback {
     /// Reason of the latest failure. Cleared when the GPU works again.
     reason: Option<String>,
     /// Message the user has not seen yet.
-    notice: Option<String>,
+    notice: Option<RenderNotice>,
 }
 
 /// A photo that contains some patches.
@@ -579,15 +588,18 @@ impl Renderer {
             match render(&plan) {
                 Err(e @ ImageError::Effect { .. }) if plan.has_effects() => {
                     warn!(error = %e, "Rendering without an effect");
-                    self.fallback().notice = Some(e.to_string());
+                    if let ImageError::Effect { name, message } = e {
+                        self.fallback().notice =
+                            Some(RenderNotice::WithoutEffect { name, message });
+                    }
                 }
                 result => return result,
             }
         }
     }
 
-    /// A message about falling back to the CPU, once per problem.
-    pub fn take_notice(&self) -> Option<String> {
+    /// A problem that did not prevent rendering, once per problem.
+    pub fn take_notice(&self) -> Option<RenderNotice> {
         self.fallback().notice.take()
     }
 
@@ -650,7 +662,7 @@ impl Renderer {
             warn!(error = reason, "Rendering on the CPU");
             // The full reason can be many lines long and is in the log.
             let summary = reason.lines().next().unwrap_or_default();
-            fallback.notice = Some(format!("Using the slower CPU renderer ({summary})"));
+            fallback.notice = Some(RenderNotice::UsesCpu(summary.to_string()));
             fallback.reason = Some(reason);
         }
     }

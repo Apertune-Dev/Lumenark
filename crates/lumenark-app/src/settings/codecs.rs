@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn page_text_preserves_the_exact_legacy_english() {
         let localization = Localizer::bootstrap();
-        let description = "JPEG, PNG, TIFF, and RAW photos are built in. HEIC, AVIF, WebP, and JPEG XL use \\nthe codec libraries installed on this computer, so what opens depends on what is \\ninstalled. Apple ProRAW has its own JPEG XL decoder inside Lumenark and does not \\nneed libjxl. After installing a codec, press Rescan.";
+        let description = "JPEG, PNG, TIFF, and RAW photos are built in. HEIC, AVIF, WebP, and JPEG XL use the codec libraries installed on this computer, so what opens depends on what is installed. Apple ProRAW has its own JPEG XL decoder inside Lumenark and does not need libjxl. After installing a codec, press Rescan.";
         assert_eq!(
             localization.text(MessageId::CodecSettingsDescription),
             description

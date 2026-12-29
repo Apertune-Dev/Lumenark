@@ -118,6 +118,9 @@ Every release package and enabled installer must include or install the root
   handling. Shell and PowerShell installers copy both files from the downloaded
   archive into `share/doc/lumenark` under the installation prefix.
 
+Packages also contain the languages (ADR-066): in `locales` next to the program in archives, in `Contents/Resources` of the
+macOS app, and in `share/lumenark/locales` for the RPM, Homebrew, and the installers.
+
 `dist plan` checks archive inclusion. `packaging/customize_installers.py` applies
 exact, pinned cargo-dist 0.34.0 template edits and verifies every global archive;
 `--check` performs the verification without writing and rejects incomplete, mixed,

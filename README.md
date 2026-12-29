@@ -97,6 +97,7 @@ project decisions are made.
 | [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
 | [`docs/hub.md`](docs/hub.md) | Connecting computers with a Lumenark Hub, publishing photos to galleries, and sharing projects |
 | [`docs/plugins.md`](docs/plugins.md) | How to write plugins |
+| [`docs/translating.md`](docs/translating.md) | How to translate the app, without programming |
 | [`AGENTS.md`](AGENTS.md) | **Start here for AI agents** — rules, and what to read for each task |
 | [`mockups/`](mockups/) | HTML UI mockups — open `index.html` in browser |
 

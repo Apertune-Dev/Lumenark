@@ -164,22 +164,25 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 
 ## 7. Production catalogs
 
-- [ ] For every AI translation batch, record a unique batch ID, the producing agent as provider, its model/version or an explicit unresolved-identity blocker, generation date, immutable source-message revision, per-file SHA-256, output terms, commercial-output and redistribution rights, distribution license, and privacy constraints; do not send private user data
-- [ ] Record every translation batch and artifact version in `provenance.md`; unclear output rights or model identity block bundling, and the producing agent cannot approve its own output, technical status, or native review
-- [ ] Require producer output to start only as `ai-assisted + unreviewed + unvalidated` outside the bundled catalog directory; an independent safety validator records technical validation, an independent rights reviewer approves distribution, and an independent native reviewer changes review status, each with identity and date linked to the batch and exact artifact-version hashes
-- [ ] Version and re-hash every content or status transition; after the last status edit, repeat independent safety validation and rights approval against the exact final per-file hashes before promotion or replacement in `locales/`
-- [ ] Review Nations Online, Wikipedia/Ethnologue, catalog, font, and toolkit-source provenance and required attribution; add every required About credit
-- [ ] Complete `docs/dependencies.md`, `docs/licensing.md`, and NOTICE review/regeneration for every crate, font, catalog asset, and vendor component before bundling or archiving
-- [ ] Add registry entries and catalog files for all 55 approved tags only after their independent gates pass, with autonyms, aliases, Unicode scripts, optional variants, directions, permanent origins, current review statuses, and technical statuses exactly as listed above
-- [ ] Stabilize the complete English message registry before generating drafts; record the immutable source revision used for each translation batch
-- [ ] Instruct each producing AI agent with `provenance.md` and generate AI-assisted drafts in batches only after the corresponding UI messages are migrated and catalog-safety checks pass; the producer records only permanent `ai-assisted` origin, current `unreviewed` review status, and `unvalidated` technical status
-- [ ] Obtain independent safety validation of every catalog for message coverage, named arguments, plural/select behavior, script, direction, safety limits, and per-message English fallback, plus independent rights approval before promotion into `locales/`
-- [ ] Record each completed batch below; do not mark the approved catalog scope complete until all 54 non-English drafts exist, pass independent validation, and have distribution rights approval
-- [ ] Keep native-language review and review of initial script/variant choices as separate independent follow-up for every draft
+The project owner replaced the approval steps on 2026-12-29 (ADR-066).
+
+- [x] Load languages from files that are shipped with the app and from a folder of the user, with English in the program
+- [x] Leave out only the messages that do not fit this version, but reject unsafe files
+- [x] Show problems of files, the progress of a language, and a button for the folder in Settings
+- [x] Install the files with every package, and check that in the release workflow
+- [x] Add a complete German sample as AI draft, and a test that keeps it complete
+- [x] Add a test that fails if UI code contains text
+- [x] Write `docs/translating.md`, and record the origin of each language there
+- [ ] Translate the raw details of rare errors (`error-inventory.md`)
+- [ ] Review German by somebody who speaks it well
+- [ ] Review font provenance and coverage for each new script
 
 ### Batch log
 
-- [ ] European Latin-script drafts
+Other languages follow when somebody wants them.
+
+- [x] German (`de`)
+- [ ] Other European Latin-script drafts
 - [ ] European Cyrillic and Greek drafts
 - [ ] Non-European left-to-right drafts
 - [ ] Arabic, Urdu, Egyptian Arabic, and Shahmukhi Punjabi RTL drafts after RTL validation
@@ -187,7 +190,7 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 
 ## 8. Verification and documentation
 
-- [ ] Add or update contributor documentation for message IDs, translator context, catalog structure, placeholder rules, structured descriptors, draft labeling, and adding a reviewed language
+- [x] Add or update contributor documentation for message IDs, translator context, catalog structure, placeholder rules, structured descriptors, draft labeling, and adding a reviewed language
 - [ ] Verify all 55 approved registry entries and that selector labels match origin, review status, and technical status; hide unvalidated catalogs and never represent an unreviewed catalog as reviewed or production-ready
 - [ ] Test visible history, status text, structured and unstructured errors, Settings navigation, and scroll state after a language change
 - [ ] Test RTL layout and mixed-direction input with Arabic, Urdu, Egyptian Arabic, and Shahmukhi Punjabi, and verify that photo content and edit coordinates are not mirrored
@@ -411,3 +414,4 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 - **2026-12-29 — Legacy wrapper callers migrated and wrappers removed (partial increment, Develop/Export audit slice).** The scoped Develop-area audit found Develop fully migrated except two filmstrip callers of legacy Library wrappers, plus one Export caller of a third. Migrated: `develop/filmstrip.rs:227` `ui_label_button` → `ui_label_button_localized` (hover name via the existing `MessageId::LibraryColorLabel`; the `Localizer` was already in scope); `ui_filmstrip_photo` now takes `&Localizer` (threaded from `ui_filmstrip`) and calls `paint_photo_localized` (existing `MessageId::LibraryNoPreview`); `export/view.rs:317` `paint_no_preview` → `paint_no_preview_text` with `localization.text(MessageId::LibraryNoPreview)` (pattern from `import/view.rs:1043-1047`). Deleted the now-callerless legacy wrappers `filter.rs ui_label_button`, `grid.rs paint_photo`, `painting.rs paint_no_preview` (also removed from the `view.rs` re-exports; doc references updated). English output byte-identical — all three messages were already exact-English-tested; registry unchanged (0 new IDs). Out of scope per the audit: the canvas raw `ui_zoom` compatibility path (cross-area Import/Library callers — coordinate before removal), `edit_presets.rs:154` clipboard text (design clearance), stored default names (persisted), and the `paint_missing_codec` legacy wrapper (MissingCodec::Custom hint policy, design clearance). All OpenSpec checkboxes remain unchecked. Verification: see the pull request.
 - **2026-12-29 — Legacy-wrapper-callers increment rebased onto `main` @ `633ef47` (after PR #334 merged).** The rebase auto-merged all code; the only conflict was the implementation-log placement in this file, resolved by keeping all entries in chronological order. Re-verification on the rebased head is recorded in PR #335.
 - **2026-12-29 — Raw zoom compatibility path removed after migrating its last callers (partial increment, Import/Export/Print audit slice).** The scoped Import/Export/Print audit found those areas otherwise clean (remaining literals are id salts, format/product names, units, log-only strings, persisted contract data, or deliberate raw-diagnostic paths) and exactly two remaining raw `ui_zoom` callers. Migrated: `import/duplicates.rs:541` → `ui_zoom_localized` (the `Localizer` was already a parameter of `ui_compared_side_localized`) and `library/view/loupe.rs:318` → `ui_zoom_localized` with `&self.localization`. Then removed the raw compatibility path in `develop/canvas.rs`: the public `ui_zoom` wrapper, the `Option<&Localizer>` plumbing in `ui_zoom_impl`/`ui_zoom_buttons_impl` (now plain `&Localizer`), the `None` raw-label branch with its literals, `zoom_label_raw` and its three test assertions (the localized wording assertions remain and already pinned byte-identical output). Existing `DevelopCanvasZoom*` message IDs reused; registry unchanged (0 new IDs); English output byte-identical. Out of scope per the audit: the `paint_missing_codec` raw wrapper and its sole Library caller (design clearance), persisted export/import failure strings (rule 6 / design clearance), `import_raw_error` (deliberate raw-diagnostic path), and `missing_codec_hint_for_export` (deliberate legacy-bytes policy). All OpenSpec checkboxes remain unchecked. Verification: see the pull request.
+- **2026-12-29 — Language files with a German sample.** Only English is embedded now. `localization/files.rs` finds the other languages in folders, and `Strictness` decides between rejecting a catalog and leaving out single messages. Texts that did not use a catalog were moved into it: the notices about the CPU renderer and effects, the example for keywords, and the format of dates for gallery links. `codec-settings-description` contained visible `\n`. Choosing the same language again reads its file again, which translators need. Tried with the German files at 1280×800 in the Library, Develop, Export, Print, import, Settings, and backup views.
