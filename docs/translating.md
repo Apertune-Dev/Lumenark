@@ -78,6 +78,11 @@ owner accepts a language by merging the pull request.
 | Language | First version | Read by somebody who speaks it well |
 |---|---|---|
 | German (`de`) | 2026-12-29 by an AI agent (Claude by Anthropic) from the English texts, without data of users | Not yet |
+| Finnish (`fi`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| French (`fr`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Polish (`pl`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Portuguese (Portugal) (`pt-pt`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Spanish (`es`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 
 ## For developers
 
