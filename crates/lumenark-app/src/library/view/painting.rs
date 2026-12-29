@@ -66,12 +66,6 @@ pub(crate) fn paint_texture(
     painter.image(texture.id(), photo, whole, tint);
 }
 
-/// Legacy English "No preview" for call sites outside the Library migration
-/// (Import and Export); they keep this signature until they migrate.
-pub(crate) fn paint_no_preview(painter: &egui::Painter, area: Rect, color: Color32) {
-    paint_no_preview_text(painter, area, color, "No preview");
-}
-
 /// Paint the sign that there is no preview, with the given text.
 pub(crate) fn paint_no_preview_text(
     painter: &egui::Painter,

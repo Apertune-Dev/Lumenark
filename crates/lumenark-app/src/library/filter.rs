@@ -511,16 +511,6 @@ pub(crate) fn ui_stars(ui: &mut egui::Ui, rating: u8) -> Option<u8> {
     clicked
 }
 
-/// Render a color label. Returns whether it was clicked.
-///
-/// Legacy English hover name; call sites outside the Library migration (the
-/// Develop filmstrip) keep this signature until they migrate.
-pub(crate) fn ui_label_button(ui: &mut egui::Ui, label: ColorLabel, is_on: bool) -> bool {
-    let name = label.as_str();
-    let name = name[..1].to_uppercase() + &name[1..];
-    ui_label_button_with_name(ui, label, is_on, &name)
-}
-
 /// Render a color label with its hover name in the active catalog.
 pub(crate) fn ui_label_button_localized(
     ui: &mut egui::Ui,

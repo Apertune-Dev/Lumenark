@@ -19,7 +19,8 @@ use crate::controls::choice_row;
 use crate::export::gallery::ExportTo;
 use crate::export::run::{QueueOrigin, QueuedPhoto, describe};
 use crate::library::view::{
-    FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview, paint_texture,
+    FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview_text,
+    paint_texture,
 };
 use crate::localization::{Localizer, MessageArgs, MessageId, codec_detail_text};
 use crate::settings::ui_black_point;
@@ -314,7 +315,12 @@ impl LumenarkApp {
                 &self.localization,
             );
         } else if thumbnails.has_failed(id) || self.catalog.is_none() {
-            paint_no_preview(&painter, photo, visuals.weak_text_color());
+            paint_no_preview_text(
+                &painter,
+                photo,
+                visuals.weak_text_color(),
+                &self.localization.text(MessageId::LibraryNoPreview),
+            );
         }
         let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER), rect.max);
         let label = egui::Label::new(

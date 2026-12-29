@@ -190,24 +190,8 @@ impl LibraryView {
         self.handle_photo_input(ui, &response, id, localization, action);
     }
 
-    /// Paint the thumbnail of a photo, as large as it fits.
-    ///
-    /// Legacy English "No preview" text; callers in the Library migration use
-    /// [`Self::paint_photo_localized`]. The signature stays for call sites
-    /// outside this increment (the Develop filmstrip).
-    pub fn paint_photo(
-        &self,
-        ui: &egui::Ui,
-        painter: &egui::Painter,
-        id: ImageId,
-        area: Rect,
-        weak: Color32,
-    ) {
-        self.paint_photo_with_text(ui, painter, id, area, weak, "No preview", None);
-    }
-
-    /// Like [`Self::paint_photo`], with the "No preview" text in the active
-    /// catalog.
+    /// Paint the thumbnail of a photo, as large as it fits, with the "No preview"
+    /// text in the active catalog.
     pub(crate) fn paint_photo_localized(
         &self,
         ui: &egui::Ui,
