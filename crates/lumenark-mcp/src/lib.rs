@@ -8,6 +8,7 @@ mod command;
 mod dto;
 mod error;
 mod file_lock;
+mod imports;
 mod json_spans;
 mod normalize;
 mod refresh;

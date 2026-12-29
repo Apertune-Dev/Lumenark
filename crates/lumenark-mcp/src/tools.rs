@@ -1,16 +1,23 @@
 //! `rmcp` tool handlers for the headless MCP surface.
 //!
-//! Each area has its tools and what they need: [`library`], [`develop`], [`imports`], and [`settings`]
+//! Each area has its tools and what they need: [`library`], [`develop`], [`ai`], [`imports`], and [`settings`]
 //! with the audit log. A tool in a new area also has to be added to [`LumenarkMcp::tool_router`].
 //! [`crate::server`] has what all tools share, such as writing with an audit entry.
 
-use lumenark_catalog::bounded_audit_text;
+use lumenark_catalog::{AuditOutcome, Catalog, bounded_audit_text};
+use lumenark_core::ImageId;
+use lumenark_services::ServiceError;
 use rmcp::ErrorData;
 use rmcp::handler::server::router::tool::ToolRouter;
 use serde_json::Value;
 
-use crate::server::{AUDIT_COLLECTION_FIELD_CHARS, AUDIT_RAW_FIELD_CHARS, LumenarkMcp, invalid};
+use crate::dto::{ApplyPresetResponse, ImageEditResult};
+use crate::server::{
+    AUDIT_COLLECTION_FIELD_CHARS, AUDIT_RAW_FIELD_CHARS, LumenarkMcp, McpState, WriteSuccess,
+    invalid, track_service,
+};
 
+mod ai;
 mod develop;
 mod imports;
 mod library;
@@ -24,6 +31,7 @@ impl LumenarkMcp {
         Self::library_tools()
             + Self::develop_tools()
             + Self::imports_tools()
+            + Self::ai_tools()
             + Self::settings_tools()
     }
 }
@@ -48,6 +56,41 @@ fn ensure_known_keys(current: &Value, patch: &Value, path: &str) -> Result<(), E
         _ => {}
     }
     Ok(())
+}
+
+/// Change the edits of each photo. A photo that fails does not stop the others.
+///
+/// `change` returns whether the edits and whether the catalog changed. `note` is added to the audit detail.
+fn edit_each(
+    state: &mut McpState,
+    ids: &[ImageId],
+    note: &str,
+    change: impl Fn(&Catalog, ImageId) -> Result<(bool, bool), ServiceError>,
+) -> WriteSuccess<ApplyPresetResponse> {
+    let mut results = Vec::with_capacity(ids.len());
+    let mut failures = 0;
+    for id in ids {
+        let result = change(&state.catalog, *id);
+        let result = track_service(state, result, |(_, catalog_changed)| *catalog_changed);
+        let error = result.as_ref().err().map(|error| error.message.to_string());
+        failures += usize::from(error.is_some());
+        results.push(ImageEditResult {
+            id: id.to_string(),
+            changed: result.is_ok_and(|(changed, _)| changed),
+            error,
+        });
+    }
+    let changed = results.iter().filter(|result| result.changed).count();
+    let detail = format!(
+        "requested={} images; changed={changed}; failed={failures}; {note}",
+        ids.len()
+    );
+    let outcome = match failures {
+        0 => AuditOutcome::Success,
+        _ if failures == ids.len() => AuditOutcome::Error,
+        _ => AuditOutcome::Partial,
+    };
+    WriteSuccess::with_outcome(ApplyPresetResponse { results }, outcome, Some(detail))
 }
 
 fn raw_audit_field(value: String) -> String {

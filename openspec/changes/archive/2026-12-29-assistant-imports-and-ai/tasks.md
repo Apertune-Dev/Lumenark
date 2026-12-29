@@ -1,0 +1,7 @@
+- [x] Share the AI settings and the search for keywords between the app and the server
+- [x] A second permission for assistants in the settings, which profiles do not contain
+- [x] Find masks in photos that are not open, and add them as layers
+- [x] `import_folder` and `import_stop`, and the photos in `import_status`
+- [x] `ai_denoise`, `ai_mask_sky`, `ai_mask_subject`, `ai_mask_people`, and `ai_auto_tag`
+- [x] Names for the new tools in the list of changes by assistants
+- [x] Tests, guide, specifications, roadmap, and release checklist

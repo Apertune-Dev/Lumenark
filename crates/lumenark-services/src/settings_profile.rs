@@ -219,6 +219,7 @@ fn remove_private(settings: &mut Map<String, Value>) {
         return;
     };
     ai.remove("allowed_servers");
+    ai.remove("servers_for_assistants");
     if let Some(Value::Object(providers)) = ai.get_mut("providers") {
         for provider in providers.values_mut().filter_map(Value::as_object_mut) {
             provider.remove("api_key_ref");
@@ -330,13 +331,18 @@ mod tests {
                 destination: here.clone(),
                 by_date: true,
             },
-            ai: json!({"allowed_servers": {"ollama": "http://nas"}, "providers": providers}),
+            ai: json!({
+                "allowed_servers": {"ollama": "http://nas"},
+                "servers_for_assistants": {"ollama": "http://nas"},
+                "providers": providers,
+            }),
             ..Settings::default()
         };
         let saved = SettingsProfile::new("Studio".into(), &settings, &[]).unwrap();
         saved.export(&file).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("keychain") && !text.contains("allowed_servers"));
+        assert!(!text.contains("keychain") && !text.contains("_servers"));
+        assert!(!text.contains("servers_for_assistants"));
 
         let current = Settings {
             export_folder: Some("/mine".into()),

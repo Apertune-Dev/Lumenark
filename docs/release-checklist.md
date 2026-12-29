@@ -129,6 +129,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] **Changes by assistants…** in the menu lists what an assistant did, also while the window is open, and **Show**
       selects the photos
 - [ ] An assistant, such as Claude Desktop, with the settings from **Settings > AI > Assistants** on Windows, macOS, and Linux: it finds, rates, and edits photos while the app is open and closed, no console window appears, and changes show up in the app
+- [ ] An assistant imports a folder with 1,000 photos while the app is open, and stops another import. It darkens a sky, brightens faces, and removes noise, and the masks fit. The settings then allow it to suggest keywords with a provider on another computer, which it cannot before
 - [ ] Suggesting keywords with real accounts at Mistral AI, Anthropic, and OpenAI: the suggested models still exist, **Check connection** works, a wrong key and an account without credit are explained, and stopping works
 - [ ] API keys on Windows, macOS, GNOME, and KDE: the key is in the keychain, still works after a restart, and is gone after **Remove key**
 - [ ] A gallery ([guide](hub.md)) with 20 photos of a project with a watermark: turn off the network for a minute, close Lumenark, and start it again. All photos arrive, the link opens in a browser, and it does not after ending it

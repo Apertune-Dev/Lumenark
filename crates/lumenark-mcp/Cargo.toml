@@ -15,6 +15,7 @@ dist = false
 workspace = true
 
 [dependencies]
+lumenark-ai = { version = "1.0.0-alpha2", path = "../lumenark-ai" }
 lumenark-core = { version = "1.0.0-alpha2", path = "../lumenark-core" }
 lumenark-catalog = { version = "1.0.0-alpha2", path = "../lumenark-catalog" }
 lumenark-services = { version = "1.0.0-alpha2", path = "../lumenark-services" }

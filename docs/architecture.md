@@ -216,8 +216,8 @@ serve one catalog over stdio with one synchronized owner for the catalog,
 library, and preset stores. They expose:
 
 - **Tools:** library search/list/write operations, develop graph, preset and
-  layer operations, strict rendered JPEG/PNG previews, audit listing, and
-  allowlisted headless settings.
+  layer operations, strict rendered JPEG/PNG previews, imports in the background,
+  AI edits and keywords, audit listing, and allowlisted headless settings.
 - **Resources:** actual catalog schema, edit graphs, rendered JPEG thumbnails,
   and develop/export presets.
 - **Prompts:** pre-built templates for culling, web-gallery, and batch-retouch
@@ -247,7 +247,8 @@ invalid frame.
 The app and the server are separate processes with the same catalog (ADR-055), and `lumenark mcp`
 starts the server from the program of the app. `History::save` fails instead of replacing edits that
 another process saved, the server reloads the library when SQLite reports other changes, and the app
-follows the audit log with `AssistantWatch`, and lists its entries in a window. Export/import/AI tools, HTTP
+follows the audit log with `AssistantWatch`, and lists its entries in a window. Imports use the same job store as the app,
+and the choices for AI and imports come from its settings file (`AssistantSettings`). Export tools, HTTP
 authentication, and remote confirmation are
 follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
 `openspec/specs/mcp-server/spec.md`.
