@@ -73,7 +73,19 @@ error-soft-proof = Soft proof is off: { $technical-details }
 recovery-checking = Checking the library…
 recovery-repairing = Repairing the library. This can take a few minutes…
 recovery-replacing = Opening the library…
-recovery-reason = Details: { $technical-details }
+# { $kind } is a stable structured-kind key from BackupErrorInfo. The raw
+# branch is an unstructured diagnostic and remains verbatim technical details.
+# Every branch keeps the legacy "Details: " wrapper byte-identical.
+recovery-reason = { $kind ->
+    [restore-from-itself] Details: This file is the catalog itself. Choose a backup
+    [backup-missing] Details: The backup disappeared: { $path }
+    [damaged-copy] Details: The copy differs from the original file
+    [catalog-unsupported-version] Details: Catalog schema version { $found } is newer than supported version { $supported }
+    [catalog-not-found] Details: Catalog not found at path: { $path }
+    [catalog-in-use] Details: The catalog is in use
+    [catalog-damaged] Details: The catalog is damaged: { $technical-details }
+   *[raw] Details: { $technical-details }
+}
 recovery-damaged-title = Your library is damaged
 recovery-damaged-text = A part of the file with your library and edits cannot be read. Your photos are not affected. Lumenark can try to repair it, and keeps the damaged file.
 recovery-damaged-open = You can continue without repairing it, but photos can be missing, the damage can get worse, and what you change now can be lost.

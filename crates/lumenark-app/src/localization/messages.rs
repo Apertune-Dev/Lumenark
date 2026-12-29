@@ -104,7 +104,7 @@ define_messages! {
     RecoveryChecking => "recovery-checking" [],
     RecoveryRepairing => "recovery-repairing" [],
     RecoveryReplacing => "recovery-replacing" [],
-    RecoveryReason => "recovery-reason" [TECHNICAL_DETAILS],
+    RecoveryReason => "recovery-reason" ["kind", "path", "found", "supported", TECHNICAL_DETAILS],
     RecoveryDamagedTitle => "recovery-damaged-title" [],
     RecoveryDamagedText => "recovery-damaged-text" [],
     RecoveryDamagedOpen => "recovery-damaged-open" [],
