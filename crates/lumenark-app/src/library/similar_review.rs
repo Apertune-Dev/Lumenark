@@ -2,12 +2,13 @@
 //! open. Each decision goes on to the next photo, and nothing changes before the user applies them.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, Key, Modifiers, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    Candidate, FailedFile, FoundSimilar, ImageSession, Library, SimilarGroup, SystemTrash,
-    can_use_file_of,
+    Candidate, FailedFile, FoundSimilar, ImageSession, ImportProgress, Library, ServiceError,
+    SimilarGroup, SystemTrash, can_use_file_of, sharpest_photos,
 };
 
 use crate::app::LumenarkApp;
@@ -26,6 +27,9 @@ use crate::localization::{Localizer, MessageArgs, MessageId};
 mod groups;
 
 use groups::{Decisions, Group, Member};
+
+/// The sharpness of this many groups is compared in advance, with the shown one.
+const MEASURED_AHEAD: usize = 4;
 
 /// What the user decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +80,20 @@ pub(crate) struct SimilarReview {
     left_out: usize,
     /// The shown photo and its group before each decision, until the decisions are applied.
     earlier: Vec<((usize, usize), Group)>,
+    /// Compares the sharpness of a group.
+    measuring: Option<Measuring>,
+}
+
+struct Measuring {
+    photos: Vec<ImageId>,
+    progress: Arc<ImportProgress>,
+    are_sharpest: Background<Option<Vec<bool>>>,
+}
+
+impl Drop for Measuring {
+    fn drop(&mut self) {
+        self.progress.cancel();
+    }
 }
 
 impl SimilarReview {
@@ -88,15 +106,23 @@ impl SimilarReview {
                 has_same_content: photo.has_same_content,
                 was_kept: photo.was_kept,
                 choice: None,
+                is_sharpest: false,
             });
             Group {
                 members: members.collect(),
                 kept: 0,
+                is_measured: false,
+                is_touched: false,
             }
         });
-        let groups: Vec<_> = groups.filter(|group| group.members.len() > 1).collect();
+        let mut groups: Vec<_> = groups.filter(|group| group.members.len() > 1).collect();
         if groups.is_empty() {
             return None;
+        }
+        if let Some(are_sharpest) = &found.first_sharpest
+            && are_sharpest.len() == groups[0].members.len()
+        {
+            groups[0].set_sharpest(are_sharpest, true);
         }
         let first = groups[0].first();
         Some(Self {
@@ -112,6 +138,7 @@ impl SimilarReview {
             failed: found.hashes.failed,
             left_out: kept,
             earlier: Vec::new(),
+            measuring: None,
         })
     }
 
@@ -187,6 +214,7 @@ impl SimilarReview {
         let shown = self.shown;
         let group = &mut self.groups[shown.0];
         self.earlier.push((shown, group.clone()));
+        group.is_touched = true;
         let mut stays = shown;
         match decision {
             Decision::Choose(choice) => {
@@ -207,9 +235,15 @@ impl SimilarReview {
     }
 
     fn undo(&mut self) {
-        if let Some((shown, group)) = self.earlier.pop() {
-            if group.kept != self.groups[shown.0].kept {
+        if let Some((shown, mut group)) = self.earlier.pop() {
+            let current = &self.groups[shown.0];
+            if group.kept != current.kept {
                 std::mem::swap(&mut self.kept, &mut self.other);
+            }
+            // It can be known only since the decision.
+            group.is_measured = current.is_measured;
+            for (member, current) in group.members.iter_mut().zip(&current.members) {
+                member.is_sharpest = current.is_sharpest;
             }
             self.groups[shown.0] = group;
             self.show(shown);
@@ -242,7 +276,11 @@ impl SimilarReview {
         let mut index = 0;
         self.groups.retain_mut(|group| {
             let kept = group.members[group.kept].id;
+            let count = group.members.len();
             group.members.retain(|member| exists(member.id));
+            if group.members.len() < count {
+                group.forget_sharpest();
+            }
             let position = group.members.iter().position(|member| member.id == kept);
             match position {
                 Some(position) => group.kept = position,
@@ -279,6 +317,24 @@ impl SimilarReview {
             }
         }
         done
+    }
+
+    /// The next group whose sharpness is not known, near the shown one.
+    fn next_unmeasured(&self) -> Option<&Group> {
+        let groups = self.groups.iter().skip(self.shown.0).take(MEASURED_AHEAD);
+        groups.into_iter().find(|group| !group.is_measured)
+    }
+
+    /// Use the result for a group. The shown one keeps the photo that stays, because the next key of the
+    /// user is about what they see.
+    fn set_sharpest(&mut self, photos: &[ImageId], are_sharpest: &[bool]) {
+        let shown = self.shown.0;
+        let mut groups = self.groups.iter_mut().enumerate();
+        // Photos can be gone meanwhile.
+        let found = groups.find(|(_, group)| group.members.iter().map(|m| &m.id).eq(photos));
+        if let Some((index, group)) = found {
+            group.set_sharpest(are_sharpest, index != shown);
+        }
     }
 
     /// Move one photo like the user moved the other one.
@@ -398,6 +454,8 @@ impl LumenarkApp {
             return self.close_similar();
         }
 
+        self.measure_similar(ui.ctx(), &mut review);
+
         let mut actions = Actions::default();
         let localization = self.localization.clone();
         egui::Panel::top("similar_top").show(ui, |ui| {
@@ -480,7 +538,16 @@ impl LumenarkApp {
                     let corner = rect.left_bottom() + vec2(4.0, -4.0);
                     let painter = ui.painter_at(rect);
                     paint_badge(&painter, corner, Align2::LEFT_BOTTOM, &text, color);
-                    if response.on_hover_text(file).clicked() && !is_kept {
+                    let mut response = response.on_hover_text(file);
+                    if member.is_sharpest {
+                        let args = MessageArgs::new().with("kind", "sharpest");
+                        let text = localization.format(MessageId::ImportBadge, &args);
+                        let corner = rect.left_top() + vec2(4.0, 4.0);
+                        paint_badge(&painter, corner, Align2::LEFT_TOP, &text, Color32::WHITE);
+                        let hint = localization.text(MessageId::ImportSharpestHint);
+                        response = response.on_hover_text(hint);
+                    }
+                    if response.clicked() && !is_kept {
                         clicked = Some((shown_group, position));
                     }
                 }
@@ -526,12 +593,21 @@ impl LumenarkApp {
             (left, &kept, &mut review.kept, &mut self.preview_before),
             (right, &other, &mut review.other, &mut self.compare_preview),
         ];
+        let group = &review.groups[review.shown.0];
+        let are_sharpest =
+            [group.kept, review.shown.1].map(|index| group.members[index].is_sharpest);
         for (index, (area, image, side, preview)) in sides.into_iter().enumerate() {
             let title = localization.text(if index == 0 {
                 MessageId::LibrarySimilarStays
             } else {
                 MessageId::LibrarySimilarSimilar
             });
+            let title = if are_sharpest[index] {
+                let args = MessageArgs::new().with("title", title.as_str());
+                localization.format(MessageId::ImportGroupSharpest, &args)
+            } else {
+                title
+            };
             let note = localization.text(MessageId::LibrarySimilarVideo);
             let placeholder = LocalizedPlaceholder {
                 id: ["Stays", "Similar"][index],
@@ -556,6 +632,53 @@ impl LumenarkApp {
             });
         }
         review.synchronize();
+    }
+
+    /// Compare the sharpness of the photos in the background, one group after the other.
+    fn measure_similar(&self, ctx: &egui::Context, review: &mut SimilarReview) {
+        if let Some(measuring) = &review.measuring {
+            // Files that are read cannot be moved to the trash.
+            if review.question.is_some() {
+                measuring.progress.cancel();
+            }
+            let Some(result) = measuring.are_sharpest.result() else {
+                return;
+            };
+            let photos = measuring.photos.clone();
+            let is_cancelled = measuring.progress.is_cancelled();
+            review.measuring = None;
+            if is_cancelled {
+                return;
+            }
+            let are_sharpest = result.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "Failed to compare the sharpness");
+                None
+            });
+            // It is not tried again if it failed.
+            review.set_sharpest(&photos, &are_sharpest.unwrap_or_default());
+        }
+        if review.question.is_some() {
+            return;
+        }
+        let Some(group) = review.next_unmeasured() else {
+            return;
+        };
+        let ids: Vec<_> = group.members.iter().map(|member| member.id).collect();
+        let library = &self.library.library;
+        let photos = ids.iter().filter_map(|id| library.image(*id)).cloned();
+        let photos: Vec<_> = photos.collect();
+        if photos.len() < ids.len() {
+            // They are left out when the user gets there.
+            return;
+        }
+        let progress = Arc::new(ImportProgress::default());
+        let of = Arc::clone(&progress);
+        let work = move || Ok::<_, ServiceError>(sharpest_photos(&photos, &of));
+        review.measuring = Some(Measuring {
+            photos: ids,
+            progress,
+            are_sharpest: Background::start(ctx, work),
+        });
     }
 
     /// Read the photos that come next while the user looks at these ones.
@@ -666,8 +789,9 @@ impl LumenarkApp {
     }
 
     fn apply_similar(&mut self, decisions: &Decisions, trashes_files: bool) {
-        let is_reading = (self.similar.review.as_ref())
-            .is_some_and(|review| review.kept.is_loading() || review.other.is_loading());
+        let is_reading = (self.similar.review.as_ref()).is_some_and(|review| {
+            review.kept.is_loading() || review.other.is_loading() || review.measuring.is_some()
+        });
         if trashes_files && is_reading {
             return self.show_message(MessageId::StatusSimilarWaitLoaded, &MessageArgs::new());
         }
@@ -928,6 +1052,10 @@ fn ui_top(
         } else {
             let args = MessageArgs::new().with("count", review.group().open().count());
             ui.weak(localization.format(MessageId::LibrarySimilarUndecidedCount, &args));
+        }
+        if !review.group().is_measured {
+            ui.separator();
+            ui.weak(localization.text(MessageId::LibrarySimilarMeasuring));
         }
         if review.left_out > 0 {
             let args = MessageArgs::new().with("count", review.left_out);

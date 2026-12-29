@@ -278,17 +278,9 @@ fn test_the_sharpest_new_photos() {
     };
     let [sharp, soft] = [1.0, 9.0].map(sharpness);
     let photos = |photos: &[(bool, &Option<Sharpness>)]| {
-        let photos = photos.iter().enumerate();
-        let photos = photos.map(|(index, (is_raw, sharpness))| NewPhoto {
-            index,
-            file_hash: index.to_string(),
-            hash: hash(0..3),
-            is_raw: *is_raw,
-            captured_at: None,
-            sharpness: (*sharpness).clone(),
-        });
-        let photos: Vec<_> = photos.collect();
-        sharpest(photos.iter())
+        let photos = photos.iter();
+        let photos = photos.map(|(is_raw, sharpness)| (*is_raw, sharpness.as_ref()));
+        sharpest(&photos.collect::<Vec<_>>())
     };
     let [jpeg, raw] = [false, true];
     let found = photos(&[(jpeg, &soft), (jpeg, &sharp), (jpeg, &soft), (jpeg, &sharp)]);

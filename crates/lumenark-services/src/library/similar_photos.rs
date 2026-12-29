@@ -196,7 +196,8 @@ pub(crate) fn group_new_photos(
             })
             .collect();
         files.sort_by_key(|(photo, ..)| (Reverse(photo.is_raw), photo.index));
-        let are_sharpest = sharpest(files.iter().map(|(photo, ..)| *photo));
+        let sharpness = (files.iter()).map(|(photo, ..)| (photo.is_raw, photo.sharpness.as_ref()));
+        let are_sharpest = sharpest(&sharpness.collect::<Vec<_>>());
         let photos = (files.into_iter().zip(are_sharpest)).map(
             |((photo, content, has_same_content), is_sharpest)| SimilarNewPhoto {
                 index: photo.index,
@@ -216,17 +217,16 @@ pub(crate) fn group_new_photos(
     Some(groups.collect())
 }
 
-/// Find out which photos of a group are the sharpest ones. None if all are about as sharp.
+/// Find out which photos of a group are the sharpest ones. None if all are about as sharp. Each photo
+/// has whether it is a RAW file, and its sharpness if that is known.
 ///
 /// Only photos of the same kind as the first one count, because cameras sharpen their JPEG files.
-fn sharpest<'a>(photos: impl Iterator<Item = &'a NewPhoto>) -> Vec<bool> {
-    let photos: Vec<_> = photos.collect();
+pub(crate) fn sharpest(photos: &[(bool, Option<&Sharpness>)]) -> Vec<bool> {
     let compared_to = |other: usize| {
-        let other = photos[other];
-        let differences = photos.iter().map(|photo| {
-            let is_same_kind = photo.is_raw == photos[0].is_raw;
-            let sharpness = photo.sharpness.as_ref().filter(|_| is_same_kind)?;
-            sharpness.compared_to(other.sharpness.as_ref()?)
+        let (_, other) = photos[other];
+        let differences = photos.iter().map(|(is_raw, sharpness)| {
+            let is_same_kind = *is_raw == photos[0].0;
+            sharpness.filter(|_| is_same_kind)?.compared_to(other?)
         });
         differences.collect::<Vec<_>>()
     };

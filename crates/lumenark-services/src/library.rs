@@ -31,6 +31,7 @@ mod missing_files;
 pub(crate) mod pairs;
 mod perceptual_hashes;
 mod query;
+mod sharpest_photos;
 pub(crate) mod similar_photos;
 mod steps;
 #[cfg(test)]
@@ -49,6 +50,7 @@ pub use pairs::{
 };
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
 pub use query::parse_library_query;
+pub use sharpest_photos::sharpest_photos;
 pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
 };
