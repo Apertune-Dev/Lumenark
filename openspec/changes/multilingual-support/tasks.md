@@ -150,6 +150,7 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 - [ ] Make labels and settings navigation wrap or scroll so long translations remain reachable at minimum window size and 200 percent text
 - [ ] Preserve the selected settings page and scroll position across language changes; never use translated labels as widget identities
 - [ ] Verify font coverage for every shipped catalog; review and document any new font asset and its NOTICE requirements
+- [x] Choose system fonts for an explicitly chosen Chinese, Japanese, or Korean catalog, and otherwise for the language of the system
 - [ ] Keep shortcut actions bound to stable IDs and test that translated labels do not change their keys or gestures
 - [ ] Implement catalog-declared text direction and mirror appropriate Settings navigation and other non-fixed layouts without changing stable widget identities or open work; keep fixed docks, module-switcher location/order, and switch knob/text placement unchanged
 - [ ] Pursue an upstream-first central `epaint`/`egui` bidi patch, with `egui_dock` and menu patches where required; use a temporary vendor patch only if upstream cannot land it, record its upstream status, and test compatibility with `vendor/egui-wgpu`

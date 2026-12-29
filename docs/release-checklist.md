@@ -46,7 +46,8 @@ bundle before signing the enclosing app.
 - [ ] Homebrew installations have `NOTICE` in pkgshare and retain the expected license file
 - [ ] German can be chosen in Settings → General in each kind of installation: archive, RPM, macOS app, Homebrew, and the
       shell and PowerShell installers
-- [ ] Simplified and Traditional Chinese show Chinese characters and no boxes on Linux, Windows, and macOS
+- [ ] Simplified and Traditional Chinese show Chinese characters and no boxes on Linux, Windows, and macOS, also if
+      the system is in English. In Traditional Chinese, full stops (。) are in the middle and not at the bottom
 - [ ] **Open language folder** shows the folder on Linux, Windows, and macOS, and a file that is put there can be chosen
 
 ## Start and window

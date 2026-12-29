@@ -279,7 +279,7 @@ An automated check SHALL fail if UI code passes text to users that does not come
 
 ### Requirement: Localized Layout and Input
 
-The UI SHALL remain operable with longer translations and Unicode scripts at supported window sizes and text sizes, up to the existing 200 percent text-size setting. Wrapping or scrolling SHALL keep every control reachable, including settings navigation. Every shipped catalog SHALL have font coverage for its script.
+The UI SHALL remain operable with longer translations and Unicode scripts at supported window sizes and text sizes, up to the existing 200 percent text-size setting. Wrapping or scrolling SHALL keep every control reachable, including settings navigation. Every shipped catalog SHALL have font coverage for its script. If the user chose a language whose script shares characters with other languages, such as Chinese, the system font SHALL be chosen for that language, and not for the language of the operating system.
 
 Translated labels SHALL NOT become widget or scroll-area identities. Translating a label SHALL NOT change the action associated with a keyboard shortcut, button, menu item, or gesture, and SHALL NOT reset the selected settings page or scroll position.
 
@@ -291,6 +291,10 @@ Translated labels SHALL NOT become widget or scroll-area identities. Translating
 #### Scenario: Non-Latin catalog
 - **WHEN** a shipped catalog uses a non-Latin script
 - **THEN** its text SHALL be rendered without missing-glyph placeholders
+
+#### Scenario: Chinese on a system in another language
+- **WHEN** the user chooses Simplified or Traditional Chinese in Settings, the system is in English, and its fonts have Chinese and Japanese shapes
+- **THEN** the text SHALL have the shapes of the chosen language, without a restart
 
 #### Scenario: Translated shortcut label
 - **WHEN** a command's label is translated

@@ -31,6 +31,8 @@ thiserror = { workspace = true }
 image = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
+egui_system_font_provider = { workspace = true }
+fontique = { workspace = true }
 egui_dock = { workspace = true }
 wgpu = { workspace = true }
 rfd = { workspace = true }

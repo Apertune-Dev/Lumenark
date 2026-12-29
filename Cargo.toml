@@ -63,6 +63,9 @@ ab_glyph = "0.2"
 # UI
 egui = { version = "0.38", features = ["serde"] }
 eframe = { version = "0.38", features = ["wgpu"] }
+# Fonts of the system for the chosen language. `eframe` has both too, so use the same versions.
+egui_system_font_provider = "0.38"
+fontique = "0.13"
 egui_dock = { version = "0.23", features = ["serde"] }
 # Slippy map widget for the Info panel (MIT). Brings its own reqwest 0.13 and HTTP cache.
 walkers = { version = "0.68", default-features = false, features = ["rustls-aws-lc-rs"] }

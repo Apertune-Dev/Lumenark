@@ -61,7 +61,7 @@ use crate::library::similar_photos::SimilarPhotos;
 use crate::library::view::LibraryView;
 use crate::localization::{
     Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
-    preferred_languages, shipped_folders,
+    preferred_languages, shipped_folders, use_fonts,
 };
 use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
@@ -1805,6 +1805,7 @@ impl LumenarkApp {
             localization,
         } = startup;
         theme::apply(&cc.egui_ctx, &settings.theme);
+        use_fonts(&cc.egui_ctx, &settings.language, &localization);
 
         crate::pen::install(cc);
         let main_screen = WindowScreen::new(cc);
@@ -2480,6 +2481,7 @@ impl LumenarkApp {
         self.library
             .custom_template_editor
             .reload_localization(&localization);
+        use_fonts(ctx, &self.settings.language, &localization);
         self.localization = localization;
         ctx.request_repaint();
     }

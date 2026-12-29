@@ -99,6 +99,7 @@ fn main() -> ExitCode {
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu, // ADR-004
+        system_font_fallback: false,      // The app does this for the chosen language
         wgpu_options: graphics_setup(),
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(screens::start_size::START_SIZE)
