@@ -3185,6 +3185,49 @@ define_messages! {
     HubErrorHub => "hub-error-hub" [TECHNICAL_DETAILS],
     /// Raw local diagnostic, identified as technical details.
     HubErrorLocal => "hub-error-local" [TECHNICAL_DETAILS],
+
+    // App-owned Plugin window and effect chrome. Manifest and parameter
+    // values are raw named arguments, never messages to translate.
+    PluginSettingsHint => "plugin-settings-hint" [],
+    PluginInstall => "plugin-install" [],
+    PluginInstallHint => "plugin-install-hint" [],
+    PluginNoneInstalled => "plugin-none-installed" [],
+    /// `name` is the raw file name; the diagnostic stays technical details.
+    PluginFileProblem => "plugin-file-problem" ["name", TECHNICAL_DETAILS],
+    /// `name` is the raw manifest name supplied by the plugin.
+    PluginStatusInstalled => "plugin-status-installed" ["name"],
+    /// `name` is the raw manifest name supplied by the plugin.
+    PluginStatusUpdated => "plugin-status-updated" ["name"],
+    PluginEffectMenu => "plugin-effect-menu" [],
+    PluginEffectMenuEmpty => "plugin-effect-menu-empty" [],
+    /// The raw effect diagnostic is identified as technical details.
+    PluginEffectWarning => "plugin-effect-warning" [TECHNICAL_DETAILS],
+    /// `name` and `id` are the raw saved effect name and plugin ID.
+    PluginEffectMissing => "plugin-effect-missing" ["name", "id"],
+    PluginErrorChangeEffect => "plugin-error-change-effect" [TECHNICAL_DETAILS],
+    PluginEnabledHint => "plugin-enabled-hint" [],
+    PluginRemoveConfirmation => "plugin-remove-confirmation" [],
+    PluginRemoveConfirm => "plugin-remove-confirm" [],
+    /// `kind` selects the complete raw author/license/ID list layout. All
+    /// three values are plugin-provided and remain verbatim arguments.
+    PluginDetails => "plugin-details" ["kind", "author", "license", "id"],
+    PluginFileFilter => "plugin-file-filter" [],
+    /// A pass-through complete message lets the localized slider retain its
+    /// localized reset hint without translating the raw parameter name.
+    PluginParameterName => "plugin-parameter-name" ["name"],
+    /// An unstructured app/OS/task diagnostic, retained verbatim.
+    PluginErrorRaw => "plugin-error-raw" [TECHNICAL_DETAILS],
+    // Structured PluginError kinds mapped at the app boundary. String
+    // payloads, including runtime and plugin diagnostics, stay raw technical
+    // details; the stable kind, never English display text, selects the ID.
+    PluginErrorNotAPlugin => "plugin-error-not-a-plugin" [],
+    PluginErrorManifest => "plugin-error-manifest" [TECHNICAL_DETAILS],
+    PluginErrorTooNew => "plugin-error-too-new" [],
+    PluginErrorAccess => "plugin-error-access" [TECHNICAL_DETAILS],
+    PluginErrorIncomplete => "plugin-error-incomplete" [TECHNICAL_DETAILS],
+    PluginErrorDamaged => "plugin-error-damaged" [TECHNICAL_DETAILS],
+    PluginErrorTooSlow => "plugin-error-too-slow" [],
+    PluginErrorStopped => "plugin-error-stopped" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.

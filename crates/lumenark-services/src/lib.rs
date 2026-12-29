@@ -114,7 +114,9 @@ pub use lumenark_image::{
     BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, format_shutter_speed,
     look_file_problem,
 };
-pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
+pub use lumenark_plugin::{
+    Manifest, Parameter, ParameterKind, Plugin, PluginError, PluginErrorKind,
+};
 #[cfg(unix)]
 pub use lumenark_tether::{
     CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,

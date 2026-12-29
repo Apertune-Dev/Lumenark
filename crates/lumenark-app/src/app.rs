@@ -1000,16 +1000,6 @@ impl LumenarkApp {
         self.invalidate_previews();
     }
 
-    /// Show an unmigrated raw status. New UI code uses [`Self::show_message`].
-    pub(crate) fn show_status(&mut self, message: impl Into<String>) {
-        self.show_legacy_status(message, false);
-    }
-
-    /// Show an unmigrated raw status with an explicit error kind.
-    pub(crate) fn show_legacy_status(&mut self, message: impl Into<String>, is_error: bool) {
-        self.status = StatusMessage::legacy(&self.localization, message.into(), is_error);
-    }
-
     /// Show a registered status, retaining its ID and owned arguments so it
     /// renders again if the active catalog changes.
     pub(crate) fn show_message(&mut self, id: MessageId, args: &MessageArgs) {
@@ -1024,13 +1014,6 @@ impl LumenarkApp {
     /// Show the shared message for a photo whose original is on another computer.
     pub(crate) fn show_needs_original(&mut self) {
         self.show_message(MessageId::StatusNeedsOriginal, &MessageArgs::new());
-    }
-
-    /// Log an unmigrated error and show it in the status bar.
-    pub(crate) fn show_error(&mut self, context: &str, e: &dyn std::error::Error) {
-        error!(error = %e, "{context}");
-        let message = format!("{context}: {e}");
-        self.status = StatusMessage::legacy(&self.localization, message, true);
     }
 
     /// Log a stable message ID and show its registered error with raw technical
@@ -1520,9 +1503,10 @@ impl LumenarkApp {
         self.import.reload_report(&localization);
         self.print_state.reload_status(&localization);
         self.galleries.reload_localization(&localization);
-        // Only this increment's cached editor problems need explicit reloads.
-        // Drafts, rows, shortcut listening/conflict state, and Collaboration's
-        // render-time problem descriptor are deliberately left untouched.
+        self.plugin_window.reload_localization(&localization);
+        // Other cached editor problems need explicit reloads. Drafts, rows,
+        // shortcut listening/conflict state, and Collaboration's render-time
+        // problem descriptor are deliberately left untouched.
         self.library
             .custom_field_editor
             .reload_localization(&localization);

@@ -627,31 +627,9 @@ fn percentage_format(value: f64) -> String {
     }
 }
 
-/// A slider with a range and the value that a double-click on its name restores. Returns whether it changed.
-///
-/// Raw-label compatibility wrapper, kept unchanged for unmigrated call sites.
-/// Migrated calls use [`slider_localized`].
-pub fn slider(
-    ui: &mut egui::Ui,
-    name: &str,
-    value: &mut f32,
-    (range, default): (RangeInclusive<f32>, f32),
-    step: f64,
-    format: impl Fn(f64) -> String,
-) -> bool {
-    slider_impl(
-        ui,
-        name,
-        "Double-click to reset",
-        value,
-        (range, default),
-        step,
-        format,
-    )
-}
-
-/// Localized variant of [`slider`]: the label and the reset hint come from the
-/// active catalog. `args` carries the stable select key for select messages.
+/// A slider whose label and reset hint come from the active catalog. `args`
+/// carries the stable select key for select messages. A raw plugin value can
+/// be passed through a complete pass-through message without translating it.
 #[allow(clippy::too_many_arguments)]
 pub fn slider_localized(
     ui: &mut egui::Ui,
@@ -668,9 +646,9 @@ pub fn slider_localized(
     slider_impl(ui, &name, &hint, value, (range, default), step, format)
 }
 
-/// The shared slider implementation, so the raw-label compatibility wrappers
-/// and the localized variants never duplicate the widget. `name` is the label
-/// and `reset_hint` its hover text; each caller supplies both.
+/// The shared slider implementation, so the localized variants never duplicate
+/// the widget. `name` is the label and `reset_hint` its hover text; each caller
+/// supplies both.
 fn slider_impl(
     ui: &mut egui::Ui,
     name: &str,

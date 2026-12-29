@@ -5156,3 +5156,52 @@ hub-error-too-large = The Hub does not accept files of this size
 hub-error-refused = The Hub could not do this: { $technical-details }
 hub-error-hub = The Hub has a problem: { $technical-details }
 hub-error-local = { $technical-details }
+
+# App-owned Plugin window and effect chrome. Plugin manifest and parameter
+# values are raw named arguments, never text for the catalog to translate.
+plugin-settings-hint = Plugins add effects, which you use as layers. They cannot read your files or use the network.
+plugin-install = Install…
+plugin-install-hint = Choose a .wasm file
+plugin-none-installed = No plugins are installed.
+# name is the raw file name; technical-details is the raw file diagnostic.
+plugin-file-problem = { $name }: { $technical-details }
+# name is the raw manifest name supplied by the plugin.
+plugin-status-installed = Installed the plugin “{ $name }”
+plugin-status-updated = Updated the plugin “{ $name }”
+plugin-effect-menu = Effect
+plugin-effect-menu-empty = Effects come from plugins
+# technical-details is the raw effect diagnostic, not a translated fragment.
+plugin-effect-warning = This effect does not work: { $technical-details }. The photo is shown without it. To export the photo, hide this layer.
+# name and id are the raw saved effect name and plugin ID.
+plugin-effect-missing = { $name } ({ $id })
+plugin-error-change-effect = Failed to change the effect: { $technical-details }
+plugin-enabled-hint = Whether the plugin can be used
+plugin-remove-confirmation = Photos with this effect are then shown without it. They can only be exported if the layer is hidden.
+plugin-remove-confirm = Remove plugin
+# kind is a stable presence key. Each branch is a complete list; Rust never
+# joins translated fragments. author, license, and id remain raw plugin values.
+plugin-details = { $kind ->
+    [author-license-id] { $author } · { $license } · { $id }
+    [author-license] { $author } · { $license }
+    [author-id] { $author } · { $id }
+    [author] { $author }
+    [license-id] { $license } · { $id }
+    [license] { $license }
+    [id] { $id }
+   *[none] { $id }
+}
+plugin-file-filter = Plugins
+# The raw parameter name passes through unchanged; the slider owns the hint.
+plugin-parameter-name = { $name }
+# Unstructured app, OS, and task diagnostics remain verbatim technical details.
+plugin-error-raw = { $technical-details }
+# Structured PluginError kinds. The English text includes the legacy
+# ServiceError::Plugin wrapper; payloads remain raw technical details.
+plugin-error-not-a-plugin = The plugin cannot be used: this is not a plugin for Lumenark
+plugin-error-manifest = The plugin cannot be used: the description of the plugin is wrong: { $technical-details }
+plugin-error-too-new = The plugin cannot be used: the plugin needs a newer version of Lumenark
+plugin-error-access = The plugin cannot be used: the plugin wants access to something that Lumenark does not allow: { $technical-details }
+plugin-error-incomplete = The plugin cannot be used: the plugin is incomplete: { $technical-details }
+plugin-error-damaged = The plugin cannot be used: the plugin is damaged: { $technical-details }
+plugin-error-too-slow = The plugin cannot be used: the plugin took too long
+plugin-error-stopped = The plugin cannot be used: the plugin stopped with an error: { $technical-details }

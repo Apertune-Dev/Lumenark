@@ -235,21 +235,6 @@ fn area_name(localization: &Localizer, key: &str) -> String {
 impl LumenarkApp {
     // ─── Operations ────────────────────────────────────────────────────
 
-    /// Change the session. Shows an error with `context` if that fails.
-    ///
-    /// Raw-context compatibility wrapper, kept for the unmigrated call site
-    /// in plugin_window.rs. Migrated calls use [`Self::edit_localized`].
-    pub(crate) fn edit<T>(
-        &mut self,
-        context: &str,
-        edit: impl FnOnce(&mut ImageSession) -> Result<T, ServiceError>,
-    ) -> Option<T> {
-        let result = edit(self.session.as_mut()?);
-        // An edit of several layers can fail after changing some of them.
-        self.mark_edits_dirty();
-        result.inspect_err(|e| self.show_error(context, e)).ok()
-    }
-
     /// Change the session, showing the registered error message if that
     /// fails. Structured service errors map at the app boundary; unmapped
     /// diagnostics stay raw technical details.
