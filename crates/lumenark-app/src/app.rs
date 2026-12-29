@@ -933,6 +933,37 @@ fn mixed_service_error_message(
                 (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
             }
         }
+        // UI-displayed CatalogError variants delegate to the focused catalog
+        // mapper. The four existing arms (EditedElsewhere, NoOriginal,
+        // NotAllowed, ImageNotFound) stay untouched before this delegation arm
+        // in service_error_message. Excluded variants (AlreadyExists, InUse,
+        // Io, Audit) have no mapper-routed UI display path and keep the raw
+        // fallback. The five custom-metadata variants stay owned by
+        // custom_metadata_error_message and are not rewired here.
+        ServiceError::Catalog(catalog_error) => {
+            if let Some(mapped) = catalog_error_message(catalog_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
+        // UI-displayed Template(CoreError) variants delegate to the focused
+        // template mapper. Only Serialization and UnsupportedEditVersion
+        // arrive through the verified UI paths at layer_templates.rs:339,
+        // :429, :492. Other inner variants (InvalidCustomMetadata,
+        // InvalidComment, UnsupportedCaptureTimeVersion,
+        // InvalidCaptureTimeDetails) are flattened into other error strings
+        // before display or have no mapper-routed UI path through Template,
+        // so they keep the raw fallback.
+        ServiceError::Template(core_error) => {
+            if let Some(mapped) = core_error_template_message(core_error) {
+                mapped
+            } else {
+                let details = error.to_string();
+                (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+            }
+        }
         _ => {
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
@@ -1156,6 +1187,226 @@ fn merge_error_message(
         // same progress object is cancelled and shows StatusMergingStopped
         // instead, so the mapper-routed display at :213 never receives it.
         MergeError::Cancelled => None,
+    }
+}
+
+/// Map the UI-displayed CatalogError variants at the app boundary. Only
+/// variants with a verified mapper-routed UI display path are mapped (recorded
+/// with exact app file:line evidence in error-inventory.md); internal,
+/// log-only, and MCP-only diagnostics return `None` and keep the raw fallback
+/// with byte-identical Display/log behavior. Mixed variants keep raw payloads
+/// as identified technical details. Stable Rust variant identity is used;
+/// English strings are never matched.
+///
+/// The four already-mapped arms (EditedElsewhere, NoOriginal, NotAllowed,
+/// ImageNotFound) are handled before the ServiceError::Catalog delegation arm
+/// in service_error_message and are not repeated here. The five
+/// custom-metadata variants stay owned by custom_metadata_error_message.
+/// CatalogError::Edits(CoreError) delegates to core_error_edits_message, whose
+/// per-variant messages bake in the "Cannot read or write edits: " wrapper
+/// prefix (mirroring the PR #305 plugin pattern), so the output stays
+/// byte-identical to the previous Display.
+fn catalog_error_message(error: &CatalogError) -> Option<(MessageId, OwnedMessageArgs)> {
+    match error {
+        // Mixed: raw wrapped rusqlite diagnostic. Verified UI paths: M1-M16
+        // (library/view.rs:446,547; app/opening.rs:239,297; and others — see
+        // error-inventory.md section 1.6.1).
+        CatalogError::Database(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorCatalogDatabase,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Mixed wrapper: delegates to the CoreError mapper with the
+        // "Cannot read or write edits: " prefix baked into each message.
+        CatalogError::Edits(core_error) => core_error_edits_message(core_error),
+        // Mixed: raw path value. Verified UI paths: import.rs:225-227,
+        // import/history.rs:317-323, and others (error-inventory.md 1.6.1).
+        CatalogError::NotFound(path) => Some((
+            MessageId::ErrorCatalogNotFound,
+            owned_text_argument("path", path),
+        )),
+        // Structured numeric fields. Verified UI paths: same open routes as
+        // NotFound (error-inventory.md 1.6.1).
+        CatalogError::UnsupportedVersion { found, supported } => {
+            let found = found.to_string();
+            let supported = supported.to_string();
+            Some((
+                MessageId::ErrorCatalogUnsupportedVersion,
+                MessageArgs::new()
+                    .with("found", found.as_str())
+                    .with("supported", supported.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: raw name value. Verified UI path: library/view.rs:547.
+        CatalogError::NameExists(name) => Some((
+            MessageId::ErrorCatalogNameExists,
+            owned_text_argument("name", name),
+        )),
+        // Structured unit variants. Verified UI paths: library/view.rs:446,547
+        // and library/merge_window.rs:213 (error-inventory.md 1.6.1).
+        CatalogError::EntryNotFound => Some((
+            MessageId::ErrorCatalogEntryNotFound,
+            OwnedMessageArgs::default(),
+        )),
+        CatalogError::InsideItself => Some((
+            MessageId::ErrorCatalogInsideItself,
+            OwnedMessageArgs::default(),
+        )),
+        CatalogError::SmartFolder => Some((
+            MessageId::ErrorCatalogSmartFolder,
+            OwnedMessageArgs::default(),
+        )),
+        CatalogError::ProjectNesting => Some((
+            MessageId::ErrorCatalogProjectNesting,
+            OwnedMessageArgs::default(),
+        )),
+        // Mixed: raw wrapped serde_json diagnostic. Verified UI paths:
+        // library/view.rs:446,547; app/opening.rs:239,297;
+        // library/shared_projects/window.rs:403; export/publishing.rs:260.
+        CatalogError::Rule(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorCatalogRule,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Structured unit variant. Verified UI path: library/view.rs:446,547.
+        CatalogError::InvalidKeyword => Some((
+            MessageId::ErrorCatalogInvalidKeyword,
+            OwnedMessageArgs::default(),
+        )),
+        // Mixed: raw string payload. Verified UI paths:
+        // library/shared_projects/window.rs:403; export/publishing.rs:260.
+        CatalogError::Damaged(details) => Some((
+            MessageId::ErrorCatalogDamaged,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        )),
+        // Mixed: raw string payload. Verified UI paths: app/opening.rs:239,297;
+        // library/pairs.rs:104,154; library/sidecar_writer.rs:450.
+        CatalogError::InvalidComment(details) => Some((
+            MessageId::ErrorCatalogInvalidComment,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        )),
+        // Excluded variants keep the raw fallback (return None):
+        // AlreadyExists (fixed-ID backup_window bare open path only), InUse
+        // (fixed-ID backup restore path only), Io (fixed-ID/log-only paths),
+        // Audit (MCP-only producers, no desktop UI display path). The five
+        // custom-metadata variants (CustomFieldNotFound, CustomFieldInUse,
+        // CustomTemplateNotFound, CustomMetadataNameExists,
+        // InvalidCustomMetadata) stay owned by custom_metadata_error_message.
+        // The four already-mapped arms (EditedElsewhere, NoOriginal,
+        // NotAllowed, ImageNotFound) are handled before the delegation arm.
+        _ => None,
+    }
+}
+
+/// Map the UI-displayed CoreError variants that arrive through
+/// CatalogError::Edits(CoreError). Per-variant messages bake in the
+/// "Cannot read or write edits: " wrapper prefix (mirroring the PR #305
+/// plugin pattern), so the output stays byte-identical to the previous
+/// Display. Only variants with a verified mapper-routed UI display path are
+/// mapped; InvalidCustomMetadata and InvalidComment are excluded as CoreError
+/// values (flattened into CatalogError/ServiceError/XMP strings before
+/// display) and return `None` to keep the raw fallback.
+fn core_error_edits_message(
+    error: &lumenark_core::CoreError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_core::CoreError;
+    match error {
+        // Mixed: raw wrapped serde_json diagnostic. Verified UI paths: catalog
+        // read/write paths (app/opening.rs:239,297; develop/editor.rs:153-156,
+        // 185; and others — error-inventory.md 1.6.1).
+        CoreError::Serialization(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorCatalogEditsSerialization,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Structured numeric fields. Verified UI paths: catalog read sites
+        // (store.rs:246, history.rs:243, hub_values.rs:53).
+        CoreError::UnsupportedEditVersion { found, supported } => {
+            let found = found.to_string();
+            let supported = supported.to_string();
+            Some((
+                MessageId::ErrorCatalogEditsUnsupportedEditVersion,
+                MessageArgs::new()
+                    .with("found", found.as_str())
+                    .with("supported", supported.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Structured numeric fields. Verified UI paths: capture-time write
+        // sites (store.rs:214-215,351-352; descriptions.rs:78-80,200-202;
+        // sidecars.rs:199-201; undo.rs:349-355).
+        CoreError::UnsupportedCaptureTimeVersion { found, supported } => {
+            let found = found.to_string();
+            let supported = supported.to_string();
+            Some((
+                MessageId::ErrorCatalogEditsUnsupportedCaptureTimeVersion,
+                MessageArgs::new()
+                    .with("found", found.as_str())
+                    .with("supported", supported.as_str())
+                    .to_owned(),
+            ))
+        }
+        // Mixed: raw string payload. Verified UI paths: same capture-time
+        // write sites as UnsupportedCaptureTimeVersion.
+        CoreError::InvalidCaptureTimeDetails(details) => Some((
+            MessageId::ErrorCatalogEditsInvalidCaptureTimeDetails,
+            owned_text_argument(TECHNICAL_DETAILS, details),
+        )),
+        // Excluded as CoreError values: InvalidCustomMetadata and
+        // InvalidComment are flattened into CatalogError/ServiceError/XMP
+        // strings before display, so they never arrive as CoreError values
+        // through a mapper-routed UI path. They keep the raw fallback.
+        _ => None,
+    }
+}
+
+/// Map the UI-displayed CoreError variants that arrive through
+/// ServiceError::Template(CoreError). Per-variant messages bake in the
+/// "The template cannot be used: " wrapper prefix (mirroring the PR #305
+/// plugin pattern), so the output stays byte-identical to the previous
+/// Display. Only Serialization and UnsupportedEditVersion arrive through the
+/// verified UI paths at layer_templates.rs:339, :429, :492; all other inner
+/// variants return `None` and keep the raw fallback.
+fn core_error_template_message(
+    error: &lumenark_core::CoreError,
+) -> Option<(MessageId, OwnedMessageArgs)> {
+    use lumenark_core::CoreError;
+    match error {
+        // Mixed: raw wrapped serde_json diagnostic. Verified UI paths:
+        // develop/layer_templates.rs:339 (DevelopErrorTemplateSave), :429 and
+        // :492 (DevelopErrorAddLayers).
+        CoreError::Serialization(source) => {
+            let source = source.to_string();
+            Some((
+                MessageId::ErrorTemplateSerialization,
+                owned_text_argument(TECHNICAL_DETAILS, &source),
+            ))
+        }
+        // Structured numeric fields. Verified UI paths: same layer_templates
+        // sites (:429, :492).
+        CoreError::UnsupportedEditVersion { found, supported } => {
+            let found = found.to_string();
+            let supported = supported.to_string();
+            Some((
+                MessageId::ErrorTemplateUnsupportedEditVersion,
+                MessageArgs::new()
+                    .with("found", found.as_str())
+                    .with("supported", supported.as_str())
+                    .to_owned(),
+            ))
+        }
+        // All other CoreError variants (UnsupportedCaptureTimeVersion,
+        // InvalidCaptureTimeDetails, InvalidCustomMetadata, InvalidComment)
+        // have no mapper-routed UI display path through ServiceError::Template
+        // and keep the raw fallback.
+        _ => None,
     }
 }
 
@@ -3964,5 +4215,343 @@ mod tests {
         assert_eq!(status.text(), "The photos have the same exposure");
         status.reload(&localization);
         assert_eq!(status.text(), "The photos have the same exposure");
+    }
+
+    /// Every included CatalogError variant maps through the ServiceError::Catalog
+    /// delegation to its registered message with byte-identical English to the
+    /// previous Display output, typed/raw arguments, and the stable message ID
+    /// as the log identity. CatalogError::Database(rusqlite::Error) cannot be
+    /// constructed in the app crate because rusqlite is not an app dependency;
+    /// its arm's message composition is verified directly below, the same shape
+    /// as the tested Rule arm.
+    #[test]
+    fn catalog_errors_map_to_stable_messages_through_service_catalog() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 11] = [
+            (
+                ServiceError::Catalog(CatalogError::NotFound("/tmp/cat.lumcat".into())),
+                MessageId::ErrorCatalogNotFound,
+                "Catalog not found at path: /tmp/cat.lumcat",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::UnsupportedVersion {
+                    found: 5,
+                    supported: 3,
+                }),
+                MessageId::ErrorCatalogUnsupportedVersion,
+                "Catalog schema version 5 is newer than supported version 3",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::NameExists("My Folder".into())),
+                MessageId::ErrorCatalogNameExists,
+                "The name My Folder is already used here",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::EntryNotFound),
+                MessageId::ErrorCatalogEntryNotFound,
+                "Folder or keyword not found in catalog",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::InsideItself),
+                MessageId::ErrorCatalogInsideItself,
+                "Nothing can be moved into itself",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::SmartFolder),
+                MessageId::ErrorCatalogSmartFolder,
+                "A smart folder contains the photos that match its rule, nothing else",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::ProjectNesting),
+                MessageId::ErrorCatalogProjectNesting,
+                "A project must stay at the top level, it cannot be moved into a folder",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::Rule(serde_json::Error::io(
+                    std::io::Error::other("bad json"),
+                ))),
+                MessageId::ErrorCatalogRule,
+                "Cannot read or write the rule of a smart folder: bad json",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::InvalidKeyword),
+                MessageId::ErrorCatalogInvalidKeyword,
+                "A keyword needs a name without /",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::Damaged("corrupt header".into())),
+                MessageId::ErrorCatalogDamaged,
+                "The catalog is damaged: corrupt header",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::InvalidComment("too long".into())),
+                MessageId::ErrorCatalogInvalidComment,
+                "Invalid comment: too long",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+
+        // CatalogError::Database(rusqlite::Error) cannot be constructed in the
+        // app crate because rusqlite is not an app dependency; its arm maps the
+        // raw rusqlite diagnostic as technical details, the same shape as the
+        // tested Rule arm. Verify the message composition directly.
+        let args = owned_text_argument(TECHNICAL_DETAILS, "unable to open database file");
+        assert_eq!(
+            localization.format(MessageId::ErrorCatalogDatabase, &args.as_args()),
+            "Database error: unable to open database file"
+        );
+    }
+
+    /// Every included CoreError variant arriving through CatalogError::Edits
+    /// maps to its registered message with the "Cannot read or write edits: "
+    /// wrapper prefix baked in, byte-identical to the previous Display output.
+    #[test]
+    fn catalog_edits_core_errors_map_with_wrapper_prefix() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 4] = [
+            (
+                ServiceError::Catalog(CatalogError::Edits(
+                    lumenark_core::CoreError::Serialization(serde_json::Error::io(
+                        std::io::Error::other("bad json"),
+                    )),
+                )),
+                MessageId::ErrorCatalogEditsSerialization,
+                "Cannot read or write edits: Serialization error: bad json",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::Edits(
+                    lumenark_core::CoreError::UnsupportedEditVersion {
+                        found: 7,
+                        supported: 5,
+                    },
+                )),
+                MessageId::ErrorCatalogEditsUnsupportedEditVersion,
+                "Cannot read or write edits: Edits use format version 7, but this app supports up to 5",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::Edits(
+                    lumenark_core::CoreError::UnsupportedCaptureTimeVersion {
+                        found: 3,
+                        supported: 2,
+                    },
+                )),
+                MessageId::ErrorCatalogEditsUnsupportedCaptureTimeVersion,
+                "Cannot read or write edits: Capture-time details use version 3, but this app supports 2",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::Edits(
+                    lumenark_core::CoreError::InvalidCaptureTimeDetails("bad offset".into()),
+                )),
+                MessageId::ErrorCatalogEditsInvalidCaptureTimeDetails,
+                "Cannot read or write edits: Invalid capture-time details: bad offset",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Every included CoreError variant arriving through ServiceError::Template
+    /// maps to its registered message with the "The template cannot be used: "
+    /// wrapper prefix baked in, byte-identical to the previous Display output.
+    #[test]
+    fn template_core_errors_map_with_wrapper_prefix() {
+        let localization = Localizer::bootstrap();
+        let cases: [(ServiceError, MessageId, &str); 2] = [
+            (
+                ServiceError::Template(lumenark_core::CoreError::Serialization(
+                    serde_json::Error::io(std::io::Error::other("bad template")),
+                )),
+                MessageId::ErrorTemplateSerialization,
+                "The template cannot be used: Serialization error: bad template",
+            ),
+            (
+                ServiceError::Template(lumenark_core::CoreError::UnsupportedEditVersion {
+                    found: 4,
+                    supported: 3,
+                }),
+                MessageId::ErrorTemplateUnsupportedEditVersion,
+                "The template cannot be used: Edits use format version 4, but this app supports up to 3",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                expected,
+                "variant {error:?}"
+            );
+            // Byte-identical to the previous raw Display output.
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                error.to_string(),
+                "Display mismatch for {error:?}"
+            );
+        }
+    }
+
+    /// Excluded CatalogError variants keep the raw fallback with byte-identical
+    /// Display: AlreadyExists, InUse, Io, and Audit have no mapper-routed UI
+    /// display path. The five custom-metadata variants stay owned by
+    /// custom_metadata_error_message and are not rewired through the catalog
+    /// delegation.
+    #[test]
+    fn excluded_catalog_errors_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+        let cases: [ServiceError; 4] = [
+            ServiceError::Catalog(CatalogError::AlreadyExists("/tmp/cat.lumcat".into())),
+            ServiceError::Catalog(CatalogError::InUse),
+            ServiceError::Catalog(CatalogError::Io(std::io::Error::other("disk failure"))),
+            ServiceError::Catalog(CatalogError::Audit("audit failed".into())),
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+    }
+
+    /// Excluded CoreError values keep the raw fallback with byte-identical
+    /// Display: InvalidCustomMetadata and InvalidComment are flattened into
+    /// CatalogError/ServiceError/XMP strings before display, so they never
+    /// arrive as CoreError values through a mapper-routed UI path. CoreError
+    /// variants without a mapper-routed UI path through ServiceError::Template
+    /// (UnsupportedCaptureTimeVersion, InvalidCaptureTimeDetails) also keep the
+    /// raw fallback there.
+    #[test]
+    fn excluded_core_errors_keep_raw_fallback() {
+        let localization = Localizer::bootstrap();
+
+        // InvalidCustomMetadata and InvalidComment as CoreError values through
+        // CatalogError::Edits keep the raw fallback (flattened before display).
+        let cases: [ServiceError; 2] = [
+            ServiceError::Catalog(CatalogError::Edits(
+                lumenark_core::CoreError::InvalidCustomMetadata("bad metadata".into()),
+            )),
+            ServiceError::Catalog(CatalogError::Edits(
+                lumenark_core::CoreError::InvalidComment("bad comment".into()),
+            )),
+        ];
+        for error in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+
+        // CoreError variants without a mapper-routed UI path through
+        // ServiceError::Template keep the raw fallback there.
+        let template_cases: [ServiceError; 4] = [
+            ServiceError::Template(lumenark_core::CoreError::UnsupportedCaptureTimeVersion {
+                found: 3,
+                supported: 2,
+            }),
+            ServiceError::Template(lumenark_core::CoreError::InvalidCaptureTimeDetails(
+                "bad offset".into(),
+            )),
+            ServiceError::Template(lumenark_core::CoreError::InvalidCustomMetadata(
+                "bad metadata".into(),
+            )),
+            ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+                "bad comment".into(),
+            )),
+        ];
+        for error in template_cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, MessageId::ErrorOpenImage, "variant {error:?}");
+            assert_eq!(
+                localization.format(id, &args.as_args()),
+                format!("Failed to open image: {}", error),
+                "variant {error:?}"
+            );
+        }
+    }
+
+    /// Included CatalogError and CoreError variants keep owned arguments so a
+    /// cached status re-renders from its stable source after a language change,
+    /// with raw payloads preserved verbatim.
+    #[test]
+    fn catalog_and_core_errors_keep_owned_args_for_rerender() {
+        let localization = Localizer::bootstrap();
+
+        // A path-payload variant keeps the path as an owned arg.
+        let error = ServiceError::Catalog(CatalogError::NotFound("/tmp/cat.lumcat".into()));
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorCatalogNotFound);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "Catalog not found at path: /tmp/cat.lumcat";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A numeric-payload variant keeps pre-formatted numbers as owned args.
+        let error = ServiceError::Catalog(CatalogError::UnsupportedVersion {
+            found: 5,
+            supported: 3,
+        });
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorCatalogUnsupportedVersion);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "Catalog schema version 5 is newer than supported version 3";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A wrapper-prefix variant keeps its raw payload as an owned arg.
+        let error = ServiceError::Catalog(CatalogError::Edits(
+            lumenark_core::CoreError::Serialization(serde_json::Error::io(std::io::Error::other(
+                "bad json",
+            ))),
+        ));
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorCatalogEditsSerialization);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        let expected = "Cannot read or write edits: Serialization error: bad json";
+        assert_eq!(status.text(), expected);
+        status.reload(&localization);
+        assert_eq!(status.text(), expected);
+
+        // A unit variant re-renders from its stable source.
+        let error = ServiceError::Catalog(CatalogError::EntryNotFound);
+        let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+        assert_eq!(id, MessageId::ErrorCatalogEntryNotFound);
+        let mut status = StatusMessage::localized(&localization, id, &args.as_args(), true);
+        assert_eq!(status.text(), "Folder or keyword not found in catalog");
+        status.reload(&localization);
+        assert_eq!(status.text(), "Folder or keyword not found in catalog");
     }
 }

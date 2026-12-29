@@ -437,6 +437,45 @@ define_messages! {
     ErrorMergeMoved => "error-merge-moved" [],
     ErrorMergeWrite => "error-merge-write" [TECHNICAL_DETAILS],
 
+    // UI-displayed CatalogError variants mapped at the app boundary through
+    // the ServiceError::Catalog delegation. Only variants with a verified
+    // mapper-routed UI display path are included; AlreadyExists, InUse, Io,
+    // and Audit keep the raw fallback. The five custom-metadata variants stay
+    // owned by custom_metadata_error_message. The four already-mapped arms
+    // (EditedElsewhere, NoOriginal, NotAllowed, ImageNotFound) are handled
+    // before the delegation arm. CatalogError::Edits(CoreError) delegates to
+    // core_error_edits_message, whose messages bake in the "Cannot read or
+    // write edits: " wrapper prefix. Paths, names, and pre-formatted numbers
+    // are values; raw diagnostic payloads stay identified technical details.
+    ErrorCatalogDatabase => "error-catalog-database" [TECHNICAL_DETAILS],
+    ErrorCatalogNotFound => "error-catalog-not-found" ["path"],
+    ErrorCatalogUnsupportedVersion => "error-catalog-unsupported-version" ["found", "supported"],
+    ErrorCatalogNameExists => "error-catalog-name-exists" ["name"],
+    ErrorCatalogEntryNotFound => "error-catalog-entry-not-found" [],
+    ErrorCatalogInsideItself => "error-catalog-inside-itself" [],
+    ErrorCatalogSmartFolder => "error-catalog-smart-folder" [],
+    ErrorCatalogProjectNesting => "error-catalog-project-nesting" [],
+    ErrorCatalogRule => "error-catalog-rule" [TECHNICAL_DETAILS],
+    ErrorCatalogInvalidKeyword => "error-catalog-invalid-keyword" [],
+    ErrorCatalogDamaged => "error-catalog-damaged" [TECHNICAL_DETAILS],
+    ErrorCatalogInvalidComment => "error-catalog-invalid-comment" [TECHNICAL_DETAILS],
+    // CoreError variants arriving through CatalogError::Edits(CoreError),
+    // with the "Cannot read or write edits: " wrapper prefix baked into each
+    // message (mirroring the PR #305 plugin pattern). InvalidCustomMetadata
+    // and InvalidComment are excluded as CoreError values (flattened before
+    // display) and keep the raw fallback.
+    ErrorCatalogEditsSerialization => "error-catalog-edits-serialization" [TECHNICAL_DETAILS],
+    ErrorCatalogEditsUnsupportedEditVersion => "error-catalog-edits-unsupported-edit-version" ["found", "supported"],
+    ErrorCatalogEditsUnsupportedCaptureTimeVersion => "error-catalog-edits-unsupported-capture-time-version" ["found", "supported"],
+    ErrorCatalogEditsInvalidCaptureTimeDetails => "error-catalog-edits-invalid-capture-time-details" [TECHNICAL_DETAILS],
+    // CoreError variants arriving through ServiceError::Template(CoreError),
+    // with the "The template cannot be used: " wrapper prefix baked into each
+    // message. Only Serialization and UnsupportedEditVersion have verified
+    // mapper-routed UI paths (layer_templates.rs:339, :429, :492); all other
+    // inner variants keep the raw fallback.
+    ErrorTemplateSerialization => "error-template-serialization" [TECHNICAL_DETAILS],
+    ErrorTemplateUnsupportedEditVersion => "error-template-unsupported-edit-version" ["found", "supported"],
+
     // Enlargement and progress of prints. Other parts of Print are not migrated yet.
     PrintEnlarge => "print-enlarge" [],
     PrintEnlargeHint => "print-enlarge-hint" [],
