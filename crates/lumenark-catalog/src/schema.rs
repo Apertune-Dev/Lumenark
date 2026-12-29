@@ -8,7 +8,8 @@ use crate::store::Catalog;
 /// Ordered migration steps: the step at index N upgrades version N to N + 1.
 ///
 /// To change the schema, append a step. Never edit an existing one, because
-/// catalogs in the wild have already run it.
+/// catalogs in the wild have already run it. Repairing a damaged catalog has to know new tables, see
+/// `repair.rs`.
 const MIGRATIONS: &[&str] = &[
     SCHEMA_V1,
     VIRTUAL_COPIES,
@@ -810,6 +811,14 @@ pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, 0)
 }
 
+/// The version of the current schema.
+pub const CURRENT: i64 = MIGRATIONS.len() as i64;
+
+/// Create the tables that an older version of the app had, which is at least 1.
+pub fn initialize_version(conn: &Connection, version: i64) -> Result<(), CatalogError> {
+    apply(conn, &MIGRATIONS[..version as usize], 0)
+}
+
 /// Run any pending migrations to bring the database to the current version.
 pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, check_version(conn)?)
@@ -832,7 +841,7 @@ pub fn is_outdated(conn: &Connection) -> Result<bool, CatalogError> {
 }
 
 /// Read the schema version of an existing database.
-fn check_version(conn: &Connection) -> Result<i64, CatalogError> {
+pub fn check_version(conn: &Connection) -> Result<i64, CatalogError> {
     let version = conn.query_row("SELECT version FROM schema_version", [], |row| row.get(0))?;
     Ok(version)
 }

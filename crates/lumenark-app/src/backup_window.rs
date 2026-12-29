@@ -1,10 +1,11 @@
-//! Backups of the catalog: the window for them, and the question when the app closes.
+//! Backups of the catalog: the window for them, and the question when the app closes. What happens
+//! with a damaged catalog is in [`recovery`].
 
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, Utc};
 use eframe::egui;
-use lumenark_catalog::{Catalog, needs_update};
+use lumenark_catalog::{Catalog, CatalogError, needs_update};
 use lumenark_services::{
     BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport, RestoredAddOns,
     RestoredSettings,
@@ -22,6 +23,10 @@ use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
 
+mod recovery;
+
+use recovery::Recovery;
+
 #[derive(Default)]
 pub(crate) struct BackupWindow {
     is_open: bool,
@@ -35,6 +40,7 @@ pub(crate) struct BackupWindow {
     closing: Closing,
     /// Why there is no catalog.
     problem: Option<String>,
+    recovery: Recovery,
     /// Shown until the user closes it, because photos can look different.
     add_ons: Option<RestoredAddOns>,
 }
@@ -110,6 +116,7 @@ impl BackupWindow {
             || self.is_restoring
             || !matches!(self.updating, Updating::No)
             || self.add_ons.is_some()
+            || self.recovery.is_active()
             || is_closing
     }
 }
@@ -198,7 +205,8 @@ impl LumenarkApp {
                     ));
                 }
             }
-            Err(e) => self.backup_window.updating = Updating::Failed(e.to_string()),
+            // A damaged catalog cannot be backed up.
+            Err(e) => self.check_after_failed_backup(ctx, e.to_string()),
         }
     }
 
@@ -267,11 +275,18 @@ impl LumenarkApp {
                 self.watch_assistants(ctx);
                 self.library.shared.check();
                 self.description_reader = DescriptionReader::default();
+                self.check_catalog(ctx);
             }
             Err(e) => {
                 self.show_error("Catalog unavailable, edits will not be saved", &e);
                 self.backup_window.problem = Some(e.to_string());
-                self.backup_window.is_open = true;
+                let is_known =
+                    e.is_no_access() || matches!(e, CatalogError::UnsupportedVersion { .. });
+                if is_known {
+                    self.backup_window.is_open = true;
+                } else {
+                    self.check_unusable_catalog(ctx);
+                }
             }
         }
         self.refresh_catalog_info();
@@ -495,16 +510,47 @@ impl LumenarkApp {
         }
         // They are backed up first.
         self.save_settings();
+        self.close_catalog();
+        self.backup_window.is_restoring = true;
+        let backups = self.backups();
+        let work = move || backups.restore(&question.path, question.with_settings);
+        self.tasks.run(ctx, work, TaskResult::Restored);
+    }
+
+    /// Stop everything that uses the catalog, because another file takes its place.
+    fn close_catalog(&mut self) {
         self.end_publishing();
         self.close_everything();
         // Another connection must not change the catalog meanwhile.
         self.assistants.stop();
         self.library.shared = SharedProjects::default();
         self.catalog = None;
-        self.backup_window.is_restoring = true;
-        let backups = self.backups();
-        let work = move || backups.restore(&question.path, question.with_settings);
-        self.tasks.run(ctx, work, TaskResult::Restored);
+    }
+
+    /// Open the catalog that took the place of another one.
+    fn open_replaced_catalog(&mut self, ctx: &egui::Context) {
+        // A photo that was opened meanwhile would not be saved.
+        self.close_everything();
+        self.open_catalog(ctx);
+        // It belonged to the previous catalog.
+        self.import.history.reload();
+        self.library.thumbnails.invalidate_all();
+        self.missing_files.check();
+    }
+
+    /// Whether nothing uses the catalog that would have to end before it can be replaced.
+    fn can_replace_catalog(&self) -> bool {
+        !self.import.is_running()
+            && !self.import.is_choosing()
+            && !self.watch.is_running()
+            && !self.export_state.is_running()
+            && !self.galleries.is_publishing()
+            && !self.sidecars.is_running()
+            && !self.missing_files.is_running()
+            && !self.similar.is_running()
+            && !self.merge.is_running()
+            && !self.description_reader.is_running()
+            && !self.backup_window.is_backing_up
     }
 
     pub(crate) fn finish_restore(
@@ -514,14 +560,8 @@ impl LumenarkApp {
     ) {
         self.backup_window.is_restoring = false;
         self.backup_window.files = None;
-        // A photo that was opened meanwhile would not be saved.
-        self.close_everything();
-        self.open_catalog(ctx);
+        self.open_replaced_catalog(ctx);
         self.pause_restored_galleries();
-        // It belonged to the previous catalog.
-        self.import.history.reload();
-        self.library.thumbnails.invalidate_all();
-        self.missing_files.check();
         if result.is_ok() {
             self.reload_add_ons();
         }
@@ -579,6 +619,9 @@ impl LumenarkApp {
         if self.ui_updating(ctx) || self.ui_closing(ctx) {
             return;
         }
+        if self.ui_recovery(ctx) {
+            return;
+        }
         if let Some(add_ons) = &self.backup_window.add_ons {
             if ui_add_on_report(ctx, add_ons) {
                 self.backup_window.add_ons = None;
@@ -620,19 +663,10 @@ impl LumenarkApp {
         }
 
         let folder = self.backups().folder().to_path_buf();
-        let can_restore = !self.import.is_running()
-            && !self.import.is_choosing()
-            && !self.watch.is_running()
-            && !self.export_state.is_running()
-            && !self.galleries.is_publishing()
-            && !self.sidecars.is_running()
-            && !self.missing_files.is_running()
-            && !self.similar.is_running()
-            && !self.merge.is_running()
-            && !self.description_reader.is_running()
-            && !self.backup_window.is_backing_up;
+        let can_restore = self.can_replace_catalog();
         let mut is_open = true;
         let mut action = None;
+        let mut shows_recovery = false;
         let window = egui::Window::new("Catalog backups")
             .open(&mut is_open)
             .collapsible(false)
@@ -643,6 +677,10 @@ impl LumenarkApp {
                 let color = ui.visuals().error_fg_color;
                 ui.colored_label(color, format!("The catalog cannot be opened: {problem}"));
                 ui.label("Restore a backup to continue. A damaged catalog is kept.");
+                if window.recovery.is_damaged() {
+                    let repair = self.localization.text(MessageId::RecoveryRepair);
+                    shows_recovery = ui.button(repair).clicked();
+                }
                 ui.separator();
             }
             let can_back_up = self.catalog.is_some() && !window.is_backing_up;
@@ -654,6 +692,9 @@ impl LumenarkApp {
             });
         });
         self.backup_window.is_open = is_open;
+        if shows_recovery {
+            self.backup_window.recovery.show();
+        }
         if let Some(action) = action {
             self.run_backup_action(ctx, action);
         }

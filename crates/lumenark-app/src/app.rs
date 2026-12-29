@@ -641,6 +641,11 @@ impl LumenarkApp {
                     self.finish_backup_before_update(ctx, result);
                 }
                 TaskResult::BackupList(result) => self.show_backup_list(result),
+                TaskResult::CatalogChecked { number, result } => {
+                    self.finish_catalog_check(number, result);
+                }
+                TaskResult::CatalogRepaired(result) => self.finish_repair(ctx, result),
+                TaskResult::DamagedReplaced(result) => self.finish_replacing(ctx, result),
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
                 TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),

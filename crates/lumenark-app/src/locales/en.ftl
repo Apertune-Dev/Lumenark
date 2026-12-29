@@ -69,6 +69,59 @@ status-shared-photo-read-only = You may not edit this photo of a shared project.
 error-edits-read = Failed to read the edits: { $technical-details }
 error-soft-proof = Soft proof is off: { $technical-details }
 
+# A damaged library. Paths and raw diagnostics are values.
+recovery-checking = Checking the library…
+recovery-repairing = Repairing the library. This can take a few minutes…
+recovery-replacing = Opening the library…
+recovery-reason = Details: { $technical-details }
+recovery-damaged-title = Your library is damaged
+recovery-damaged-text = A part of the file with your library and edits cannot be read. Your photos are not affected. Lumenark can try to repair it, and keeps the damaged file.
+recovery-damaged-open = You can continue without repairing it, but photos can be missing, the damage can get worse, and what you change now can be lost.
+recovery-wait = To repair it, wait until imports, exports, and other tasks have ended.
+recovery-repair = Try to repair
+recovery-show-backups = Show backups…
+recovery-not-now = Not now
+recovery-close = Close Lumenark
+recovery-try-again = Try again
+recovery-incomplete-title = The library can only be repaired in part
+recovery-saved-photos = { $count ->
+    [one] { $count } photo can be saved.
+   *[other] { $count } photos can be saved.
+}
+recovery-lost-photos = { $count ->
+    [one] At least { $count } photo is lost from the library. Its file is not affected, and you can import it again.
+   *[other] At least { $count } photos are lost from the library. Their files are not affected, and you can import them again.
+}
+recovery-lost-edits = { $count ->
+    [one] { $count } photo goes back to earlier edits, or has none.
+   *[other] { $count } photos go back to earlier edits, or have none.
+}
+recovery-lost-others = { $count ->
+    [one] At least { $count } other entry is lost, such as a step of the history, a folder, or a keyword.
+   *[other] At least { $count } other entries are lost, such as steps of the history, folders, or keywords.
+}
+recovery-left-projects = Shared projects are disconnected, so that nothing is removed for the others. You can join them again.
+recovery-lost-files = Files of the lost photos
+recovery-copy-files = Copy list
+recovery-backup = The latest good backup is from { $time }, with { $count ->
+    [one] { $count } photo.
+   *[other] { $count } photos.
+}
+recovery-no-backup = There is no good backup in the backup folder.
+recovery-kept = The damaged file is kept, whatever you choose.
+recovery-use-repaired = Use the repaired library
+recovery-restore = Restore this backup
+recovery-failed-title = The library cannot be repaired
+recovery-empty = Start with an empty library…
+recovery-empty-title = Start with an empty library?
+recovery-empty-text = Photos stay where they are, and you can import them again. The new library does not have your edits, ratings, folders, and keywords. The damaged file is kept.
+recovery-empty-accept = Start empty
+recovery-status-repaired = The library is repaired, and no loss was found. It has { $count ->
+    [one] { $count } photo.
+   *[other] { $count } photos.
+} The damaged file is kept as { $path }
+recovery-status-replaced = The library is ready. The damaged file is kept as { $path }
+
 # Settings window, language selector, and literals owned by settings/window.rs.
 # Text inside child settings pages is migrated with those pages.
 settings-window-title = Settings

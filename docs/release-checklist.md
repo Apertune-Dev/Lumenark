@@ -194,6 +194,9 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       search, and undo it
 - [ ] A template for custom fields fills in only fields without a value, with **Fill in** below the metadata and at import
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library
+- [ ] With a copy of a large library: overwrite some places in the middle of the `.lumcat` file with a hex editor. Lumenark
+      asks after the start, repairs it, and shows what is lost and the latest backup. Overwrite the first page, and it offers the
+      backup. Without backups, it offers an empty library. A `damaged` file is next to the catalog each time
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 
 Report what fails with the system, the graphics card, and the steps.
