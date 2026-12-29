@@ -339,6 +339,47 @@ error-job-running = This import is running already
 error-job-not-startable = This import is complete
 error-job-version = This import was stored by another version of the app (format { $version })
 
+# Remaining structured service errors. Paths, preset/camera names, and
+# pre-formatted numbers are values. { $technical-details } is the raw,
+# untranslated diagnostic payload of a mixed variant; it is identified as
+# technical details and is never claimed as translated.
+error-still-shared = The project is still shared
+error-no-camera-jpeg = This photo has no JPEG of the camera
+error-destination-on-camera = The destination folder is on a camera or memory card
+error-camera-not-watchable = Only folders can be watched, not cameras
+error-relative-destination = The destination folder needs a complete path
+error-nested-rule = A smart folder cannot be based on another smart folder
+error-no-repair-source = There is no other part of the photo that is large enough. Use a smaller size
+error-repair-not-found = The repair does not exist anymore
+error-unknown-denoise-network = The noise of this photo was removed with a newer version of the app
+error-cancelled = Cancelled
+error-no-subject = No subject stands out there. Draw the box closer around it, or use the brush
+error-no-people = This was not found in the photo. People have to be big enough and visible
+error-no-faces = No faces were found in the photo. They have to be big enough and visible
+error-no-sky = No sky was found in this photo. Use the brush or a gradient instead
+error-lens-profile-library-full = The lens profile library reached its file or decoded-size limit
+error-no-lines = There are not enough clear lines. Draw some along walls or edges
+error-nothing-to-group = No layers to group
+error-reimport-changed = The sidecar or catalog state changed after the re-import preview: { $path }. Preview again
+error-file-of-other-photo = This file belongs to another photo of the library: { $path }
+error-different-file = This is not the same photo, because its content is different: { $path }
+error-different-kind = A RAW file and another format cannot replace each other: { $path }
+error-preset-missing = The develop preset "{ $preset }" does not exist any more
+error-camera-ambiguous = Several cameras of this model are connected: { $camera }. Connect only the right one
+error-not-a-brush = Mask component { $index } is not a brush
+error-mask-index-out-of-bounds = Mask component index { $index } out of bounds
+error-layer-not-found = Layer not found: { $layer }
+error-not-a-group = Layer { $layer } is not a group
+error-merged-not-added = The merged photo is saved, but could not be added to the library: { $technical-details } ({ $path })
+error-camera-reported = The camera reported an error: { $technical-details }
+error-job-store = The progress of the import could not be stored: { $technical-details }
+error-job-damaged = The file of this import is damaged: { $technical-details }
+error-network = The AI network failed: { $technical-details }
+error-template-file = The template file cannot be used: { $technical-details }
+error-look-file = “{ $name }” cannot be used: { $technical-details }
+error-lens-profile-file = “{ $name }” cannot be used as a lens profile: { $technical-details }
+error-invalid-parameter = Invalid parameter: { $technical-details }
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI

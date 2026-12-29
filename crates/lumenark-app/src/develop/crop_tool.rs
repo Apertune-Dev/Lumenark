@@ -952,18 +952,29 @@ mod tests {
         use crate::app::service_error_message;
         use lumenark_services::ServiceError;
 
-        // An unmapped search error keeps the operation's registered wrapper
-        // with the raw diagnostic as technical details, byte-identical to the
-        // previous "Nothing changed: {error}" text.
+        // NoLines is now mapped to its shared message, byte-identical to the
+        // previous raw Display output.
         let (id, args) = service_error_message(
             MessageId::DevelopErrorNothingChanged,
             &ServiceError::NoLines,
         );
-        assert_eq!(id, MessageId::DevelopErrorNothingChanged);
+        assert_eq!(id, MessageId::ErrorNoLines);
         let localization = Localizer::bootstrap();
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Nothing changed: There are not enough clear lines. Draw some along walls or edges"
+            "There are not enough clear lines. Draw some along walls or edges"
+        );
+        // A deferred variant keeps the operation's registered wrapper with the
+        // raw diagnostic as technical details, byte-identical to the previous
+        // "Nothing changed: {error}" text.
+        let deferred = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
+        let (id, args) = service_error_message(MessageId::DevelopErrorNothingChanged, &deferred);
+        assert_eq!(id, MessageId::DevelopErrorNothingChanged);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Nothing changed: {}", deferred)
         );
         // A mapped structured error keeps its shared mapping.
         let (id, _) = service_error_message(

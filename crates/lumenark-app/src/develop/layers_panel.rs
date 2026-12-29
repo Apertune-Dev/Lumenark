@@ -1762,16 +1762,27 @@ mod tests {
 
     #[test]
     fn structured_errors_map_and_keep_their_fallback() {
-        // An unmapped error keeps the operation's registered wrapper with the
-        // raw diagnostic as technical details, byte-identical to the old
-        // context text.
+        // NoPeople is now mapped to its shared message, byte-identical to the
+        // previous raw Display output.
         let (id, args) =
             service_error_message(MessageId::DevelopErrorMaskChange, &ServiceError::NoPeople);
-        assert_eq!(id, MessageId::DevelopErrorMaskChange);
+        assert_eq!(id, MessageId::ErrorNoPeople);
         let localization = Localizer::bootstrap();
         assert_eq!(
             localization.format(id, &args.as_args()),
-            "Failed to change mask: This was not found in the photo. People have to be big enough and visible"
+            "This was not found in the photo. People have to be big enough and visible"
+        );
+        // A deferred variant keeps the operation's registered wrapper with the
+        // raw diagnostic as technical details, byte-identical to the old
+        // context text.
+        let deferred = ServiceError::Template(lumenark_core::CoreError::InvalidComment(
+            "bad comment".into(),
+        ));
+        let (id, args) = service_error_message(MessageId::DevelopErrorMaskChange, &deferred);
+        assert_eq!(id, MessageId::DevelopErrorMaskChange);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            format!("Failed to change mask: {}", deferred)
         );
         // A mapped structured error keeps its shared mapping.
         let (id, _) = service_error_message(
