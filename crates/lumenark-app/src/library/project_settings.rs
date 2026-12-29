@@ -245,10 +245,15 @@ impl LumenarkApp {
         let Some(catalog) = &self.catalog else {
             return;
         };
+        let before = self.project_export_files(dialog.folder_id);
         let library = &mut self.library.library;
         let result = library.set_project_settings(catalog, dialog.folder_id, &dialog.settings());
         self.library.refresh();
         let Err(error) = result else {
+            let files = self.project_export_files(dialog.folder_id);
+            if files != before {
+                self.export_state.change_files(dialog.folder_id, files);
+            }
             return;
         };
         let Some(problem) = folder_problem(&error, &self.localization) else {

@@ -83,13 +83,15 @@ pub(crate) struct FoundFiles {
 }
 
 /// Find all photos and videos that can be imported from a folder. For the folder with the photos of
-/// a memory card, this includes the videos that are elsewhere on the card.
+/// a memory card, this includes the videos that are elsewhere on the card. The folders `left_out` are
+/// not searched.
 pub(crate) fn find_at_source(
     folder: &Path,
     include_subfolders: bool,
+    left_out: &[PathBuf],
     progress: &ImportProgress,
 ) -> Result<FoundFiles, ServiceError> {
-    let mut found = find_photos(folder, include_subfolders, progress)?;
+    let mut found = find_photos(folder, include_subfolders, left_out, progress)?;
     let name = folder.file_name().unwrap_or_default();
     if !include_subfolders || !name.eq_ignore_ascii_case(CAMERA_FOLDER) {
         return Ok(found);
@@ -97,7 +99,7 @@ pub(crate) fn find_at_source(
     let videos = folder.with_file_name(VIDEO_FOLDER);
     if videos.is_dir() {
         // Other files there are not interesting, and problems must not hide the photos.
-        match find_photos(&videos, true, progress) {
+        match find_photos(&videos, true, &[], progress) {
             Ok(others) => {
                 let others = others.files.into_iter();
                 found.files.extend(others.filter(|path| is_video(path)));
@@ -115,20 +117,22 @@ pub(crate) fn is_video(path: &Path) -> bool {
     library_format(path).is_ok_and(|format| format.is_video())
 }
 
-/// Find all photos and videos in a folder. Fails only if the folder itself cannot be read.
+/// Find all photos and videos in a folder, but not in those `left_out`. Fails only if the folder itself cannot be read.
 pub(crate) fn find_photos(
     folder: &Path,
     include_subfolders: bool,
+    left_out: &[PathBuf],
     progress: &ImportProgress,
 ) -> Result<FoundFiles, ServiceError> {
     let mut found = FoundFiles::default();
-    add_photos(folder, include_subfolders, progress, &mut found)?;
+    add_photos(folder, include_subfolders, left_out, progress, &mut found)?;
     Ok(found)
 }
 
 fn add_photos(
     folder: &Path,
     include_subfolders: bool,
+    left_out: &[PathBuf],
     progress: &ImportProgress,
     found: &mut FoundFiles,
 ) -> Result<(), ServiceError> {
@@ -147,7 +151,8 @@ fn add_photos(
             let parent = folder.file_name().unwrap_or_default();
             if include_subfolders
                 && !is_camera_data(parent, &entry.file_name())
-                && let Err(e) = add_photos(&path, include_subfolders, progress, found)
+                && !left_out.contains(&path)
+                && let Err(e) = add_photos(&path, include_subfolders, left_out, progress, found)
             {
                 let reason = e.to_string();
                 found.failed.push(FailedFile { path, reason });

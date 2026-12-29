@@ -18,8 +18,8 @@ use lumenark_core::{
 use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
 use lumenark_services::{
-    AiSettings, BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportPreset,
-    OutputColor, SidecarSettings, was_lossless,
+    AiSettings, BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportFiles,
+    ExportPreset, OutputColor, SidecarSettings, was_lossless,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -309,9 +309,12 @@ impl Settings {
         supports_hdr(self.export_format, &self.export_color_space)
     }
 
-    /// Whether the user has chosen where exports are saved.
-    pub fn has_export_destination(&self) -> bool {
-        !self.export_destination.needs_folder() || self.export_folder.is_some()
+    /// Where exports are saved, unless they are of a project with a folder on disk.
+    pub fn export_files(&self) -> ExportFiles {
+        ExportFiles {
+            destination: self.export_destination,
+            folder: self.export_folder.clone(),
+        }
     }
 
     /// The current export settings as a preset.
@@ -823,7 +826,7 @@ mod tests {
         assert!(!saved.is_used_in(&originals));
         other.apply_export_preset(&originals);
         assert!(originals.is_used_in(&other.export_preset(String::new())));
-        assert!(other.has_export_destination());
+        assert!(other.export_files().is_complete());
 
         // Presets of older versions only have a folder.
         saved.destination = None;

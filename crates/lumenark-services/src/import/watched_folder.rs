@@ -18,6 +18,7 @@ use crate::import::photo_import::{
     FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource, find_photos,
     is_video,
 };
+use crate::library::export_folders_inside;
 use crate::library::pairs::pair_files;
 
 /// A JPEG waits this long for a RAW file that is still being written.
@@ -296,11 +297,12 @@ impl Watcher {
 
     /// Look at the folder. Returns the files to import, the oldest first.
     fn find_ready(&mut self) -> Vec<PathBuf> {
-        let found = find_photos(
-            &self.folder,
-            self.options.include_subfolders,
-            &self.progress,
-        );
+        // Looked up every time, because a folder can be watched while projects change.
+        let left_out = export_folders_inside(&self.catalog, &self.folder);
+        let found = left_out.and_then(|left_out| {
+            let include_subfolders = self.options.include_subfolders;
+            find_photos(&self.folder, include_subfolders, &left_out, &self.progress)
+        });
         let found = match found {
             Ok(_) if self.progress.is_cancelled() => return Vec::new(),
             Ok(mut found) => {
@@ -696,6 +698,7 @@ mod tests {
                 path: destination.clone(),
                 by_date: false,
                 remove_source: true,
+                project_folder: None,
             }),
             ..setup.options()
         };
@@ -713,6 +716,30 @@ mod tests {
         assert!(raw.exists());
         assert!(destination.join("b.jpg").exists());
         assert_eq!(setup.photos().len(), 2);
+    }
+
+    #[test]
+    fn test_exports_of_a_project_are_left_out() {
+        let setup = Setup::new();
+        let project = setup.catalog.create_project("Smith").unwrap();
+        let folder = lumenark_core::ProjectFolder::new(setup.dir.path().join("in"));
+        let settings = lumenark_core::ProjectSettings {
+            disk_folder: Some(folder),
+            ..Default::default()
+        };
+        let set = setup.catalog.set_project_settings(project, &settings);
+        set.unwrap();
+        let mut watcher = setup.watcher(setup.options());
+        for folder in ["Originals", "Exports"] {
+            std::fs::create_dir(setup.file(folder)).unwrap();
+        }
+        setup.jpeg("Exports/a.jpg", 1);
+        setup.jpeg("Originals/b.jpg", 2);
+        poll(&mut watcher);
+        poll(&mut watcher);
+        let photos = setup.photos();
+        assert_eq!(photos.len(), 1);
+        assert_eq!(photos[0].path, setup.file("Originals").join("b.jpg"));
     }
 
     #[test]

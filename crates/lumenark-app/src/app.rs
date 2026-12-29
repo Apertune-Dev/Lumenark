@@ -181,6 +181,13 @@ pub(crate) fn service_error_message(
                 owned_text_argument("path", &path),
             )
         }
+        ServiceError::ProjectFolderNotFound { project, path } => {
+            let path = path.display().to_string();
+            let args = MessageArgs::new()
+                .with("project", project.as_str())
+                .with("path", path.as_str());
+            (MessageId::ErrorProjectFolderNotFound, args.to_owned())
+        }
         ServiceError::PhotoMissing => (MessageId::ErrorPhotoMissing, OwnedMessageArgs::default()),
         ServiceError::FileChanged(path) => {
             let path = path.display().to_string();

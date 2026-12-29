@@ -169,6 +169,74 @@ fn a_folder_is_imported_with_the_choices_of_the_user() {
 }
 
 #[test]
+fn photos_of_a_project_are_copied_to_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = card(dir.path(), 2);
+    let copies = dir.path().join("copies");
+    let settings = serde_json::json!({"import": {"destination": copies}});
+    let server = server(dir.path(), &settings.to_string());
+    let folder = lumenark_core::ProjectFolder::new(dir.path().join("smith"));
+    let project = {
+        let mut state = server.lock_state().unwrap();
+        let state = &mut *state;
+        let project = state.library.create_project(&state.catalog, "Smith");
+        let project = project.unwrap();
+        let settings = lumenark_core::ProjectSettings {
+            disk_folder: Some(folder.clone()),
+            ..Default::default()
+        };
+        let set = (state.library).set_project_settings(&state.catalog, project, &settings);
+        set.unwrap();
+        project
+    };
+    let folders = server.library_list_folders().unwrap().0.folders;
+    assert!(folders[0].is_project && folders[0].has_disk_folder);
+    let import = |copy| {
+        server.import_folder(Parameters(ImportFolderRequest {
+            copy,
+            library_folder_id: Some(project.0),
+            ..request(&source)
+        }))
+    };
+
+    // Without its folder, nothing is written.
+    std::fs::remove_dir(&folder.path).unwrap();
+    let error = import(None).err().unwrap();
+    assert!(error.message.contains("Smith"), "{error:?}");
+    assert!(!folder.path.exists());
+    let all = server
+        .import_status(Parameters(Default::default()))
+        .unwrap();
+    assert!(all.0.imports.is_empty());
+
+    std::fs::create_dir(&folder.path).unwrap();
+    let started = import(None).unwrap().0;
+    assert!(started.left_out_folders.is_empty());
+    assert_eq!(wait(&server, &started.id).added, 2);
+    let count = |folder: &std::path::Path| std::fs::read_dir(folder).unwrap().count();
+    assert_eq!(count(&folder.path.join("Originals")), 2);
+    assert_eq!(count(&source), 2);
+    assert!(!copies.exists());
+
+    // A client can leave new files where they are, also those in the folder itself.
+    let exports = folder.path.join("Exports");
+    std::fs::create_dir(&exports).unwrap();
+    std::fs::copy(source.join("0.png"), exports.join("0.png")).unwrap();
+    let picture = image::RgbImage::from_pixel(8, 8, image::Rgb([9, 9, 9]));
+    picture.save(folder.path.join("new.png")).unwrap();
+    let request = ImportFolderRequest {
+        copy: Some(false),
+        library_folder_id: Some(project.0),
+        ..request(&folder.path)
+    };
+    let started = server.import_folder(Parameters(request)).unwrap().0;
+    assert_eq!(started.left_out_folders, [exports.display().to_string()]);
+    let done = wait(&server, &started.id);
+    assert_eq!((done.added, done.destination), (1, None));
+    assert_eq!(count(&folder.path.join("Originals")), 2);
+}
+
+#[test]
 fn imports_that_cannot_start_leave_no_trace() {
     let dir = tempfile::tempdir().unwrap();
     let source = card(dir.path(), 1);

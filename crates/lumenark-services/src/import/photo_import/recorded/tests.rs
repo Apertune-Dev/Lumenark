@@ -59,6 +59,7 @@ impl Setup {
                 path: self.path("library"),
                 by_date: false,
                 remove_source,
+                project_folder: None,
             }),
             folder: None,
             new_folder: Some("Trip".into()),
@@ -131,6 +132,64 @@ impl Setup {
 }
 
 const ALL: [&str; 3] = ["a.png", "b.png", "c.png"];
+
+/// Photos next to and inside of the folder of a project, imported together and moved.
+#[test]
+fn test_files_in_a_project_folder_stay() {
+    let setup = Setup::new();
+    let folder = lumenark_core::ProjectFolder::new(setup.path("work/smith"));
+    std::fs::create_dir_all(&folder.path).unwrap();
+    let mut library = Library::load(&setup.catalog).unwrap();
+    let project = library.create_project(&setup.catalog, "Smith").unwrap();
+    let settings = lumenark_core::ProjectSettings {
+        disk_folder: Some(folder),
+        ..Default::default()
+    };
+    library
+        .set_project_settings(&setup.catalog, project, &settings)
+        .unwrap();
+    let place = library
+        .project_place(&setup.catalog, Some(project))
+        .unwrap();
+    let place = place.unwrap();
+
+    let outside = setup.photo("work/a.png", 1);
+    let inside = setup.photo("work/smith/old/b.png", 2);
+    let sidecar = setup.path("work/smith/old/b.xmp");
+    std::fs::write(&sidecar, "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>").unwrap();
+    // The library gets this photo from the other folder first.
+    let twin = setup.photo("work/smith/old/c.png", 1);
+    let export = setup.photo("work/smith/Exports/b.png", 4);
+    let mut options = setup.options(true);
+    options.source = ImportSource::Folder(setup.path("work"));
+    options.destination = Some(Destination {
+        remove_source: true,
+        ..place.destination(false)
+    });
+    let id = setup.create(&options);
+    assert_eq!(setup.store.load().unwrap().jobs[0].id, id);
+    let job = setup.run(id);
+    let report = job.report();
+    assert_eq!((report.added, report.duplicates), (2, 1));
+    assert_eq!(setup.names("work/smith/Originals"), ["a.png"]);
+    assert!(!outside.exists());
+    for file in [&inside, &sidecar, &twin, &export] {
+        assert!(file.exists(), "{}", file.display());
+    }
+    assert!(setup.catalog.has_file(&inside).unwrap());
+    assert!(!setup.catalog.has_file(&export).unwrap());
+
+    // The project got another folder, but the import continues with its own one. If that is
+    // missing, it is not created.
+    let id = setup.create(&options);
+    std::fs::rename(setup.path("work/smith"), setup.path("moved")).unwrap();
+    let result = setup.store.start(&setup.catalog, id).map(|_| ());
+    assert!(
+        matches!(result, Err(ServiceError::DestinationMissing(_))),
+        "{result:?}"
+    );
+    assert!(!setup.path("work/smith").exists());
+}
 
 /// Continue an import, and undo what that run added.
 #[test]

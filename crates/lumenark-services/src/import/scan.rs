@@ -25,6 +25,7 @@ use crate::import::photo_import::{
     FailedFile, ImportProgress, ImportSource, find_at_source, is_video,
 };
 use crate::import::usb_camera::{CameraConnection, CameraFile, UsbCamera};
+use crate::library::export_folders_inside;
 use crate::library::pairs::{pair_files, stem};
 use crate::library::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::open_photo::{capture_time, library_format};
@@ -132,6 +133,8 @@ pub enum ScanUpdate {
         unsupported: usize,
         /// Folders that could not be read.
         failed: Vec<FailedFile>,
+        /// Folders with exports of projects, which were not searched.
+        left_out: Vec<PathBuf>,
         /// Photos of the library that similar photos cannot be found for, because their perceptual
         /// hash is not known. 0 if they are not wanted.
         without_hash: usize,
@@ -373,12 +376,14 @@ impl Scanner {
     }
 
     fn scan_folder(&self, folder: &Path, include_subfolders: bool) -> Result<(), ServiceError> {
-        let mut found = find_at_source(folder, include_subfolders, &self.shared.progress)?;
+        let catalog = Catalog::open(&self.catalog)?;
+        let left_out = export_folders_inside(&catalog, folder)?;
+        let progress = &self.shared.progress;
+        let mut found = find_at_source(folder, include_subfolders, &left_out, progress)?;
         if !self.includes_videos {
             found.files.retain(|path| !is_video(path));
         }
         found.files.sort();
-        let catalog = Catalog::open(&self.catalog)?;
         let companions = self.companions(&found.files);
         let hidden: HashSet<_> = companions.values().collect();
         found.files.retain(|path| !hidden.contains(path));
@@ -412,6 +417,11 @@ impl Scanner {
             candidates: candidates.clone(),
             unsupported: found.unsupported,
             failed: found.failed,
+            left_out: if include_subfolders {
+                left_out
+            } else {
+                Vec::new()
+            },
             without_hash: similar.map_or(0, |similar| similar.without_hash),
         });
 
@@ -659,6 +669,7 @@ impl Scanner {
             unsupported,
             candidates,
             failed: camera.unreadable_files(unreadable).into_iter().collect(),
+            left_out: Vec::new(),
             without_hash: 0,
         });
         // Only one thread can use the camera.

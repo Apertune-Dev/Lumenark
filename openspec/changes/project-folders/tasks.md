@@ -13,21 +13,21 @@
 - [x] Say that a copy of the folder does not contain the edits
 
 ## 2. New files
-- [ ] One place in the services that decides where files go, with the order of `design.md`
-- [ ] Imports: suggestion, files that are in the folder already, and nothing is remembered for other projects
-- [ ] Continue an interrupted import with its own destination after the folder of the project changed
-- [ ] Tethered sessions
-- [ ] `import_folder` of the MCP server
-- [ ] Leave out the folder for exports when importing and watching
+- [x] One place in the services that decides where files go, with the order of `design.md`
+- [x] Imports: suggestion, files that are in the folder already, and nothing is remembered for other projects
+- [x] Continue an interrupted import with its own destination after the folder of the project changed
+- [x] Tethered sessions
+- [x] `import_folder` of the MCP server
+- [x] Leave out the folder for exports when importing and watching
 
 ## 3. Exports
-- [ ] Suggestion for exports of a project, and order with export presets
-- [ ] The queue after a restart, and photos of several projects
-- [ ] Say where the files go before the export starts
+- [x] Suggestion for exports of a project, and order with export presets
+- [x] The queue after a restart, and photos of several projects
+- [x] Say where the files go before the export starts
 
 ## 4. Find and check
 - [ ] Number of photos outside of the folder, and show them
-- [ ] Missing folder: tell it before writing, and never create it again at the old place
+- [x] Missing folder: tell it before writing, and never create it again at the old place
 - [ ] Choose the new place for the project and its photos
 
 ## 5. Finish
@@ -36,6 +36,12 @@
 - [ ] Merge the specs, archive the change, and update the roadmap and the release checklist
 
 ## Notes
-- Part 1 stores the folder, but nothing uses it before part 2. There should be no release between them
+- Part 1 stores the folder, and part 2 uses it. There should be no release between them
 - A new folder is only created if the one around it exists, so that a drive that is not connected is noticed
 - The folder is checked if it or its names change. Other settings can be saved while its drive is not connected
+- The suggestion also applies to watched folders whose photos go to a project
+- Files that are in the folder of the project are not deleted either, if the user moves photos and the library has the same
+  one elsewhere
+- The queue stores where the files of a project go. Another folder that is chosen for the project counts for it only as long as
+  no photo was exported
+- Saving "next to the originals" is not suggested for a project with a folder, but can be chosen

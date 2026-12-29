@@ -231,7 +231,7 @@ fn files_by_name(
     progress: &ImportProgress,
     report: &mut FileSearchReport,
 ) -> Result<HashMap<String, Vec<PathBuf>>, ServiceError> {
-    let found = find_photos(folder, true, progress)?;
+    let found = find_photos(folder, true, &[], progress)?;
     report.failed.extend(found.failed);
     let mut by_name = HashMap::<_, Vec<_>>::new();
     for path in found.files {

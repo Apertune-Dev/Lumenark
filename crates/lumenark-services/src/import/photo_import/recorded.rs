@@ -15,6 +15,7 @@ use crate::import::jobs::{
     ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, RemovingStep,
     StoredImportJob, StoredPath, StoredProblem,
 };
+use crate::library::export_folders_inside;
 use crate::metadata::sidecar;
 
 /// A stored import that is ready to run on another thread.
@@ -247,7 +248,9 @@ impl ImportJob {
         if active.borrow().job().files.is_some() {
             return Ok(());
         }
-        let found = find_at_source(folder, self.options.include_subfolders, progress)?;
+        let left_out = export_folders_inside(&self.catalog, folder)?;
+        let include_subfolders = self.options.include_subfolders;
+        let found = find_at_source(folder, include_subfolders, &left_out, progress)?;
         if progress.is_cancelled() {
             // The list is not complete.
             return Err(ServiceError::Cancelled);
@@ -273,7 +276,8 @@ impl ImportJob {
             stored,
             is_earlier,
         } = self.import_local(source, origin, step, progress)?;
-        let Some(stored) = stored.filter(|_| self.removes_source()) else {
+        let is_removed = self.removes_source() && !self.stays(source);
+        let Some(stored) = stored.filter(|_| is_removed) else {
             return Ok(result);
         };
         let sidecars = stored.sidecars.iter().map(|path| path.as_path().into());

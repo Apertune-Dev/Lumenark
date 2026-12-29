@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::ai::AiSettings;
 use crate::import::Destination;
+use crate::library::ProjectPlace;
 
 /// A part of the settings file of the app. Only the app writes it.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -48,7 +49,13 @@ impl AssistantImport {
             path: PathBuf::from(path),
             by_date: self.by_date,
             remove_source: false,
+            project_folder: None,
         })
+    }
+
+    /// Where photos of a project with a folder are copied to.
+    pub fn project_destination(&self, project: &ProjectPlace) -> Destination {
+        project.destination(self.by_date)
     }
 }
 

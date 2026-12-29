@@ -80,6 +80,12 @@ pub enum ServiceError {
     #[error("The folder {0} and the one around it do not exist, or their drive is not connected")]
     ProjectFolderMissing(PathBuf),
 
+    #[error(
+        "The folder of the project “{project}” was not found: {}. Connect its drive, or choose another folder in the project settings",
+        path.display()
+    )]
+    ProjectFolderNotFound { project: String, path: PathBuf },
+
     #[error("This folder does not exist: {0}")]
     FolderMissing(PathBuf),
 

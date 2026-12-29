@@ -301,7 +301,10 @@ these tools.
 | `import_status` | Show the state, progress, and result of the imports of the app and this server on this computer, newest first. With an `id`, show one import with its first 200 photos and first 100 failed files |
 
 `import_folder` leaves the files where they are. With `copy`, which memory cards need, it copies them to the folder that the
-user chose in the import window of the app. A client cannot name another one, and source files are never deleted, also if
+user chose in the import window of the app. If `library_folder_id` is in a project that has a folder on disk (`has_disk_folder` of
+`library_list_folders`), it copies them to the folder of that project instead, unless `copy` is `false`. Files that are in it
+already stay there. If the folder is missing, for example because its drive is not connected, nothing is
+imported. Folders for exports of projects are left out, and returned as `left_out_folders`. A client cannot name another folder, and source files are never deleted, also if
 the user has the app delete them. Optional are `include_subfolders` (default true), `library_folder_id`, and up to 50
 `keywords`, where `Places/Italy` is a keyword inside of another. The texts for new photos and the choice for RAW and JPEG pairs come from
 the settings of the app. Files that the library has already are skipped.
@@ -412,7 +415,7 @@ evidence that an AI analysis or background export actually ran.
 No tool deletes an original, overwrites an original, removes an import source,
 or exposes arbitrary filesystem deletion. `develop_export_render` returns image
 pixels only; it does not write to an export destination. `import_folder` can only
-write copies to the folder that the user chose. Export jobs are not registered as placeholders. More than one
+write copies to the folder that the user chose, for all imports or for a project. Export jobs are not registered as placeholders. More than one
 server for a catalog, Streamable HTTP, authentication, remote-write confirmation,
 secret storage, and automatic legacy
 camera/lens metadata backfill remain follow-up work. See the Phase 2 through

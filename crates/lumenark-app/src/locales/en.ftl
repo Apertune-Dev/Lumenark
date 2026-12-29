@@ -319,6 +319,7 @@ dialog-edits-save-confirm = Your latest edits could not be saved: { $technical-d
 error-file-missing = The file is missing, or its drive is not connected: { $path }
 error-photo-missing = The photo is missing, or its drive is not connected
 error-file-changed = The file was changed by another program after its import: { $path }
+error-project-folder-not-found = The folder on disk of the project “{ $project }” was not found: { $path }. Connect its drive, or choose another folder in the project settings
 error-image-not-in-catalog = The photo is not in the catalog: { $image }
 
 # Enlargement and progress of prints. "Print" is the module that puts photos on
@@ -1835,6 +1836,10 @@ import-library-not-compared = { $count ->
 
 import-unsupported-count = In other formats: { $count }
 
+import-exports-left-out = Folders with exports, not shown: { $count }
+
+import-exports-left-out-hint = Exports of projects are not photos to import. Choose such a folder itself to import them.
+
 import-unreadable-folders = Folders that could not be read: { $count }
 
 import-not-read = Not read
@@ -1892,6 +1897,10 @@ import-by-date = Use subfolders for year, month, and day
 import-back-to-library-hint = Back to the library (Esc)
 
 import-folder-missing = This folder does not exist: { $path }
+
+import-project-folder = In the folder on disk of the project
+
+import-project-folder-hint = Suggested because the photos are for this project. Files that are in its folder already stay where they are. Another choice only counts this time.
 
 import-new-photos = New photos
 
@@ -2070,6 +2079,8 @@ import-watch-title = Watch a folder
 import-watch-start = Start watching
 
 import-watching = Watching { $folder }
+
+import-watching-without-exports = Watching { $folder }, without the exports of projects
 
 import-watch-session-ended = The session has ended: { $count ->
     [one] { $count } photo

@@ -9,8 +9,9 @@ use eframe::egui::{self, Color32};
 use lumenark_catalog::Catalog;
 use lumenark_core::{FolderId, ImageId, ImageRef};
 use lumenark_services::{
-    BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportQueueFile, ExportRun,
-    ExportTargets, PhotoExport, StoredPhoto, StoredQueue,
+    BatchExportReport, ExportBatch, ExportDestination, ExportFiles, ExportItem, ExportProgress,
+    ExportQueueFile, ExportRun, ExportTargets, PhotoExport, StoredPhoto, StoredQueue,
+    prepare_new_files,
 };
 use tracing::error;
 
@@ -104,6 +105,17 @@ impl QueuedPhoto {
     }
 }
 
+/// Where photos are queued from.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct QueueOrigin {
+    /// The project whose watermark and folder on disk are used.
+    pub project: Option<FolderId>,
+    /// The virtual folder.
+    pub place: Option<FolderId>,
+    /// Where the files go, if the project has a folder on disk.
+    pub files: Option<ExportFiles>,
+}
+
 /// State of the Export module: what is queued and where it goes.
 #[derive(Default)]
 pub(crate) struct ExportState {
@@ -113,6 +125,9 @@ pub(crate) struct ExportState {
     pub project: Option<FolderId>,
     /// The virtual folder that the photos were queued from.
     place: Option<FolderId>,
+    /// Where the files go. It starts with the folder on disk of the project, and is not remembered
+    /// for other exports. `None` uses what is remembered.
+    files: Option<ExportFiles>,
     /// Name of the last applied preset. The settings may have changed since.
     pub preset: Option<String>,
     pub preset_dialog: Option<PresetDialog>,
@@ -137,37 +152,41 @@ impl ExportState {
     }
 
     pub fn clear(&mut self) {
-        self.set_queue(Vec::new(), None, None);
+        self.set_queue(Vec::new(), QueueOrigin::default());
     }
 
     pub fn queue(&self) -> &[QueuedPhoto] {
         &self.queue
     }
 
-    pub fn set_queue(
-        &mut self,
-        queue: Vec<QueuedPhoto>,
-        project: Option<FolderId>,
-        place: Option<FolderId>,
-    ) {
+    pub fn set_queue(&mut self, queue: Vec<QueuedPhoto>, origin: QueueOrigin) {
         self.queue = queue;
-        self.project = project;
-        self.place = place;
+        self.set_origin(origin);
         self.is_changed = true;
         self.is_left_over = false;
         self.has_new_result = false;
     }
 
+    fn set_origin(&mut self, origin: QueueOrigin) {
+        self.project = origin.project;
+        self.place = origin.place;
+        self.files = origin.files;
+    }
+
+    /// Use another folder on disk of the project, unless its files are written already.
+    pub fn change_files(&mut self, project: FolderId, files: Option<ExportFiles>) {
+        let is_started = self.queue.iter().any(|photo| photo.state.is_some());
+        if self.project == Some(project) && !is_started {
+            self.files = files;
+            self.is_changed = true;
+        }
+    }
+
     /// Add a photo behind the others, also while an export runs. Photos that are finished make
     /// room for it. Returns `false` if it is waiting in the queue already.
     ///
-    /// The project and the folder count only if no other photo is waiting.
-    pub fn add(
-        &mut self,
-        photo: QueuedPhoto,
-        project: Option<FolderId>,
-        place: Option<FolderId>,
-    ) -> bool {
+    /// Its origin counts only if no other photo is waiting.
+    pub fn add(&mut self, photo: QueuedPhoto, origin: QueueOrigin) -> bool {
         let is_running = self.is_running();
         // A running export still shows what it did.
         self.queue
@@ -176,8 +195,7 @@ impl ExportState {
             return false;
         }
         if self.queue.is_empty() && !is_running {
-            self.project = project;
-            self.place = place;
+            self.set_origin(origin);
         }
         self.queue.push(photo);
         self.is_changed = true;
@@ -240,6 +258,7 @@ impl ExportState {
             .collect();
         self.project = stored.project;
         self.place = stored.place;
+        self.files = stored.files;
         self.is_left_over = !self.queue.is_empty();
         self.is_changed = true;
         self.file = Some(file);
@@ -253,6 +272,7 @@ impl ExportState {
         file.save(StoredQueue {
             project: self.project,
             place: self.place,
+            files: self.files.clone(),
             photos: self
                 .queue
                 .iter()
@@ -400,11 +420,19 @@ impl LumenarkApp {
     /// Export the queued photos on another thread. With `is_retry` only those that failed or
     /// were not started.
     pub(crate) fn run_export(&mut self, ctx: &egui::Context, is_retry: bool) {
-        if self.export_state.is_running() || !self.settings.has_export_destination() {
+        let files = self.export_files();
+        if self.export_state.is_running() || !files.is_complete() {
             return;
         }
-        let destination = self.settings.export_destination;
-        let folder = self.settings.export_folder.clone().unwrap_or_default();
+        let destination = files.destination;
+        let folder = files.folder.unwrap_or_default();
+        if destination.needs_folder()
+            && let Some(catalog) = &self.catalog
+            && let Err(e) = prepare_new_files(catalog, &folder)
+        {
+            self.show_error("Export failed", &e);
+            return;
+        }
         // It is remembered, so its drive may not be connected any more.
         if destination.needs_folder() && !folder.is_dir() {
             let path = folder.display();
@@ -467,6 +495,56 @@ impl LumenarkApp {
         self.tasks.run(ctx, work, TaskResult::Exported);
     }
 
+    /// Where the next export saves its files.
+    pub(crate) fn export_files(&self) -> ExportFiles {
+        let files = self.export_state.files.clone();
+        files.unwrap_or_else(|| self.settings.export_files())
+    }
+
+    /// Choose where files are saved: for photos of a project with a folder on disk only this time,
+    /// and for others also the next time.
+    pub(crate) fn set_export_files(&mut self, files: ExportFiles) {
+        let state = &mut self.export_state;
+        if let Some(chosen) = &mut state.files {
+            state.is_changed |= *chosen != files;
+            *chosen = files;
+        } else {
+            self.settings.export_destination = files.destination;
+            self.settings.export_folder = files.folder;
+        }
+    }
+
+    /// Whether what [`Self::set_export_files`] stores is only for this export.
+    pub(crate) fn has_files_of_project(&self) -> bool {
+        self.export_state.files.is_some()
+    }
+
+    /// Do something with the choices that are remembered, whatever the queue uses.
+    pub(crate) fn with_remembered_files(&mut self, work: impl FnOnce(&mut Self)) {
+        let files = self.export_state.files.take();
+        work(self);
+        self.export_state.files = files;
+    }
+
+    /// What a project suggests for its exports. The structure of the library is kept if the user
+    /// always wants that.
+    pub(crate) fn project_export_files(&self, project: FolderId) -> Option<ExportFiles> {
+        let catalog = self.catalog.as_ref()?;
+        let place = self.library.library.project_place(catalog, Some(project));
+        let place = place.unwrap_or_else(|error| {
+            tracing::warn!(%error, "Failed to read the folder on disk of a project");
+            None
+        })?;
+        let destination = match self.settings.export_destination {
+            ExportDestination::Originals => ExportDestination::Folder,
+            other => other,
+        };
+        Some(ExportFiles {
+            destination,
+            folder: Some(place.exports()),
+        })
+    }
+
     pub(crate) fn finish_export(&mut self, result: Result<BatchExportReport, TaskError>) {
         let error = result.as_ref().err().map(ToString::to_string);
         self.export_state.finish(error.as_deref());
@@ -500,7 +578,7 @@ impl LumenarkApp {
             return;
         }
         let count = state.queue.len();
-        let can_continue = state.is_rest() && self.settings.has_export_destination();
+        let can_continue = state.is_rest() && self.export_files().is_complete();
         if ui.small_button("Show").clicked() {
             self.set_module(Module::Export);
         }
@@ -620,7 +698,7 @@ impl LumenarkApp {
 #[cfg(test)]
 mod tests {
     use lumenark_core::ImageFormat;
-    use lumenark_services::{ExportDestination, Library};
+    use lumenark_services::Library;
 
     use super::*;
 
@@ -687,12 +765,17 @@ mod tests {
         };
         let ids = [0; 3].map(|_| ImageId::new());
         let [first, second] = [Some(FolderId(1)), Some(FolderId(2))];
+        let origin = |project| QueueOrigin {
+            project,
+            place: project,
+            files: None,
+        };
         let library = Library::default();
         let mut state = ExportState::default();
         assert!(state.is_done());
-        assert!(state.add(photo(ids[0]), first, first));
-        assert!(state.add(photo(ids[1]), second, second));
-        assert!(!state.add(photo(ids[0]), first, first));
+        assert!(state.add(photo(ids[0]), origin(first)));
+        assert!(state.add(photo(ids[1]), origin(second)));
+        assert!(!state.add(photo(ids[0]), origin(first)));
         assert_eq!((state.queue.len(), state.project), (2, first));
         assert!(!state.is_done());
 
@@ -700,8 +783,8 @@ mod tests {
         assert_eq!(state.start(false, targets(&library)).len(), 2);
         state.running = Some(Arc::default());
         state.queue[0].state = Some(PhotoExport::Written("a.jpg".into()));
-        assert!(!state.add(photo(ids[1]), first, first));
-        assert!(state.add(photo(ids[2]), first, first));
+        assert!(!state.add(photo(ids[1]), origin(first)));
+        assert!(state.add(photo(ids[2]), origin(first)));
         assert_eq!(state.queue.len(), 3);
         state.queue[1].state = Some(PhotoExport::Written("a_1.jpg".into()));
         state.finish(None);
@@ -716,7 +799,7 @@ mod tests {
         assert!(!state.is_done());
         state.show();
         assert!(state.is_done());
-        assert!(state.add(photo(ids[2]), second, second));
+        assert!(state.add(photo(ids[2]), origin(second)));
         assert_eq!((state.queue.len(), state.project), (1, second));
         assert!(state.queue[0].state.is_none());
     }
@@ -738,10 +821,17 @@ mod tests {
         assert!(!state.is_left_over);
         let project = Some(FolderId(2));
         let place = Some(FolderId(3));
+        let files = Some(ExportFiles {
+            destination: ExportDestination::Folder,
+            folder: Some("/smith/Exports".into()),
+        });
         state.set_queue(
             images.iter().map(QueuedPhoto::new).collect(),
-            project,
-            place,
+            QueueOrigin {
+                project,
+                place,
+                files: files.clone(),
+            },
         );
         state.save().unwrap();
 
@@ -750,7 +840,10 @@ mod tests {
         state.load(path.clone(), find);
         assert!(state.is_left_over && !state.is_rest());
         assert_eq!((state.queue.len(), state.project), (5, project));
-        assert_eq!(state.place, place);
+        assert_eq!((state.place, &state.files), (place, &files));
+        // Another folder of the project counts as long as no file was written.
+        state.change_files(FolderId(9), None);
+        assert_eq!(state.files, files);
 
         assert_eq!(state.start(false, targets(&library)).len(), 5);
         let failed = PhotoExport::Failed("Disk full".into());
@@ -799,5 +892,29 @@ mod tests {
         report.remaining = 3;
         let expected = "Export stopped: 1 exported, 1 failed, 3 not exported";
         assert_eq!(summary(&report), expected);
+    }
+
+    #[test]
+    fn test_folder_of_the_project_changes_before_the_export() {
+        let files = |folder: &str| {
+            Some(ExportFiles {
+                destination: ExportDestination::Folder,
+                folder: Some(folder.into()),
+            })
+        };
+        let mut state = state(&[None, None]);
+        state.project = Some(FolderId(1));
+        state.files = files("/old");
+        state.change_files(FolderId(1), files("/new"));
+        assert_eq!(state.files, files("/new"));
+
+        // The other files are next to those that exist.
+        state.queue[0].state = Some(PhotoExport::Written("a.jpg".into()));
+        state.change_files(FolderId(1), None);
+        assert_eq!(state.files, files("/new"));
+
+        // The next photos have nothing to do with it.
+        state.clear();
+        assert_eq!(state.files, None);
     }
 }

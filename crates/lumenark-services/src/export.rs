@@ -42,7 +42,7 @@ pub use destination::{ExportDestination, ExportTargets};
 pub use preset::{
     ExportPreset, builtin_presets, find_export_preset, rename_export_preset, was_lossless,
 };
-pub use queue::{ExportQueueFile, StoredPhoto, StoredQueue};
+pub use queue::{ExportFiles, ExportQueueFile, StoredPhoto, StoredQueue};
 
 /// How to handle the case where the export destination already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
