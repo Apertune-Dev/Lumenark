@@ -121,6 +121,10 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
 - [ ] Finding missing files after a disk was disconnected
+- [ ] A project whose folder on disk is on a USB drive: an import, a tethered session, and an export go there. After removing
+      the drive, each of them names the missing folder and creates nothing
+- [ ] After moving the folder of a project with the file manager, choosing the new place in the project settings finds its photos.
+      On Windows, also with other upper and lower case in the path
 - [ ] Undo for photos, folders, and keywords
 - [ ] Changing capture times and time zones, with photos of two cameras and with sidecars
 - [ ] Metadata and sidecars exchanged with Lightroom and darktable

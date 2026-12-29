@@ -236,6 +236,7 @@ impl LumenarkApp {
         view.filter = PhotoFilter::default();
         view.dates = Default::default();
         view.shows_only_missing = false;
+        view.elsewhere = None;
         view.refresh();
         let shown = view.visible.iter().filter(|id| photos.contains(id));
         let shown: Vec<_> = shown.copied().collect();

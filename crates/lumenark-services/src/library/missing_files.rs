@@ -11,6 +11,7 @@ use tracing::info;
 
 use crate::error::ServiceError;
 use crate::import::photo_import::{FailedFile, ImportProgress, find_photos};
+use crate::library::project_folders::InsideCheck;
 
 /// Find all photos without a file, except for those of others that have not arrived yet. Can be
 /// slow for network drives.
@@ -54,6 +55,8 @@ pub enum FileSearch {
     File { photo: ImageId, path: PathBuf },
     /// Look for all missing files in a folder and its subfolders.
     Folder(PathBuf),
+    /// Look in a folder for the missing files of the folder that it was before.
+    Moved { from: PathBuf, to: PathBuf },
 }
 
 /// What a search did.
@@ -94,13 +97,25 @@ pub fn find_missing_files(
 ) -> Result<FileSearchReport, ServiceError> {
     let mut report = FileSearchReport::default();
     let moved = match search {
-        FileSearch::Folder(_) => None,
+        FileSearch::Folder(_) | FileSearch::Moved { .. } => None,
         FileSearch::File { photo, path } => Some(relocate_photo(catalog, *photo, path)?),
     };
-    let missing = missing_files(catalog)?;
+    let missing = match search {
+        FileSearch::Moved { from, .. } => {
+            let mut before = InsideCheck::new(from);
+            missing_files(catalog, |path| before.contains(path))?
+        }
+        _ => missing_files(catalog, |_| true)?,
+    };
+    if missing.is_empty() && matches!(search, FileSearch::Moved { .. }) {
+        // It was not moved, or had no photos.
+        return Ok(report);
+    }
     progress.total.store(missing.len(), Ordering::Relaxed);
     let by_name = match search {
-        FileSearch::Folder(folder) => files_by_name(folder, progress, &mut report)?,
+        FileSearch::Folder(folder) | FileSearch::Moved { to: folder, .. } => {
+            files_by_name(folder, progress, &mut report)?
+        }
         FileSearch::File { .. } => HashMap::new(),
     };
     if let Some(moved) = &moved {
@@ -137,13 +152,16 @@ pub fn find_missing_files(
     Ok(report)
 }
 
-/// All missing files. Those of photos come first, because a JPEG can be next to its RAW file.
-fn missing_files(catalog: &Catalog) -> Result<Vec<Missing>, ServiceError> {
+/// All missing files at places that are `wanted`. Those of photos come first, because a JPEG can be next to its RAW file.
+fn missing_files(
+    catalog: &Catalog,
+    mut wanted: impl FnMut(&Path) -> bool,
+) -> Result<Vec<Missing>, ServiceError> {
     let mut check = FileCheck::default();
     let mut photos = HashMap::<PathBuf, Missing>::new();
     let mut companions = HashSet::new();
     for image in catalog.list_images()? {
-        if check.is_missing(&image.path) {
+        if wanted(&image.path) && check.is_missing(&image.path) {
             let missing = photos.entry(image.path.clone()).or_insert(Missing {
                 path: image.path.clone(),
                 file_hash: image.file_hash,
@@ -151,7 +169,7 @@ fn missing_files(catalog: &Catalog) -> Result<Vec<Missing>, ServiceError> {
             });
             missing.photos.push(image.id);
         }
-        if (image.companion.as_ref()).is_some_and(|path| check.is_missing(path)) {
+        if (image.companion.as_ref()).is_some_and(|path| wanted(path) && check.is_missing(path)) {
             companions.insert(image.path);
         }
     }
@@ -430,6 +448,36 @@ mod tests {
         let search = FileSearch::Folder(setup.path("new"));
         let report = find_missing_files(&setup.catalog, &search, &progress).unwrap();
         assert!(report.is_cancelled && report.found.is_empty());
+    }
+
+    #[test]
+    fn test_moved_folder_of_a_project() {
+        let setup = Setup::new();
+        let (a, b) = (
+            setup.photo("smith/Originals/a.jpg"),
+            setup.photo("smith/b.jpg"),
+        );
+        let changed = setup.photo("smith/c.jpg");
+        let other = setup.photo("jones/d.jpg");
+        let search = FileSearch::Moved {
+            from: setup.path("smith"),
+            to: setup.path("disk/smith 2"),
+        };
+        // It is still there, so its photos stay with it.
+        setup.write("disk/smith 2/b.jpg", "smith/b.jpg");
+        let report = setup.search(&search).unwrap();
+        assert_eq!(report, FileSearchReport::default());
+        assert_eq!(setup.path_of(b), setup.path("smith/b.jpg"));
+
+        std::fs::remove_dir_all(setup.path("disk")).unwrap();
+        setup.rename("smith", "disk/smith 2");
+        setup.write("disk/smith 2/c.jpg", "changed");
+        // Files of other folders are not looked for.
+        setup.rename("jones/d.jpg", "disk/smith 2/d.jpg");
+        let report = setup.search(&search).unwrap();
+        assert_eq!((report.found_files, report.still_missing), (2, 1));
+        assert_eq!(setup.path_of(a), setup.path("disk/smith 2/Originals/a.jpg"));
+        assert_eq!(setup.missing(), HashSet::from([changed, other]));
     }
 
     #[test]

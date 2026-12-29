@@ -20,7 +20,7 @@ use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
 use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
-use crate::library::project_settings::ProjectSettingsDialog;
+use crate::library::project_settings::{PhotosElsewhere, ProjectSettingsDialog};
 use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::undo::ImportToUndo;
@@ -124,6 +124,8 @@ pub(crate) struct LibraryView {
     pub(crate) shows_only_missing: bool,
     /// Number of missing photos in the current place that match the filter.
     pub(crate) missing_count: usize,
+    /// Shows only photos that are stored outside of the folder on disk of their project.
+    pub(crate) elsewhere: Option<PhotosElsewhere>,
     pub(crate) feedback: GalleryFeedback,
     pub(crate) shared: SharedProjects,
     pub(crate) descriptions: DescriptionEditor,
@@ -311,6 +313,7 @@ impl LibraryView {
             missing: HashSet::new(),
             shows_only_missing: false,
             missing_count: 0,
+            elsewhere: None,
             feedback: GalleryFeedback::default(),
             shared: SharedProjects::default(),
             descriptions: DescriptionEditor::default(),
@@ -377,6 +380,7 @@ impl LibraryView {
         if self.shows_only_missing {
             self.visible.retain(|id| self.missing.contains(id));
         }
+        self.retain_elsewhere();
         // Folders can be deleted, and photos can be added.
         self.shared.check();
         self.feedback.retain_filtered(&mut self.visible);

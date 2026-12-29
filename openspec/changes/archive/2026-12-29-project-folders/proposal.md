@@ -1,6 +1,6 @@
 # Proposal: Projects With Their Own Folder on Disk
 
-**Status:** accepted by the project owner, with the decisions in `design.md`. Nothing is implemented yet.
+**Status:** accepted by the project owner, with the decisions in `design.md`, and implemented.
 
 ## Why
 

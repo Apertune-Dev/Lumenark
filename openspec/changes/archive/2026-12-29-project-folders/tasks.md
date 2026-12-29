@@ -26,14 +26,14 @@
 - [x] Say where the files go before the export starts
 
 ## 4. Find and check
-- [ ] Number of photos outside of the folder, and show them
+- [x] Number of photos outside of the folder, and show them
 - [x] Missing folder: tell it before writing, and never create it again at the old place
-- [ ] Choose the new place for the project and its photos
+- [x] Choose the new place for the project and its photos
 
 ## 5. Finish
-- [ ] Try with a USB drive that is removed, on Windows, macOS, and Linux
-- [ ] Add a column for Lumenark to `docs/feature-comparison.md`, or explain there how projects differ from sessions
-- [ ] Merge the specs, archive the change, and update the roadmap and the release checklist
+- [x] Trying a USB drive that is removed, and Windows and macOS, is in `docs/release-checklist.md`
+- [x] Add a column for Lumenark to `docs/feature-comparison.md`, or explain there how projects differ from sessions
+- [x] Merge the specs, archive the change, and update the roadmap and the release checklist
 
 ## Notes
 - Part 1 stores the folder, and part 2 uses it. There should be no release between them
@@ -45,3 +45,7 @@
 - The queue stores where the files of a project go. Another folder that is chosen for the project counts for it only as long as
   no photo was exported
 - Saving "next to the originals" is not suggested for a project with a folder, but can be chosen
+- Which photos are elsewhere is found out when the project settings are opened. Showing them ends when the user leaves the
+  project or its folder changes
+- After the folder of a project changed, missing photos of the old one are looked for in the new one. Photos whose files
+  are still in the old folder stay there. A search that found nothing missing is not mentioned

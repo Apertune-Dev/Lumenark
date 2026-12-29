@@ -10,13 +10,14 @@ use std::sync::Arc;
 use eframe::egui;
 use image::RgbaImage;
 use lumenark_ai::{HostedKind, ProviderConfig};
-use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
+use lumenark_core::{CreativeLook, FolderId, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
     AddedByImport, BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
     FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library, LoadedImportJobs,
-    LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RepairOutcome, RestoreReport,
-    SavedKey, SavedSidecars, ServiceError, SidecarReport, StoredImportJob, TemplateReport,
+    LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, ProjectFolderCheck, RepairCopyReport,
+    RepairOutcome, RestoreReport, SavedKey, SavedSidecars, ServiceError, SidecarReport,
+    StoredImportJob, TemplateReport,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -70,6 +71,12 @@ pub enum TaskResult {
     LibraryRead(Result<Box<Library>, TaskError>),
     /// Photos without a file.
     FilesChecked(Result<HashSet<ImageId>, TaskError>),
+    /// Where the photos of a project are stored.
+    ProjectFolderChecked {
+        project: FolderId,
+        /// `None` if it could not be checked.
+        check: Option<ProjectFolderCheck>,
+    },
     /// Missing files that were found again.
     FilesFound(Result<FileSearchReport, TaskError>),
     /// Similar photos of the library.
