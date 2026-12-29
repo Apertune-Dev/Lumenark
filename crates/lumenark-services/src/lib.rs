@@ -157,7 +157,8 @@ pub use print::{
 pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};
 pub use settings_profile::{
-    PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
+    MissingPathKind, MissingPathProblem, PROFILE_EXTENSION, SettingsProfile, free_profile_name,
+    set_default_profile,
 };
 #[cfg(unix)]
 pub use tethering::{

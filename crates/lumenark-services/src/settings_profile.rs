@@ -1,5 +1,6 @@
 //! Named sets of all settings of the app, which can be exchanged as files.
 
+use std::fmt;
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
@@ -17,33 +18,122 @@ const VERSION: u32 = 1;
 /// Settings that only make sense on one computer or user. Files do not contain them.
 const LOCAL: [&str; 4] = ["backup", "screens", "collaboration", "language"];
 
+/// Which setting refers to a file or folder that is missing on this computer.
+/// The app maps the stable [`MissingPathKind::key`] to a catalog message at its
+/// boundary; the raw path stays raw and is never matched as English display text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingPathKind {
+    /// The color profile of the screen.
+    ScreenProfile,
+    /// The profile for soft proofing.
+    SoftProofProfile,
+    /// The color profile for exports.
+    ExportColorProfile,
+    /// The folder for exports.
+    ExportFolder,
+    /// The folder for imports.
+    ImportFolder,
+    /// The watched folder.
+    WatchedFolder,
+    /// The folder for photos of the watched folder.
+    WatchedDestination,
+    /// The folder for tethering.
+    TetherFolder,
+}
+
+impl MissingPathKind {
+    /// Stable, language-neutral key for app-boundary display mapping.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::ScreenProfile => "screen-profile",
+            Self::SoftProofProfile => "soft-proof-profile",
+            Self::ExportColorProfile => "export-color-profile",
+            Self::ExportFolder => "export-folder",
+            Self::ImportFolder => "import-folder",
+            Self::WatchedFolder => "watched-folder",
+            Self::WatchedDestination => "watched-destination",
+            Self::TetherFolder => "tether-folder",
+        }
+    }
+
+    /// The English label, used only for the byte-identical `Display` of
+    /// [`MissingPathProblem`]. The app renders its own catalog message.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::ScreenProfile => "Color profile of the screen",
+            Self::SoftProofProfile => "Profile for soft proofing",
+            Self::ExportColorProfile => "Color profile for exports",
+            Self::ExportFolder => "Folder for exports",
+            Self::ImportFolder => "Folder for imports",
+            Self::WatchedFolder => "Watched folder",
+            Self::WatchedDestination => "Folder for photos of the watched folder",
+            Self::TetherFolder => "Folder for tethering",
+        }
+    }
+}
+
+/// A setting that refers to a file or folder missing on this computer, so the
+/// current value was kept instead. Carries the stable kind and the raw path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingPathProblem {
+    /// Which setting refers to the missing path.
+    pub kind: MissingPathKind,
+    /// The raw path from the profile file, never translated.
+    pub path: String,
+}
+
+impl MissingPathProblem {
+    /// Stable, language-neutral key for app-boundary display mapping.
+    pub fn key(&self) -> &'static str {
+        self.kind.key()
+    }
+}
+
+impl fmt::Display for MissingPathProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.kind.label(), self.path)
+    }
+}
+
 /// Where settings contain files or folders: the path, what to replace if it does not exist, and what
 /// it is for.
-const PATHS: [(&str, &str, &str); 8] = [
-    ("/screen/Profile", "/screen", "Color profile of the screen"),
+const PATHS: [(&str, &str, MissingPathKind); 8] = [
+    ("/screen/Profile", "/screen", MissingPathKind::ScreenProfile),
     (
         "/soft_proof/profile",
         "/soft_proof",
-        "Profile for soft proofing",
+        MissingPathKind::SoftProofProfile,
     ),
     (
         "/export_color_space/profile",
         "/export_color_space",
-        "Color profile for exports",
+        MissingPathKind::ExportColorProfile,
     ),
-    ("/export_folder", "/export_folder", "Folder for exports"),
+    (
+        "/export_folder",
+        "/export_folder",
+        MissingPathKind::ExportFolder,
+    ),
     (
         "/import/destination",
         "/import/destination",
-        "Folder for imports",
+        MissingPathKind::ImportFolder,
     ),
-    ("/watch/folder", "/watch/folder", "Watched folder"),
+    (
+        "/watch/folder",
+        "/watch/folder",
+        MissingPathKind::WatchedFolder,
+    ),
     (
         "/watch/destination",
         "/watch/destination",
-        "Folder for photos of the watched folder",
+        MissingPathKind::WatchedDestination,
     ),
-    ("/tether/folder", "/tether/folder", "Folder for tethering"),
+    (
+        "/tether/folder",
+        "/tether/folder",
+        MissingPathKind::TetherFolder,
+    ),
 ];
 
 /// Everything the user can set up, under a name.
@@ -156,7 +246,7 @@ impl SettingsProfile {
     pub fn import(
         path: &Path,
         current: &impl Serialize,
-    ) -> Result<(Self, Vec<String>), ServiceError> {
+    ) -> Result<(Self, Vec<MissingPathProblem>), ServiceError> {
         let content = std::fs::read_to_string(path)?;
         let file: ProfileFile = serde_json::from_str(&content).map_err(invalid)?;
         if file.format != FORMAT {
@@ -230,18 +320,21 @@ fn remove_private(settings: &mut Map<String, Value>) {
 fn replace_missing_paths(
     settings: Map<String, Value>,
     current: Map<String, Value>,
-) -> (Map<String, Value>, Vec<String>) {
+) -> (Map<String, Value>, Vec<MissingPathProblem>) {
     let mut settings = Value::Object(settings);
     let current = Value::Object(current);
     let mut missing = Vec::new();
-    for (path, replaced, name) in PATHS {
+    for (path, replaced, kind) in PATHS {
         let Some(Value::String(path)) = settings.pointer(path) else {
             continue;
         };
         if path.trim().is_empty() || Path::new(path.trim()).exists() {
             continue;
         }
-        missing.push(format!("{name}: {path}"));
+        missing.push(MissingPathProblem {
+            kind,
+            path: path.clone(),
+        });
         if let Some(place) = settings.pointer_mut(replaced) {
             *place = current.pointer(replaced).cloned().unwrap_or_default();
         }
@@ -356,7 +449,17 @@ mod tests {
         );
         std::fs::write(&file, allowing).unwrap();
         let (imported, missing) = SettingsProfile::import(&file, &current).unwrap();
-        assert_eq!(missing, ["Folder for exports: /does/not/exist"]);
+        assert_eq!(
+            missing,
+            [MissingPathProblem {
+                kind: MissingPathKind::ExportFolder,
+                path: "/does/not/exist".into(),
+            }]
+        );
+        assert_eq!(
+            missing[0].to_string(),
+            "Folder for exports: /does/not/exist"
+        );
         assert_eq!(
             (imported.name.as_str(), imported.is_default),
             ("Studio", false)
@@ -431,6 +534,61 @@ mod tests {
             std::fs::write(&file, content).unwrap();
             let result = SettingsProfile::import(&file, &Settings::default());
             assert!(matches!(result, Err(ServiceError::Profile(_))), "{content}");
+        }
+    }
+
+    #[test]
+    fn missing_path_problem_display_is_byte_identical_to_previous_english() {
+        let path = "/does/not/exist";
+        let cases: Vec<(MissingPathKind, &str, String)> = vec![
+            (
+                MissingPathKind::ScreenProfile,
+                "screen-profile",
+                format!("Color profile of the screen: {path}"),
+            ),
+            (
+                MissingPathKind::SoftProofProfile,
+                "soft-proof-profile",
+                format!("Profile for soft proofing: {path}"),
+            ),
+            (
+                MissingPathKind::ExportColorProfile,
+                "export-color-profile",
+                format!("Color profile for exports: {path}"),
+            ),
+            (
+                MissingPathKind::ExportFolder,
+                "export-folder",
+                format!("Folder for exports: {path}"),
+            ),
+            (
+                MissingPathKind::ImportFolder,
+                "import-folder",
+                format!("Folder for imports: {path}"),
+            ),
+            (
+                MissingPathKind::WatchedFolder,
+                "watched-folder",
+                format!("Watched folder: {path}"),
+            ),
+            (
+                MissingPathKind::WatchedDestination,
+                "watched-destination",
+                format!("Folder for photos of the watched folder: {path}"),
+            ),
+            (
+                MissingPathKind::TetherFolder,
+                "tether-folder",
+                format!("Folder for tethering: {path}"),
+            ),
+        ];
+        for (kind, key, expected) in cases {
+            let problem = MissingPathProblem {
+                kind,
+                path: path.into(),
+            };
+            assert_eq!(problem.key(), key);
+            assert_eq!(problem.to_string(), expected, "key: {}", problem.key());
         }
     }
 
