@@ -871,23 +871,23 @@ library-similar-choice-name = { $choice ->
 }
 library-similar-choice-description = { $choice ->
     [skip] Keep only the photo on the left
-    [replace] Use the file on the right, with the edits and rating of the left
-   *[keep-both] Both photos stay, and are not found together again
+    [replace] File of the right photo, edits of the left one
+   *[keep-both] Both stay, and are not found together again
 }
 library-similar-choice-key-hint = { $choice ->
     [skip] The photo on the right is removed from the library when you apply it.
     [replace] The left photo keeps everything but its file. The entry on the right is removed with its own edits. The previous file stays on disk.
    *[keep-both] Until one of them gets another file.
-} Key { $number }
+} Also key { $number }
 library-similar-choice-disabled-hint = A RAW file and another format cannot replace each other, and neither can photos that consist of a RAW and a JPEG file
 library-similar-kept-before = Kept before
 library-similar-undecided = Undecided
 library-similar-stays = Stays
 library-similar-similar = Similar
-library-similar-swap = Swap: keep the right photo
-library-similar-swap-hint = Compare the others of this group with the photo on the right instead. This resets the choices of the group
-library-similar-keep-others = Keep the others
-library-similar-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
+library-similar-better-hint = It stays instead of the photo on the left, and you decide about that one later
+library-similar-remove-rest = Remove the rest
+library-similar-remove-rest-hint = Remove all photos of this group that you did not decide about. Nothing happens before you apply your choices
+library-similar-undecided-count = { $count } undecided
 library-similar-apply = Apply choices
 library-similar-apply-confirm = Apply choices…
 library-similar-apply-disabled-hint = There are no choices yet. Undecided photos stay

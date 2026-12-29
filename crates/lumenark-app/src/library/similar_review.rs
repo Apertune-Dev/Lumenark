@@ -1,13 +1,13 @@
 //! Deciding about similar photos of the Library, side by side. It replaces the grid while it is
-//! open. Nothing changes before the user applies the decisions.
+//! open. Each decision goes on to the next photo, and nothing changes before the user applies them.
 
 use std::collections::HashSet;
 
-use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, pos2, vec2};
-use lumenark_catalog::KeptGroup;
+use eframe::egui::{self, Align2, Color32, Key, Modifiers, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    FailedFile, FoundSimilar, ImageSession, Library, SimilarGroup, SystemTrash, can_use_file_of,
+    Candidate, FailedFile, FoundSimilar, ImageSession, Library, SimilarGroup, SystemTrash,
+    can_use_file_of,
 };
 
 use crate::app::LumenarkApp;
@@ -16,164 +16,37 @@ use crate::import::duplicates::{
     Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, STRIP_CELL, Side,
     edits_text_localized, facts_row, file_size, paint_cell, ui_choice, ui_compared_side_localized,
 };
+use crate::import::group_review::with_key;
 use crate::import::ui_files;
 use crate::library::sidebar::{ui_confirm_localized, ui_confirm_with_localized};
 use crate::library::similar_photos::SimilarSearch;
 use crate::library::view::paint_badge;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 
-/// A photo of a group.
-struct Member {
-    id: ImageId,
-    has_same_content: bool,
-    /// Whether the user kept it next to another photo of the group before.
-    was_kept: bool,
-    /// What happens to it. `None` before the user decides, and always for the photo that stays.
-    choice: Option<Choice>,
+mod groups;
+
+use groups::{Decisions, Group, Member};
+
+/// What the user decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    Choose(Choice),
+    /// The shown photo stays instead. The user still has to decide about the previous one.
+    Better,
+    /// The same for all photos of the group that the user did not decide about.
+    ChooseRest(Choice),
 }
 
-impl Member {
-    /// Whether nobody decided about it so far.
-    fn is_open(&self) -> bool {
-        self.choice.is_none() && !self.was_kept
-    }
-
-    fn badge(&self, localization: &Localizer) -> (String, Color32) {
-        match self.choice {
-            Some(choice) => {
-                let args = MessageArgs::new().with("choice", choice_key(choice));
-                (
-                    localization.format(MessageId::LibrarySimilarChoiceName, &args),
-                    choice.color(),
-                )
-            }
-            None if self.was_kept => (
-                localization.text(MessageId::LibrarySimilarKeptBefore),
-                Color32::from_gray(190),
-            ),
-            None => (
-                localization.text(MessageId::LibrarySimilarUndecided),
-                Color32::from_gray(190),
-            ),
-        }
-    }
-}
-
-struct Group {
-    members: Vec<Member>,
-    /// The photo that stays. The others are compared with it.
-    kept: usize,
-}
-
-impl Group {
-    /// The member after or before another one, without the one that stays.
-    fn neighbor(&self, member: usize, is_next: bool) -> Option<usize> {
-        let is_other = |index: &usize| *index != self.kept;
-        if is_next {
-            (member + 1..self.members.len()).find(is_other)
-        } else {
-            (0..member).rev().find(is_other)
-        }
-    }
-
-    /// The first photo to decide about.
-    fn first(&self) -> usize {
-        let mut members = self.members.iter().enumerate();
-        let open = members.find(|(index, member)| *index != self.kept && member.is_open());
-        open.map_or(usize::from(self.kept == 0), |(index, _)| index)
-    }
-
-    fn last(&self) -> usize {
-        self.members.len() - 1 - usize::from(self.kept + 1 == self.members.len())
-    }
-
-    /// Decide about a photo. The same choice again takes it back.
-    fn choose(&mut self, member: usize, choice: Choice) {
-        if self.members[member].choice == Some(choice) {
-            self.members[member].choice = None;
-            return;
-        }
-        if choice == Choice::Replace {
-            // Only one file can take the place of a photo.
-            for other in &mut self.members {
-                if other.choice == Some(Choice::Replace) {
-                    other.choice = None;
-                }
-            }
-        }
-        self.members[member].choice = Some(choice);
-    }
-
-    /// Whether [`Self::keep_all`] would change anything.
-    fn has_open(&self) -> bool {
-        let mut members = self.members.iter().enumerate();
-        members.any(|(index, member)| index != self.kept && member.is_open())
-    }
-
-    /// Keep all photos that the user did not decide about yet.
-    fn keep_all(&mut self) {
-        for (index, member) in self.members.iter_mut().enumerate() {
-            if index != self.kept && member.is_open() {
-                member.choice = Some(Choice::KeepBoth);
-            }
-        }
-    }
-
-    /// The photos that all stay. `None` if the user did not say so about any.
-    fn kept_group(&self) -> Option<KeptGroup> {
-        let chosen = |choice| {
-            let members = self.members.iter().enumerate();
-            let members = members.filter(move |(index, member)| {
-                *index != self.kept
-                    && member.choice == choice
-                    && (choice.is_some() || member.was_kept)
-            });
-            members.map(|(_, member)| member.id).collect::<Vec<_>>()
-        };
-        let mut photos = chosen(Some(Choice::KeepBoth));
-        if photos.is_empty() {
-            return None;
-        }
-        photos.insert(0, self.members[self.kept].id);
-        Some(KeptGroup {
-            photos,
-            earlier: chosen(None),
-        })
-    }
-
-    /// Compare with another photo from now on. The decisions were about the previous one.
-    fn keep(&mut self, member: usize) {
-        self.kept = member;
-        for member in &mut self.members {
-            member.choice = None;
-        }
-    }
-}
-
-/// What the user decided about all groups.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Decisions {
-    /// Photos that stay, each with the one whose file it uses.
-    replaced: Vec<(ImageId, ImageId)>,
-    removed: Vec<ImageId>,
-    /// Photos that are not suggested together again.
-    kept: Vec<KeptGroup>,
-}
-
-impl Decisions {
-    fn len(&self) -> usize {
-        self.replaced.len() + self.removed.len() + self.kept_count()
-    }
-
-    /// How many photos the user decided to keep, without those that they were compared with.
-    fn kept_count(&self) -> usize {
-        self.kept.iter().map(|group| group.photos.len() - 1).sum()
-    }
-
-    /// Whether photos or their files change.
-    fn has_changes(&self) -> bool {
-        !self.replaced.is_empty() || !self.removed.is_empty()
-    }
+/// What the user does in a frame.
+#[derive(Default)]
+struct Actions {
+    decision: Option<Decision>,
+    undoes: bool,
+    next: Option<(usize, usize)>,
+    applies: bool,
+    closes: bool,
+    /// Search again, with photos that were kept before.
+    shows_kept: bool,
 }
 
 /// A question that must be answered first.
@@ -201,6 +74,8 @@ pub(crate) struct SimilarReview {
     failed: Vec<FailedFile>,
     /// How many photos the search left out, because the user kept them before.
     left_out: usize,
+    /// The shown photo and its group before each decision, until the decisions are applied.
+    earlier: Vec<((usize, usize), Group)>,
 }
 
 impl SimilarReview {
@@ -236,6 +111,7 @@ impl SimilarReview {
             missing: found.hashes.missing,
             failed: found.hashes.failed,
             left_out: kept,
+            earlier: Vec::new(),
         })
     }
 
@@ -252,7 +128,15 @@ impl SimilarReview {
     }
 
     fn show(&mut self, shown: (usize, usize)) {
+        let is_other_group = self.shown.0 != shown.0;
         (self.shown, self.scrolls) = (shown, true);
+        // The same part of all photos of a group is interesting, like a face.
+        if is_other_group {
+            self.reset_view();
+        }
+    }
+
+    fn reset_view(&mut self) {
         self.shared_view = (1.0, Vec2::ZERO);
         self.kept.canvas.reset_view();
         self.other.canvas.reset_view();
@@ -278,11 +162,57 @@ impl SimilarReview {
         matches!(photos, [Some(kept), Some(other)] if can_use_file_of(kept, other))
     }
 
-    /// Decide about the shown photo.
-    fn choose(&mut self, choice: Choice, library: &Library) {
-        if choice != Choice::Replace || self.can_replace(library) {
-            let (group, member) = self.shown;
-            self.groups[group].choose(member, choice);
+    /// The next photo to decide about, first in the same group, and then in the following ones.
+    fn next_open(&self, (group, member): (usize, usize)) -> Option<(usize, usize)> {
+        let open: Vec<_> = self.groups[group].open().collect();
+        let following = open.iter().find(|other| **other > member);
+        let before = open.iter().find(|other| **other < member);
+        if let Some(next) = following.or(before) {
+            return Some((group, *next));
+        }
+        let count = self.groups.len();
+        let mut others = (1..count).map(|step| (group + step) % count);
+        others.find_map(|group| Some((group, self.groups[group].open().next()?)))
+    }
+
+    /// The previous and the next group.
+    fn groups_around(&self) -> [Option<(usize, usize)>; 2] {
+        let start = |group: usize| Some((group, self.groups.get(group)?.first()));
+        let group = self.shown.0;
+        [group.checked_sub(1).and_then(start), start(group + 1)]
+    }
+
+    /// Follow a decision, and go on to the next photo without one.
+    fn decide(&mut self, decision: Decision) {
+        let shown = self.shown;
+        let group = &mut self.groups[shown.0];
+        self.earlier.push((shown, group.clone()));
+        let mut stays = shown;
+        match decision {
+            Decision::Choose(choice) => {
+                if !group.choose(shown.1, choice) {
+                    // The user took it back, and decides again.
+                    return;
+                }
+            }
+            Decision::ChooseRest(choice) => group.choose_rest(choice),
+            Decision::Better => {
+                stays.1 = group.kept;
+                group.replace_kept(shown.1);
+                // It is loaded already.
+                std::mem::swap(&mut self.kept, &mut self.other);
+            }
+        }
+        self.show(self.next_open(shown).unwrap_or(stays));
+    }
+
+    fn undo(&mut self) {
+        if let Some((shown, group)) = self.earlier.pop() {
+            if group.kept != self.groups[shown.0].kept {
+                std::mem::swap(&mut self.kept, &mut self.other);
+            }
+            self.groups[shown.0] = group;
+            self.show(shown);
         }
     }
 
@@ -305,6 +235,8 @@ impl SimilarReview {
     /// Leave out photos that are not in the library any more. Returns whether there is anything
     /// left to decide.
     fn forget_removed(&mut self, exists: impl Fn(ImageId) -> bool) -> bool {
+        // Groups have other numbers now.
+        self.earlier.clear();
         let shown = self.shown.0;
         let mut next = 0;
         let mut index = 0;
@@ -326,12 +258,14 @@ impl SimilarReview {
         }
         let group = next.min(self.groups.len() - 1);
         self.show((group, self.groups[group].first()));
+        self.reset_view();
         true
     }
 
     /// Finish the decisions after they were applied. Returns the photos that nothing is left to decide
     /// about, because they stay.
     fn forget_kept(&mut self) -> HashSet<ImageId> {
+        self.earlier.clear();
         let mut done = HashSet::new();
         for group in &mut self.groups {
             if let Some(kept) = group.kept_group() {
@@ -368,6 +302,13 @@ impl SimilarReview {
     }
 }
 
+/// The choices in the order of their buttons and number keys, with their letters.
+const CHOICES: [(Choice, Key); 3] = [
+    (Choice::Skip, Key::X),
+    (Choice::Replace, Key::R),
+    (Choice::KeepBoth, Key::P),
+];
+
 /// The stable app-side key of a choice for the select messages.
 const fn choice_key(choice: Choice) -> &'static str {
     match choice {
@@ -399,8 +340,6 @@ fn decision_args(decisions: &Decisions) -> MessageArgs<'static> {
 
 impl LumenarkApp {
     pub(crate) fn handle_similar_shortcuts(&mut self, ctx: &egui::Context) {
-        use egui::Key;
-
         let Some(review) = &mut self.similar.review else {
             return;
         };
@@ -408,30 +347,34 @@ impl LumenarkApp {
         if review.question.is_some() || !self.library.trash_failures.is_empty() {
             return;
         }
-        let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-        if pressed(Key::Escape) {
+        let actions = read_keys(ctx, review);
+        self.follow_similar(ctx, actions);
+    }
+
+    /// Do what the user wants.
+    fn follow_similar(&mut self, ctx: &egui::Context, actions: Actions) {
+        let Some(review) = &mut self.similar.review else {
+            return;
+        };
+        if actions.closes {
             if review.may_close() {
                 self.close_similar();
             }
-            return;
-        }
-        for (key, choice) in [Key::Num1, Key::Num2, Key::Num3]
-            .into_iter()
-            .zip(Choice::ALL)
-        {
-            if pressed(key) {
-                review.choose(choice, &self.library.library);
+        } else if actions.shows_kept {
+            self.close_similar();
+            self.find_similar(ctx, true);
+        } else if actions.undoes {
+            review.undo();
+        } else if let Some(decision) = actions.decision {
+            let is_possible = decision != Decision::Choose(Choice::Replace)
+                || review.can_replace(&self.library.library);
+            if is_possible {
+                review.decide(decision);
             }
-        }
-        if pressed(Key::Num4) {
-            review.groups[review.shown.0].keep_all();
-        }
-        for (key, is_next) in [(Key::ArrowLeft, false), (Key::ArrowRight, true)] {
-            if pressed(key)
-                && let Some(next) = review.neighbor(is_next)
-            {
-                review.show(next);
-            }
+        } else if actions.applies {
+            review.question = Some(Question::Apply);
+        } else if let Some(next) = actions.next.filter(|next| *next != review.shown) {
+            review.show(next);
         }
     }
 
@@ -439,6 +382,7 @@ impl LumenarkApp {
         self.similar.review = None;
         self.preview_before.invalidate();
         self.compare_preview.invalidate();
+        self.next_photos.clear();
     }
 
     /// Render the comparison instead of the Library.
@@ -454,126 +398,32 @@ impl LumenarkApp {
             return self.close_similar();
         }
 
-        let mut closes = false;
-        let mut shows_kept = false;
-        let mut next = None;
+        let mut actions = Actions::default();
         let localization = self.localization.clone();
         egui::Panel::top("similar_top").show(ui, |ui| {
             ui.add_space(4.0);
-            (closes, next) = ui_top(ui, &review, &localization, &mut shows_kept);
+            ui_top(ui, &review, &localization, &mut actions);
             ui.add_space(4.0);
         });
         egui::Panel::bottom("similar_bottom").show(ui, |ui| {
             ui.add_space(6.0);
-            self.ui_decisions(ui, &mut review);
+            let can_replace = review.can_replace(&self.library.library);
+            ui_choices(ui, &review, can_replace, &localization, &mut actions);
+            ui_actions(ui, &review, &localization, &mut actions);
             ui.add_space(6.0);
-            next = self.ui_group(ui, &mut review).or(next);
+            let clicked = self.ui_group(ui, &mut review);
+            actions.next = clicked.or(actions.next);
             ui.add_space(4.0);
         });
         egui::CentralPanel::default().show(ui, |ui| self.ui_similar_photos(ui, &mut review));
-        if let Some(next) = next {
-            review.show(next);
-        }
 
         let question = review.question;
-        if closes && !review.may_close() {
-            closes = false;
-        }
         self.similar.review = Some(review);
-        if shows_kept {
-            self.close_similar();
-            self.find_similar(ui.ctx(), true);
-        } else if closes {
-            self.close_similar();
-        } else if let Some(question) = question {
+        if let Some(question) = question {
             self.ui_similar_question(ui.ctx(), question);
+        } else {
+            self.follow_similar(ui.ctx(), actions);
         }
-    }
-
-    /// Render the choices for the shown photo, and the button to apply all.
-    fn ui_decisions(&self, ui: &mut egui::Ui, review: &mut SimilarReview) {
-        let localization = self.localization.clone();
-        let library = &self.library.library;
-        let can_replace = review.can_replace(library);
-        let chosen = review.group().members[review.shown.1].choice;
-        let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
-        ui.horizontal(|ui| {
-            for (number, choice) in (1..).zip(Choice::ALL) {
-                let is_enabled = choice != Choice::Replace || can_replace;
-                let key = choice_key(choice);
-                let name = {
-                    let args = MessageArgs::new().with("choice", key);
-                    localization.format(MessageId::LibrarySimilarChoiceName, &args)
-                };
-                let description = {
-                    let args = MessageArgs::new().with("choice", key);
-                    localization.format(MessageId::LibrarySimilarChoiceDescription, &args)
-                };
-                let hint = {
-                    let args = MessageArgs::new()
-                        .with("choice", key)
-                        .with("number", i64::from(number));
-                    localization.format(MessageId::LibrarySimilarChoiceKeyHint, &args)
-                };
-                let response = ui_choice(
-                    ui,
-                    width,
-                    [name.as_str(), description.as_str()],
-                    Some(choice) == chosen,
-                    is_enabled,
-                )
-                .on_hover_text(hint)
-                .on_disabled_hover_text(
-                    localization.text(MessageId::LibrarySimilarChoiceDisabledHint),
-                );
-                if response.clicked() {
-                    review.choose(choice, library);
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            let hint = localization.text(MessageId::LibrarySimilarSwapHint);
-            let button = ui.button(localization.text(MessageId::LibrarySimilarSwap));
-            if button.on_hover_text(hint).clicked() {
-                let (group, member) = review.shown;
-                let previous = review.groups[group].kept;
-                review.groups[group].keep(member);
-                review.show((group, previous));
-            }
-            let group = &mut review.groups[review.shown.0];
-            let hint = localization.text(MessageId::LibrarySimilarKeepOthersHint);
-            let button = ui.add_enabled(
-                group.has_open(),
-                egui::Button::new(localization.text(MessageId::LibrarySimilarKeepOthers)),
-            );
-            if button.on_hover_text(hint).clicked() {
-                group.keep_all();
-            }
-            let decisions = review.decisions();
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Keeping photos needs no confirmation.
-                let asks = decisions.has_changes();
-                let text = if asks {
-                    localization.text(MessageId::LibrarySimilarApplyConfirm)
-                } else {
-                    localization.text(MessageId::LibrarySimilarApply)
-                };
-                let button = egui::Button::new(text);
-                let button = ui
-                    .add_enabled(decisions.len() > 0, button)
-                    .on_disabled_hover_text(
-                        localization.text(MessageId::LibrarySimilarApplyDisabledHint),
-                    );
-                if button.clicked() {
-                    review.question = Some(Question::Apply);
-                }
-                let args = MessageArgs::new()
-                    .with("removed", decisions.removed.len())
-                    .with("replaced", decisions.replaced.len())
-                    .with("kept", decisions.kept_count());
-                ui.weak(localization.format(MessageId::LibrarySimilarDecisionsSummary, &args));
-            });
-        });
     }
 
     /// Render all photos of the group in a row. Returns the one that was clicked.
@@ -650,11 +500,17 @@ impl LumenarkApp {
         for (side, image) in [(&mut review.kept, &kept), (&mut review.other, &other)] {
             // Another program plays videos.
             if !image.format.is_video() {
-                let start = |path| Background::start(ui.ctx(), self.loading_work(path));
                 let source = (image.path.clone(), Some(image.id));
+                // Reading it twice would take longer.
+                if self.next_photos.is_reading(&source.0) {
+                    side.forget_others(&source);
+                    continue;
+                }
+                let start = |path| Background::start(ui.ctx(), self.loading_work(path));
                 side.load_localized(&source, self.catalog.as_ref(), start, &localization);
             }
         }
+        self.read_similar_ahead(ui.ctx(), review);
 
         let area = ui.available_rect_before_wrap();
         let middle = area.center().x;
@@ -700,6 +556,43 @@ impl LumenarkApp {
             });
         }
         review.synchronize();
+    }
+
+    /// Read the photos that come next while the user looks at these ones.
+    fn read_similar_ahead(&mut self, ctx: &egui::Context, review: &SimilarReview) {
+        // Files that are read cannot be moved to the trash.
+        if review.question.is_some() {
+            return;
+        }
+        let library = &self.library.library;
+        let is_ready = |id, side: &Side| {
+            side.session().is_some()
+                || library
+                    .image(id)
+                    .is_some_and(|image| image.format.is_video())
+        };
+        // The shown photos are more important.
+        if !is_ready(review.kept_id(), &review.kept) || !is_ready(review.other_id(), &review.other)
+        {
+            return;
+        }
+        let Some(shown) = library.image(review.other_id()) else {
+            return;
+        };
+        let next = review.next_open(review.shown);
+        let after = next.and_then(|next| review.next_open(next));
+        let candidates = [next, after].into_iter().flatten();
+        let candidates = candidates
+            .filter(|next| *next != review.shown)
+            .filter_map(|(group, member)| library.image(review.groups[group].members[member].id))
+            .filter(|image| !image.format.is_video())
+            .map(|image| Candidate {
+                path: image.path.clone(),
+                size: [image.width, image.height],
+            });
+        let candidates: Vec<_> = candidates.collect();
+        let open = shown.path.clone();
+        self.read_ahead_of(ctx, &open, &candidates);
     }
 
     fn ui_similar_question(&mut self, ctx: &egui::Context, question: Question) {
@@ -835,29 +728,181 @@ fn similar_facts(image: &ImageRef, side: &Side, localization: &Localizer) -> Fac
     Facts::new(Some(image), &image.path, size, edits.unwrap_or_default())
 }
 
-/// Render where the user is. Returns whether to close it, and the photo to go to.
+/// Render the choices for the shown photo.
+fn ui_choices(
+    ui: &mut egui::Ui,
+    review: &SimilarReview,
+    can_replace: bool,
+    localization: &Localizer,
+    actions: &mut Actions,
+) {
+    let chosen = review.group().members[review.shown.1].choice;
+    let width = (ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0;
+    ui.horizontal(|ui| {
+        for (number, (choice, key)) in (1..).zip(CHOICES) {
+            let args = MessageArgs::new().with("choice", choice_key(choice));
+            let text = |id| localization.format(id, &args);
+            let hint_args = MessageArgs::new()
+                .with("choice", choice_key(choice))
+                .with("number", i64::from(number));
+            let hint = localization.format(MessageId::LibrarySimilarChoiceKeyHint, &hint_args);
+            let is_enabled = choice != Choice::Replace || can_replace;
+            let name = with_key(
+                &text(MessageId::LibrarySimilarChoiceName),
+                key.name(),
+                localization,
+            );
+            let texts = [name, text(MessageId::LibrarySimilarChoiceDescription)];
+            let response = ui_choice(ui, width, texts, Some(choice) == chosen, is_enabled)
+                .on_hover_text(hint)
+                .on_disabled_hover_text(
+                    localization.text(MessageId::LibrarySimilarChoiceDisabledHint),
+                );
+            if response.clicked() {
+                actions.decision = Some(Decision::Choose(choice));
+            }
+        }
+        let name = localization.text(MessageId::ImportGroupBetter);
+        let texts = [
+            with_key(&name, "B", localization),
+            localization.text(MessageId::ImportGroupBetterText),
+        ];
+        let response = ui_choice(ui, width, texts, false, true);
+        let hint = localization.text(MessageId::LibrarySimilarBetterHint);
+        if response.on_hover_text(hint).clicked() {
+            actions.decision = Some(Decision::Better);
+        }
+    });
+}
+
+/// Render the buttons for the rest of the group, and the one to apply all choices.
+fn ui_actions(
+    ui: &mut egui::Ui,
+    review: &SimilarReview,
+    localization: &Localizer,
+    actions: &mut Actions,
+) {
+    let has_open = review.group().open().next().is_some();
+    ui.horizontal(|ui| {
+        for (choice, text, hint, key) in [
+            (
+                Choice::Skip,
+                MessageId::LibrarySimilarRemoveRest,
+                MessageId::LibrarySimilarRemoveRestHint,
+                "Enter",
+            ),
+            (
+                Choice::KeepBoth,
+                MessageId::ImportGroupKeepRest,
+                MessageId::ImportGroupKeepRestHint,
+                "A",
+            ),
+        ] {
+            let text = with_key(&localization.text(text), key, localization);
+            let button = ui.add_enabled(has_open, egui::Button::new(text));
+            if button.on_hover_text(localization.text(hint)).clicked() {
+                actions.decision = Some(Decision::ChooseRest(choice));
+            }
+        }
+        let button = egui::Button::new(localization.text(MessageId::ImportGroupUndo));
+        let button = ui.add_enabled(!review.earlier.is_empty(), button);
+        let hint = localization.text(MessageId::ImportGroupUndoHint);
+        actions.undoes = button.on_hover_text(hint).clicked();
+
+        let decisions = review.decisions();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Keeping photos needs no confirmation.
+            let text = if decisions.has_changes() {
+                MessageId::LibrarySimilarApplyConfirm
+            } else {
+                MessageId::LibrarySimilarApply
+            };
+            let button = egui::Button::new(localization.text(text));
+            let button = ui.add_enabled(decisions.len() > 0, button);
+            let hint = localization.text(MessageId::LibrarySimilarApplyDisabledHint);
+            actions.applies = button.on_disabled_hover_text(hint).clicked();
+            let args = MessageArgs::new()
+                .with("removed", decisions.removed.len())
+                .with("replaced", decisions.replaced.len())
+                .with("kept", decisions.kept_count());
+            ui.weak(localization.format(MessageId::LibrarySimilarDecisionsSummary, &args));
+        });
+    });
+}
+
+fn read_keys(ctx: &egui::Context, review: &SimilarReview) -> Actions {
+    let mut actions = Actions::default();
+    let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+    if pressed(Modifiers::NONE, Key::Escape) {
+        actions.closes = true;
+        return actions;
+    }
+    if pressed(Modifiers::COMMAND, Key::Z) {
+        actions.undoes = true;
+        return actions;
+    }
+    let numbers = [Key::Num1, Key::Num2, Key::Num3];
+    for ((choice, key), number) in CHOICES.into_iter().zip(numbers) {
+        if pressed(Modifiers::NONE, key) || pressed(Modifiers::NONE, number) {
+            actions.decision = Some(Decision::Choose(choice));
+        }
+    }
+    if pressed(Modifiers::NONE, Key::B) {
+        actions.decision = Some(Decision::Better);
+    }
+    // Enter also presses a button that was chosen with the Tab key.
+    let is_enter = !ctx.egui_wants_keyboard_input() && pressed(Modifiers::NONE, Key::Enter);
+    let is_kept = pressed(Modifiers::NONE, Key::A) || pressed(Modifiers::NONE, Key::Num4);
+    if is_enter || is_kept {
+        let choice = if is_enter {
+            Choice::Skip
+        } else {
+            Choice::KeepBoth
+        };
+        if review.group().open().next().is_some() {
+            actions.decision = Some(Decision::ChooseRest(choice));
+        } else {
+            actions.next = review.next_open(review.shown);
+            // Nothing is left to decide. Changes are only made after a question.
+            actions.applies = is_enter && actions.next.is_none() && review.decisions().len() > 0;
+        }
+    }
+    let [previous_group, next_group] = review.groups_around();
+    for (key, target) in [
+        (Key::ArrowLeft, review.neighbor(false)),
+        (Key::ArrowRight, review.neighbor(true)),
+        (Key::ArrowUp, previous_group),
+        (Key::ArrowDown, next_group),
+    ] {
+        if pressed(Modifiers::NONE, key) {
+            actions.next = target.or(actions.next);
+        }
+    }
+    actions
+}
+
+/// Render where the user is, and buttons to go to other groups.
 fn ui_top(
     ui: &mut egui::Ui,
     review: &SimilarReview,
     localization: &Localizer,
-    shows_kept: &mut bool,
-) -> (bool, Option<(usize, usize)>) {
-    let (mut closes, mut next) = (false, None);
+    actions: &mut Actions,
+) {
     ui.horizontal(|ui| {
         let help = localization.text(MessageId::LibrarySimilarAllPhotosHint);
-        closes = ui
+        actions.closes = ui
             .button(localization.text(MessageId::LibrarySimilarAllPhotos))
             .on_hover_text(help)
             .clicked();
         ui.separator();
-        for (name, help, is_next) in [
-            ("⏴", MessageId::LibraryPreviousPhoto, false),
-            ("⏵", MessageId::LibraryNextPhoto, true),
+        let [previous, next] = review.groups_around();
+        for (name, help, target) in [
+            ("⏴", MessageId::ImportGroupPreviousHint, previous),
+            ("⏵", MessageId::ImportGroupNextHint, next),
         ] {
-            let target = review.neighbor(is_next);
             let button = ui.add_enabled(target.is_some(), egui::Button::new(name));
             if button.on_hover_text(localization.text(help)).clicked() {
-                next = target;
+                actions.next = target;
             }
         }
         let (group, member) = review.shown;
@@ -877,12 +922,19 @@ fn ui_top(
             localization.text(MessageId::LibrarySimilarLookAlike)
         };
         ui.strong(text);
+        ui.separator();
+        if review.next_open(review.shown).is_none() {
+            ui.label(localization.text(MessageId::ImportGroupsAllDecided));
+        } else {
+            let args = MessageArgs::new().with("count", review.group().open().count());
+            ui.weak(localization.format(MessageId::LibrarySimilarUndecidedCount, &args));
+        }
         if review.left_out > 0 {
             let args = MessageArgs::new().with("count", review.left_out);
             let text = localization.format(MessageId::LibrarySimilarShowKeptButton, &args);
             let hint = localization.text(MessageId::LibrarySimilarShowKeptHint);
             let has_choices = review.decisions().len() > 0;
-            *shows_kept = ui
+            actions.shows_kept = ui
                 .add_enabled(!has_choices, egui::Button::new(text))
                 .on_hover_text(hint)
                 .on_disabled_hover_text(localization.text(MessageId::LibrarySimilarApplyFirst))
@@ -903,162 +955,7 @@ fn ui_top(
                 });
         }
     });
-    (closes, next)
 }
 
 #[cfg(test)]
-mod tests {
-    use lumenark_services::{PerceptualHashReport, SimilarPhoto};
-
-    use super::*;
-
-    fn review(sizes: &[usize]) -> SimilarReview {
-        let groups = sizes.iter().map(|size| SimilarGroup {
-            photos: (0..*size)
-                .map(|_| SimilarPhoto {
-                    id: ImageId::new(),
-                    has_same_content: false,
-                    was_kept: false,
-                })
-                .collect(),
-        });
-        let found = SimilarSearch {
-            found: Some(FoundSimilar {
-                groups: groups.collect(),
-                kept: 0,
-            }),
-            hashes: PerceptualHashReport::default(),
-            count: 10,
-        };
-        SimilarReview::new(found).unwrap()
-    }
-
-    fn id(review: &SimilarReview, group: usize, member: usize) -> ImageId {
-        review.groups[group].members[member].id
-    }
-
-    fn applied_text(decisions: &Decisions) -> String {
-        let localization = Localizer::bootstrap();
-        let args = decision_args(decisions);
-        localization.format(MessageId::StatusSimilarApplied, &args)
-    }
-
-    #[test]
-    fn test_going_through_all_groups() {
-        let mut review = review(&[3, 2, 3]);
-        review.groups[1].keep(1);
-        review.groups[2].keep(1);
-        let mut all = vec![review.shown];
-        while let Some(next) = review.neighbor(true) {
-            review.show(next);
-            all.push(next);
-        }
-        assert_eq!(all, [(0, 1), (0, 2), (1, 0), (2, 0), (2, 2)]);
-        while let Some(previous) = review.neighbor(false) {
-            assert_eq!(all.pop(), Some(review.shown));
-            review.show(previous);
-        }
-        assert_eq!(all, [(0, 1)]);
-    }
-
-    #[test]
-    fn test_decisions() {
-        let mut review = review(&[4, 2]);
-        // Nothing happens without a decision.
-        assert_eq!(review.decisions(), Decisions::default());
-        assert!(review.may_close());
-
-        review.groups[0].choose(1, Choice::Replace);
-        review.groups[0].choose(2, Choice::Replace);
-        review.groups[0].choose(3, Choice::Skip);
-        review.groups[1].choose(1, Choice::Skip);
-        let ids = |group, member| id(&review, group, member);
-        let expected = Decisions {
-            replaced: vec![(ids(0, 0), ids(0, 2))],
-            removed: vec![ids(0, 3), ids(1, 1)],
-            kept: Vec::new(),
-        };
-        assert_eq!(review.decisions(), expected);
-        assert_eq!(
-            applied_text(&expected),
-            "Similar photos: 1 replaced, 2 removed"
-        );
-        assert!(!review.may_close());
-
-        // The photo that stays is never removed.
-        review.groups[0].keep(3);
-        let removed = vec![id(&review, 1, 1)];
-        assert_eq!(review.decisions().removed, removed);
-        assert!(review.decisions().replaced.is_empty());
-    }
-
-    #[test]
-    fn test_kept_photos() {
-        let mut review = review(&[5, 2]);
-        review.groups[0].members[4].was_kept = true;
-        review.groups[0].choose(1, Choice::Skip);
-        review.groups[0].choose(2, Choice::KeepBoth);
-        // The same choice again takes it back.
-        review.groups[1].choose(1, Choice::KeepBoth);
-        review.groups[1].choose(1, Choice::KeepBoth);
-        let ids = |group, member| id(&review, group, member);
-        let kept = |photos| KeptGroup {
-            photos,
-            earlier: vec![ids(0, 4)],
-        };
-        let decisions = review.decisions();
-        assert_eq!(decisions.kept, [kept(vec![ids(0, 0), ids(0, 2)])]);
-        assert_eq!(
-            applied_text(&decisions),
-            "Similar photos: 1 removed, 1 kept"
-        );
-        let all = kept(vec![ids(0, 0), ids(0, 2), ids(0, 3)]);
-
-        review.groups[0].keep_all();
-        assert!(!review.groups[0].has_open());
-        assert_eq!(review.decisions().kept, [all]);
-        assert_eq!(review.decisions().len(), 3);
-
-        // The photo that could not be removed is the only one left of the group.
-        let done = review.forget_kept();
-        assert_eq!(done.len(), 3);
-        assert!(review.forget_removed(|id| !done.contains(&id)));
-        assert_eq!(review.groups[0].members.len(), 2);
-        assert_eq!(review.decisions().len(), 1);
-    }
-
-    /// New photos of a burst come first, and earlier decisions alone are nothing to apply.
-    #[test]
-    fn test_photos_that_were_kept_before() {
-        let mut review = review(&[4]);
-        for member in [0, 1, 2] {
-            review.groups[0].members[member].was_kept = true;
-        }
-        assert_eq!(review.groups[0].first(), 3);
-        assert_eq!(review.decisions(), Decisions::default());
-        review.groups[0].members[3].was_kept = true;
-        assert_eq!(review.groups[0].first(), 1);
-        assert!(!review.groups[0].has_open());
-    }
-
-    #[test]
-    fn test_removed_photos_are_left_out() {
-        let mut review = review(&[2, 3, 2]);
-        review.groups[1].keep(2);
-        review.groups[1].choose(1, Choice::Skip);
-        let kept = id(&review, 1, 2);
-        review.show((2, 1));
-        let gone = [id(&review, 0, 1), id(&review, 1, 1)];
-        assert!(review.forget_removed(|id| !gone.contains(&id)));
-        assert_eq!(review.groups.len(), 2);
-        assert_eq!(review.groups[0].members[review.groups[0].kept].id, kept);
-        assert_eq!(review.shown, (1, 1));
-
-        // If the photo that stays is gone, no decision about it is left.
-        review.groups[0].choose(0, Choice::Skip);
-        assert!(review.forget_removed(|id| id != kept));
-        assert_eq!(review.groups.len(), 1);
-        assert_eq!(review.decisions(), Decisions::default());
-        assert!(!review.forget_removed(|_| false));
-    }
-}
+mod tests;
