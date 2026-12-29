@@ -502,6 +502,7 @@ define_messages! {
     StatusPrintSent => "status-print-sent" ["printer"],
     StatusPrintStopped => "status-print-stopped" [],
     ErrorPrint => "error-print" [TECHNICAL_DETAILS],
+    ErrorPrinterList => "error-printer-list" [TECHNICAL_DETAILS],
     ClosingPrintTitle => "closing-print-title" [],
     ClosingPrintWaiting => "closing-print-waiting" [],
     ClosingPrintHint => "closing-print-hint" [],
@@ -3958,6 +3959,11 @@ mod tests {
         assert_eq!(
             localization.format(MessageId::PrintPresetNewName, &args),
             "New name of \"Client\""
+        );
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "No default printer");
+        assert_eq!(
+            localization.format(MessageId::ErrorPrinterList, &args),
+            "Failed to list printers: No default printer"
         );
     }
 
