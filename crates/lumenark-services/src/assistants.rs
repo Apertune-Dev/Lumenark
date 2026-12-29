@@ -14,6 +14,12 @@ use tracing::{debug, warn};
 
 use crate::error::ServiceError;
 
+mod settings;
+
+pub use settings::{AssistantImport, AssistantSettings};
+
+/// Tools that only start or stop something. What that changes has its own record later.
+const WITHOUT_CHANGE: [&str; 3] = ["import_folder", "import_stop", "ai_auto_tag"];
 /// How often to look for changes.
 const INTERVAL: Duration = Duration::from_secs(1);
 
@@ -29,13 +35,17 @@ pub struct AssistantChange {
 impl AssistantChange {
     fn new(entry: &AuditEntry) -> Option<Self> {
         // Something may have changed even if the outcome is a failure or unknown.
-        (entry.outcome != AuditOutcome::Rejected).then(|| Self {
+        let has_changed = entry.outcome != AuditOutcome::Rejected
+            && !WITHOUT_CHANGE.contains(&entry.tool.as_str());
+        has_changed.then(|| Self {
             photos: entry
                 .target_ids
                 .iter()
                 .filter_map(|id| id.parse().ok().map(ImageId))
                 .collect(),
-            changes_edits: entry.tool.starts_with("develop_"),
+            changes_edits: ["develop_", "ai_mask_", "ai_denoise"]
+                .iter()
+                .any(|start| entry.tool.starts_with(start)),
         })
     }
 }
@@ -160,6 +170,7 @@ mod tests {
         // Another program has a connection of its own.
         let other = Catalog::open(&path).unwrap();
         record(&other, "library_flag", &targets, AuditOutcome::Rejected);
+        record(&other, "ai_auto_tag", &targets, AuditOutcome::Success);
         record(
             &other,
             "develop_create_layer",

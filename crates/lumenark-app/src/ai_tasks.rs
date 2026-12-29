@@ -4,25 +4,17 @@
 //! assigned provider from settings, prepare image data, run the provider on
 //! a background thread, and apply results.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use eframe::egui;
-use image::ImageEncoder;
-use lumenark_ai::{AiCapability, AiError, AiProvider, AiRequest, AiResult, ImagePayload};
+use lumenark_ai::{AiCapability, AiError, AiProvider};
 use lumenark_core::ImageId;
-use lumenark_image::decode_reduced;
+use lumenark_services::{MAX_AI_FAILURES, photo_for_ai, suggest_keywords};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::LumenarkApp;
 use crate::library::view::photo_count;
 use crate::tasks::TaskError;
-
-/// Longest side of photos for AI providers. Models reduce larger ones anyway.
-const MAX_SIZE: f32 = 1024.0;
-const JPEG_QUALITY: u8 = 85;
-/// After so many failures one after another, the others would fail as well.
-const MAX_FAILURES: usize = 3;
 
 /// Photos that a provider looks for keywords for.
 pub(crate) struct KeywordSearch {
@@ -73,7 +65,7 @@ impl KeywordSearch {
         self.failed += 1;
         self.failures += 1;
         self.problem = Some(e.to_string());
-        if reason.is_some_and(AiError::affects_all) || self.failures == MAX_FAILURES {
+        if reason.is_some_and(AiError::affects_all) || self.failures == MAX_AI_FAILURES {
             self.cancel();
         }
     }
@@ -112,7 +104,7 @@ impl LumenarkApp {
         }
 
         let settings = &self.settings.ai;
-        let Some(id) = settings.routing.get(AiCapability::AutoTagging.key()) else {
+        let Some(id) = settings.provider_for(AiCapability::AutoTagging) else {
             return self.open_ai_settings("Choose how to suggest keywords in the settings first");
         };
         let provider = match settings.provider(id, &self.api_keys) {
@@ -148,17 +140,8 @@ impl LumenarkApp {
                     if cancellation.is_cancelled() {
                         return Err(AiError::Cancelled.into());
                     }
-                    let image = tokio::task::spawn_blocking(move || read_photo(&path)).await??;
-                    let request = AiRequest {
-                        capability: AiCapability::AutoTagging,
-                        image: Some(image),
-                        parameters: serde_json::Value::Null,
-                        cancellation,
-                    };
-                    match provider.run(request).await?.result {
-                        AiResult::Tags(tags) => Ok(tags),
-                        _ => Err(AiError::Provider("The answer has no keywords".into()).into()),
-                    }
+                    let image = tokio::task::spawn_blocking(move || photo_for_ai(&path)).await??;
+                    Ok(suggest_keywords(&*provider, image, cancellation).await?)
                 },
                 move |result| crate::tasks::TaskResult::AiTagged { id, result },
             );
@@ -217,48 +200,11 @@ impl LumenarkApp {
     }
 }
 
-/// A reduced version of a photo for AI providers, without its metadata.
-fn read_photo(path: &Path) -> Result<ImagePayload, TaskError> {
-    let photo = decode_reduced(path)?.image.to_rgba8();
-    let mut rgb = image::DynamicImage::ImageRgba8(photo).into_rgb8();
-    let scale = MAX_SIZE / rgb.width().max(rgb.height()) as f32;
-    if scale < 1.0 {
-        let size = |size: u32| ((size as f32 * scale).round() as u32).max(1);
-        let (width, height) = (size(rgb.width()), size(rgb.height()));
-        rgb = image::imageops::thumbnail(&rgb, width, height);
-    }
-    let (width, height) = rgb.dimensions();
-    let mut bytes = Vec::new();
-    // Much smaller than PNG, which matters for a slow connection.
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY);
-    encoder.write_image(rgb.as_raw(), width, height, image::ExtendedColorType::Rgb8)?;
-    Ok(ImagePayload {
-        bytes,
-        media_type: "image/jpeg",
-        width,
-        height,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use lumenark_ai::StubProvider;
 
     use super::*;
-
-    #[test]
-    fn test_photos_are_reduced() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.png");
-        for (size, expected) in [((3000, 2), (1024, 1)), ((60, 40), (60, 40))] {
-            image::RgbImage::new(size.0, size.1).save(&path).unwrap();
-            let photo = read_photo(&path).unwrap();
-            assert_eq!((photo.width, photo.height), expected);
-            let sent = image::load_from_memory(&photo.bytes).unwrap();
-            assert_eq!((sent.width(), sent.height()), expected);
-        }
-        assert!(read_photo(&dir.path().join("missing.png")).is_err());
-    }
 
     fn search(total: usize) -> KeywordSearch {
         KeywordSearch::new(&StubProvider::new("Stub", &[]), total)

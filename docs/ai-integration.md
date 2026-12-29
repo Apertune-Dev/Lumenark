@@ -170,18 +170,10 @@ allow for each address.
 
 ## MCP Exposure
 
-The full MCP specification reserves these AI operations for a follow-up phase:
-
-- `ai_denoise` — apply AI denoise to image(s)
-- `ai_mask_subject` — generate a subject mask
-- `ai_auto_tag` — generate keyword suggestions
-- `ai_cull` — rate images for focus/exposure/closed eyes
-- `ai_natural_edit` — apply a natural-language edit instruction
-
-They are **not registered by the Phase 2 headless server**. When implemented,
-each call must resolve through the same routing table and remote-image consent
-checks as the UI, so an MCP client respects the user's provider preferences.
-See `docs/mcp-server.md` and `docs/roadmap.md` for the current boundary.
+Assistants can use the AI features of the app: `ai_denoise`, `ai_mask_sky`, `ai_mask_subject`, `ai_mask_people`, and
+`ai_auto_tag`. Only the last one needs a provider. It uses the one of the app, which `AiSettings` in `lumenark-services` finds for
+both. Photos that an assistant chose are only sent to another computer if the user turned on
+**Assistants may also send photos there** for this address. See the [guide](mcp-server.md#ai).
 
 ## Security Considerations
 

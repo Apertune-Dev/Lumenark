@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use rmcp::ServiceExt;
@@ -89,6 +90,7 @@ async fn serve(arguments: Arguments) -> ExitCode {
     let transport = rmcp::transport::async_rw::AsyncRwTransport::new_server(read, write);
     let transport = RenderFrameTransport::new(transport);
     let close_signal = transport.close_signal();
+    let imports = Arc::clone(&server.imports);
     let running = match server.serve(transport).await {
         Ok(running) => running,
         Err(error) => {
@@ -97,6 +99,11 @@ async fn serve(arguments: Arguments) -> ExitCode {
         }
     };
     let result = running.waiting().await;
+    // The app can continue it.
+    let ended = tokio::task::spawn_blocking(move || imports.end()).await;
+    if let Err(error) = ended {
+        tracing::warn!(%error, "failed to interrupt the import");
+    }
     if let Err(error) = &result {
         eprintln!("error: server task failed: {error}");
     }

@@ -134,6 +134,8 @@ pub struct McpOptions {
     pub settings_path: Option<PathBuf>,
     pub develop_presets_path: Option<PathBuf>,
     pub export_presets_path: Option<PathBuf>,
+    /// The settings of the app. The server only reads them, for what the user chose for AI features and imports.
+    pub app_settings_path: Option<PathBuf>,
     /// A command-line safety override. It can only enable read-only mode.
     pub read_only: bool,
 }
@@ -149,6 +151,7 @@ impl McpOptions {
             settings_path: Some(config.join("mcp-settings.json")),
             develop_presets_path: Some(config.join("presets.json")),
             export_presets_path: Some(config.join("export-presets.json")),
+            app_settings_path: Some(config.join("settings.json")),
             read_only: false,
         }
     }

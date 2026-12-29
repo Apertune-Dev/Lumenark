@@ -88,6 +88,13 @@ fn title(tool: &str, detail: &str) -> String {
         "develop_apply_preset" => ("Preset", "preset"),
         "develop_create_layer" => ("New layer", "name"),
         "develop_set_layer_param" => ("Layer", "parameter"),
+        "import_folder" => ("Import started", "folder"),
+        "import_stop" => return "Import stopped".to_string(),
+        "import_finished" => ("Import ended", "state"),
+        "ai_auto_tag" => ("Asked for keywords", "provider"),
+        "ai_keywords_added" => ("AI keywords", "tags"),
+        "ai_denoise" => ("AI noise removal", "amount"),
+        "ai_mask_subject" | "ai_mask_sky" | "ai_mask_people" => ("New layer", "name"),
         "settings_set" => return "Settings of the server".to_string(),
         // A newer server can have other tools.
         _ => return tool.to_string(),
@@ -309,6 +316,16 @@ mod tests {
             ),
             ("library_set_label", "commit_status=clean", "Color label"),
             ("library_set_custom_metadata", "image=1", "Custom fields"),
+            (
+                "import_folder",
+                r#"id=1; copies=false; folder="/a; b""#,
+                "Import started: /a; b",
+            ),
+            (
+                "import_finished",
+                "id=1; state=completed; added=2",
+                "Import ended: completed",
+            ),
             ("new_tool", "", "new_tool"),
         ] {
             assert_eq!(title(tool, detail), expected);

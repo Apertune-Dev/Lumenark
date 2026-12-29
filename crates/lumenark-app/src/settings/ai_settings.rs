@@ -1,16 +1,14 @@
 //! Choosing and setting up the providers of AI features.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_ai::{
     AiCapability, AiProvider, DEFAULT_ENDPOINT, DEFAULT_MODEL, HostedKind, HostedProvider,
-    OllamaProvider, ProviderConfig,
+    ProviderConfig,
 };
 use lumenark_core::ApiKey;
-use lumenark_services::{ApiKeyStore, SavedKey};
-use serde::{Deserialize, Serialize};
+use lumenark_services::{AiSettings, ApiKeyStore, SavedKey};
 
 use crate::app::LumenarkApp;
 use crate::settings::window::SettingsPage;
@@ -19,160 +17,102 @@ use crate::toggle::ToggleUi;
 
 /// The capabilities that the app uses, and what the settings call them.
 const FEATURES: [(AiCapability, &str); 1] = [(AiCapability::AutoTagging, "Suggest keywords")];
-const OLLAMA: &str = "ollama-local";
+const OLLAMA: &str = AiSettings::OLLAMA;
 const FIELD_WIDTH: f32 = 240.0;
 
-/// AI integration settings: provider routing and configuration.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AiSettings {
-    /// Maps [`AiCapability::key`] → provider ID.
-    /// Empty means no provider is assigned for that capability.
-    pub routing: HashMap<String, String>,
-    /// Provider-specific configuration, keyed by provider ID.
-    /// API keys are NOT stored here — they go in the OS keychain.
-    pub providers: HashMap<String, ProviderConfig>,
-    /// The server that the user allowed sending photos to, for each provider ID. Another address
-    /// needs a new permission.
-    pub allowed_servers: HashMap<String, String>,
+fn ui_features(settings: &mut AiSettings, ui: &mut egui::Ui) {
+    let hosted = HostedKind::ALL.map(|kind| (kind.id(), format!("With {} ☁", kind.name())));
+    let choices: Vec<_> = std::iter::once((OLLAMA, "With Ollama".to_string()))
+        .chain(hosted)
+        .collect();
+    for (capability, name) in FEATURES {
+        let key = capability.key();
+        ui.horizontal(|ui| {
+            ui.label(name);
+            let used = settings.routing.get(key).cloned();
+            let is_used = |id: &str| used.as_deref() == Some(id);
+            let chosen = choices.iter().find(|(id, _)| is_used(id));
+            egui::ComboBox::from_id_salt(key)
+                .width(FIELD_WIDTH)
+                .selected_text(chosen.map_or("Off", |(_, name)| name))
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(used.is_none(), "Off").clicked() {
+                        settings.routing.remove(key);
+                    }
+                    for (id, name) in &choices {
+                        if ui.selectable_label(is_used(id), name).clicked() {
+                            settings.routing.insert(key.to_string(), id.to_string());
+                        }
+                    }
+                });
+        });
+    }
 }
 
-impl AiSettings {
-    /// Older versions used other names for capabilities, and offered some without an effect.
-    pub fn update_names(&mut self) {
-        let mut routing = HashMap::new();
-        for (capability, _) in FEATURES {
-            let old_key = format!("{capability:?}").to_lowercase();
-            let provider = self.routing.remove(capability.key());
-            // There were providers for tests.
-            let provider = provider
-                .or_else(|| self.routing.remove(&old_key))
-                .filter(|provider| provider == OLLAMA || HostedKind::from_id(provider).is_some());
-            if let Some(provider) = provider {
-                routing.insert(capability.key().to_string(), provider);
-            }
+/// Rows with the address and model. An empty field uses the default in its hint.
+fn ui_fields(settings: &mut AiSettings, ui: &mut egui::Ui, id: &str) {
+    let (endpoint, model) = match HostedKind::from_id(id) {
+        Some(kind) => (
+            kind.default_endpoint()
+                .unwrap_or("Like https://api.openai.com/v1"),
+            kind.default_model()
+                .unwrap_or("A model that can see photos"),
+        ),
+        None => (DEFAULT_ENDPOINT, DEFAULT_MODEL),
+    };
+    let config = settings.providers.entry(id.to_string()).or_default();
+    let field = |ui: &mut egui::Ui, value: &mut Option<String>, name, default| {
+        ui.label(name);
+        let mut text = value.clone().unwrap_or_default();
+        let field = egui::TextEdit::singleline(&mut text).hint_text(default);
+        if ui.add(field.desired_width(FIELD_WIDTH)).changed() {
+            *value = Some(text).filter(|text| !text.is_empty());
         }
-        self.routing = routing;
-        for config in self.providers.values_mut() {
-            // The app was closed since.
-            let reference = config.api_key_ref.take();
-            config.api_key_ref = reference.filter(|key| !ApiKeyStore::is_temporary(key));
-        }
-    }
+        ui.end_row();
+    };
+    field(ui, &mut config.endpoint, "Address", endpoint);
+    field(ui, &mut config.model, "Model", model);
+}
 
-    /// The provider with this ID, or why it cannot be used with these settings.
-    pub fn provider(
-        &self,
-        id: &str,
-        keys: &Arc<ApiKeyStore>,
-    ) -> Result<Arc<dyn AiProvider>, String> {
-        let config = self.config(id);
-        let Some(kind) = HostedKind::from_id(id) else {
-            let mut ollama = OllamaProvider::new();
-            ollama.configure(&config).map_err(|e| e.to_string())?;
-            return Ok(Arc::new(ollama));
-        };
-        let keys = Arc::clone(keys);
-        let provider = HostedProvider::new(kind, &config, keys).map_err(|e| e.to_string())?;
-        Ok(Arc::new(provider))
-    }
-
-    /// Whether photos may be sent to this provider.
-    pub fn allows(&self, provider: &dyn AiProvider) -> bool {
-        let server = provider.server();
-        !provider.is_remote()
-            || server.is_some() && self.allowed_servers.get(provider.id()) == server.as_ref()
-    }
-
-    fn config(&self, id: &str) -> ProviderConfig {
-        self.providers.get(id).cloned().unwrap_or_default()
-    }
-
-    /// The providers in use, without duplicates.
-    fn used_providers(&self) -> Vec<String> {
-        let mut ids: Vec<_> = self.routing.values().cloned().collect();
-        ids.sort();
-        ids.dedup();
-        ids
-    }
-
-    fn ui_features(&mut self, ui: &mut egui::Ui) {
-        let hosted = HostedKind::ALL.map(|kind| (kind.id(), format!("With {} ☁", kind.name())));
-        let choices: Vec<_> = std::iter::once((OLLAMA, "With Ollama".to_string()))
-            .chain(hosted)
-            .collect();
-        for (capability, name) in FEATURES {
-            let key = capability.key();
-            ui.horizontal(|ui| {
-                ui.label(name);
-                let used = self.routing.get(key).cloned();
-                let is_used = |id: &str| used.as_deref() == Some(id);
-                let chosen = choices.iter().find(|(id, _)| is_used(id));
-                egui::ComboBox::from_id_salt(key)
-                    .width(FIELD_WIDTH)
-                    .selected_text(chosen.map_or("Off", |(_, name)| name))
-                    .show_ui(ui, |ui| {
-                        if ui.selectable_label(used.is_none(), "Off").clicked() {
-                            self.routing.remove(key);
-                        }
-                        for (id, name) in &choices {
-                            if ui.selectable_label(is_used(id), name).clicked() {
-                                self.routing.insert(key.to_string(), id.to_string());
-                            }
-                        }
-                    });
-            });
+/// Where photos are sent to, and whether that is allowed.
+fn ui_permission(settings: &mut AiSettings, ui: &mut egui::Ui, provider: &dyn AiProvider) {
+    let Some(server) = provider.server().filter(|_| provider.is_remote()) else {
+        ui.weak("Photos stay on this computer.");
+        return;
+    };
+    let color = ui.visuals().warn_fg_color;
+    ui.colored_label(color, format!("☁ Photos are sent to {server}"));
+    ui.weak(
+        "Only when you ask for keywords, or an assistant that you allow below. They are reduced copies without \
+         location and other metadata. The provider decides how long it keeps them.",
+    );
+    let id = provider.id().to_string();
+    let mut is_allowed = settings.allows(provider);
+    if ui
+        .toggle(&mut is_allowed, "Allow sending photos there")
+        .changed()
+    {
+        if is_allowed {
+            settings.allowed_servers.insert(id.clone(), server.clone());
+        } else {
+            settings.allowed_servers.remove(&id);
+            settings.servers_for_assistants.remove(&id);
         }
     }
-
-    /// Rows with the address and model. An empty field uses the default in its hint.
-    fn ui_fields(&mut self, ui: &mut egui::Ui, id: &str) {
-        let (endpoint, model) = match HostedKind::from_id(id) {
-            Some(kind) => (
-                kind.default_endpoint()
-                    .unwrap_or("Like https://api.openai.com/v1"),
-                kind.default_model()
-                    .unwrap_or("A model that can see photos"),
-            ),
-            None => (DEFAULT_ENDPOINT, DEFAULT_MODEL),
-        };
-        let config = self.providers.entry(id.to_string()).or_default();
-        let field = |ui: &mut egui::Ui, value: &mut Option<String>, name, default| {
-            ui.label(name);
-            let mut text = value.clone().unwrap_or_default();
-            let field = egui::TextEdit::singleline(&mut text).hint_text(default);
-            if ui.add(field.desired_width(FIELD_WIDTH)).changed() {
-                *value = Some(text).filter(|text| !text.is_empty());
-            }
-            ui.end_row();
-        };
-        field(ui, &mut config.endpoint, "Address", endpoint);
-        field(ui, &mut config.model, "Model", model);
+    if !is_allowed {
+        return;
     }
-
-    /// Where photos are sent to, and whether that is allowed.
-    fn ui_permission(&mut self, ui: &mut egui::Ui, provider: &dyn AiProvider) {
-        let Some(server) = provider.server().filter(|_| provider.is_remote()) else {
-            ui.weak("Photos stay on this computer.");
-            return;
-        };
-        let color = ui.visuals().warn_fg_color;
-        ui.colored_label(color, format!("☁ Photos are sent to {server}"));
-        ui.weak(
-            "Only when you ask for keywords, as reduced copies without location and other metadata. \
-             The provider decides how long it keeps them.",
-        );
-        let mut is_allowed = self.allows(provider);
-        if ui
-            .toggle(&mut is_allowed, "Allow sending photos there")
-            .changed()
-        {
-            let id = provider.id().to_string();
-            if is_allowed {
-                self.allowed_servers.insert(id, server);
-            } else {
-                self.allowed_servers.remove(&id);
-            }
+    let mut is_allowed = settings.allows_assistants(provider);
+    let toggle = ui.toggle(&mut is_allowed, "Assistants may also send photos there");
+    let toggle = toggle.on_hover_text(
+        "For assistants that you connected under Assistants. They choose the photos, and the provider can charge you \
+         for each one",
+    );
+    if toggle.changed() {
+        if is_allowed {
+            settings.servers_for_assistants.insert(id, server);
+        } else {
+            settings.servers_for_assistants.remove(&id);
         }
     }
 }
@@ -218,7 +158,7 @@ pub(crate) struct KeyEntry {
 impl LumenarkApp {
     pub(crate) fn ui_ai_settings(&mut self, ui: &mut egui::Ui) {
         let before = self.settings.ai.clone();
-        self.settings.ai.ui_features(ui);
+        ui_features(&mut self.settings.ai, ui);
         let used = self.settings.ai.used_providers();
         if used.is_empty() {
             ui.weak("Suggested keywords are added with “Suggest keywords” in the Library.");
@@ -227,7 +167,7 @@ impl LumenarkApp {
             ui.label(introduction(&id));
             let fields = egui::Grid::new(("ai provider", &id)).num_columns(2);
             fields.show(ui, |ui| {
-                self.settings.ai.ui_fields(ui, &id);
+                ui_fields(&mut self.settings.ai, ui, &id);
                 if let Some(kind) = HostedKind::from_id(&id) {
                     self.ui_api_key(ui, kind);
                 }
@@ -237,7 +177,7 @@ impl LumenarkApp {
             }
             match self.settings.ai.provider(&id, &self.api_keys) {
                 Ok(provider) => {
-                    self.settings.ai.ui_permission(ui, &*provider);
+                    ui_permission(&mut self.settings.ai, ui, &*provider);
                     self.ui_ai_check(ui, provider);
                 }
                 Err(e) => {
@@ -426,87 +366,5 @@ impl LumenarkApp {
     pub(crate) fn open_ai_settings(&mut self, reason: &str) {
         self.show_status(reason);
         self.settings_window.open(Some(SettingsPage::Ai));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn with_routing(routing: &[(&str, &str)]) -> AiSettings {
-        let routing = routing.iter();
-        let routing = routing.map(|(key, provider)| (key.to_string(), provider.to_string()));
-        let mut settings = AiSettings {
-            routing: routing.collect(),
-            ..AiSettings::default()
-        };
-        settings.update_names();
-        settings
-    }
-
-    fn provider(settings: &AiSettings, id: &str) -> Result<Arc<dyn AiProvider>, String> {
-        // Does not open the keychain before a request needs a key.
-        settings.provider(id, &Arc::new(ApiKeyStore::new()))
-    }
-
-    #[test]
-    fn test_old_names() {
-        let expected = with_routing(&[("auto_tagging", OLLAMA)]);
-        assert_eq!(expected.used_providers(), [OLLAMA]);
-        let old = [("autotagging", OLLAMA), ("denoise", "onnx-local")];
-        assert_eq!(with_routing(&old), expected);
-        assert_eq!(provider(&expected, OLLAMA).unwrap().id(), OLLAMA);
-        assert!(
-            with_routing(&[("autotagging", "stub-local")])
-                .routing
-                .is_empty()
-        );
-        for kind in HostedKind::ALL {
-            let settings = with_routing(&[("auto_tagging", kind.id())]);
-            assert_eq!(settings.used_providers(), [kind.id()]);
-        }
-    }
-
-    #[test]
-    fn test_each_address_needs_permission() {
-        let mut settings = AiSettings::default();
-        assert!(settings.allows(&*provider(&settings, OLLAMA).unwrap()));
-        let set_address = |settings: &mut AiSettings, address: &str| {
-            let config = settings.providers.entry(OLLAMA.into()).or_default();
-            config.endpoint = Some(address.into());
-        };
-        set_address(&mut settings, "studio:11434");
-        let studio = provider(&settings, OLLAMA).unwrap();
-        assert!(studio.is_remote() && !settings.allows(&*studio));
-        let server = studio.server().unwrap();
-        settings.allowed_servers.insert(OLLAMA.into(), server);
-        assert!(settings.allows(&*studio));
-        set_address(&mut settings, "studio.example.com:11434");
-        assert!(!settings.allows(&*provider(&settings, OLLAMA).unwrap()));
-        // Auto-tagging then opens the settings.
-        set_address(&mut settings, "http://");
-        assert!(provider(&settings, OLLAMA).is_err());
-    }
-
-    #[test]
-    fn test_hosted_providers_need_a_key_and_permission() {
-        let id = HostedKind::Mistral.id();
-        let mut settings = with_routing(&[("auto_tagging", id)]);
-        assert!(provider(&settings, id).err().unwrap().contains("API key"));
-        let name = HostedProvider::key_name(HostedKind::Mistral, &ProviderConfig::default());
-        let name = name.unwrap();
-        let config = settings.providers.entry(id.into()).or_default();
-        config.api_key_ref = Some(format!("keychain:{name}"));
-        let mistral = provider(&settings, id).unwrap();
-        assert!(mistral.is_remote() && !settings.allows(&*mistral));
-
-        settings.update_names();
-        assert!(provider(&settings, id).is_ok());
-        let config = settings.providers.entry(id.into()).or_default();
-        config.api_key_ref = Some(format!("session:{name}"));
-        assert!(provider(&settings, id).is_ok());
-        // After the app was started again.
-        settings.update_names();
-        assert!(provider(&settings, id).is_err());
     }
 }

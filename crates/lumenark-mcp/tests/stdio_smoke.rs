@@ -188,6 +188,13 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
         "develop_create_layer",
         "develop_set_layer_param",
         "develop_export_render",
+        "ai_denoise",
+        "ai_mask_sky",
+        "ai_mask_subject",
+        "ai_mask_people",
+        "ai_auto_tag",
+        "import_folder",
+        "import_stop",
         "import_status",
         "mcp_audit_list",
         "settings_list",
@@ -199,7 +206,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
             "tools/list must include {name}: {tools}"
         );
     }
-    for unavailable in ["export_images", "import_folder", "ai_cull"] {
+    for unavailable in ["export_images", "ai_cull", "ai_sharpen"] {
         assert!(
             !tools.contains(unavailable),
             "follow-up tool must not be a placeholder: {unavailable}"

@@ -634,6 +634,119 @@ pub struct ImportStatusRequest {
     pub limit: Option<u32>,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportFolderRequest {
+    /// Absolute path of the folder with the photos.
+    pub folder: String,
+    /// Defaults to true.
+    pub include_subfolders: Option<bool>,
+    /// Copy the files to the folder that the user chose for imports in the application, which memory cards need.
+    /// Defaults to false, which leaves the files where they are.
+    pub copy: Option<bool>,
+    /// Virtual folder of the library to add the photos to, from library_list_folders.
+    pub library_folder_id: Option<i64>,
+    /// Up to 50 keywords for new photos. `Places/Italy` is Italy inside of Places.
+    pub keywords: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportStopRequest {
+    /// UUID of the import.
+    pub id: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportStartedResponse {
+    /// UUID of the import, for `import_status` and `import_stop`.
+    pub id: String,
+}
+
+/// The layer that an AI mask is for.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaskLayer {
+    /// Defaults to what is selected, such as `Sky`.
+    pub name: Option<String>,
+    /// The adjustments that are not neutral, such as `{"light": {"exposure": -0.5}}`. The names are those of the edit
+    /// graph.
+    pub adjustments: Option<Value>,
+    pub opacity: Option<f32>,
+    /// A serialized `BlendMode` name, such as `normal` or `multiply`.
+    pub blend_mode: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaskSkyRequest {
+    #[serde(alias = "image_id")]
+    pub id: String,
+    #[serde(default)]
+    pub layer: MaskLayer,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaskSubjectRequest {
+    #[serde(alias = "image_id")]
+    pub id: String,
+    /// A box around the subject as [[left, top], [right, bottom]], in fractions from 0 to 1 of the photo as
+    /// develop_export_render shows it.
+    pub area: [[f32; 2]; 2],
+    #[serde(default)]
+    pub layer: MaskLayer,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaskPeopleRequest {
+    #[serde(alias = "image_id")]
+    pub id: String,
+    /// One or more of `person`, `head`, `hair`, `face_skin`, `body_skin`, `clothes`, `eyes`, `irises`, `eyebrows`,
+    /// `lips`, and `teeth`. `person` is everything.
+    pub parts: Vec<String>,
+    #[serde(default)]
+    pub layer: MaskLayer,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AiDenoiseRequest {
+    #[serde(alias = "image_ids")]
+    pub ids: Vec<String>,
+    /// How much of the noise disappears, from 0 to 100. Defaults to 85, and 0 turns it off.
+    pub amount: Option<f32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoTagRequest {
+    /// 1-20 photos.
+    #[serde(alias = "image_ids")]
+    pub ids: Vec<String>,
+    /// Add the keywords to the photos. Defaults to false, which only returns them.
+    pub apply: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct SuggestedKeywords {
+    pub id: String,
+    pub keywords: Vec<String>,
+    /// Whether the photo has all of them now.
+    pub applied: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AutoTagResponse {
+    /// What found the keywords.
+    pub provider: String,
+    /// The server that got reduced copies of the photos. Null if they stayed on this computer.
+    pub server: Option<String>,
+    pub results: Vec<SuggestedKeywords>,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ImportFileProblem {
     pub path: String,
@@ -667,6 +780,9 @@ pub struct ImportStatus {
     pub not_removed: usize,
     /// Why the import as a whole stopped.
     pub problem: Option<String>,
+    /// The first 200 photos that the import added or that the library had already. Only if one import was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo_ids: Option<Vec<String>>,
     /// The first 100 failed files. Only if one import was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed_files: Option<Vec<ImportFileProblem>>,

@@ -5,7 +5,9 @@
 //! replace this with a raw edit-graph update.
 
 use lumenark_catalog::Catalog;
-use lumenark_core::{Adjustments, BlendMode, ImageId, Layer, LayerId, LayerType, Mask};
+use lumenark_core::{
+    Adjustments, AiDenoise, BlendMode, EditGraph, ImageId, Layer, LayerId, LayerType, Mask,
+};
 
 use crate::develop::edit_copy::change_edit_graph_with_outcome;
 use crate::develop::validation::{validate_edit_graph, validate_unit};
@@ -55,6 +57,9 @@ pub enum DevelopCommand {
         layer_id: LayerId,
         parameter: LayerParameter,
     },
+    /// Remove this much of the noise with the network that is part of the app, from 0 to 100. `None` turns it off.
+    /// The network runs when the photo is shown or exported.
+    SetAiDenoise(Option<f32>),
 }
 
 /// The commit result and any layer created directly by the command.
@@ -100,6 +105,14 @@ pub fn apply_develop_command_detailed(
                 set_parameter(graph, layer_id, parameter)?;
                 None
             }
+            DevelopCommand::SetAiDenoise(amount) => {
+                // A photo keeps its network when the app gets a better one.
+                let network = graph
+                    .ai_denoise
+                    .map_or(AiDenoise::NETWORK, |old| old.network);
+                graph.ai_denoise = amount.map(|amount| AiDenoise { amount, network });
+                None
+            }
         };
         validate_edit_graph(graph)?;
         Ok(layer_id)
@@ -111,7 +124,29 @@ pub fn apply_develop_command_detailed(
     })
 }
 
-fn make_layer(new: NewLayer) -> Result<Layer, ServiceError> {
+/// Add a layer with a mask that the app found, if the edits of the photo pass a check. Frontends cannot give such a
+/// mask themselves, because nothing would show that it belongs to the photo.
+pub(super) fn add_layer_with_mask(
+    catalog: &Catalog,
+    image_id: ImageId,
+    layer: Layer,
+    check: impl FnOnce(&EditGraph) -> Result<(), ServiceError>,
+) -> Result<DevelopCommandOutcome, ServiceError> {
+    let (commit, layer_id) = change_edit_graph_with_outcome(catalog, image_id, move |graph| {
+        check(graph)?;
+        let id = layer.id;
+        graph.add_layer(layer);
+        validate_edit_graph(graph)?;
+        Ok(id)
+    })?;
+    Ok(DevelopCommandOutcome {
+        changed: commit.graph_changed,
+        catalog_changed: commit.catalog_changed,
+        layer_id: Some(layer_id),
+    })
+}
+
+pub(super) fn make_layer(new: NewLayer) -> Result<Layer, ServiceError> {
     let name = new.name.trim();
     if name.is_empty() {
         return Err(invalid("a layer name cannot be empty"));
@@ -130,7 +165,7 @@ fn make_layer(new: NewLayer) -> Result<Layer, ServiceError> {
 }
 
 fn set_parameter(
-    graph: &mut lumenark_core::EditGraph,
+    graph: &mut EditGraph,
     layer_id: LayerId,
     parameter: LayerParameter,
 ) -> Result<(), ServiceError> {
@@ -178,7 +213,7 @@ fn invalid(message: impl Into<String>) -> ServiceError {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{EditGraph, ImageFormat, ImageRef, MaskCombine, MaskComponent, MaskShape};
+    use lumenark_core::{ImageFormat, ImageRef, MaskCombine, MaskComponent, MaskShape};
 
     use super::*;
     use crate::develop::history::History;
@@ -254,6 +289,22 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn test_ai_noise_removal() {
+        let (catalog, id) = catalog_with_photo();
+        let set =
+            |amount| apply_develop_command(&catalog, id, DevelopCommand::SetAiDenoise(amount));
+        let current = || catalog.get_image(id).unwrap().1.ai_denoise;
+        assert!(set(Some(60.0)).unwrap());
+        assert_eq!(current().unwrap().amount, 60.0);
+        assert!(!set(Some(60.0)).unwrap());
+        assert!(set(Some(101.0)).is_err());
+        assert_eq!(current().unwrap().amount, 60.0);
+        assert!(set(None).unwrap());
+        assert_eq!(current(), None);
+        assert_eq!(catalog.list_history(id).unwrap().len(), 3);
     }
 
     #[test]
