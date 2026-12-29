@@ -26,6 +26,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # The same as in ci.yml.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   macos:
@@ -39,6 +42,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
         run: cargo test --workspace --all-targets --no-fail-fast
@@ -73,9 +78,8 @@ jobs:
         with:
           targets: aarch64-apple-darwin
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
+      # Without a cache: nobody waits for this one, and all of them must fit into 10 GB.
+      #
       # Use cargo-dist's profile and output directory for a release-like package.
       - name: Build release
         run: cargo build --profile dist --workspace --target aarch64-apple-darwin
