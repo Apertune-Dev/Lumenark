@@ -362,6 +362,7 @@ impl LumenarkApp {
     /// is shared.
     pub(crate) fn note_kind_for_others(&self, photos: &[ImageId]) -> &'static str {
         let shared = &self.library.shared;
+        let photos: HashSet<_> = photos.iter().collect();
         // The Hub does not let others remove photos.
         let projects = shared.list.iter();
         let projects = projects.filter(|p| !p.has_ended && p.rights.may_change_all());

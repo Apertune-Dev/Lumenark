@@ -1193,6 +1193,17 @@ pub(crate) fn ui_confirm_with(
     ui_confirm_impl(ctx, title, text, accept, "Cancel", ui_more)
 }
 
+/// Ask the user for a confirmation, where "Cancel" could be misunderstood. Closing it declines.
+pub(crate) fn ui_choose(
+    ctx: &egui::Context,
+    title: &str,
+    text: &str,
+    accept: &str,
+    decline: &str,
+) -> Option<bool> {
+    ui_confirm_impl(ctx, title, text, accept, decline, |_| {})
+}
+
 /// Ask the user for a confirmation, with the buttons in the active catalog.
 pub(crate) fn ui_confirm_localized(
     ctx: &egui::Context,

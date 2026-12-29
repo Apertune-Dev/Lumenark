@@ -546,6 +546,16 @@ first.
 - **WHEN** a photo is in the library already, or is no RAW photo
 - **THEN** the setting SHALL not change it
 
+### Requirement: Confirm Stopping an Import
+
+The system SHALL ask before it stops an import that is running, and SHALL continue the import until
+the user answers.
+
+#### Scenario: Stop
+- **WHEN** a user chooses to stop an import
+- **THEN** the system SHALL show how many files are done, and that the others can be imported later
+- **THEN** the import SHALL only stop if the user confirms it, and closing the question SHALL NOT stop it
+
 ### Requirement: Continue Interrupted Imports
 
 The system SHALL record the progress of imports on this computer. It SHALL NOT continue an import by

@@ -132,6 +132,93 @@ impl Setup {
 
 const ALL: [&str; 3] = ["a.png", "b.png", "c.png"];
 
+/// Continue an import, and undo what that run added.
+#[test]
+fn test_undo_an_import() {
+    let setup = Setup::new();
+    setup.card();
+    let options = ImportOptions {
+        keywords: vec![vec!["Places".into(), "Rome".into()]],
+        ..setup.options(true)
+    };
+    let id = setup.create(&options);
+    // The first photo is from an earlier run, which was another step.
+    setup.crash(id, Reached::Committed, 2);
+    let first = setup.catalog.find_by_path(&setup.path("library/a.png"));
+    let first = first.unwrap().unwrap().id;
+    let other = setup.photo("other.png", 9);
+    let run = setup.store.start(&setup.catalog, id).unwrap();
+    let (job, added) = run.run_undoable(&ImportProgress::default()).unwrap();
+    assert_eq!((job.report().added, added.photos.len()), (3, 2));
+    // They existed before that run, and the photo of the earlier one needs them.
+    assert_eq!(added.nodes, []);
+
+    let mut library = Library::load(&setup.catalog).unwrap();
+    library.record_import(&setup.catalog, added.clone());
+    let copy = setup.catalog.create_variant(added.photos[0]).unwrap().id;
+    library.reload(&setup.catalog).unwrap();
+    library.set_rating(&setup.catalog, &[copy], 4).unwrap();
+    assert_eq!(library.import_to_undo(), None);
+    library.undo(&setup.catalog).unwrap();
+    assert_eq!(library.import_to_undo().unwrap().len(), 3);
+
+    let step = library.undo(&setup.catalog).unwrap().unwrap();
+    assert_eq!((step.removed.len(), step.restored.len()), (3, 0));
+    let left: Vec<_> = library.images().iter().map(|image| image.id).collect();
+    assert_eq!(left, [first]);
+    // Only the library changes.
+    assert_eq!(setup.names("library"), ["a.png", "b.png", "c.png"]);
+    assert!(other.exists());
+
+    let step = library.redo(&setup.catalog).unwrap().unwrap();
+    assert_eq!((step.removed.len(), step.restored.len()), (0, 3));
+    assert_eq!(setup.in_folder(), 4);
+
+    // After another change, nothing is kept of the photos.
+    library.undo(&setup.catalog).unwrap();
+    library.set_rating(&setup.catalog, &[first], 2).unwrap();
+    assert_eq!(library.kind_of_redo(), None);
+    assert_eq!(library.redo(&setup.catalog).unwrap(), None);
+}
+
+/// Folders and keywords go with the photos that they were created for.
+#[test]
+fn test_undo_an_import_with_new_folders() {
+    let setup = Setup::new();
+    setup.card();
+    let options = ImportOptions {
+        keywords: vec![vec!["Places".into(), "Rome".into()]],
+        ..setup.options(false)
+    };
+    let run = setup.store.start(&setup.catalog, setup.create(&options));
+    let (_, added) = run.unwrap().run_undoable(&Default::default()).unwrap();
+    let mut library = Library::load(&setup.catalog).unwrap();
+    library.record_import(&setup.catalog, added);
+    let nodes = |library: &Library| (library.folders().len(), library.keywords().len());
+    assert_eq!(nodes(&library), (1, 2));
+    library.undo(&setup.catalog).unwrap();
+    assert_eq!((nodes(&library), library.images().len()), ((0, 0), 0));
+    library.redo(&setup.catalog).unwrap();
+    assert_eq!((nodes(&library), library.images().len()), ((1, 2), 3));
+    assert_eq!(setup.in_folder(), 3);
+}
+
+/// Photos that the library had before are not a part of the step.
+#[test]
+fn test_import_without_new_photos_is_no_step() {
+    let setup = Setup::new();
+    setup.card();
+    let options = setup.options(false);
+    setup.run(setup.create(&options));
+    let run = setup.store.start(&setup.catalog, setup.create(&options));
+    let (job, added) = run.unwrap().run_undoable(&Default::default()).unwrap();
+    assert_eq!(job.report().duplicates, 3);
+    let mut library = Library::load(&setup.catalog).unwrap();
+    library.record_import(&setup.catalog, added);
+    assert_eq!(library.kind_of_undo(), None);
+    assert_eq!(library.import_to_undo(), None);
+}
+
 #[test]
 fn test_import_without_interruption() {
     let setup = Setup::new();

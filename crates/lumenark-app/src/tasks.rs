@@ -13,7 +13,7 @@ use lumenark_ai::{HostedKind, ProviderConfig};
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
-    BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
+    AddedByImport, BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
     FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library, LoadedImportJobs,
     LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey,
     SavedSidecars, ServiceError, SidecarReport, StoredImportJob, TemplateReport,
@@ -63,7 +63,7 @@ pub enum TaskResult {
     /// The answer of a Hub about shared projects.
     SharedProjects(SharedResult),
     /// An import that is recorded has ended, for any reason.
-    ImportStopped(Result<Box<StoredImportJob>, TaskError>),
+    ImportStopped(Result<Box<(StoredImportJob, AddedByImport)>, TaskError>),
     /// The recorded imports.
     ImportJobs(Result<LoadedImportJobs, TaskError>),
     /// The library while something is added to it.

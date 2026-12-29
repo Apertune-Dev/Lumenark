@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lumenark_core::ProjectSettings;
+use lumenark_core::{ImageId, ProjectSettings};
 use rusqlite::params;
 
 use crate::error::CatalogError;
@@ -97,6 +97,46 @@ impl Catalog {
             })
         })?;
         Ok(nodes.collect::<Result<_, _>>()?)
+    }
+
+    /// Folders or keywords that did not exist in `before` and have some of these photos, with
+    /// those around them. `None` if there are none.
+    pub fn nodes_created_for(
+        &self,
+        kind: TreeKind,
+        before: &[TreeNode],
+        images: &[ImageId],
+    ) -> Result<Option<NodesChange>, CatalogError> {
+        let known: HashSet<_> = before.iter().map(|node| node.id).collect();
+        let mut after = self.tree_nodes(kind)?;
+        after.retain(|node| !known.contains(&node.id));
+        let parents: HashMap<_, _> = after.iter().map(|node| (node.id, node.parent)).collect();
+        let images: HashSet<_> = images.iter().map(ToString::to_string).collect();
+        let tree = kind.tree();
+        let sql = format!(
+            "SELECT image_id FROM {} WHERE {} = ?1",
+            tree.links, tree.node_column
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut used = HashSet::new();
+        for node in &after {
+            let mut rows = statement.query([node.id])?;
+            let mut has_images = false;
+            while let Some(row) = rows.next()?
+                && !has_images
+            {
+                has_images = images.contains(&row.get::<_, String>(0)?);
+            }
+            let mut next = has_images.then_some(node.id);
+            while let Some(id) = next
+                && let Some(parent) = parents.get(&id)
+                && used.insert(id)
+            {
+                next = *parent;
+            }
+        }
+        after.retain(|node| used.contains(&node.id));
+        Ok(NodesChange::between(kind, Vec::new(), after))
     }
 
     /// Change nodes from one side of the change to the other. Returns whether anything is

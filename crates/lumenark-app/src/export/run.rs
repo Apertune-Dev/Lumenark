@@ -1,5 +1,6 @@
 //! Running the export of the queued photos, and showing its progress and problems.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -130,6 +131,7 @@ pub(crate) struct ExportState {
 impl ExportState {
     /// Forget photos that are not in the library any more.
     pub fn remove(&mut self, ids: &[ImageId]) {
+        let ids: HashSet<_> = ids.iter().collect();
         self.queue.retain(|photo| !ids.contains(&photo.id));
         self.is_changed = true;
     }

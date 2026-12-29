@@ -1,11 +1,14 @@
 //! Undo and redo in the Library module.
 
+use std::collections::HashSet;
+
 use eframe::egui;
 use lumenark_core::ImageId;
 use lumenark_services::UndoneStep;
 
 use crate::app::LumenarkApp;
 use crate::develop::tool_bar::{Icon, tool_button};
+use crate::library::sidebar::ui_choose;
 use crate::library::view::LibraryView;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
@@ -25,6 +28,13 @@ impl Travel {
             Self::Redo => "redo",
         }
     }
+}
+
+/// An import that is undone if the user agrees.
+pub(crate) struct ImportToUndo {
+    photos: Vec<ImageId>,
+    /// See `note_kind_for_others`.
+    note_kind: &'static str,
 }
 
 impl LibraryView {
@@ -101,6 +111,9 @@ fn hint_with_shortcut(
 
 impl LumenarkApp {
     pub(crate) fn handle_undo_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.library.import_to_undo.is_some() {
+            return;
+        }
         let shortcuts = &self.settings.shortcuts;
         // Extra modifiers are ignored, so the one with Shift comes first.
         if shortcuts.consume(ShortcutAction::Redo, ctx) {
@@ -110,8 +123,46 @@ impl LumenarkApp {
         }
     }
 
-    /// Undo or redo the last change of the library.
+    /// Undo or redo the last change of the library. Asks before it undoes an import, because that
+    /// could be a mistake that costs much time.
     pub(crate) fn travel_library(&mut self, travel: Travel) {
+        if travel == Travel::Undo
+            && let Some(photos) = self.library.library.import_to_undo()
+            && !photos.is_empty()
+        {
+            let note_kind = self.note_kind_for_others(&photos);
+            self.library.import_to_undo = Some(ImportToUndo { photos, note_kind });
+            return;
+        }
+        self.travel_now(travel);
+    }
+
+    /// Ask before an import is undone.
+    pub(crate) fn ui_undo_import(&mut self, ctx: &egui::Context) {
+        let Some(import) = &self.library.import_to_undo else {
+            return;
+        };
+        let localization = self.localization.clone();
+        let [title, text] = undo_import_texts(&localization, import);
+        let accept = localization.text(MessageId::LibraryUndoImportConfirm);
+        let decline = localization.text(MessageId::LibraryUndoImportDecline);
+        let Some(is_confirmed) = ui_choose(ctx, &title, &text, &accept, &decline) else {
+            return;
+        };
+        let import = self.library.import_to_undo.take();
+        // Another import could have ended in the meantime.
+        let is_same = self.library.library.import_to_undo() == import.map(|import| import.photos);
+        if !is_confirmed || !is_same {
+            return;
+        }
+        // They can come back.
+        if let Err(e) = self.save_edits() {
+            return self.show_service_error(MessageId::ErrorSaveEdits, &e);
+        }
+        self.travel_now(Travel::Undo);
+    }
+
+    fn travel_now(&mut self, travel: Travel) {
         let step = self.change_library(|library, catalog| match travel {
             Travel::Undo => library.undo(catalog),
             Travel::Redo => library.redo(catalog),
@@ -130,8 +181,9 @@ impl LumenarkApp {
         }
         if !step.removed.is_empty() || !step.restored.is_empty() {
             // Other photos of such a step use another file now.
-            let is_same = |id: &&ImageId| step.removed.contains(id) || step.restored.contains(id);
-            let changed = step.changed.iter().filter(|id| !is_same(id));
+            let others = step.removed.iter().chain(&step.restored);
+            let others: HashSet<_> = others.collect();
+            let changed = step.changed.iter().filter(|id| !others.contains(id));
             let changed: Vec<_> = changed.copied().collect();
             self.reload_changed_files(&changed);
         }
@@ -141,12 +193,23 @@ impl LumenarkApp {
             // Show what came back.
             self.library.select_photo(*first);
             self.library.selection.ids = step.restored.iter().copied().collect();
-            let visible = &self.library.visible;
+            let visible: HashSet<_> = self.library.visible.iter().collect();
             self.library.selection.ids.retain(|id| visible.contains(id));
         }
         let args = travel_args(travel, &step);
         self.show_message(MessageId::StatusTravel, &args);
     }
+}
+
+/// The question before an import is undone, and what happens then.
+fn undo_import_texts(localization: &Localizer, import: &ImportToUndo) -> [String; 2] {
+    let args = MessageArgs::new().with("count", import.photos.len());
+    let title = localization.format(MessageId::LibraryUndoImportQuestion, &args);
+    let args = MessageArgs::new().with("note-kind", import.note_kind);
+    [
+        title,
+        localization.format(MessageId::LibraryUndoImportText, &args),
+    ]
 }
 
 /// The arguments of the undo/redo status, including the stable step descriptor.
@@ -215,6 +278,22 @@ mod tests {
     }
 
     #[test]
+    fn test_question_before_an_import_is_undone() {
+        let localization = Localizer::bootstrap();
+        let texts = |count, note_kind| {
+            let photos = (0..count).map(|_| ImageId::new()).collect();
+            undo_import_texts(&localization, &ImportToUndo { photos, note_kind })
+        };
+        let [title, text] = texts(1, "zero");
+        assert_eq!(title, "Undo the import of 1 photo?");
+        assert!(text.contains("files stay on disk"));
+        assert!(!text.contains("shared project"));
+        let [title, text] = texts(20, "told");
+        assert_eq!(title, "Undo the import of 20 photos?");
+        assert!(text.contains("shared project"));
+    }
+
+    #[test]
     fn every_step_kind_has_its_exact_english_name() {
         let localization = Localizer::bootstrap();
         let expected = [
@@ -251,6 +330,7 @@ mod tests {
             "Capture time",
             "Capture time offset",
             "Reset capture time",
+            "Import",
         ];
         for (kind, expected) in LibraryStepKind::ALL.into_iter().zip(expected) {
             let args = MessageArgs::new()

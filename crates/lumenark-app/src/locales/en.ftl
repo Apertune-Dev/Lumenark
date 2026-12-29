@@ -1010,6 +1010,7 @@ library-undo-hint = { $travel ->
     [creator-and-copyright] Creator and copyright
     [capture-time] Capture time
     [capture-time-offset] Capture time offset
+    [import] Import
    *[reset-capture-time] Reset capture time
 }
 library-nothing-to-undo = { $travel ->
@@ -1056,6 +1057,7 @@ library-status-travel = { $verb ->
     [creator-and-copyright] Creator and copyright
     [capture-time] Capture time
     [capture-time-offset] Capture time offset
+    [import] Import
    *[reset-capture-time] Reset capture time
 }{ $count-kind ->
     [nodes] { "" }
@@ -1068,6 +1070,17 @@ library-status-travel = { $verb ->
 
 # Library removal and trash. Paths and reasons are raw values. { $note-kind } is
 # "zero", "told", or "told-and-deleted".
+library-undo-import-question = Undo the import of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-undo-import-text = They are removed from the library, with everything that you changed since the import. Their files stay on disk, and photos that the library had before stay as they are. Redo brings everything back, until you change something else in the library or close Lumenark.{ $note-kind ->
+    [zero] { "" }
+    [told] { " " }Others with a shared project are told, and their files stay as well.
+   *[told-and-deleted] { " " }Others with the shared project are told, and the files that they received go to their trash.
+}
+library-undo-import-confirm = Undo import
+library-undo-import-decline = Keep the photos
 library-remove-question = Remove { $count ->
     [one] { $count } photo
    *[other] { $count } photos
@@ -1563,6 +1576,9 @@ status-importing-photos = Importing photos…
 status-import-stopping = Stopping…
 
 import-action-stop = Stop import
+import-stop-question = Stop this import?
+import-stop-text = { $done } of { $total } files are done. Photos that are imported already stay in the library, and you can continue with the others later. The import goes on until you decide.
+import-stop-decline = Keep importing
 
 import-progress = { $done } of { $total }
 

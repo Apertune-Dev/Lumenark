@@ -701,6 +701,10 @@ define_messages! {
     StatusTravel => "library-status-travel" ["verb", "step", "count-kind", "count"],
 
     // Library removal and trash.
+    LibraryUndoImportQuestion => "library-undo-import-question" ["count"],
+    LibraryUndoImportText => "library-undo-import-text" ["note-kind"],
+    LibraryUndoImportConfirm => "library-undo-import-confirm" [],
+    LibraryUndoImportDecline => "library-undo-import-decline" [],
     LibraryRemoveQuestion => "library-remove-question" ["count"],
     LibraryRemoveText => "library-remove-text" ["note-kind"],
     LibraryRemoveConfirm => "library-remove-confirm" [],
@@ -1027,6 +1031,9 @@ define_messages! {
     ImportEdits => "import-edits" [],
     ImportMissingDestination => "import-missing-destination" [],
     ImportHistoryRunning => "import-history-running" [],
+    ImportStopQuestion => "import-stop-question" [],
+    ImportStopText => "import-stop-text" ["done", "total"],
+    ImportStopDecline => "import-stop-decline" [],
     ImportActionStop => "import-action-stop" [],
     ImportInterrupted => "import-interrupted" [],
     ImportEditsFromLibrary => "import-edits-from-library" [],

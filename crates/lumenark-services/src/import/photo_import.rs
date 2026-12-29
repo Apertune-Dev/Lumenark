@@ -49,7 +49,7 @@ use files::{
     StoredFile, StoredWithSidecars, copy_sidecars, copy_verified, hash_file, remove_source,
     remove_with_sidecars,
 };
-pub use recorded::ImportJobRun;
+pub use recorded::{AddedByImport, ImportJobRun};
 pub use report::{FailedFile, ImportProgress, ImportReport, ImportedPhoto};
 use sources::source_folders;
 pub(crate) use sources::{

@@ -48,10 +48,11 @@ pub enum LibraryStepKind {
     CaptureTime,
     CaptureTimeOffset,
     ResetCaptureTime,
+    Import,
 }
 
 impl LibraryStepKind {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::AddToFolder,
         Self::RemoveFromFolder,
         Self::CreateFolder,
@@ -85,6 +86,7 @@ impl LibraryStepKind {
         Self::CaptureTime,
         Self::CaptureTimeOffset,
         Self::ResetCaptureTime,
+        Self::Import,
     ];
 
     /// The stable select key used by the application’s message catalog.
@@ -123,6 +125,7 @@ impl LibraryStepKind {
             Self::CaptureTime => "capture-time",
             Self::CaptureTimeOffset => "capture-time-offset",
             Self::ResetCaptureTime => "reset-capture-time",
+            Self::Import => "import",
         }
     }
 }
@@ -173,6 +176,9 @@ impl Steps {
         if changes.is_empty() {
             return false;
         }
+        // Photos of an import that was taken back cannot come back any more.
+        let gone = self.undone.iter().flat_map(added_photos);
+        forget(catalog, &gone.copied().collect::<Vec<_>>());
         self.undone.clear();
         if joins_last && let Some(last) = self.done.back_mut() {
             last.changes.extend(changes);
@@ -183,11 +189,8 @@ impl Steps {
             && let Some(step) = self.done.pop_front()
         {
             for change in step.changes {
-                if let LibraryChange::Removed(ids) = change
-                    && let Err(e) = catalog.forget_removed(&ids)
-                {
-                    // They only use space until the application closes.
-                    tracing::warn!(error = %e, "Failed to forget removed photos");
+                if let LibraryChange::Removed(ids) = change {
+                    forget(catalog, &ids);
                 }
             }
         }
@@ -211,19 +214,38 @@ impl Steps {
             .chain(self.undone.iter())
             .flat_map(|step| step.changes.iter())
             .filter_map(|change| match change {
-                LibraryChange::Removed(ids) => Some(ids.as_slice()),
+                LibraryChange::Removed(ids) | LibraryChange::Added(ids) => Some(ids.as_slice()),
                 _ => None,
             })
             .flatten()
             .copied()
             .collect();
-        if !removed.is_empty()
-            && let Err(e) = catalog.forget_removed(&removed)
-        {
-            tracing::warn!(error = %e, "Failed to forget removed photos");
-        }
+        forget(catalog, &removed);
         self.done.clear();
         self.undone.clear();
+    }
+
+    /// The photos that undoing would take out of the library again, if the last step is an import.
+    pub fn import_to_undo(&self) -> Option<&[ImageId]> {
+        self.done.back()?.changes.iter().find_map(|c| match c {
+            LibraryChange::Added(ids) => Some(ids.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// Let undoing the last import remove these photos as well.
+    pub fn add_to_import(&mut self, ids: Vec<ImageId>) {
+        let changes = self
+            .done
+            .back_mut()
+            .into_iter()
+            .flat_map(|s| &mut s.changes);
+        for change in changes {
+            if let LibraryChange::Added(added) = change {
+                let known: HashSet<_> = added.iter().copied().collect();
+                added.extend(ids.iter().filter(|id| !known.contains(id)));
+            }
+        }
     }
 
     /// Undo the last step. If it fails, nothing changes.
@@ -234,10 +256,10 @@ impl Steps {
         let changed = catalog.undo(&step.changes)?;
         let result = UndoneStep {
             kind: step.kind,
-            restored: removed_photos(step, &changed.images),
+            restored: photos_of(removed_photos(step), &changed.images),
             changes_nodes: changed.has_nodes,
             changes_kept: changed.has_kept,
-            removed: Vec::new(),
+            removed: photos_of(added_photos(step), &changed.images),
             changed: changed.images,
         };
         self.undone.extend(self.done.pop_back());
@@ -252,8 +274,8 @@ impl Steps {
         let changed = catalog.redo(&step.changes)?;
         let result = UndoneStep {
             kind: step.kind,
-            restored: Vec::new(),
-            removed: removed_photos(step, &changed.images),
+            restored: photos_of(added_photos(step), &changed.images),
+            removed: photos_of(removed_photos(step), &changed.images),
             changes_nodes: changed.has_nodes,
             changes_kept: changed.has_kept,
             changed: changed.images,
@@ -263,14 +285,35 @@ impl Steps {
     }
 }
 
-/// Those of the changed photos that the step removed.
-fn removed_photos(step: &Step, changed: &[ImageId]) -> Vec<ImageId> {
+/// What is kept about photos only uses space until the application closes.
+fn forget(catalog: &Catalog, removed: &[ImageId]) {
+    if !removed.is_empty()
+        && let Err(e) = catalog.forget_removed(removed)
+    {
+        tracing::warn!(error = %e, "Failed to forget removed photos");
+    }
+}
+
+fn removed_photos(step: &Step) -> impl Iterator<Item = &ImageId> {
     let removals = step.changes.iter().filter_map(|change| match change {
         LibraryChange::Removed(ids) => Some(ids),
         _ => None,
     });
-    let removed: HashSet<_> = removals.flatten().collect();
-    let changed = changed.iter().filter(|id| removed.contains(id));
+    removals.flatten()
+}
+
+fn added_photos(step: &Step) -> impl Iterator<Item = &ImageId> {
+    let imports = step.changes.iter().filter_map(|change| match change {
+        LibraryChange::Added(ids) => Some(ids),
+        _ => None,
+    });
+    imports.flatten()
+}
+
+/// Those of the changed photos that a part of the step is about.
+fn photos_of<'a>(part: impl Iterator<Item = &'a ImageId>, changed: &[ImageId]) -> Vec<ImageId> {
+    let part: HashSet<_> = part.collect();
+    let changed = changed.iter().filter(|id| part.contains(id));
     changed.copied().collect()
 }
 
