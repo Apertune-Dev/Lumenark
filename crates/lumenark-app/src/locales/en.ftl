@@ -285,6 +285,21 @@ error-profile-export = Failed to export the profile: { $technical-details }
 error-profile-import = Failed to import the profile: { $technical-details }
 status-profile-imported = Imported the profile “{ $name }”
 profile-import-missing-header = Not on this computer, so your own setting stays:
+# Settings-profile import missing-path problems. { $kind } is the stable
+# MissingPathKind key selecting the branch; { $path } is the raw user path,
+# never translated. Each branch renders "{label}: { $path }" byte-identical
+# to the previous services Display format.
+profile-import-missing-path = { $kind ->
+    [screen-profile] Color profile of the screen: { $path }
+    [soft-proof-profile] Profile for soft proofing: { $path }
+    [export-color-profile] Color profile for exports: { $path }
+    [export-folder] Folder for exports: { $path }
+    [import-folder] Folder for imports: { $path }
+    [watched-folder] Watched folder: { $path }
+    [watched-destination] Folder for photos of the watched folder: { $path }
+    [tether-folder] Folder for tethering: { $path }
+   *[profile-import-missing-path-raw] { $path }
+}
 profile-update = Update
 profile-update-hint = Save the current settings in “{ $name }”
 profile-update-disabled-hint = The settings are the same as in the profile

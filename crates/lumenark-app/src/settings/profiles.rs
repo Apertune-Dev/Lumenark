@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use lumenark_services::{
-    PROFILE_EXTENSION, PresetStore, SettingsProfile, free_profile_name, set_default_profile,
+    MissingPathProblem, PROFILE_EXTENSION, PresetStore, SettingsProfile, free_profile_name,
+    set_default_profile,
 };
 use tracing::warn;
 
@@ -457,12 +458,10 @@ impl LumenarkApp {
                 true,
             );
             let mut problems = vec![header];
-            // Missing paths and setting problems from services remain raw until
-            // their presentation-neutral descriptor migration.
             problems.extend(
                 missing
                     .into_iter()
-                    .map(|problem| StatusMessage::legacy(&localization, problem, true)),
+                    .map(|problem| missing_path_problem_status(&localization, &problem)),
             );
             self.settings_profiles.problems.extend(problems);
         }
@@ -521,6 +520,24 @@ fn ui_profile_buttons(
     action
 }
 
+/// Map a services [`MissingPathProblem`] descriptor to a localized status.
+/// The stable kind key selects the Fluent branch; the raw user path stays a
+/// raw named argument and is never matched as English display text.
+fn missing_path_problem_status(
+    localization: &Localizer,
+    problem: &MissingPathProblem,
+) -> StatusMessage {
+    let args = MessageArgs::new()
+        .with("kind", problem.kind.key())
+        .with("path", problem.path.as_str());
+    StatusMessage::localized(
+        localization,
+        MessageId::ProfileImportMissingPath,
+        &args,
+        true,
+    )
+}
+
 fn choose_file(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter(
@@ -548,12 +565,64 @@ fn choose_new_file(localization: &Localizer, name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use lumenark_services::MissingPathKind;
     use lumenark_services::theme::{Palette, Theme};
     use serde_json::json;
 
+    use crate::localization::Localizer;
     use crate::settings::LanguagePreference;
 
     use super::*;
+
+    #[test]
+    fn missing_path_problem_format_is_byte_identical_to_previous_english() {
+        let localization = Localizer::bootstrap();
+        let path = "/does/not/exist";
+        let cases: Vec<(MissingPathKind, String)> = vec![
+            (
+                MissingPathKind::ScreenProfile,
+                format!("Color profile of the screen: {path}"),
+            ),
+            (
+                MissingPathKind::SoftProofProfile,
+                format!("Profile for soft proofing: {path}"),
+            ),
+            (
+                MissingPathKind::ExportColorProfile,
+                format!("Color profile for exports: {path}"),
+            ),
+            (
+                MissingPathKind::ExportFolder,
+                format!("Folder for exports: {path}"),
+            ),
+            (
+                MissingPathKind::ImportFolder,
+                format!("Folder for imports: {path}"),
+            ),
+            (
+                MissingPathKind::WatchedFolder,
+                format!("Watched folder: {path}"),
+            ),
+            (
+                MissingPathKind::WatchedDestination,
+                format!("Folder for photos of the watched folder: {path}"),
+            ),
+            (
+                MissingPathKind::TetherFolder,
+                format!("Folder for tethering: {path}"),
+            ),
+        ];
+        for (kind, expected) in cases {
+            let problem = MissingPathProblem {
+                kind,
+                path: path.into(),
+            };
+            let status = missing_path_problem_status(&localization, &problem);
+            assert_eq!(status.text(), expected, "key: {}", problem.key());
+            // Byte-identical to the services Display output.
+            assert_eq!(status.text(), problem.to_string(), "key: {}", problem.key());
+        }
+    }
 
     #[test]
     fn test_start_with_the_default_profile() {

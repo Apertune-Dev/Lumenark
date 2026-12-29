@@ -314,7 +314,7 @@ Full enumeration in `crates/lumenark-services/src/error.rs:13-268`. Summary by o
 | Variant | Actual display path (not mapper-routed) | Producer |
 |---|---|---|
 | `NoPlayer(PathBuf)` | `app.rs:1365-1366` `show_message_error(ErrorVideoPlay, e)` fixed-ID raw wrapper for `TaskResult::VideoOpened(Err)`; app task `library/view.rs:569` `play_video` | `video_player.rs:21/33` |
-| `Profile(String)` | `settings/profiles.rs:359/397/417/434/445` `show_message_error` fixed-ID wrappers; `:465` `StatusMessage::legacy`; `:133` `warn!` log-only | `settings_profile.rs:163/167/204/210` |
+| `Profile(String)` | `settings/profiles.rs:359/397/417/434/445` `show_message_error` fixed-ID wrappers; `:133` `warn!` log-only | `settings_profile.rs:163/167/204/210` |
 | `Theme(String)` | `settings/theme_settings.rs:376/401/416` `show_message_error` fixed-ID wrappers | `theme.rs:416/420/447` |
 | `PrintPdf(String)` | `print.rs:1319-1324` fixed raw `ErrorPrint` details (`e.to_string()`) plus `error!` log | `print/render.rs:103` |
 | `CommentNotFound(String)` | `library/comments.rs:160` raw `error.to_string()` stored, rendered `:320-323` as colored label; `:355-358` `is_stale` variant match | `library/comments.rs:120` (services) |
@@ -616,7 +616,7 @@ Extensive lists in the svc-errors agent report. Categories include:
 | Call site | File:Line | Origin | Reason deferred |
 |---|---|---|---|
 | `import_raw_error` | `import/view.rs:55` | R | Intentional raw path for unstructured diagnostics; correct as-is |
-| Profile import missing-item | `settings/profiles.rs:465` | R | Raw diagnostic; correct as technical details |
+| Profile import missing-item | `settings/profiles.rs:465` | R | Migrated 2026-12-29 (profile-path-problems increment): services `MissingPathProblem` descriptor (`settings_profile.rs`) with stable `MissingPathKind::key()`; app maps via `missing_path_problem_status` (`settings/profiles.rs:526`) to `MessageId::ProfileImportMissingPath` (`profile-import-missing-path`, select over 8 kind keys + raw `path`); app-owned labels localized, user paths raw; byte-identical English pinned by services and app tests |
 | Print printer enumeration | `print.rs:722` | R | OS/printer diagnostic; migrated to the localized generic wrapper `ErrorPrinterList` (`error-printer-list`) with the raw diagnostic as `technical-details` (2026-12-29 printer-error slice) |
 | `app.rs:1534` placeholder | `app.rs:1534` | — | Empty string placeholder; not an error display |
 | Catalog error displays in feedback.rs | `feedback.rs:230,278,302,322,373` | M | Bare `CatalogError` (not wrapped in ServiceError); needs catalog error mapper |

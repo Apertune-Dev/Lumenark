@@ -260,6 +260,7 @@ define_messages! {
     ErrorProfileImport => "error-profile-import" [TECHNICAL_DETAILS],
     StatusProfileImported => "status-profile-imported" ["name"],
     ProfileImportMissingHeader => "profile-import-missing-header" [],
+    ProfileImportMissingPath => "profile-import-missing-path" ["kind", "path"],
     ProfileUpdate => "profile-update" [],
     ProfileUpdateHint => "profile-update-hint" ["name"],
     ProfileUpdateDisabledHint => "profile-update-disabled-hint" [],
