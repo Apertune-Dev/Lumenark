@@ -22,6 +22,8 @@ exclude = ["plugins", "vendor"]
 # A copy with windows that have a high dynamic range (ADR-037). Update it together with egui.
 [patch.crates-io]
 egui-wgpu = { path = "vendor/egui-wgpu" }
+# A copy that receives files dragged from other programs on Wayland (ADR-067). Update it together with egui.
+smithay-clipboard = { path = "vendor/smithay-clipboard" }
 
 [workspace.package]
 version = "1.0.0-alpha3"
