@@ -1,0 +1,65 @@
+# Tasks: Latest Capture in the Second Window
+
+## Specification and review assumptions
+
+- [x] Decide with the user that this is a mode of the existing second window,
+  not a third window of its own: the second window already has full screen,
+  per-screen colors (ADR-035), and independent zoom
+- [x] Decide with the user that the window shows the photo as it was imported:
+  the preset of the session is applied on import (`StartingEdits`), so there is
+  no with/without-preset switch in the window
+- [x] Record that what the main window shows on new photos ("Show new photos"
+  of the spec `image-import`) stays unchanged and independent of the second
+  window
+- [x] Record that the second window in this mode is not held back by the main
+  window being busy (dialogs, text input, comparing), because it shows on
+  another screen
+- [x] Record that no change in `lumenark-services` is expected: tethered
+  captures are imported by a `WatchedFolder` of the session folder, and
+  `WatchUpdate.latest` already names the newest photo of both sources; if a
+  source ever bypasses `WatchedFolder`, it must emit the same new-photo event
+- [x] Record that the follow choice is stored with the settings of the second
+  window and defaults to the selected photo, so settings of older versions
+  keep their behavior
+- [x] Record that manual imports, cameras, and memory cards are out of scope:
+  only tethered sessions and watched folders feed this mode
+
+## 1. App: announce new photos independently of the main window
+
+- [ ] Factor the "a new photo arrived" step out of `show_new_photo` in
+  `crates/lumenark-app/src/import/watch.rs`, before its busy check, so that
+  the main window and the second window can react independently
+- [ ] Keep the main window's behavior exactly as it is (busy check,
+  `shows_photos`, loupe in the Library)
+- [ ] Test that a new photo reaches both consumers, and that a busy main
+  window still only holds back the main window
+
+## 2. App: the follow choice of the second window
+
+- [ ] Add the source choice (selected photo / latest capture) to
+  `SecondWindow` in `crates/lumenark-app/src/screens/second_window.rs`;
+  selection changes of the Library are ignored in the latest-capture mode
+- [ ] Store the choice with the settings of the second window
+  (`screens/second_screen.rs`), defaulting to the selected photo
+- [ ] Let the user change it in `screens/settings.rs` and in the second window
+  itself, next to its full screen button
+- [ ] Test the persistence, the default for older settings, and the switching
+  between both modes
+
+## 3. App: show the latest capture
+
+- [ ] Show each new photo of a tethered session or a watched folder in the
+  second window when it follows the latest capture, with the edits it received
+  on import
+- [ ] Keep showing the last photo when the session ends or watching stops
+- [ ] Show the same error state as for a selected photo when the followed
+  photo cannot be rendered, and follow the next new photo
+- [ ] Test all of the above, including RAW+JPEG pairs arriving one after the
+  other and full screen on a second screen
+
+## 4. Localization and documents
+
+- [ ] Add the new texts to `en.ftl` and `de.ftl`, following
+  `docs/translating.md`
+- [ ] Run `python3 scripts/check_docs.py` and the four checks of AGENTS.md
+  once the implementation is complete
