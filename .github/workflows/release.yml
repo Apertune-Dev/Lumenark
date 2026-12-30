@@ -153,6 +153,13 @@ jobs:
           done
           xvfb-run -a packaging/smoke-test.sh "package/archives/lumenark-app-${{ matrix.targets[0] }}/lumenark"
 
+      # Contains the program of the archive, so it needs no build of its own.
+      - name: Build Ubuntu package
+        if: runner.os == 'Linux'
+        run: |
+          packaging/debian/build.sh "package/archives/lumenark-app-${{ matrix.targets[0] }}" \
+            "${{ needs.plan.outputs.version }}" target/distrib
+
       - name: Test package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -200,8 +207,41 @@ jobs:
           path: |
             target/distrib/*.tar.xz
             target/distrib/*.zip
+            target/distrib/*.deb
             target/distrib/*.sha256
           if-no-files-found: error
+
+  # ────────────────────────────────────────────
+  # Test: install the Ubuntu package on systems without build tools
+  # ────────────────────────────────────────────
+  test-deb:
+    name: Test Ubuntu package (${{ matrix.ubuntu }}, ${{ matrix.target }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version that the program can start on, and the newest ones with long support
+        ubuntu: ["22.04", "24.04", "26.04"]
+        target: [x86_64-unknown-linux-gnu]
+        runner: [ubuntu-latest]
+        include:
+          - ubuntu: "24.04"
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:${{ matrix.ubuntu }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: artifacts-${{ matrix.target }}
+          path: archives/
+
+      - name: Install and start
+        run: packaging/debian/test.sh "$(find archives -name '*.deb')"
 
   # ────────────────────────────────────────────
   # Build: installers and checksums, which need the archives of all targets
@@ -414,7 +454,7 @@ jobs:
   release:
     name: Create GitHub Release
     # Runs only if every build and test succeeded.
-    needs: [plan, build, build-installers, build-fedora-rpm, test-fedora-rpm]
+    needs: [plan, build, test-deb, build-installers, build-fedora-rpm, test-fedora-rpm]
     runs-on: ubuntu-latest
     permissions:
       contents: write

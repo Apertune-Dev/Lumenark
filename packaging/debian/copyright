@@ -1,0 +1,12 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Lumenark
+Source: https://github.com/Apertune-Dev/Lumenark
+Comment:
+ The licenses and notices of all included components are in the file NOTICE
+ next to this one.
+
+Files: *
+Copyright: Lumenark contributors
+License: Apache-2.0
+ The complete license is in the file LICENSE next to this one, and in
+ /usr/share/common-licenses/Apache-2.0 on Debian and Ubuntu.
