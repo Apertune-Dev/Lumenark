@@ -26,7 +26,7 @@ egui-wgpu = { path = "vendor/egui-wgpu" }
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
 
 [workspace.package]
-version = "1.0.0-alpha3"
+version = "1.0.0-alpha4"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/Apertune-Dev/Lumenark"
