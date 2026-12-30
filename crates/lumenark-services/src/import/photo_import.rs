@@ -54,7 +54,8 @@ pub use recorded::{AddedByImport, ImportJobRun};
 pub use report::{FailedFile, ImportProgress, ImportReport, ImportedPhoto};
 use sources::source_folders;
 pub(crate) use sources::{
-    CAMERA_FOLDER, VIDEO_FOLDER, find_at_source, find_photos, is_camera_data, is_video,
+    CAMERA_FOLDER, FoundFiles, VIDEO_FOLDER, find_at_source, find_files, find_photos,
+    is_camera_data, is_video,
 };
 pub use sources::{find_devices, is_on_camera};
 
@@ -64,6 +65,8 @@ pub enum ImportSource {
     /// A folder on disk or on a memory card.
     Folder(PathBuf),
     Camera(UsbCamera),
+    /// Single files on disk, such as files dropped from a file browser.
+    Files(Vec<PathBuf>),
 }
 
 /// What to import, and where to.
@@ -152,6 +155,7 @@ pub(crate) fn check_options(options: &ImportOptions) -> Result<(), ServiceError>
     match &options.destination {
         None => match &options.source {
             ImportSource::Folder(path) if !is_on_camera(path) => Ok(()),
+            ImportSource::Files(paths) if paths.iter().all(|path| !is_on_camera(path)) => Ok(()),
             _ => Err(ServiceError::DestinationRequired),
         },
         Some(destination) if !destination.path.is_absolute() => {
@@ -185,6 +189,7 @@ impl ImportJob {
         let result = match &self.options.source {
             ImportSource::Folder(folder) => self.import_folder(folder, progress, &mut report),
             ImportSource::Camera(_) => Err(ServiceError::CameraNotRecorded),
+            ImportSource::Files(paths) => self.import_files(paths, progress, &mut report),
         };
         match result {
             Err(e) if !progress.is_cancelled() => return Err(e),
@@ -207,7 +212,7 @@ impl ImportJob {
         progress: &ImportProgress,
         report: &mut ImportReport,
     ) -> Result<(), ServiceError> {
-        let mut files = match &self.options.selection {
+        let files = match &self.options.selection {
             Some(selection) => selection.iter().cloned().collect(),
             None => {
                 let include_subfolders = self.options.include_subfolders;
@@ -218,6 +223,42 @@ impl ImportJob {
                 found.files
             }
         };
+        self.import_found(files, |path| source_folders(folder, path), progress, report)
+    }
+
+    /// Import single files, each with the name of its own parent folder as its origin.
+    fn import_files(
+        &self,
+        paths: &[PathBuf],
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
+        let files = match &self.options.selection {
+            Some(selection) => selection.iter().cloned().collect(),
+            None => {
+                let found = find_files(paths, progress);
+                report.unsupported = found.unsupported;
+                report.failed.extend(found.failed);
+                found.files
+            }
+        };
+        self.import_found(
+            files,
+            |path| source_folders(path.parent().unwrap_or(path), path),
+            progress,
+            report,
+        )
+    }
+
+    /// Import these files one after the other. `folders_of` names the virtual folders that a file
+    /// comes from, starting with the folder of the source.
+    fn import_found(
+        &self,
+        mut files: Vec<PathBuf>,
+        folders_of: impl Fn(&Path) -> Vec<String>,
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
         files.sort();
         progress.total.store(files.len(), Ordering::Relaxed);
         let mut pairs = ImportedPairs::new(&files, self.options.combines_pairs);
@@ -228,7 +269,7 @@ impl ImportJob {
                 break;
             }
             let origin = Origin {
-                folders: source_folders(folder, &path),
+                folders: folders_of(&path),
                 raw: pairs.raw_of(&path),
                 choice: self.options.duplicates.get(&path),
                 kept_with: self.kept_with(&path),

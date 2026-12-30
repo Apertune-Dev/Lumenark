@@ -27,6 +27,8 @@ pub struct ImportJobRun {
 enum Source<'a> {
     Folder(&'a Path),
     Camera(OpenCamera<'a>),
+    /// Single files, each with its own parent folder.
+    Files,
 }
 
 /// What an import added to the library, for [`crate::Library::record_import`].
@@ -176,6 +178,10 @@ impl ImportJob {
                 Source::Folder(folder)
             }
             ImportSource::Camera(camera) => Source::Camera(self.open_camera(camera, progress)?),
+            ImportSource::Files(files) => {
+                self.find_in_files(files, progress)?;
+                Source::Files
+            }
         };
         let active = self.active()?;
         let files = active.borrow().job().files.clone().unwrap_or_default();
@@ -207,13 +213,16 @@ impl ImportJob {
                 folders: match &source {
                     Source::Folder(folder) => source_folders(folder, path),
                     Source::Camera(camera) => camera.folders(path),
+                    Source::Files => source_folders(path.parent().unwrap_or(path), path),
                 },
                 raw: pairs.raw_of(path),
                 choice: self.options.duplicates.get(path),
                 kept_with: self.kept_with(path),
             };
             let result = match &source {
-                Source::Folder(_) => self.import_from_folder(path, origin, step, progress),
+                Source::Folder(_) | Source::Files => {
+                    self.import_from_folder(path, origin, step, progress)
+                }
                 Source::Camera(camera) => {
                     self.import_from_camera(camera, path, origin, step, progress)
                 }
@@ -251,6 +260,25 @@ impl ImportJob {
         let left_out = export_folders_inside(&self.catalog, folder)?;
         let include_subfolders = self.options.include_subfolders;
         let found = find_at_source(folder, include_subfolders, &left_out, progress)?;
+        if progress.is_cancelled() {
+            // The list is not complete.
+            return Err(ServiceError::Cancelled);
+        }
+        let mut active = active.borrow_mut();
+        active.set_files(found.files, found.unsupported, found.failed)
+    }
+
+    /// Make a list of the files to import, unless there is one. Single files are already a list.
+    fn find_in_files(
+        &self,
+        paths: &[PathBuf],
+        progress: &ImportProgress,
+    ) -> Result<(), ServiceError> {
+        let active = self.active()?;
+        if active.borrow().job().files.is_some() {
+            return Ok(());
+        }
+        let found = find_files(paths, progress);
         if progress.is_cancelled() {
             // The list is not complete.
             return Err(ServiceError::Cancelled);

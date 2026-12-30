@@ -168,6 +168,32 @@ fn add_photos(
     Ok(())
 }
 
+/// Find the given files that can be imported. Files that are missing are listed as failed, and
+/// formats that are not supported are counted, like in a folder. Sidecar files are neither.
+pub(crate) fn find_files(paths: &[PathBuf], progress: &ImportProgress) -> FoundFiles {
+    let mut found = FoundFiles::default();
+    for path in paths {
+        if progress.is_cancelled() {
+            break;
+        }
+        if !path.is_file() {
+            // The io error says more than a fixed reason, such as which drive is missing.
+            let reason = std::fs::metadata(path)
+                .err()
+                .map_or_else(|| "Not a file".to_string(), |e| e.to_string());
+            found.failed.push(FailedFile {
+                path: path.clone(),
+                reason,
+            });
+        } else if library_format(path).is_ok() {
+            found.files.push(path.clone());
+        } else if !sidecar::is_sidecar(path) {
+            found.unsupported += 1;
+        }
+    }
+    found
+}
+
 /// Names of the folders that contain a file, starting with the source folder.
 pub(super) fn source_folders(root: &Path, file: &Path) -> Vec<String> {
     let inside = file.strip_prefix(root).ok().and_then(Path::parent);

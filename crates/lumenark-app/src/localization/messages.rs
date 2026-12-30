@@ -1395,6 +1395,8 @@ define_messages! {
     ImportKeywords => "import-keywords" [],
     ImportContinueHint => "import-continue-hint" [],
     ImportWaitFinished => "import-wait-finished" [],
+    ImportDroppedFiles => "import-dropped-files" ["count"],
+    ImportDropMixed => "import-drop-mixed" [],
     ImportLookingForDevices => "import-looking-for-devices" [],
     ImportActionReplace => "import-action-replace" [],
     ImportHistoryPreserved => "import-history-preserved" [],

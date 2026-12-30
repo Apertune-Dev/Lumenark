@@ -2681,6 +2681,7 @@ impl eframe::App for LumenarkApp {
         self.handle_assistants(ctx);
         self.handle_tethering(ctx);
         self.handle_watched_photos(ctx);
+        self.handle_dropped_files(ctx);
         self.update_galleries(ctx);
         self.update_feedback(ctx);
         self.update_shared_projects(ctx);

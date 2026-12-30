@@ -344,6 +344,13 @@ fn parse(content: &[u8]) -> Result<StoredImportJob, ServiceError> {
     let Header { version } = serde_json::from_slice(content).map_err(damaged)?;
     match version {
         CURRENT_VERSION => serde_json::from_slice(content).map_err(damaged),
+        // Version 1 has no files source. Reading it unchanged and stamping the current version
+        // upgrades it.
+        1 => {
+            let mut job: StoredImportJob = serde_json::from_slice(content).map_err(damaged)?;
+            job.version = CURRENT_VERSION;
+            Ok(job)
+        }
         _ => Err(ServiceError::JobVersion(version)),
     }
 }

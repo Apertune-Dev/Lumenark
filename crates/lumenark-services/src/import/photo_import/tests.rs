@@ -1261,3 +1261,85 @@ fn custom_template_fills_in_new_photos_only() {
     assert_eq!(setup.import(options).added, 1);
     assert!(values(&last).1.is_empty());
 }
+
+/// Options for single files, as the app builds them for files that were dropped.
+fn files_options(setup: &Setup, paths: &[PathBuf]) -> ImportOptions {
+    ImportOptions {
+        source: ImportSource::Files(paths.to_vec()),
+        ..setup.options("unused")
+    }
+}
+
+#[test]
+fn test_import_single_files() {
+    let setup = Setup::new();
+    let first = setup.photo("one/a.png", 1);
+    let second = setup.photo("two/b.png", 2);
+    // A file that was not dropped is not imported, even next to a dropped one.
+    setup.photo("one/other.png", 3);
+    let unsupported = setup.path("one/notes.txt");
+    std::fs::write(&unsupported, "").unwrap();
+    let missing = setup.path("two/missing.png");
+
+    let paths = vec![first.clone(), second.clone(), unsupported, missing.clone()];
+    let report = setup.import(files_options(&setup, &paths));
+    assert_eq!((report.added, report.unsupported), (2, 1), "{report:?}");
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].path, missing);
+    // Referenced in place, each with its own path.
+    assert_eq!(setup.catalog_paths(), [first, second]);
+
+    // Importing the same files again finds them as duplicates, like a folder import.
+    let again = setup.import(files_options(&setup, &paths));
+    assert_eq!((again.added, again.duplicates), (0, 2));
+}
+
+#[test]
+fn test_import_single_files_copies_them() {
+    let setup = Setup::new();
+    let first = setup.photo("one/a.png", 1);
+    let second = setup.photo("two/b.png", 2);
+    let paths = vec![first.clone(), second.clone()];
+    let mut options = files_options(&setup, &paths);
+    // The app sends the chosen files as the selection.
+    options.selection = Some(paths.iter().cloned().collect());
+    options.destination = Some(Destination {
+        path: setup.path("library"),
+        by_date: false,
+        remove_source: false,
+        project_folder: None,
+    });
+    let report = setup.import(options);
+    assert_eq!(report.added, 2, "{report:?}");
+    let copied = [setup.path("library/a.png"), setup.path("library/b.png")];
+    assert_eq!(setup.catalog_paths(), copied);
+    // The sources stay, because removing them was not chosen.
+    assert!(first.exists() && second.exists());
+}
+
+#[test]
+fn test_single_files_on_a_card_need_a_destination() {
+    let setup = Setup::new();
+    let on_card = setup.photo("card/DCIM/100/a.png", 1);
+    let on_disk = setup.photo("one/b.png", 2);
+
+    let options = files_options(&setup, std::slice::from_ref(&on_card));
+    assert!(matches!(
+        ImportJob::new(&setup.catalog, options),
+        Err(ServiceError::DestinationRequired)
+    ));
+
+    // A file on a card can be copied, like a folder on a card.
+    let mut options = files_options(&setup, &[on_card]);
+    options.destination = Some(Destination {
+        path: setup.path("library"),
+        by_date: false,
+        remove_source: false,
+        project_folder: None,
+    });
+    assert_eq!(setup.import(options).added, 1);
+
+    // A file on disk can be referenced in place.
+    let options = files_options(&setup, &[on_disk]);
+    assert_eq!(setup.import(options).added, 1);
+}
