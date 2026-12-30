@@ -4,7 +4,6 @@ use eframe::egui;
 use lumenark_core::{ColorLabel, Flag, ImageId, ImageRef, Place, SharedKind};
 
 use crate::app::LumenarkApp;
-use crate::library::capture_time_dialog::capture_time_description_localized;
 use crate::library::filter::{ui_label_button_localized, ui_stars};
 use crate::library::sidebar::Node;
 use crate::library::view::{LibraryView, PhotoAction, file_count_localized};
@@ -96,6 +95,8 @@ impl LumenarkApp {
         let single = (images.len() == 1).then(|| first.clone());
         if let Some(image) = &single {
             self.ui_visitor_ratings(ui, image.id);
+            ui.separator();
+            self.ui_shot_details(ui, image);
         }
 
         ui.separator();
@@ -276,14 +277,6 @@ impl LumenarkApp {
         if let Some(companion) = &image.companion {
             ui.weak(localization.text(MessageId::LibraryJpeg));
             ui.label(companion.display().to_string());
-        }
-        if let Some(time) = capture_time_description_localized(image, localization) {
-            ui.weak(localization.text(MessageId::LibraryTaken));
-            ui.label(time);
-        }
-        if image.width > 0 {
-            ui.weak(localization.text(MessageId::LibrarySize));
-            ui.label(format!("{}×{}", image.width, image.height));
         }
     }
 }

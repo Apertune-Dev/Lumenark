@@ -31,6 +31,7 @@ mod keywords;
 mod missing_files;
 pub(crate) mod pairs;
 mod perceptual_hashes;
+mod photo_details;
 mod project_folders;
 mod query;
 mod sharpest_photos;
@@ -51,6 +52,7 @@ pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
+pub use photo_details::{PhotoDetails, photo_details};
 pub(crate) use project_folders::is_inside;
 pub use project_folders::{
     ProjectFolderCheck, ProjectPlace, check_project_folder, export_folders_inside,

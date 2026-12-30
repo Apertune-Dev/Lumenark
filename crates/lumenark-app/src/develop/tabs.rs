@@ -4,6 +4,7 @@ use eframe::egui::{self, Align2, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_core::{
     AdjustmentKind, Adjustments, ImageId, Layer, LayerType, MaskShape, PersonPart,
 };
+use lumenark_image::Shot;
 use lumenark_services::{
     HistoryEntry, HistoryStepDescriptor, format_shutter_speed, step_descriptors,
 };
@@ -299,6 +300,7 @@ impl LumenarkApp {
             let args = MessageArgs::new().with("stops", stops.as_str());
             localization.format(MessageId::DevelopInfoHdrValue, &args)
         });
+        let [focal_length, aperture, iso, shutter] = exposure_rows(shot);
         let rows = [
             (MessageId::DevelopInfoFile, Some(image.filename.clone())),
             (
@@ -320,22 +322,10 @@ impl LumenarkApp {
             ),
             (MessageId::DevelopInfoCamera, shot.camera.clone()),
             (MessageId::DevelopInfoLens, shot.lens.clone()),
-            (
-                MessageId::DevelopInfoFocalLength,
-                shot.focal_length.map(|value| format!("{value} mm")),
-            ),
-            (
-                MessageId::DevelopInfoAperture,
-                shot.aperture.map(|value| format!("f/{value}")),
-            ),
-            (
-                MessageId::DevelopInfoIso,
-                shot.iso.map(|value| format!("{value:.0}")),
-            ),
-            (
-                MessageId::DevelopInfoShutter,
-                shot.shutter_speed.map(format_shutter_speed),
-            ),
+            focal_length,
+            aperture,
+            iso,
+            shutter,
             (MessageId::DevelopInfoLocation, location),
             (MessageId::DevelopInfoFocusArea, focus.mode.clone()),
             (
@@ -343,15 +333,7 @@ impl LumenarkApp {
                 focus.distance.map(|meters| format!("{meters:.2} m")),
             ),
         ];
-        egui::Grid::new("info").num_columns(2).show(ui, |ui| {
-            for (label, value) in rows {
-                if let Some(value) = value {
-                    ui.weak(localization.text(label));
-                    ui.add(egui::Label::new(value).wrap());
-                    ui.end_row();
-                }
-            }
-        });
+        ui_info_rows(ui, "info", &localization, rows);
         if let Some(position) = position.filter(|_| self.settings.shows_map) {
             ui.add_space(8.0);
             let ctx = ui.ctx().clone();
@@ -566,6 +548,47 @@ fn tab_button(
         color,
     );
     response
+}
+
+/// The focal length, aperture, ISO value, and shutter speed, as the Info tab and the Library show
+/// them. The values are raw and stay verbatim.
+pub(crate) fn exposure_rows(shot: &Shot) -> [(MessageId, Option<String>); 4] {
+    [
+        (
+            MessageId::DevelopInfoFocalLength,
+            shot.focal_length.map(|value| format!("{value} mm")),
+        ),
+        (
+            MessageId::DevelopInfoAperture,
+            shot.aperture.map(|value| format!("f/{value}")),
+        ),
+        (
+            MessageId::DevelopInfoIso,
+            shot.iso.map(|value| format!("{value:.0}")),
+        ),
+        (
+            MessageId::DevelopInfoShutter,
+            shot.shutter_speed.map(format_shutter_speed),
+        ),
+    ]
+}
+
+/// Render rows with a label and a value. Leaves out those without a value.
+pub(crate) fn ui_info_rows(
+    ui: &mut egui::Ui,
+    id: &str,
+    localization: &Localizer,
+    rows: impl IntoIterator<Item = (MessageId, Option<String>)>,
+) {
+    egui::Grid::new(id).num_columns(2).show(ui, |ui| {
+        for (label, value) in rows {
+            if let Some(value) = value {
+                ui.weak(localization.text(label));
+                ui.add(egui::Label::new(value).wrap());
+                ui.end_row();
+            }
+        }
+    });
 }
 
 /// Coordinates as maps show them, with hemisphere letters: `60.1699° N, 24.9384° E`.
