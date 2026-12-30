@@ -10,13 +10,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-lumenark-ai = { version = "1.0.0-alpha3", path = "../lumenark-ai" }
-lumenark-core = { version = "1.0.0-alpha3", path = "../lumenark-core" }
-lumenark-catalog = { version = "1.0.0-alpha3", path = "../lumenark-catalog" }
-lumenark-hub = { version = "1.0.0-alpha3", path = "../lumenark-hub" }
-lumenark-image = { version = "1.0.0-alpha3", path = "../lumenark-image" }
-lumenark-people = { version = "1.0.0-alpha3", path = "../lumenark-people" }
-lumenark-plugin = { version = "1.0.0-alpha3", path = "../lumenark-plugin" }
+lumenark-ai = { version = "1.0.0-alpha4", path = "../lumenark-ai" }
+lumenark-core = { version = "1.0.0-alpha4", path = "../lumenark-core" }
+lumenark-catalog = { version = "1.0.0-alpha4", path = "../lumenark-catalog" }
+lumenark-hub = { version = "1.0.0-alpha4", path = "../lumenark-hub" }
+lumenark-image = { version = "1.0.0-alpha4", path = "../lumenark-image" }
+lumenark-people = { version = "1.0.0-alpha4", path = "../lumenark-people" }
+lumenark-plugin = { version = "1.0.0-alpha4", path = "../lumenark-plugin" }
 async-trait = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
@@ -48,7 +48,7 @@ uuid = { workspace = true }
 
 # Tethering is not available on Windows (ADR-030).
 [target.'cfg(unix)'.dependencies]
-lumenark-tether = { version = "1.0.0-alpha3", path = "../lumenark-tether" }
+lumenark-tether = { version = "1.0.0-alpha4", path = "../lumenark-tether" }
 rustix = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]

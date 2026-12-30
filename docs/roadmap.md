@@ -61,7 +61,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Languages:** all texts can be translated in files, also by users. English and complete drafts in German, Finnish, French, Polish, European Portuguese, Spanish, Simplified Chinese, and Traditional Chinese are included
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
-fallback. The first version for testing is 1.0.0-alpha3.
+fallback. The first version for testing is 1.0.0-alpha4.
 
 ## Milestones
 
@@ -189,7 +189,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, the photo is coarse while the user moves a slider, and gets sharp a moment later. A calculation that is running cannot be stopped, so a very slow one delays the next | Unassigned |
 | All languages except English were translated by an AI and have not been read by somebody who speaks them well. Details of rare errors are only in English. Languages from right to left cannot be shown yet | [multilingual-support](../openspec/changes/multilingual-support/) |
 | A large RAW photo that was not read in advance takes up to a second to open, more on slow computers. Only the next and the previous photo are read in advance, which slows down editing for a moment without a graphics card | Unassigned |
-| RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
+| RAW files were tested with four photos from Canon and Nikon, and with lossless compressed RAW photos of a Sony A7 V. Other cameras, and phones, need checking with real files | Before the first release |
 | Table-based profiles of screens are sampled as an approximation. On Wayland, the app assumes that the desktop converts colors from sRGB. After moving a window to another screen, its colors change once the pointer is over it. Thumbnails of the import view keep the colors of the earlier screen | Unassigned |
 | CMYK photos are opened without their color profile, so their colors are not exact. Soft proofs do not simulate the color of the paper, are calculated on the CPU, and are missing in the Library. The absolute and saturation intents are missing | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
