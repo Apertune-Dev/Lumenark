@@ -22,6 +22,7 @@ use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
 use crate::library::project_settings::{PhotosElsewhere, ProjectSettingsDialog};
 use crate::library::shared_projects::SharedProjects;
+use crate::library::shot_details::ShotReader;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::undo::ImportToUndo;
 use crate::library::view::removing::retain_pending_removals;
@@ -138,6 +139,7 @@ pub(crate) struct LibraryView {
     /// The project whose settings dialog is open.
     pub project_settings_dialog: Option<ProjectSettingsDialog>,
     pub keyword_editor: KeywordEditor,
+    pub(crate) shot_reader: ShotReader,
 }
 
 /// Numbers of photos, which are slow to calculate for every frame.
@@ -323,6 +325,7 @@ impl LibraryView {
             edited_rule: None,
             project_settings_dialog: None,
             keyword_editor: KeywordEditor::default(),
+            shot_reader: ShotReader::default(),
         }
     }
 

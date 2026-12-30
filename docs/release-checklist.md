@@ -138,6 +138,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Undo for photos, folders, and keywords
 - [ ] Changing capture times and time zones, with photos of two cameras and with sidecars
 - [ ] Metadata and sidecars exchanged with Lightroom and darktable
+- [ ] The camera, lens, exposure, and place beside the grid, with RAW photos, a missing file, and a narrow panel. Holding an
+      arrow key stays smooth, also with photos on a slow or network drive
 - [ ] Focus points of Nikon and other cameras
 - [ ] Similar photos with photos of other cameras and of people: the limits fit, and different photos are rarely suggested
 - [ ] Suggesting keywords with a real Ollama server
