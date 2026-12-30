@@ -52,6 +52,7 @@ use crate::develop::repair_search::RepairSharing;
 use crate::develop::repair_tool::RepairTool;
 use crate::export::publishing::Galleries;
 use crate::import::Import;
+use crate::import::file_drop::FileDrop;
 use crate::import::watch::Watch;
 use crate::library::description_editor::DescriptionReader;
 use crate::library::merge_window::PhotoMerge;
@@ -1648,6 +1649,7 @@ pub struct LumenarkApp {
     /// The Library module.
     pub(crate) library: LibraryView,
     pub(crate) import: Import,
+    pub(crate) file_drop: FileDrop,
     pub(crate) watch: Watch,
     pub(crate) tether: Tether,
     pub(crate) backup_window: BackupWindow,
@@ -1808,6 +1810,7 @@ impl LumenarkApp {
         use_fonts(&cc.egui_ctx, &settings.language, &localization);
 
         crate::pen::install(cc);
+        crate::import::file_drop::install(cc);
         let main_screen = WindowScreen::new(cc);
         let main_hdr = WindowHdr::new(cc);
         let status = StatusMessage::localized(
@@ -1820,6 +1823,7 @@ impl LumenarkApp {
             catalog: None,
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
             import: Import::default(),
+            file_drop: FileDrop::default(),
             watch: Watch::default(),
             tether: Tether::default(),
             backup_window: BackupWindow::default(),

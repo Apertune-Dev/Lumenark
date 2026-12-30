@@ -47,6 +47,9 @@ tokio-util = { workspace = true }
 uuid = { workspace = true }
 walkers = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+smithay-clipboard = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
 
@@ -56,6 +59,10 @@ objc2-foundation = { workspace = true }
 [dev-dependencies]
 tempfile = "3"
 lumenark-heif = { version = "1.0.0-alpha3", path = "../lumenark-heif" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+wayland-client = { workspace = true, features = ["dlopen", "system"] }
+wayland-server = "0.31"
 
 [build-dependencies]
 winresource = { workspace = true }

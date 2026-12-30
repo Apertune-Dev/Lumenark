@@ -12,6 +12,8 @@ use sctk::reexports::calloop::channel::{self, Sender};
 use sctk::reexports::client::Connection;
 use sctk::reexports::client::backend::Backend;
 
+// Lumenark: Files from other programs.
+pub mod drops;
 mod mime;
 mod state;
 mod worker;
@@ -33,8 +35,11 @@ impl Clipboard {
     /// valid for as long as `Clipboard` object is alive.
     pub unsafe fn new(display: *mut c_void) -> Self {
         let backend = unsafe { Backend::from_foreign_display(display.cast()) };
-        let connection = Connection::from_backend(backend);
+        Self::from_connection(Connection::from_backend(backend))
+    }
 
+    /// Lumenark: Split from `new`, so that tests can use a made-up desktop.
+    pub fn from_connection(connection: Connection) -> Self {
         // Create channel to send data to clipboard thread.
         let (request_sender, rx_chan) = channel::channel();
         // Create channel to get data from the clipboard thread.

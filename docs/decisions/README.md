@@ -66,6 +66,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [058](058-merged-photos-are-dng-files-with-the-light-of-the-camera.md) | Merged photos are new DNG files with the colors of the sensor, next to the originals. Only RAW photos can be merged to HDR |
 | [030](030-load-libgphoto2-for-tethering-but-not-on-windows.md) | libgphoto2 for tethering is loaded when needed, and missing on Windows. Only `lumenark-tether` knows it |
 | [041](041-videos-are-in-the-library-but-other-programs-play-them.md) | Videos are entries of the library. The app does not decode or play them |
+| [067](067-dropped-files-come-from-a-changed-copy-of-the-clipboard-library.md) | `vendor/smithay-clipboard` is a copy with small changes, which receives dropped files on Wayland |
 | [043](043-pens-are-read-next-to-the-window-library.md) | `lumenark-pen` reads pens on Wayland, next to `winit` |
 
 ## Library and metadata

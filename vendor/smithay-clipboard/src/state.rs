@@ -6,7 +6,7 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-use sctk::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
+use sctk::data_device_manager::data_device::{DataDevice, DataDeviceData, DataDeviceHandler};
 use sctk::data_device_manager::data_offer::{DataOfferError, DataOfferHandler, DragOffer};
 use sctk::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler};
 use sctk::data_device_manager::{DataDeviceManagerState, WritePipe};
@@ -37,6 +37,7 @@ use sctk::reexports::protocols::wp::primary_selection::zv1::client::{
 };
 use wayland_backend::client::ObjectId;
 
+use crate::drops;
 use crate::mime::{ALLOWED_MIME_TYPES, MimeType, normalize_to_lf};
 
 pub struct State {
@@ -271,6 +272,56 @@ impl State {
     }
 }
 
+// Lumenark
+impl State {
+    /// Read the addresses of dropped files, and tell the other program when that is done.
+    fn receive_files(&self, offer: DragOffer) {
+        let position = [offer.x, offer.y];
+        let end = move |offer: &DragOffer, addresses: Option<Vec<u8>>| {
+            // Finishing without an action is an error of the protocol, which ends the connection.
+            if addresses.is_some() && !offer.selected_action.is_empty() {
+                offer.finish();
+            }
+            offer.destroy();
+            drops::finish(position, addresses);
+        };
+        let pipe = offer.receive(drops::URI_LIST.into()).and_then(|pipe| {
+            // Mark FD as non-blocking so we won't block ourselves.
+            set_non_blocking(pipe.as_raw_fd())?;
+            Ok(pipe)
+        });
+        let Ok(pipe) = pipe else {
+            end(&offer, None);
+            return;
+        };
+        let mut buffer = [0; 4096];
+        let mut addresses = Vec::new();
+        let _ = self.loop_handle.insert_source(pipe, move |_, file, _| {
+            let file = unsafe { file.get_mut() };
+            loop {
+                match file.read(&mut buffer) {
+                    Ok(0) => {
+                        end(&offer, Some(mem::take(&mut addresses)));
+                        break PostAction::Remove;
+                    },
+                    Ok(n) => addresses.extend_from_slice(&buffer[..n]),
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => break PostAction::Continue,
+                    Err(err) if err.kind() == ErrorKind::Interrupted => {},
+                    Err(_) => {
+                        end(&offer, None);
+                        break PostAction::Remove;
+                    },
+                }
+            }
+        });
+    }
+}
+
+/// Lumenark
+fn drag_offer(device: &WlDataDevice) -> Option<DragOffer> {
+    device.data::<DataDeviceData>()?.drag_offer()
+}
+
 impl SeatHandler for State {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
@@ -388,23 +439,50 @@ impl PointerHandler for State {
     }
 }
 
+// Lumenark: Everything except `selection` was empty.
 impl DataDeviceHandler for State {
     fn enter(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlDataDevice,
-        _: f64,
-        _: f64,
-        _: &WlSurface,
+        device: &WlDataDevice,
+        x: f64,
+        y: f64,
+        surface: &WlSurface,
     ) {
+        let Some(offer) = drag_offer(device) else {
+            return;
+        };
+        let has_files = offer.with_mime_types(|types| types.iter().any(|t| t == drops::URI_LIST));
+        if has_files && drops::enter(device, surface.id().as_ptr().addr(), [x, y]) {
+            offer.accept_mime_type(offer.serial, Some(drops::URI_LIST.into()));
+            // Never move, so that the other program does not delete the files.
+            offer.set_actions(DndAction::Copy, DndAction::Copy);
+        }
     }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        drops::leave(device);
+    }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        device: &WlDataDevice,
+        x: f64,
+        y: f64,
+    ) {
+        drops::motion(device, [x, y]);
+    }
 
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        if drops::drop_performed(device)
+            && let Some(offer) = drag_offer(device)
+        {
+            self.receive_files(offer);
+        }
+    }
 
     // The selection is finished and ready to be used.
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}

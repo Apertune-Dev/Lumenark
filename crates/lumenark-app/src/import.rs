@@ -29,6 +29,7 @@ use crate::localization::{
 use crate::tasks::{TaskError, TaskResult};
 
 pub mod duplicates;
+pub mod file_drop;
 pub mod group_review;
 pub mod history;
 pub mod presets;
