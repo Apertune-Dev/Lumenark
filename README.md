@@ -19,8 +19,6 @@ non-destructive editing, tethered capture) and **Adobe Lightroom Classic**
 extensible architecture featuring local-first AI and an MCP server for
 automation.
 
-Lumenark was called Apertune until December 2026.
-
 > **Status:** Alpha, for testing. The core workflow and many advanced features
 > are implemented. Some v1.0 features are still missing, and many implemented
 > features still need hand testing on real hardware and on Windows and macOS.
