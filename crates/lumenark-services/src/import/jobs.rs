@@ -31,7 +31,7 @@ pub use store::{ImportJobStore, LoadedImportJobs};
 
 /// Version of the files. Increase it for changes that older versions would misunderstand, and
 /// upgrade the previous version in `store::parse`.
-const CURRENT_VERSION: u32 = 1;
+const CURRENT_VERSION: u32 = 2;
 
 /// An import with everything that is needed to continue it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -165,6 +165,8 @@ impl StoredPerceptualHash {
 pub enum StoredImportSource {
     Folder(StoredPath),
     Camera(StoredCamera),
+    /// Single files on disk, such as files dropped from a file browser.
+    Files(Vec<StoredPath>),
 }
 
 /// What is known about a camera, to find it when it is connected again.
@@ -195,6 +197,9 @@ impl StoredImportSource {
         Ok(match self {
             Self::Folder(path) => ImportSource::Folder(path.0.clone()),
             Self::Camera(camera) => ImportSource::Camera(UsbCamera::find(camera)?),
+            Self::Files(paths) => {
+                ImportSource::Files(paths.iter().map(|path| path.0.clone()).collect())
+            }
         })
     }
 }
@@ -204,6 +209,22 @@ impl std::fmt::Display for StoredImportSource {
         match self {
             Self::Folder(path) => path.0.display().fmt(f),
             Self::Camera(camera) => camera.name.fmt(f),
+            Self::Files(paths) => {
+                // The folders of the files, each once, so that a drop from one folder shows it.
+                let mut folders: Vec<&Path> = paths
+                    .iter()
+                    .map(|path| path.0.parent().unwrap_or(&path.0))
+                    .collect();
+                folders.sort();
+                folders.dedup();
+                for (index, folder) in folders.iter().enumerate() {
+                    if index > 0 {
+                        f.write_str(", ")?;
+                    }
+                    folder.display().fmt(f)?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -466,6 +487,9 @@ impl StoredImportOptions {
         let source = match &options.source {
             ImportSource::Folder(path) => StoredImportSource::Folder(path.as_path().into()),
             ImportSource::Camera(camera) => StoredImportSource::Camera(camera.into()),
+            ImportSource::Files(paths) => {
+                StoredImportSource::Files(paths.iter().map(|path| path.as_path().into()).collect())
+            }
         };
         let comparison = &options.comparison;
         let mut duplicates: Vec<_> = options
@@ -641,6 +665,26 @@ impl StoredImportJob {
             let was_found = files.is_some_and(|files| !files.is_empty());
             if needs_source && (!source.is_dir() || (was_found && !has_content(source))) {
                 return Err(ServiceError::SourceMissing(source.clone()));
+            }
+        }
+        if let StoredImportSource::Files(paths) = &self.options.source {
+            let needs_source =
+                files.is_none_or(|files| files.iter().any(|file| file.state.needs_source()));
+            if needs_source {
+                // The recorded files are the authority; without them, the dropped paths are.
+                let missing = match files {
+                    Some(files) => files
+                        .iter()
+                        .find(|file| file.state.needs_source() && !file.path.0.is_file())
+                        .map(|file| &file.path.0),
+                    None => paths
+                        .iter()
+                        .map(|path| &path.0)
+                        .find(|path| !path.is_file()),
+                };
+                if let Some(missing) = missing {
+                    return Err(ServiceError::SourceMissing(missing.clone()));
+                }
             }
         }
         let Some(StoredDestination {

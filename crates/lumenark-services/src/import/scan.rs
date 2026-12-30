@@ -22,7 +22,7 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::import::photo_import::{
-    FailedFile, ImportProgress, ImportSource, find_at_source, is_video,
+    FailedFile, FoundFiles, ImportProgress, ImportSource, find_at_source, find_files, is_video,
 };
 use crate::import::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 use crate::library::export_folders_inside;
@@ -259,6 +259,7 @@ impl ImportScan {
                     scanner.scan_folder(&folder, options.include_subfolders)
                 }
                 ImportSource::Camera(camera) => scanner.scan_camera(&camera),
+                ImportSource::Files(files) => scanner.scan_files(&files),
             };
             if let Err(e) = result
                 && !scanner.shared.progress.is_cancelled()
@@ -379,7 +380,25 @@ impl Scanner {
         let catalog = Catalog::open(&self.catalog)?;
         let left_out = export_folders_inside(&catalog, folder)?;
         let progress = &self.shared.progress;
-        let mut found = find_at_source(folder, include_subfolders, &left_out, progress)?;
+        let found = find_at_source(folder, include_subfolders, &left_out, progress)?;
+        self.scan_found(&catalog, found, left_out, include_subfolders)
+    }
+
+    /// Scan single files that were given one by one, such as files dropped from a file browser.
+    fn scan_files(&self, paths: &[PathBuf]) -> Result<(), ServiceError> {
+        let catalog = Catalog::open(&self.catalog)?;
+        let found = find_files(paths, &self.shared.progress);
+        self.scan_found(&catalog, found, Vec::new(), false)
+    }
+
+    /// Build the candidates and check them against the library, for a folder and for single files.
+    fn scan_found(
+        &self,
+        catalog: &Catalog,
+        mut found: FoundFiles,
+        left_out: Vec<PathBuf>,
+        include_subfolders: bool,
+    ) -> Result<(), ServiceError> {
         if !self.includes_videos {
             found.files.retain(|path| !is_video(path));
         }
@@ -403,7 +422,7 @@ impl Scanner {
         let images = catalog.list_images()?;
         let similar = self
             .finds_similar
-            .then(|| SimilarPhotos::new(&catalog, &images))
+            .then(|| SimilarPhotos::new(catalog, &images))
             .transpose()?;
         let similar = similar.as_ref();
         let known = KnownPhotos::new(images);
@@ -464,7 +483,7 @@ impl Scanner {
                                 if photo.format.is_video() {
                                     (None, known.same_video(path))
                                 } else {
-                                    find_content(&catalog, path)
+                                    find_content(catalog, path)
                                 }
                             };
                             let (file_hash, mut matches) = same(&photo.path);
@@ -1513,5 +1532,46 @@ mod tests {
             ThumbnailResult::Failed(message) => assert!(message.contains("damaged file")),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn test_single_files() {
+        let setup = Setup::new();
+        let first = setup.photo("one/a.png", 1);
+        let second = setup.photo("two/b.png", 2);
+        // Files that were not dropped are not found, even next to a dropped one.
+        setup.photo("one/other.png", 3);
+        let unsupported = setup.path("one/notes.txt");
+        std::fs::write(&unsupported, "").unwrap();
+        let sidecar = setup.path("one/a.png.xmp");
+        std::fs::write(&sidecar, "").unwrap();
+        let missing = setup.path("two/missing.png");
+        let broken = setup.path("two/broken.jpg");
+        std::fs::write(&broken, "no image").unwrap();
+
+        let files = vec![
+            first.clone(),
+            second.clone(),
+            unsupported,
+            sidecar,
+            missing.clone(),
+            broken.clone(),
+        ];
+        let scan = setup.scan(ImportSource::Files(files), None);
+        let (found, unsupported, failed) = match next(&scan) {
+            ScanUpdate::Found {
+                candidates,
+                unsupported,
+                failed,
+                ..
+            } => (candidates, unsupported, failed),
+            update => panic!("{update:?}"),
+        };
+        let paths: Vec<_> = found.iter().map(|found| found.path.clone()).collect();
+        // A damaged image is a candidate whose thumbnail fails, like in a folder.
+        assert_eq!(paths, [first, second, broken]);
+        assert_eq!(unsupported, 1, "notes.txt, but not the sidecar");
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].path, missing);
     }
 }

@@ -14,7 +14,7 @@ use lumenark_services::{
     ThumbnailResult, UsbCamera, find_devices, is_on_camera,
 };
 
-use crate::app::{LumenarkApp, service_error_message, task_error_message};
+use crate::app::{LumenarkApp, Module, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
 use crate::import::group_review::NewReview;
 use crate::import::presets::NewPhotoChoice;
@@ -350,6 +350,8 @@ impl FolderChoice {
 pub(crate) struct ImportView {
     /// The folder to import, unless `camera` is set.
     source: String,
+    /// Single files to import, dropped from a file browser. `None` for a folder or a camera.
+    files: Option<Vec<PathBuf>>,
     pub camera: Option<UsbCamera>,
     /// The source that `is_camera` is about.
     checked_source: String,
@@ -476,6 +478,15 @@ impl ImportView {
 
     /// What the user chose as source. `None` if there is nothing yet.
     fn chosen_source(&self, settings: &ImportSettings) -> Option<ScanOptions> {
+        if let Some(files) = &self.files {
+            return Some(ScanOptions {
+                source: ImportSource::Files(files.clone()),
+                include_subfolders: false,
+                combines_pairs: settings.combines_pairs,
+                includes_videos: settings.includes_videos,
+                finds_similar: settings.finds_similar,
+            });
+        }
         let folder = self.source.trim();
         let (source, include_subfolders) = match &self.camera {
             Some(camera) => (ImportSource::Camera(camera.clone()), true),
@@ -522,6 +533,19 @@ impl ImportView {
     ) -> bool {
         ui.strong(localization.text(MessageId::ImportFrom));
         let mut is_typing = false;
+        if self.files.is_some() {
+            // Single files that were dropped from a file browser. They stay the source until the
+            // user closes the view, so there is no folder field and no device list.
+            let count = self.files.as_ref().map_or(0, Vec::len);
+            let args = MessageArgs::new().with("count", count);
+            ui.label(localization.format(MessageId::ImportDroppedFiles, &args));
+            settings.ui_pairs(ui, localization);
+            settings.ui_videos(ui, localization);
+            ui.add_enabled_ui(self.camera.is_none(), |ui| {
+                settings.ui_similar(ui, localization)
+            });
+            return false;
+        }
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
             is_typing = ui_folder_field_localized(
                 ui,
@@ -553,6 +577,8 @@ impl ImportView {
                         self.camera = (!is_chosen).then(|| camera.clone());
                     }
                 }
+                // Devices are only folders and cameras.
+                ImportSource::Files(_) => {}
             }
         }
         ui.horizontal_wrapped(|ui| {
@@ -1210,9 +1236,43 @@ impl ImportSettings {
     }
 }
 
+/// What a drop of paths from a file browser means for the import.
+#[derive(Debug, PartialEq, Eq)]
+enum DropChoice {
+    /// One folder: import it like a typed path.
+    Folder(PathBuf),
+    /// Single files: import exactly these.
+    Files(Vec<PathBuf>),
+    /// Files and folders mixed, or several folders: nothing opens.
+    Mixed,
+}
+
+/// Decide what a drop of these paths opens. A missing path counts as a file, so that the import
+/// view can report it.
+fn choose_drop(paths: &[PathBuf]) -> DropChoice {
+    let folders = paths.iter().filter(|path| path.is_dir()).count();
+    match (paths.len(), folders) {
+        (1, 1) => DropChoice::Folder(paths[0].clone()),
+        (_, 0) if !paths.is_empty() => DropChoice::Files(paths.to_vec()),
+        _ => DropChoice::Mixed,
+    }
+}
+
 impl LumenarkApp {
     /// Let the user choose what to import. `folder` is the suggested virtual folder.
     pub(crate) fn open_import_view(&mut self, ctx: &egui::Context, folder: Option<FolderId>) {
+        self.open_import_view_with(ctx, folder, None, None);
+    }
+
+    /// Open the import view with a source that is already chosen: `source` is a folder, `files`
+    /// are single files dropped from a file browser. `folder` is the suggested virtual folder.
+    fn open_import_view_with(
+        &mut self,
+        ctx: &egui::Context,
+        folder: Option<FolderId>,
+        source: Option<PathBuf>,
+        files: Option<Vec<PathBuf>>,
+    ) {
         if self.import.is_running() {
             self.show_message(MessageId::ImportWaitFinished, &MessageArgs::new());
             return;
@@ -1225,11 +1285,46 @@ impl LumenarkApp {
             self.settings.import.destination = suggestion.display().to_string();
         }
         self.finish_descriptions(&[]);
+        // Devices are only interesting for a folder, not for dropped files. Whether dropped files
+        // are on a card is checked once, not in every frame.
+        let searches_devices = files.is_none();
+        let is_camera = files
+            .as_ref()
+            .is_some_and(|files| files.iter().any(|path| is_on_camera(path)));
         self.import.view = Some(ImportView {
             library_folder: FolderChoice::new(folder),
+            source: source.map_or_else(String::new, |path| path.display().to_string()),
+            files,
+            is_camera,
             ..Default::default()
         });
-        self.search_devices(ctx);
+        if searches_devices {
+            self.search_devices(ctx);
+        }
+    }
+
+    /// Import what the user dropped from the file browser of the operating system.
+    pub(crate) fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        if dropped.is_empty() || self.module != Module::Library || self.import.view.is_some() {
+            return;
+        }
+        let paths: Vec<PathBuf> = dropped
+            .iter()
+            .map(|file| file.path().to_path_buf())
+            .collect();
+        let folder = self.library.folder_for_import();
+        match choose_drop(&paths) {
+            DropChoice::Folder(path) => {
+                self.open_import_view_with(ctx, folder, Some(path), None);
+            }
+            DropChoice::Files(files) => {
+                self.open_import_view_with(ctx, folder, None, Some(files));
+            }
+            DropChoice::Mixed => {
+                self.show_message(MessageId::ImportDropMixed, &MessageArgs::new());
+            }
+        }
     }
 
     fn search_devices(&mut self, ctx: &egui::Context) {
@@ -1701,5 +1796,42 @@ import-folder-missing = Fehlender Ordner: { $path }
             structured.text(),
             "The photo is missing, or its drive is not connected"
         );
+    }
+
+    #[test]
+    fn test_choose_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let file = dir.path().join("a.png");
+        std::fs::write(&file, "").unwrap();
+        let other = dir.path().join("b.png");
+        std::fs::write(&other, "").unwrap();
+        let second_folder = dir.path().join("second");
+        std::fs::create_dir(&second_folder).unwrap();
+        // A path that does not exist counts as a file, so that the view can report it.
+        let missing = dir.path().join("missing.png");
+
+        assert_eq!(
+            choose_drop(std::slice::from_ref(&folder)),
+            DropChoice::Folder(folder.clone())
+        );
+        assert_eq!(
+            choose_drop(&[file.clone(), other.clone()]),
+            DropChoice::Files(vec![file.clone(), other.clone()])
+        );
+        assert_eq!(
+            choose_drop(&[file.clone(), missing.clone()]),
+            DropChoice::Files(vec![file.clone(), missing])
+        );
+        assert_eq!(
+            choose_drop(&[file.clone(), folder.clone()]),
+            DropChoice::Mixed
+        );
+        assert_eq!(
+            choose_drop(&[folder.clone(), second_folder]),
+            DropChoice::Mixed
+        );
+        assert_eq!(choose_drop(&[]), DropChoice::Mixed);
     }
 }

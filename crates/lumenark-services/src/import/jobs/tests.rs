@@ -334,3 +334,56 @@ fn develop_reports_survive_persistent_result_roundtrip() {
     assert!(older.develop.is_empty());
     assert!(older.comment_issues.is_empty());
 }
+
+#[test]
+fn test_files_source_survives_the_store() {
+    let setup = Setup::new();
+    let path = |name: &str| setup.dir.path().join(name);
+    let files = vec![path("one/a.png"), path("two/b.png")];
+    let options = ImportOptions {
+        source: ImportSource::Files(files.clone()),
+        selection: Some(files.iter().cloned().collect()),
+        ..setup.options()
+    };
+    let created = setup.store.create(&options).unwrap();
+    let loaded = setup.store.load().unwrap();
+    assert!(loaded.unreadable.is_empty());
+    assert_eq!(loaded.jobs, [created]);
+
+    let job = &loaded.jobs[0];
+    let found = job.options.source.find().unwrap();
+    assert_eq!(found, ImportSource::Files(files.clone()));
+    let stored = job.options.to_options(found);
+    assert_eq!(stored.source, ImportSource::Files(files));
+    // The folders of the files are shown, each once.
+    assert_eq!(
+        job.options.source.to_string(),
+        format!("{}, {}", path("one").display(), path("two").display())
+    );
+}
+
+/// A job of version 1 has no files source and is upgraded when it is read.
+#[test]
+fn test_version_1_is_upgraded() {
+    let setup = Setup::new();
+    let created = setup.store.create(&setup.options()).unwrap();
+    let file = setup.file(created.id, "json");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(value["version"], CURRENT_VERSION);
+    value["version"] = serde_json::Value::from(1);
+    std::fs::write(&file, serde_json::to_vec(&value).unwrap()).unwrap();
+
+    let loaded = setup.store.load().unwrap();
+    assert!(loaded.unreadable.is_empty(), "{:?}", loaded.unreadable);
+    assert_eq!(loaded.jobs.len(), 1);
+    assert_eq!(loaded.jobs[0].version, CURRENT_VERSION);
+    assert_eq!(loaded.jobs[0].id, created.id);
+
+    // A version that is newer than this app understands is still rejected.
+    value["version"] = serde_json::Value::from(CURRENT_VERSION + 1);
+    std::fs::write(&file, serde_json::to_vec(&value).unwrap()).unwrap();
+    let loaded = setup.store.load().unwrap();
+    assert_eq!(loaded.jobs.len(), 0);
+    assert_eq!(loaded.unreadable.len(), 1);
+}

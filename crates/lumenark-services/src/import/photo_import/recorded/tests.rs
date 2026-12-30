@@ -743,3 +743,81 @@ fn test_source_that_cannot_be_read() {
     let result = setup.store.start(&other, id);
     assert!(matches!(result.err(), Some(ServiceError::JobMissing)));
 }
+
+/// Options for single files that were dropped, with the chosen files as the selection.
+fn files_options(setup: &Setup, paths: &[PathBuf]) -> ImportOptions {
+    ImportOptions {
+        source: ImportSource::Files(paths.to_vec()),
+        selection: Some(paths.iter().cloned().collect()),
+        destination: Some(Destination {
+            path: setup.path("library"),
+            by_date: false,
+            remove_source: false,
+            project_folder: None,
+        }),
+        new_folder: None,
+        ..setup.options(false)
+    }
+}
+
+#[test]
+fn test_recorded_import_of_single_files() {
+    let setup = Setup::new();
+    let first = setup.photo("one/a.png", 1);
+    let second = setup.photo("two/b.png", 2);
+    // A file that was not dropped is not imported, even next to a dropped one.
+    setup.photo("one/other.png", 3);
+    let paths = vec![first.clone(), second.clone()];
+    let id = setup.create(&files_options(&setup, &paths));
+    let job = setup.run(id);
+    assert_eq!(job.state, ImportJobState::Completed);
+    assert_eq!(job.report().added, 2, "{job:?}");
+    assert_eq!(setup.names("library"), ["a.png", "b.png"]);
+    assert_eq!(setup.catalog_names(), ["a.png", "b.png"]);
+    // The sources stay, because removing them was not chosen.
+    assert!(first.exists() && second.exists());
+}
+
+#[test]
+fn test_continued_import_of_single_files() {
+    let setup = Setup::new();
+    let paths = vec![
+        setup.photo("one/a.png", 1),
+        setup.photo("two/b.png", 2),
+        setup.photo("three/c.png", 3),
+    ];
+    let id = setup.create(&files_options(&setup, &paths));
+    setup.crash(id, Reached::Committed, 2);
+    let job = setup.run(id);
+    assert_eq!(job.state, ImportJobState::Completed);
+    // Each file is in the library exactly once, also after the interruption.
+    assert_eq!(job.report().added, 3, "{job:?}");
+    assert_eq!(setup.names("library"), ["a.png", "b.png", "c.png"]);
+    assert_eq!(setup.catalog_names(), ["a.png", "b.png", "c.png"]);
+}
+
+#[test]
+fn test_single_files_import_reports_a_missing_file() {
+    let setup = Setup::new();
+    let first = setup.photo("one/a.png", 1);
+    let second = setup.photo("two/b.png", 2);
+    let paths = vec![first, second.clone()];
+    let id = setup.create(&files_options(&setup, &paths));
+    std::fs::remove_file(&second).unwrap();
+    let result = setup.store.start(&setup.catalog, id);
+    assert!(matches!(result.err(), Some(ServiceError::SourceMissing(path)) if path == second));
+    assert_eq!(setup.job(id).state, ImportJobState::Pending);
+}
+
+#[test]
+fn test_single_files_recreate_their_parent_folders() {
+    let setup = Setup::new();
+    let paths = vec![setup.photo("one/a.png", 1), setup.photo("two/b.png", 2)];
+    let mut options = files_options(&setup, &paths);
+    options.recreate_folders = true;
+    let id = setup.create(&options);
+    setup.run(id);
+    let folders = setup.catalog.folders().unwrap();
+    let names: Vec<_> = folders.iter().map(|folder| folder.name.as_str()).collect();
+    assert_eq!(names, ["one", "two"]);
+}

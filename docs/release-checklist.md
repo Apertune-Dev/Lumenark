@@ -125,6 +125,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 **Library and import**
 
 - [ ] Import from a real camera and memory card, also with RAW and JPEG pairs, presets, duplicates, and videos
+- [ ] Files and a single folder dragged from the file browser of the system onto the Library open the import view with exactly them, and dropping them while an import runs asks to wait
 - [ ] Show the camera JPEG of RAW and JPEG pairs (J) in the Library and in Develop, also HEIC and photos in portrait
       format, and export it
 - [ ] While more than 10,000 photos are imported, with the catalog on a hard disk if possible, the window stays responsive in Library and Develop, and no error about the catalog appears

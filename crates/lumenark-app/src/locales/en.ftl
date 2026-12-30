@@ -2347,6 +2347,13 @@ import-remove-hint = Forget this import. Photos stay in the library
 
 import-wait-finished = Wait until the current import is finished
 
+import-dropped-files = { $count ->
+    [one] 1 dropped file
+   *[other] { $count } dropped files
+}
+
+import-drop-mixed = Drop either files or a single folder to import them
+
 import-none = None
 
 import-button = Import { $files-kind ->

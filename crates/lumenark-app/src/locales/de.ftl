@@ -2469,6 +2469,13 @@ import-report-hint = Die Dateien mit Problemen auflisten
 import-action-remove = Entfernen
 import-remove-hint = Diesen Import vergessen. Fotos bleiben in der Bibliothek
 import-wait-finished = Warten Sie, bis der laufende Import beendet ist
+
+import-dropped-files = { $count ->
+    [one] 1 abgelegte Datei
+   *[other] { $count } abgelegte Dateien
+}
+
+import-drop-mixed = Legen Sie entweder Dateien oder einen einzelnen Ordner ab, um sie zu importieren
 import-none = Ohne
 import-button =
     { $files-kind ->

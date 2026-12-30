@@ -203,6 +203,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | No real Apple ProRAW file was tested, only a made one with the same kind of data | Before the first release |
 | Videos have no picture in the library, only a sign for playing. Their size and location are only known for MP4 and MOV files | Unassigned |
 | Videos are not imported from watched folders and tethered sessions | Unassigned |
+| Files dragged over the window give no sign before they are dropped, and a drop opens the import view on the Library only, not on other modules, single photos, or folders | [drag-and-drop-import](../openspec/changes/archive/2026-12-30-drag-and-drop-import/) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | Masks of AI providers can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings. Only people and the sky are found with trained models | Unassigned |
 | Masks of people have a resolution of 1536 pixels at the longer side, so single hairs and very small faces are not exact. Animals and drawings can be taken for people. If people touch each other, clothes and hands of one can be counted to the other. Eyes and lips of faces from the side are found incompletely | Unassigned |
