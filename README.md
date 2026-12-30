@@ -39,6 +39,8 @@ automation.
 - **MCP server** — catalog, library, import, develop, and AI tools for AI
   agents and automation via the Model Context Protocol, with read-only mode
   and audited writes
+- **Lumenark Hub** — connect computers, publish photos to galleries, and share
+  projects through your own [Hub server](https://github.com/Apertune-Dev/Lumenark-Hub)
 - **Photos of phones** — opens HEIC, AVIF, and Apple ProRAW, with their HDR
   highlights (HEIC needs libheif with an HEVC decoder on Linux, and extensions
   from the Microsoft Store on Windows)
@@ -94,6 +96,7 @@ project decisions are made.
 | [`docs/licensing.md`](docs/licensing.md) | License rules, and how notices get into every download |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
 | [`docs/hub.md`](docs/hub.md) | Connecting computers with a Lumenark Hub, publishing photos to galleries, and sharing projects |
+| [Lumenark-Hub](https://github.com/Apertune-Dev/Lumenark-Hub) | The Hub server repository — run your own to connect computers and share |
 | [`docs/plugins.md`](docs/plugins.md) | How to write plugins |
 | [`docs/translating.md`](docs/translating.md) | How to translate the app, without programming |
 | [`AGENTS.md`](AGENTS.md) | **Start here for AI agents** — rules, and what to read for each task |
