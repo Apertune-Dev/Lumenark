@@ -14,7 +14,7 @@ use lumenark_services::{
     ThumbnailResult, UsbCamera, find_devices, is_on_camera,
 };
 
-use crate::app::{LumenarkApp, Module, service_error_message, task_error_message};
+use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
 use crate::import::group_review::NewReview;
 use crate::import::presets::NewPhotoChoice;
@@ -1236,28 +1236,6 @@ impl ImportSettings {
     }
 }
 
-/// What a drop of paths from a file browser means for the import.
-#[derive(Debug, PartialEq, Eq)]
-enum DropChoice {
-    /// One folder: import it like a typed path.
-    Folder(PathBuf),
-    /// Single files: import exactly these.
-    Files(Vec<PathBuf>),
-    /// Files and folders mixed, or several folders: nothing opens.
-    Mixed,
-}
-
-/// Decide what a drop of these paths opens. A missing path counts as a file, so that the import
-/// view can report it.
-fn choose_drop(paths: &[PathBuf]) -> DropChoice {
-    let folders = paths.iter().filter(|path| path.is_dir()).count();
-    match (paths.len(), folders) {
-        (1, 1) => DropChoice::Folder(paths[0].clone()),
-        (_, 0) if !paths.is_empty() => DropChoice::Files(paths.to_vec()),
-        _ => DropChoice::Mixed,
-    }
-}
-
 impl LumenarkApp {
     /// Let the user choose what to import. `folder` is the suggested virtual folder.
     pub(crate) fn open_import_view(&mut self, ctx: &egui::Context, folder: Option<FolderId>) {
@@ -1266,7 +1244,7 @@ impl LumenarkApp {
 
     /// Open the import view with a source that is already chosen: `source` is a folder, `files`
     /// are single files dropped from a file browser. `folder` is the suggested virtual folder.
-    fn open_import_view_with(
+    pub(crate) fn open_import_view_with(
         &mut self,
         ctx: &egui::Context,
         folder: Option<FolderId>,
@@ -1300,30 +1278,6 @@ impl LumenarkApp {
         });
         if searches_devices {
             self.search_devices(ctx);
-        }
-    }
-
-    /// Import what the user dropped from the file browser of the operating system.
-    pub(crate) fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
-        if dropped.is_empty() || self.module != Module::Library || self.import.view.is_some() {
-            return;
-        }
-        let paths: Vec<PathBuf> = dropped
-            .iter()
-            .map(|file| file.path().to_path_buf())
-            .collect();
-        let folder = self.library.folder_for_import();
-        match choose_drop(&paths) {
-            DropChoice::Folder(path) => {
-                self.open_import_view_with(ctx, folder, Some(path), None);
-            }
-            DropChoice::Files(files) => {
-                self.open_import_view_with(ctx, folder, None, Some(files));
-            }
-            DropChoice::Mixed => {
-                self.show_message(MessageId::ImportDropMixed, &MessageArgs::new());
-            }
         }
     }
 
@@ -1796,42 +1750,5 @@ import-folder-missing = Fehlender Ordner: { $path }
             structured.text(),
             "The photo is missing, or its drive is not connected"
         );
-    }
-
-    #[test]
-    fn test_choose_drop() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("folder");
-        std::fs::create_dir(&folder).unwrap();
-        let file = dir.path().join("a.png");
-        std::fs::write(&file, "").unwrap();
-        let other = dir.path().join("b.png");
-        std::fs::write(&other, "").unwrap();
-        let second_folder = dir.path().join("second");
-        std::fs::create_dir(&second_folder).unwrap();
-        // A path that does not exist counts as a file, so that the view can report it.
-        let missing = dir.path().join("missing.png");
-
-        assert_eq!(
-            choose_drop(std::slice::from_ref(&folder)),
-            DropChoice::Folder(folder.clone())
-        );
-        assert_eq!(
-            choose_drop(&[file.clone(), other.clone()]),
-            DropChoice::Files(vec![file.clone(), other.clone()])
-        );
-        assert_eq!(
-            choose_drop(&[file.clone(), missing.clone()]),
-            DropChoice::Files(vec![file.clone(), missing])
-        );
-        assert_eq!(
-            choose_drop(&[file.clone(), folder.clone()]),
-            DropChoice::Mixed
-        );
-        assert_eq!(
-            choose_drop(&[folder.clone(), second_folder]),
-            DropChoice::Mixed
-        );
-        assert_eq!(choose_drop(&[]), DropChoice::Mixed);
     }
 }

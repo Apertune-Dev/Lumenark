@@ -22,6 +22,8 @@ exclude = ["plugins", "vendor"]
 # A copy with windows that have a high dynamic range (ADR-037). Update it together with egui.
 [patch.crates-io]
 egui-wgpu = { path = "vendor/egui-wgpu" }
+# A copy that receives files dragged from other programs on Wayland (ADR-067). Update it together with egui.
+smithay-clipboard = { path = "vendor/smithay-clipboard" }
 
 [workspace.package]
 version = "1.0.0-alpha3"
@@ -128,6 +130,8 @@ wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 # recognize the title bars that winit draws.
 raw-window-handle = { version = "0.6", features = ["std"] }
 smithay-client-toolkit = { version = "0.19.2", default-features = false }
+# Receives files dragged from other programs on Wayland, same version as in egui-winit (ADR-067)
+smithay-clipboard = "0.7.3"
 # The profiles that desktops set for X11, same version as in winit (ADR-035)
 x11rb = { version = "0.13", features = ["randr"] }
 # Wide colors on macOS, same versions as in wgpu (ADR-035)

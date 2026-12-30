@@ -797,7 +797,8 @@ deleting source files, and SHALL NOT change what is suggested for imports outsid
 
 The system SHALL let the user drag files from the file browser of the operating
 system onto the Library module and SHALL open the import view with exactly these
-files as the source of the import. It SHALL NOT import anything before the user
+files as the source of the import. This SHALL work on Windows, macOS, and Linux, with
+both Wayland and X11. It SHALL NOT import anything before the user
 starts the import there. Dropping SHALL never modify, move, or delete an original
 file.
 
@@ -818,6 +819,18 @@ file.
 - **WHEN** a user drops exactly one folder on the Library module
 - **THEN** the import view SHALL open with this folder as its source, like typing its
   path does
+
+#### Scenario: Drop on a folder
+- **WHEN** a user drops files on a virtual folder or project in the sidebar that photos can be added to
+- **THEN** the import view SHALL suggest this folder for the photos
+- **WHEN** the user drops them on "All photos" or "In no folder"
+- **THEN** the import view SHALL suggest no folder
+- **WHEN** the user drops them anywhere else in the Library, or the system does not tell where
+- **THEN** the import view SHALL suggest the selected folder
+
+#### Scenario: Files above the window
+- **WHEN** files of another program are above the Library
+- **THEN** the folder that would receive them, or else the Library, SHALL be highlighted
 
 #### Scenario: Drop that mixes files and folders
 - **WHEN** a drop contains both files and folders, or more than one folder

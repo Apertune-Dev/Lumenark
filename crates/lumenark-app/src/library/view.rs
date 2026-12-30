@@ -6,13 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use eframe::egui;
+use eframe::egui::{self, Rect};
 use lumenark_catalog::Catalog;
 use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{Library, ServiceError, TrashFailure, TrashProblem};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::focus_mode::show_panel;
+use crate::import::file_drop::{self, DropPlaces};
 use crate::library::capture_time_dialog::TimeDialog;
 use crate::library::comments::CommentEditor;
 use crate::library::description_editor::DescriptionEditor;
@@ -23,7 +24,7 @@ use crate::library::pairs::PairQuestion;
 use crate::library::project_settings::{PhotosElsewhere, ProjectSettingsDialog};
 use crate::library::shared_projects::SharedProjects;
 use crate::library::shot_details::ShotReader;
-use crate::library::sidebar::{Node, NodeTree};
+use crate::library::sidebar::{Node, NodeTree, paint_target};
 use crate::library::undo::ImportToUndo;
 use crate::library::view::removing::retain_pending_removals;
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -140,6 +141,8 @@ pub(crate) struct LibraryView {
     pub project_settings_dialog: Option<ProjectSettingsDialog>,
     pub keyword_editor: KeywordEditor,
     pub(crate) shot_reader: ShotReader,
+    /// Where files of other programs can be dropped, as it was shown last.
+    pub(crate) drop_places: DropPlaces,
 }
 
 /// Numbers of photos, which are slow to calculate for every frame.
@@ -326,6 +329,7 @@ impl LibraryView {
             project_settings_dialog: None,
             keyword_editor: KeywordEditor::default(),
             shot_reader: ShotReader::default(),
+            drop_places: DropPlaces::default(),
         }
     }
 
@@ -487,6 +491,7 @@ impl LumenarkApp {
 
     /// Render the whole Library module, except for the toolbar and the status bar.
     pub(crate) fn ui_library(&mut self, ui: &mut egui::Ui) {
+        self.library.drop_places.clear();
         self.reload_library();
         if self.import.is_choosing() {
             return self.ui_import_view(ui);
@@ -498,6 +503,7 @@ impl LumenarkApp {
             return;
         }
 
+        let area = ui.max_rect();
         let is_shown = !self.is_focused();
         let panel = egui::Panel::left("library_folders")
             .default_size(220.0)
@@ -528,11 +534,22 @@ impl LumenarkApp {
         } else {
             egui::CentralPanel::default().show(ui, |ui| self.ui_grid(ui));
         }
+        self.ui_hovering_files(ui, area);
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
         self.ui_undo_import(ui.ctx());
         self.ui_trash_photos(ui.ctx());
         self.ui_trash_report(ui.ctx());
+    }
+
+    /// Show that files of another program can be dropped here, unless a row of the sidebar does.
+    fn ui_hovering_files(&self, ui: &egui::Ui, area: Rect) {
+        if file_drop::is_hovering(ui.ctx()) {
+            let pos = ui.ctx().pointer_latest_pos();
+            if pos.is_none_or(|pos| self.library.drop_places.at(pos).is_none()) {
+                paint_target(ui, area);
+            }
+        }
     }
 
     /// Change the library and the catalog, and update what is shown.

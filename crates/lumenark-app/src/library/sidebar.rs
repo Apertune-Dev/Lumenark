@@ -11,6 +11,7 @@ use lumenark_services::Library;
 use uuid::Uuid;
 
 use crate::app::LumenarkApp;
+use crate::import::file_drop;
 use crate::library::shared_projects::{SIGN_SIZE, ui_sign};
 use crate::library::view::{DraggedPhotos, LibraryView};
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -234,7 +235,9 @@ impl LumenarkApp {
             ),
         ] {
             let row = Row::new(ui, 0, view.place == place, Sense::click());
-            if row.paint(ui, &name, count, false).0.clicked() {
+            let (response, _) = row.paint(ui, &name, count, false);
+            view.add_drop_place(ui, response.rect, None);
+            if response.clicked() {
                 action = Some(Action::Show(place));
             }
         }
@@ -485,11 +488,14 @@ impl LibraryView {
     /// The selected folder, if photos can be put into it.
     pub(crate) fn folder_for_import(&self) -> Option<FolderId> {
         match self.place {
-            Place::Folder(id) if self.library.rule_of(self.place).is_none() => {
-                self.may_add_to(id).then_some(id)
-            }
+            Place::Folder(id) => self.may_import_to(id).then_some(id),
             _ => None,
         }
+    }
+
+    /// Not for smart folders, which choose their photos themselves.
+    fn may_import_to(&self, folder: FolderId) -> bool {
+        self.library.rule_of(Place::Folder(folder)).is_none() && self.may_add_to(folder)
     }
 
     /// Whether photos and folders can be added to a folder. Not in projects of others that the
@@ -621,7 +627,7 @@ impl LibraryView {
     }
 
     fn ui_node(
-        &self,
+        &mut self,
         ui: &mut egui::Ui,
         tree: &NodeTree,
         entry: &Entry,
@@ -689,6 +695,21 @@ impl LibraryView {
         response.context_menu(|ui| {
             self.ui_entry_menu(ui, tree, entry, localization, action);
         });
+        if let Node::Folder(id) = node
+            && self.may_import_to(id)
+        {
+            self.add_drop_place(ui, response.rect, Some(id));
+        }
+    }
+
+    /// Let the user drop files of other programs on a row, to import them into this folder.
+    fn add_drop_place(&mut self, ui: &egui::Ui, row: Rect, folder: Option<FolderId>) {
+        let rect = row.intersect(ui.clip_rect());
+        self.drop_places.add(rect, folder);
+        let pos = ui.ctx().pointer_latest_pos();
+        if pos.is_some_and(|pos| rect.contains(pos)) && file_drop::is_hovering(ui.ctx()) {
+            paint_target(ui, row);
+        }
     }
 
     /// Render everything that can be done with a folder or a keyword.
@@ -847,7 +868,7 @@ impl Row {
     }
 }
 
-fn paint_target(ui: &egui::Ui, rect: Rect) {
+pub(crate) fn paint_target(ui: &egui::Ui, rect: Rect) {
     let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
     let inside = egui::StrokeKind::Inside;
     ui.painter().rect_stroke(rect, 3.0, stroke, inside);
