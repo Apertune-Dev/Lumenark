@@ -75,8 +75,12 @@
 - [ ] Verify font coverage for every shipped catalog; review and document any new font asset and its NOTICE requirements
 - [x] Choose system fonts for an explicitly chosen Chinese, Japanese, or Korean catalog, and otherwise for the language of the system
 - [ ] Keep shortcut actions bound to stable IDs and test that translated labels do not change their keys or gestures
+- [x] Mirror Settings for the direction of the catalog: the list of pages, rows, bars with choices, and titles of sections
 - [ ] Implement catalog-declared text direction and mirror appropriate Settings navigation and other non-fixed layouts without changing stable widget identities or open work; keep fixed docks, module-switcher location/order, and switch knob/text placement unchanged
-- [ ] Pursue an upstream-first central `epaint`/`egui` bidi patch, with `egui_dock` and menu patches where required; use a temporary vendor patch only if upstream cannot land it, record its upstream status, and test compatibility with `vendor/egui-wgpu`
+- [ ] Update to the first release of `egui` with bidirectional text, and check what `egui_dock` and menus still need
+  - **2026-12-30:** egui 0.38.1 and its main branch have no bidirectional text. Open pull requests without a review: [8818](https://github.com/emilk/egui/pull/8818) (text), [8828](https://github.com/emilk/egui/pull/8828) (cursor, contains 8818), [8919](https://github.com/emilk/egui/pull/8919) (fix for shaping), and [8836](https://github.com/emilk/egui/pull/8836) (everything, also layouts). The project owner decided to wait until a release of egui has this, and not to carry unmerged code
+  - Files with languages from right to left are rejected until then. The tasks below about the text engine are for that release
+- [ ] Put the columns of `egui::Grid` in the reading direction. Released `egui` always places them from left to right, also in Settings
 - [ ] Record every temporary vendor component's upstream URL, revision, license, local changes, and upstream-submission status, with dependency and NOTICE documentation
 - [ ] Add direct `unicode-bidi` and script itemization to the text-layout owner, pass catalog language/script into HarfRust, preserve Arabic joining across runs, include direction/locale/script in cache keys, and implement logical↔visual maps for glyphs, carets, selection, IME, and AccessKit
 - [ ] Specify and test first-strong user-paragraph direction, active-UI fallback for neutral-only paragraphs, UAX #9 N1/N2 neutral resolution, and presentation-only first-strong/left-to-right argument isolates; include the logical `[Arabic A][LRI "photo.jpg" PDI][Arabic B]` visual-run and caret/selection example

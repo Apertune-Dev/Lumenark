@@ -7,7 +7,8 @@
 //! localization-dependent status caches. A test in
 //! `literals.rs` finds text in UI code that does not use it.
 //!
-//! Not implemented yet: right-to-left layout. Catalogs are Fluent (`.ftl`)
+//! Not implemented yet: text from right to left, so that no file with such a language is
+//! used. Settings is already mirrored for the direction of the catalog. Catalogs are Fluent (`.ftl`)
 //! files; the kernel rejects terms, attributes, numeric literals, and function,
 //! message, and term references until an increment needs them or a checked
 //! formatting path exists.
@@ -214,6 +215,12 @@ impl Localizer {
     /// Metadata of the active catalog, if it loaded successfully.
     pub fn active_metadata(&self) -> Option<&CatalogMetadata> {
         self.catalogs.get(&self.active).map(LoadedCatalog::metadata)
+    }
+
+    /// The direction that the active catalog is read in.
+    pub fn direction(&self) -> Direction {
+        self.active_metadata()
+            .map_or(Direction::Ltr, |metadata| metadata.direction)
     }
 
     /// Files with languages that are not used, or only partly.
@@ -691,6 +698,14 @@ mod tests {
         let localization = Localizer::load(&registry, messages(), &["de"]);
         assert_eq!(localization.active_tag(), "de");
         assert_eq!(localization.catalogs().count(), 2);
+    }
+
+    #[test]
+    fn test_the_active_catalog_decides_the_direction() {
+        assert_eq!(Localizer::bootstrap().direction(), Direction::Ltr);
+        let registry = CatalogRegistry::new(vec![en_entry(), ar_entry()]).unwrap();
+        let arabic = Localizer::load(&registry, messages(), &["ar"]);
+        assert_eq!(arabic.direction(), Direction::Rtl);
     }
 
     #[test]

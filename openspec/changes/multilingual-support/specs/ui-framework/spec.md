@@ -317,6 +317,7 @@ Bidirectional display and text input SHALL preserve mixed left-to-right and righ
 - **WHEN** a user selects a right-to-left catalog while Settings is open
 - **THEN** app-owned text and appropriate navigation SHALL use right-to-left reading order
 - **AND** the selected page, scroll position, and open work SHALL be preserved
+- **AND** the list of pages SHALL be on the right, rows SHALL start on the right, and choices in a bar SHALL go from right to left
 
 #### Scenario: Fixed geometry is preserved
 - **WHEN** a right-to-left catalog is active

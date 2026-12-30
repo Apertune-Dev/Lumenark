@@ -5,10 +5,10 @@ use lumenark_services::{use_starting_detail, use_starting_lens};
 
 use crate::app::paths::languages_path;
 use crate::app::{LumenarkApp, Module, window_title};
-use crate::controls::{choice_row, segmented};
+use crate::controls::{choice_row, reading_area, segmented};
 use crate::develop::histogram::HistogramStyle;
 use crate::localization::{
-    CatalogMetadata, LanguageProblem, Localizer, MatchKind, MessageArgs, MessageId,
+    CatalogMetadata, Direction, LanguageProblem, Localizer, MatchKind, MessageArgs, MessageId,
     TECHNICAL_DETAILS,
 };
 use crate::settings::LanguagePreference;
@@ -214,6 +214,46 @@ impl SettingsWindow {
     }
 }
 
+/// The places of the parts of the window.
+#[derive(Debug, PartialEq)]
+struct SettingsAreas {
+    list: egui::Rect,
+    /// Horizontal position of the line between the list and the page.
+    line: f32,
+    content: egui::Rect,
+}
+
+/// The list of pages is where reading starts, and the page next to it.
+fn settings_areas(area: egui::Rect, direction: Direction) -> SettingsAreas {
+    let width = (area.width() * 0.30).clamp(MIN_PAGE_LIST_WIDTH, MAX_PAGE_LIST_WIDTH);
+    match direction {
+        Direction::Ltr => {
+            let (list, content) = area.split_left_right_at_x(area.left() + width);
+            SettingsAreas {
+                list,
+                line: content.left() + 8.0,
+                content: content.with_min_x(content.left() + 16.0),
+            }
+        }
+        Direction::Rtl => {
+            let (content, list) = area.split_left_right_at_x(area.right() - width);
+            SettingsAreas {
+                list,
+                line: content.right() - 8.0,
+                content: content.with_max_x(content.right() - 16.0),
+            }
+        }
+    }
+}
+
+/// The side where lines start.
+fn start_of(direction: Direction) -> egui::Align {
+    match direction {
+        Direction::Ltr => egui::Align::Min,
+        Direction::Rtl => egui::Align::Max,
+    }
+}
+
 /// Windows open in the middle instead of in a corner.
 pub(crate) fn centered<'a>(window: egui::Window<'a>, ctx: &egui::Context) -> egui::Window<'a> {
     window
@@ -260,25 +300,26 @@ impl LumenarkApp {
             // Content must not widen the window, or it would grow with every frame.
             let area = ui.available_rect_before_wrap();
             ui.allocate_rect(area, egui::Sense::hover());
-            let page_list_width =
-                (area.width() * 0.30).clamp(MIN_PAGE_LIST_WIDTH, MAX_PAGE_LIST_WIDTH);
-            let (list, content) = area.split_left_right_at_x(area.left() + page_list_width);
-            let content = content.with_min_x(content.left() + 16.0);
-            let layout = egui::Layout::top_down_justified(egui::Align::Min);
-            let mut left = ui.new_child(egui::UiBuilder::new().max_rect(list).layout(layout));
+            let direction = self.localization.direction();
+            let SettingsAreas {
+                list,
+                line: line_x,
+                content,
+            } = settings_areas(area, direction);
+            let layout = egui::Layout::top_down_justified(start_of(direction));
+            let mut list_ui = ui.new_child(reading_area(list, direction).layout(layout));
             egui::ScrollArea::vertical()
                 .id_salt("settings-page-list")
                 .auto_shrink(false)
-                .show(&mut left, |ui| self.ui_page_list(ui));
+                .show(&mut list_ui, |ui| self.ui_page_list(ui));
             let line = ui.visuals().widgets.noninteractive.bg_stroke;
-            ui.painter()
-                .vline(content.left() - 8.0, area.y_range(), line);
-            let mut right = ui.new_child(egui::UiBuilder::new().max_rect(content));
+            ui.painter().vline(line_x, area.y_range(), line);
+            let mut content_ui = ui.new_child(reading_area(content, direction));
             let page = self.settings_window.page;
             egui::ScrollArea::vertical()
                 .id_salt(page.id())
                 .auto_shrink(false)
-                .show(&mut right, |ui| {
+                .show(&mut content_ui, |ui| {
                     self.ui_settings_page(ui, page);
                     ui.add_space(8.0);
                 });
@@ -662,6 +703,19 @@ mod tests {
             Localizer::bootstrap().text(SettingsPage::General.message_id()),
             "General"
         );
+    }
+
+    #[test]
+    fn test_the_page_list_is_where_reading_starts() {
+        let area = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(700.0, 540.0));
+        let ltr = settings_areas(area, Direction::Ltr);
+        let rtl = settings_areas(area, Direction::Rtl);
+        assert_eq!(ltr.list.left(), area.left());
+        assert_eq!(rtl.list.right(), area.right());
+        assert_eq!(ltr.list.size(), rtl.list.size());
+        assert_eq!(ltr.content.size(), rtl.content.size());
+        assert!(ltr.list.right() < ltr.line && ltr.line < ltr.content.left());
+        assert!(rtl.content.right() < rtl.line && rtl.line < rtl.list.left());
     }
 
     #[test]
