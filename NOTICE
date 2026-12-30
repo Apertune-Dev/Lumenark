@@ -131843,7 +131843,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### `zbus 5.19.0` — `LICENSE`
+### `zbus 5.19.2` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -131877,7 +131877,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus 6.9.0` — `LICENSE`
+### `zbus 6.11.0` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -132219,7 +132219,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus_macros 5.19.0` — `LICENSE`
+### `zbus_macros 5.19.2` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -132253,7 +132253,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus_macros 6.9.0` — `LICENSE`
+### `zbus_macros 6.11.0` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -132321,7 +132321,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus_utils 6.2.0` — `LICENSE`
+### `zbus_utils 6.2.1` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -133561,7 +133561,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zocket 0.2.2` — `LICENSE`
+### `zocket 0.3.0` — `LICENSE`
 
 **Source SHA-256:** `b4c00db7dba80e6f08a72c5343bb560a21318f561b742fff9597ba168e3f8171`
 
@@ -133631,6 +133631,47 @@ DEALINGS IN THE SOFTWARE.
 The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
 benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+```
+
+### `zruntime 0.3.1` — `LICENSE`
+
+**Source SHA-256:** `37b53ea2c31ebb1b841bbf250b2b945eaff91dfbdbe340164eb3f92cb5e1140a`
+
+**Text SHA-256:** `37b53ea2c31ebb1b841bbf250b2b945eaff91dfbdbe340164eb3f92cb5e1140a`
+
+```text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ```
@@ -134439,7 +134480,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### `zvariant 5.15.1` — `LICENSE`
+### `zvariant 5.15.2` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -134507,7 +134548,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zvariant_utils 4.2.0` — `LICENSE`
+### `zvariant_utils 4.2.1` — `LICENSE`
 
 **Source SHA-256:** `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`
 
@@ -134550,7 +134591,7 @@ DEALINGS IN THE SOFTWARE.
 | Community Data License Agreement Permissive 2.0 | 1 |
 | ISC License | 26 |
 | Independent JPEG Group License | 1 |
-| MIT License | 160 |
+| MIT License | 161 |
 | Mozilla Public License 2.0 | 1 |
 | SIL Open Font License 1.1 | 1 |
 | The Unlicense | 1 |
@@ -151394,7 +151435,7 @@ THE SOFTWARE.
 - [`zbus-lockstep 0.5.2`](https://github.com/luukvanderduim/zbus-lockstep) — `MIT`
 - [`zbus-lockstep-macros 0.5.2`](https://github.com/luukvanderduim/zbus-lockstep) — `MIT`
 - [`zmij 1.0.23`](https://github.com/dtolnay/zmij) — `MIT`
-- [`zvariant_utils 4.2.0`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zvariant_utils 4.2.1`](https://github.com/z-galaxy/zbus/) — `MIT`
 
 **License and notice text:**
 
@@ -151505,14 +151546,14 @@ SOFTWARE.
 
 **Used by:**
 
-- [`zbus 5.19.0`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus 6.9.0`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus_macros 5.19.0`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus_macros 6.9.0`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus 5.19.2`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus 6.11.0`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus_macros 5.19.2`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus_macros 6.11.0`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zbus_names 4.3.5`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus_utils 6.2.0`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus_utils 6.2.1`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zbus_xml 5.2.1`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zvariant 5.15.1`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zvariant 5.15.2`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zvariant_derive 5.15.1`](https://github.com/z-galaxy/zbus/) — `MIT`
 
 **License and notice text:**
@@ -151814,6 +151855,51 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### MIT License — `MIT` — `37b53ea2c31e`
+
+**Text SHA-256:** `37b53ea2c31ebb1b841bbf250b2b945eaff91dfbdbe340164eb3f92cb5e1140a`
+
+**Used by:**
+
+- [`zruntime 0.3.1`](https://github.com/z-galaxy/zruntime) — `MIT`
+
+**License and notice text:**
+
+```text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ```
 
 ### MIT License — `MIT` — `3a7c3f0b887a`
@@ -153022,7 +153108,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 **Used by:**
 
-- [`zocket 0.2.2`](https://github.com/z-galaxy/zocket) — `MIT`
+- [`zocket 0.3.0`](https://github.com/z-galaxy/zocket) — `MIT`
 
 **License and notice text:**
 
