@@ -93,8 +93,10 @@ owner accepts a language by merging the pull request.
 | Brazilian Portuguese (`pt-br`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI), adapted from the European Portuguese texts, without data of users | Not yet |
 | Czech (`cs`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Dutch (`nl`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Indonesian (`id`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Italian (`it`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Turkish (`tr`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Vietnamese (`vi`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 
 ## For developers
 
