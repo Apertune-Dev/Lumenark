@@ -384,13 +384,14 @@ jobs:
           if-no-files-found: warn
 
   # ────────────────────────────────────────────
-  # The one check that pull requests need. New jobs must be added to `needs`
+  # The one check that pull requests need. New jobs must be added to `needs`, which
+  # check_docs.py checks
   # ────────────────────────────────────────────
   all:
     name: All checks
     # A skipped job would count as passed.
     if: ${{ always() }}
-    needs: [lint, docs, release-plan, third-party-notices, dependencies, test, test-fedora, build, build-fedora]
+    needs: [lint, docs, release-plan, third-party-notices, dependencies, plugins, test, test-fedora, build, build-fedora]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed

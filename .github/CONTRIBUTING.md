@@ -118,9 +118,12 @@ architectural decision record, or roadmap entry.
    cargo fmt --all -- --check
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace --all-targets
+   python3 scripts/check_docs.py
    ```
 
-   If you cannot run a check, say so in the pull request rather than claiming it
+   If users can see or touch the change, use the app as they would, with the rows of the
+   [feature map](../docs/feature-map.md) that it concerns. AI agents follow
+   [Done means proven](../AGENTS.md#done-means-proven). If you cannot run a check, say so in the pull request rather than claiming it
    passed.
 5. **Submit a pull request.** Link the issue or specification, summarize the
    change, list the checks and hand testing performed, and include screenshots

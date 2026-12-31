@@ -75,6 +75,30 @@ FILES = {
     "openspec/changes/labels/specs/library/spec.md": "## MODIFIED Requirements\n"
     + SPEC.split("## Requirements\n")[1],
     "openspec/changes/archive/2026-01-01-old/tasks.md": "- [x] One\n",
+    "crates/lumenark-app/src/locales/en.ftl": "rate = Rate…\ntool = { $tool ->\n    [brush] Brush\n   *[sky] Sky\n}\n",
+    "docs/feature-map.md": """# Feature Map
+
+| Wants | Starts at | Must see | Requirements |
+|---|---|---|---|
+| Rate a photo | **Rate…**, then **Brush** | Stars | `library`: Rating |
+""",
+    ".agents/skills/try/SKILL.md": "---\nname: try\ndescription: Try it.\n---\n\nSteps\n",
+    ".claude/skills/try/SKILL.md": "---\nname: try\ndescription: Try it.\n---\n\n"
+    "Follow [this](../../../.agents/skills/try/SKILL.md)\n",
+    ".github/workflows/ci.yml": """on:
+  push:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+  # A comment
+  docs:
+    needs: [test]
+  all:
+    name: All checks
+
+    # Another one
+    needs: [test, docs]
+""",
 }
 
 
@@ -179,7 +203,7 @@ class CheckDocs(unittest.TestCase):
 
     def test_domain_missing_in_lists(self):
         self.write("openspec/specs/export/spec.md", SPEC)
-        self.assert_problem("config.yaml", "README.md", "project.md")
+        self.assert_problem("config.yaml", "README.md", "project.md", "nothing uses the domain export")
 
     def test_dependency_missing(self):
         self.replace("crates/lumenark-core/Cargo.toml", "serde.workspace = true", 'serde.workspace = true\nopen = "5"')
@@ -192,6 +216,59 @@ class CheckDocs(unittest.TestCase):
     def test_planned_library_is_used(self):
         self.replace("crates/lumenark-core/Cargo.toml", "serde.workspace = true", 'serde.workspace = true\nclap = "4"')
         self.assert_problem("dependency clap is missing", "clap is used, but")
+
+    def test_feature_map_with_an_old_text(self):
+        self.replace("docs/feature-map.md", "**Brush**", "**Pencil**")
+        self.assert_problem("**Pencil**, which is not a text of the app")
+
+    def test_feature_map_with_an_old_requirement(self):
+        self.replace("docs/feature-map.md", "`library`: Rating", "`library`: Stars; Rating")
+        self.assert_problem('names "Stars"', "needs requirements like")
+
+    def test_feature_map_with_commas_in_a_name(self):
+        for file in ("openspec/specs", "openspec/changes/labels/specs"):
+            self.replace(f"{file}/library/spec.md", "Requirement: Rating", "Requirement: Stars, Colors, and Flags")
+        self.replace("docs/feature-map.md", "`library`: Rating", "`library`: Stars, Colors, and Flags, Colors")
+        self.assert_problem('names "Colors"')
+
+    def test_feature_map_with_a_missing_column(self):
+        self.replace("docs/feature-map.md", "| Stars |", "|")
+        self.assert_problem("needs four columns", "nothing uses the domain library")
+
+    def test_skill_without_entry_for_claude(self):
+        (self.root / ".claude/skills/try/SKILL.md").unlink()
+        self.assert_problem(".claude/skills/try/SKILL.md: is missing")
+
+    def test_skill_only_for_claude(self):
+        self.write(".agents/skills/try/SKILL.md", "")
+        self.assert_problem("must start with", "starts differently")
+
+    def test_skill_with_another_description(self):
+        self.replace(".agents/skills/try/SKILL.md", "Try it.", "Try it well.")
+        self.assert_problem("starts differently")
+
+    def test_skill_that_leads_nowhere(self):
+        self.write(".claude/skills/try/SKILL.md", "---\nname: try\ndescription: Try it.\n---\n\nSteps\n")
+        self.assert_problem("must lead to")
+
+    def test_job_that_does_not_count(self):
+        self.replace(".github/workflows/ci.yml", "needs: [test, docs]", "needs: [test]")
+        self.assert_problem('the job docs is missing in the needs of "All checks"')
+
+    def test_job_with_a_comment(self):
+        self.replace(".github/workflows/ci.yml", "  docs:\n", "  docs: # New\n")
+        self.replace(".github/workflows/ci.yml", "needs: [test, docs]", "needs: [test]")
+        self.assert_problem("the job docs is missing")
+
+    def test_needs_over_several_lines(self):
+        for needs in (
+            "needs: [\n      test,\n      docs,\n    ]",
+            "needs:\n      - test\n      - docs",
+            "needs:\n    - test\n    - docs",
+        ):
+            self.write(".github/workflows/ci.yml", FILES[".github/workflows/ci.yml"])
+            self.replace(".github/workflows/ci.yml", "needs: [test, docs]", needs)
+            self.assert_problem()
 
 
 if __name__ == "__main__":
