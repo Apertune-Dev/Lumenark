@@ -293,6 +293,76 @@ def check_dependencies(root):
                 yield f'{place}: {name} is used, but it is still in "{NOT_USED}"'
 
 
+def check_feature_map(root):
+    """The feature map names requirements and texts of the app that exist, and has all domains."""
+    place = "docs/feature-map.md"
+    text = (root / place).read_text(encoding="utf-8")
+    catalog = (root / "crates/lumenark-app/src/locales/en.ftl").read_text(encoding="utf-8")
+    # The values of messages, and of their variants like "[brush] Brush"
+    values = re.findall(r"^(?:[a-z][\w-]* =|\s+\.[\w-]+ =|\s+\*?\[[^\]]+\]) *(.+?) *$", catalog, re.M)
+    specs = {
+        file.parent.name: {name for name, _ in requirements(file.read_text(encoding="utf-8"))}
+        for file in (root / "openspec/specs").glob("*/spec.md")
+    }
+    named = set()
+    for row in rows(text):
+        where = f'{place}: "{row[0]}"'
+        if len(row) != 4:
+            yield f"{where} needs four columns"
+            continue
+        for label in re.findall(r"\*\*([^*]+)\*\*", " ".join(row[:3])):
+            if label not in values:
+                yield f"{where} names **{label}**, which is not a text of the app in en.ftl"
+        for part in row[3].split(";"):
+            match = re.fullmatch(r"\s*`([^`]+)`: (.+)", part)
+            if not match:
+                yield f"{where} needs requirements like `library`: Star Ratings"
+                continue
+            domain, names = match[1], match[2]
+            named.add(domain)
+            for name in names.split(", "):
+                if name.strip() not in specs.get(domain, ()):
+                    yield f'{where} names "{name.strip()}", which openspec/specs/{domain} does not have'
+    for domain in sorted(specs.keys() - named):
+        yield f"{place}: nothing uses the domain {domain}"
+
+
+def check_skills(root):
+    """Claude reads only .claude/skills, so each skill has an entry there that leads to it."""
+    shared = root / ".agents/skills"
+    claude = root / ".claude/skills"
+    names = {file.parent.name for file in [*shared.glob("*/SKILL.md"), *claude.glob("*/SKILL.md")]}
+    for name in sorted(names):
+        heads = []
+        for folder in (shared, claude):
+            file = folder / name / "SKILL.md"
+            place = file.relative_to(root)
+            if not file.is_file():
+                yield f"{place}: is missing"
+                continue
+            text = file.read_text(encoding="utf-8")
+            head = re.match(r"---\n(.*?)^---$", text, re.M | re.S)
+            heads.append(head[1] if head else "")
+            if f"name: {name}\n" not in heads[-1] or "\ndescription: " not in heads[-1]:
+                yield f"{place}: must start with its name and description"
+            if folder == claude and f".agents/skills/{name}/SKILL.md" not in text:
+                yield f"{place}: must lead to .agents/skills/{name}/SKILL.md"
+        if len(heads) == 2 and heads[0] != heads[1]:
+            yield f".claude/skills/{name}/SKILL.md: starts differently than the one in .agents/skills"
+
+
+def check_ci(root):
+    """Every job counts for "All checks", or it could fail without anybody noticing."""
+    place = ".github/workflows/ci.yml"
+    text = (root / place).read_text(encoding="utf-8")
+    jobs = re.split(r"^jobs:$", text, flags=re.M)[-1]
+    names = set(re.findall(r"^  ([\w-]+):$", jobs, re.M)) - {"all"}
+    needs = re.search(r"^  all:\n(?:(?:    .*)?\n)*?    needs: \[([^\]]*)\]", jobs, re.M)
+    needed = {name.strip() for name in needs[1].split(",")} if needs else set()
+    for name in sorted(names - needed):
+        yield f'{place}: the job {name} is missing in the needs of "All checks"'
+
+
 def problems(root):
     yield from check_links(root, markdown_files(root))
     yield from check_changes(root)
@@ -301,6 +371,9 @@ def problems(root):
     yield from check_reading_table(root)
     yield from check_specs(root)
     yield from check_dependencies(root)
+    yield from check_feature_map(root)
+    yield from check_skills(root)
+    yield from check_ci(root)
 
 
 def main():

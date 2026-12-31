@@ -34,11 +34,35 @@ cargo test --workspace --test workflow    # One of the integration tests
 ```
 
 These use what is compiled already, but `cargo test -p <crate>` compiles many dependencies again. If one of the four
-checks fails, repeat that one after fixing it. If only documents changed, `check_docs.py` is enough.
+checks fails, repeat that one after fixing it. If only documents changed, `check_docs.py` is enough. If clippy or `fmt`
+complains about code that you did not touch, run `rustup update stable` first, because CI always uses the latest one.
 
 Run the app with `cargo run -p lumenark-app`, and with
 `RUST_LOG=debug` for more logs. Development builds have their own catalog and settings, in folders named
 `lumenark-dev`, and never those of an installed Lumenark.
+
+## Done means proven
+
+Code that compiles and passes its own tests can still do nothing for the user. A change is done when all of this is true:
+
+1. **Every scenario has a proof:** a test that fails without the change, or a try in the running app. For a bug, first
+   reproduce it, and see its new test fail.
+2. **What users can see or touch was used like they would**, with the skill `try-app` and the rows of
+   [`docs/feature-map.md`](docs/feature-map.md). Start at the action of the user, such as the drop or the click, and not
+   at the function behind it. A change that adds something users can do also updates the map.
+3. **Somebody else judged it.** Whoever writes a change does not grade it. Give the skills `try-app` and `review-change`
+   to two new agents that did not write it, with only the branch and the task in the words of the user. They report, and
+   you fix and give it back to them, until nothing is left that must be fixed. After three rounds, ask the user. If your
+   agents cannot run commands, use a new session. If you cannot start either, say in the pull request that nobody else
+   reviewed it.
+4. **Every correction became a check.** When the user, a review, or CI corrects you, add what would have caught it in the
+   same pull request: a test, or else a lint in `clippy.toml` or `Cargo.toml`, or else a rule in `check_docs.py` with its
+   test. Only if no program can see it, add a line to `docs/release-checklist.md`, or a rule here if it concerns
+   every task.
+5. **The pull request says what was not tried.** Never write that something works if you only expect it to.
+
+Changes of only documents, translations, or tooling need no `try-app`. For a small fix of a few lines without a new
+behavior, one new agent with `review-change` is enough. Corrections of typos need neither.
 
 ## Never
 
@@ -111,7 +135,8 @@ implementation code without a requirement in one of them. If a requirement is un
 `tasks.md` instead of guessing silently.
 
 1. **Propose:** Create `openspec/changes/<name>/` with `proposal.md`, `design.md`, `tasks.md`, and delta specs in `specs/`.
-2. **Apply:** Implement `tasks.md` with tests, and check tasks off as you go. Note decisions there.
+2. **Apply:** Implement `tasks.md` with tests, and check tasks off as you go. Note decisions there. A task is only
+   checked off when it is [proven](#done-means-proven).
 3. **Archive** in the pull request that finishes the implementation, without waiting for checks by hand:
    - Merge the delta specs into `openspec/specs/`
    - Move the folder to `openspec/changes/archive/<date>-<name>/`
