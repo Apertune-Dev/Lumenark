@@ -97,6 +97,11 @@ owner accepts a language by merging the pull request.
 | Italian (`it`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Turkish (`tr`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Vietnamese (`vi`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Bengali (`bn`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Filipino (`fil`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Hindi (`hi`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Marathi (`mr`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Tamil (`ta`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 
 ## For developers
 
