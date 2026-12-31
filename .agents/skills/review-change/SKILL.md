@@ -10,8 +10,9 @@ or in a new session. It gets the branch, the task and all corrections in the wor
 [`try-app`](../try-app/SKILL.md) if there is one, but no explanations of the author. If one of these is missing, say so
 in your report. Do not edit files: the author fixes what you find.
 
-1. Read the task, then `git diff $(git merge-base origin/main HEAD) HEAD` and the code around it. If
-   something is not committed, say so. Do not trust the description of the change, its comments, or its checked tasks. Compare them with the code.
+1. Read the task, then `git diff $(git merge-base origin/main HEAD) HEAD` and the code around it. If something is not
+   committed, say so. Do not trust the description of the change, its comments, or its checked tasks. Compare them with
+   the code.
 2. Look for mistakes: wrong results, lost data, races, errors that nobody sees, slow work on the UI thread, and
    differences between Linux, macOS, and Windows, or between GPU and CPU.
 3. Go through the scenarios of the spec. Name the proof for each: a test, or a report of `try-app`. Then ask of each

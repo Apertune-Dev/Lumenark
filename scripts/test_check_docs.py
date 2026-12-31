@@ -261,7 +261,11 @@ class CheckDocs(unittest.TestCase):
         self.assert_problem("the job docs is missing")
 
     def test_needs_over_several_lines(self):
-        for needs in ("needs: [\n      test,\n      docs,\n    ]", "needs:\n      - test\n      - docs"):
+        for needs in (
+            "needs: [\n      test,\n      docs,\n    ]",
+            "needs:\n      - test\n      - docs",
+            "needs:\n    - test\n    - docs",
+        ):
             self.write(".github/workflows/ci.yml", FILES[".github/workflows/ci.yml"])
             self.replace(".github/workflows/ci.yml", "needs: [test, docs]", needs)
             self.assert_problem()

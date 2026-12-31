@@ -139,7 +139,7 @@ def start(options):
     env = environment(FOLDER, display)
     run(["openbox"], env=env, **quiet)
     with LOG.open("w", encoding="utf-8") as log:
-        run([program], env=env, stdout=log, stderr=log)
+        run([program], cwd=FOLDER / "home", env=env, stdout=log, stderr=log)
 
     state = read_state()
     for _ in range(60):
@@ -175,7 +175,8 @@ def do(options):
     subprocess.run(["xdotool", *options.action], env=env, check=True)
     # The app needs a moment to show what happened.
     time.sleep(0.5)
-    app_must_run(state)
+    if not is_running(state["processes"][-1]):
+        print(f"The app has ended. If nothing asked it to close, look for the reason in {LOG}")
 
 
 def wait_for_end(process, seconds):

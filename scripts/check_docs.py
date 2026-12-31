@@ -361,7 +361,7 @@ def check_ci(root):
     jobs = re.split(r"^jobs:$", text, flags=re.M)[-1]
     names = set(re.findall(r"^  ([\w-]+):(?: *#.*)?$", jobs, re.M)) - {"all"}
     # A list in one line or over several, with brackets or with dashes
-    needs = re.search(r"^  all:.*\n(?:(?:    .*)?\n)*?    needs:((?:.*\n)(?:      .*\n|    \].*\n)*)", jobs, re.M)
+    needs = re.search(r"^  all:.*\n(?:(?:    .*)?\n)*?    needs:((?:.*\n)(?:      .*\n|    [\]-].*\n)*)", jobs, re.M)
     needed = set(re.findall(r"[\w-]*\w", re.sub(r"#.*", "", needs[1]))) if needs else set()
     for name in sorted(names - needed):
         yield f'{place}: the job {name} is missing in the needs of "All checks"'

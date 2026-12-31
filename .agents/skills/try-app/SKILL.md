@@ -42,6 +42,11 @@ To check "after a restart", use `stop` and then `start --keep`. With photos in t
 when it closes, and `stop` says that it still runs: answer the question like a user, and use `stop` again. `stop --force`
 is a crash, not a restart.
 
+In a file window, GTK completes a path while it is typed, which can add letters. Use `do key shift+End Delete` before
+`do key Return`, and check the path in a picture.
+
+Never use the button that prints in the Print module, because it can reach a real printer. Use **Save as PDF…**.
+
 Only use copies of photos, in `target/try-app/photos/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
 and ImageMagick can make JPEG files.
 
