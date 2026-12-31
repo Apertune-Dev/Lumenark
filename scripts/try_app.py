@@ -15,8 +15,8 @@ For CI and releases, `check` runs a command on such a desktop until it ends. It 
 window appeared. Once Mutter is installed, `packages` prints what `check` still needs.
     python3 scripts/try_app.py check packaging/smoke-test.sh /usr/bin/lumenark
 
-`start` without `--keep`, and `check`, delete only the library of the last try. Screenshots stay in target/try-app/, and photos for
-trying belong into target/try-app/photos/.
+`start` without `--keep`, and `check`, delete only the library of the last try. Screenshots stay in target/try-app/,
+and photos for trying belong into target/try-app/photos/.
 
 `do` passes everything on to xdotool. Its coordinates are those of the screenshots.
 
@@ -310,6 +310,10 @@ def check(options):
         while process.poll() is None:
             was_visible = was_visible or picture(state) != before
             time.sleep(0.25)
+        # Without the window, everything must look like before. Otherwise, the desktop itself was late or has ended,
+        # and nobody knows whether there was a window.
+        if process.returncode == 0:
+            wait_for(lambda: picture(state) == before, 10, f"The desktop changed by itself, so try again on {name}")
     finally:
         if STATE.is_file():
             stop(argparse.Namespace(force=True))

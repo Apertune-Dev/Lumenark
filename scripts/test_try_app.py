@@ -114,7 +114,11 @@ class TryApp(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "the script is for Linux")
     def test_check_needs_success_and_a_window(self):
-        self.assertIn("works on Wayland", self.check_program(["sleep", "0.6"], [b"empty", b"window"]))
+        window = [b"empty", b"window", b"window", b"empty"]
+        self.assertIn("works on Wayland", self.check_program(["sleep", "0.6"], window))
+        # A desktop that is drawn late, or ends, looks like a window at first.
+        with mock.patch("time.sleep"), self.assertRaisesRegex(SystemExit, "changed by itself"):
+            self.check_program(["sleep", "0.6"], [b"empty", b"desktop"])
         with self.assertRaisesRegex(SystemExit, "No window"):
             self.check_program(["sleep", "0.6"], [b"empty"])
         with self.assertRaisesRegex(SystemExit, "has failed"):
