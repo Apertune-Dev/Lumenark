@@ -11,7 +11,11 @@
     python3 scripts/try_app.py start --keep      # Start it again with that library
     python3 scripts/try_app.py stop --force      # End it like a crash, if it does not close
 
-`start` without `--keep` deletes only the library of the last try. Screenshots stay in target/try-app/, and photos for
+For CI and releases, `check` runs a command on such a desktop until it ends. It fails if the command does, or if no
+window appeared. Once Mutter is installed, `packages` prints what `check` still needs.
+    python3 scripts/try_app.py check packaging/smoke-test.sh /usr/bin/lumenark
+
+`start` without `--keep`, and `check`, delete only the library of the last try. Screenshots stay in target/try-app/, and photos for
 trying belong into target/try-app/photos/.
 
 `do` passes everything on to xdotool. Its coordinates are those of the screenshots.
@@ -21,7 +25,8 @@ Since GNOME 49, that is a viewer named mutter-devkit, with a title bar of its ow
 `--on weston`, which is not GNOME, so say so in reports.
     Fedora: dnf install xorg-x11-server-Xvfb mutter mutter-devkit pipewire wireplumber dbus-daemon xdotool \\
                 ImageMagick zenity mesa-vulkan-drivers
-    Ubuntu 24.04: apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
+    Ubuntu: apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
+    Ubuntu 26.04 and later, also: mutter-dev-bin pipewire wireplumber
 Also, if they are used, `weston`, `nautilus`, or for x11 `openbox` and `libxkbcommon-x11` (Ubuntu: `libxkbcommon-x11-0`).
 In a small container of Fedora, `default-fonts` as well, or stars are empty boxes.
 
@@ -47,13 +52,15 @@ FOLDER = ROOT / "target/try-app"
 STATE = FOLDER / "state.json"
 LOG = FOLDER / "app.log"
 HOME = FOLDER / "home"
-# The programs that are always needed
-PROGRAMS = ["Xvfb", "dbus-daemon", "xdotool", "import", "zenity"]
+# The programs that every desktop needs, and that using the app needs
+DESKTOP_PROGRAMS = ["Xvfb", "dbus-daemon", "xdotool", "import"]
+PROGRAMS = [*DESKTOP_PROGRAMS, "zenity"]
 # Packages with another name than their program or library, on Fedora and on Ubuntu
 PACKAGES = {
     "Xvfb": ("xorg-x11-server-Xvfb", "xvfb"),
     "import": ("ImageMagick", "imagemagick"),
     "xkbcommon-x11": ("libxkbcommon-x11", "libxkbcommon-x11-0"),
+    "mutter-devkit": ("mutter-devkit", "mutter-dev-bin"),
 }
 # The viewer of Mutter since GNOME 49, which is not in the PATH
 DEVKIT = Path("/usr/libexec/mutter-devkit")
@@ -194,16 +201,15 @@ def desktop(options):
     return [[*mutter, "--nested"]], "Wayland (Mutter)"
 
 
-def missing_packages(commands):
+def missing_packages(commands, programs=PROGRAMS):
     """The packages to install for the programs that are missing, with the names of this system."""
-    missing = [name for name in [*PROGRAMS, *(command[0] for command in commands)] if not shutil.which(name)]
+    missing = [name for name in [*programs, *(command[0] for command in commands)] if not shutil.which(name)]
     # The app loads this library while it runs, and only on X11.
     if commands == [["openbox"]] and not ctypes.util.find_library("xkbcommon-x11"):
         missing.append("xkbcommon-x11")
-    packages = [PACKAGES.get(name, (name, name))[0 if is_fedora() else 1] for name in missing]
     if any("--devkit" in command for command in commands) and not DEVKIT.exists():
-        packages.append("mutter-devkit")
-    return packages
+        missing.append("mutter-devkit")
+    return [PACKAGES.get(name, (name, name))[0 if is_fedora() else 1] for name in missing]
 
 
 def fill_screen(state, size):
@@ -222,14 +228,16 @@ def fill_screen(state, size):
     subprocess.run(["xdotool", *actions], env=tools(state), check=True)
 
 
-def start(options):
-    commands, name = desktop(options)
-    missing = missing_packages(commands)
+def must_be_ready(commands, programs=PROGRAMS):
+    missing = missing_packages(commands, programs)
     if missing:
         sys.exit(f"Install these packages first: {' '.join(missing)}")
     if STATE.is_file():
         sys.exit("The app was started already. Use stop first, or stop --force")
-    program = build()
+
+
+def open_desktop(options, commands, name):
+    """Starts everything but the app, and returns the state."""
     if HOME.exists() and not options.keep:
         shutil.rmtree(HOME)
     HOME.mkdir(parents=True, exist_ok=True)
@@ -262,7 +270,14 @@ def start(options):
     if any("--devkit" in command for command in commands):
         fill_screen(state, options.size)
     time.sleep(2)
+    return state
 
+
+def start(options):
+    commands, name = desktop(options)
+    must_be_ready(commands)
+    program = build()
+    state = open_desktop(options, commands, name)
     before = picture(state)
     with LOG.open("w", encoding="utf-8") as log:
         launch(state, "app", [program], cwd=HOME, env=programs(state), stdout=log, stderr=log)
@@ -277,6 +292,32 @@ def start(options):
     subprocess.run(["xdotool", "mousemove", str(width // 2), str(height - 60)], env=tools(state), check=True)
     time.sleep(2)
     print(f"The app runs on {name}. Its files and its log are in {FOLDER}")
+
+
+def packages(options):
+    commands, _ = desktop(options)
+    print(" ".join(missing_packages(commands, DESKTOP_PROGRAMS)))
+
+
+def check(options):
+    commands, name = desktop(options)
+    must_be_ready(commands, DESKTOP_PROGRAMS)
+    try:
+        state = open_desktop(options, commands, name)
+        before = picture(state)
+        was_visible = False
+        process = launch(state, "other", options.command, env=programs(state))
+        while process.poll() is None:
+            was_visible = was_visible or picture(state) != before
+            time.sleep(0.25)
+    finally:
+        if STATE.is_file():
+            stop(argparse.Namespace(force=True))
+    if process.returncode != 0:
+        sys.exit(f"{options.command[0]} has failed on {name}")
+    if not was_visible:
+        sys.exit(f"No window appeared on {name}")
+    print(f"{options.command[0]} works on {name}")
 
 
 def run(options):
@@ -353,6 +394,12 @@ def main():
     command.add_argument("--size", default="1600x1000", help="size of the screen")
     command.add_argument("--on", choices=["mutter", "weston", "x11"], default="mutter", help="the desktop")
     command.set_defaults(run=start)
+    command = commands.add_parser("check")
+    command.add_argument("--on", choices=["mutter", "weston", "x11"], default="mutter", help="the desktop")
+    command.add_argument("command", nargs=argparse.REMAINDER)
+    command.set_defaults(run=check, size="1600x1000", keep=False)
+    command = commands.add_parser("packages")
+    command.set_defaults(run=packages, size="1600x1000", on="mutter")
     command = commands.add_parser("run")
     command.add_argument("command", nargs=argparse.REMAINDER)
     command.set_defaults(run=run)

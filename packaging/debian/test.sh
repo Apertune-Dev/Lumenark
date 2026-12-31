@@ -23,6 +23,13 @@ python3 "$packaging/check_package_notices.py" /usr/share/doc/lumenark
 desktop-file-validate /usr/share/applications/lumenark.desktop
 xvfb-run -a "$packaging/smoke-test.sh" /usr/bin/lumenark
 
+# Most users have Wayland. What GNOME's Mutter needs for this depends on its version.
+try_app=$packaging/../scripts/try_app.py
+apt-get install -y -q --no-install-recommends mutter
+read -ra missing <<< "$(python3 "$try_app" packages)"
+apt-get install -y -q --no-install-recommends "${missing[@]}"
+python3 "$try_app" check "$packaging/smoke-test.sh" /usr/bin/lumenark
+
 # Every recommended package must exist in one of its versions.
 recommended=$(dpkg-deb -f "$package" Recommends)
 IFS=',' read -ra groups <<< "$recommended"

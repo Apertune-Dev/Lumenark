@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import io
+import itertools
 import os
 import subprocess
 import sys
@@ -83,6 +84,41 @@ class TryApp(unittest.TestCase):
                     found = try_app.missing_packages(commands)
                 for name in names:
                     self.assertIn(name, found)
+
+    def test_viewer_of_mutter_has_another_package_on_ubuntu(self):
+        for system, expected in (("dnf", "mutter-devkit"), ("apt-get", "mutter-dev-bin")):
+            with (
+                mock.patch("shutil.which", side_effect=lambda name: name if name != "dnf" or system == "dnf" else None),
+                mock.patch.object(try_app, "DEVKIT", Path("/missing")),
+            ):
+                self.assertEqual(try_app.missing_packages([["mutter", "--devkit"]]), [expected])
+                self.assertEqual(try_app.missing_packages([["mutter", "--nested"]]), [])
+
+    def check_program(self, command, pictures):
+        """What `check` says about a real program, on a desktop that looks like this one after the other."""
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as output:
+            with (
+                mock.patch.multiple(
+                    try_app,
+                    STATE=Path(folder) / "state.json",
+                    desktop=mock.Mock(return_value=([], "Wayland")),
+                    must_be_ready=mock.Mock(),
+                    open_desktop=mock.Mock(return_value={}),
+                    programs=mock.Mock(return_value=None),
+                    picture=mock.Mock(side_effect=itertools.chain(pictures, itertools.repeat(pictures[-1]))),
+                    launch=lambda _state, _role, command, env: subprocess.Popen(command),
+                )
+            ):
+                try_app.check(argparse.Namespace(command=command))
+        return output.getvalue()
+
+    @unittest.skipUnless(sys.platform == "linux", "the script is for Linux")
+    def test_check_needs_success_and_a_window(self):
+        self.assertIn("works on Wayland", self.check_program(["sleep", "0.6"], [b"empty", b"window"]))
+        with self.assertRaisesRegex(SystemExit, "No window"):
+            self.check_program(["sleep", "0.6"], [b"empty"])
+        with self.assertRaisesRegex(SystemExit, "has failed"):
+            self.check_program(["sh", "-c", "sleep 0.6; exit 3"], [b"empty", b"window"])
 
     def run_program(self, command):
         """What `run` prints for a real program, but without a desktop."""

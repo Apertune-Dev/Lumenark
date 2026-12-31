@@ -448,6 +448,13 @@ jobs:
           sleep 3
           DISPLAY=:9 packaging/smoke-test.sh /usr/bin/lumenark
 
+      # What users have. The names of the packages depend on the version of Mutter.
+      - name: Start on Wayland
+        run: |
+          dnf install -y mutter
+          dnf install -y $(python3 scripts/try_app.py packages)
+          python3 scripts/try_app.py check packaging/smoke-test.sh /usr/bin/lumenark
+
   # ────────────────────────────────────────────
   # Release: create GitHub release with all artifacts
   # ────────────────────────────────────────────

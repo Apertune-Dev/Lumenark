@@ -234,6 +234,15 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --all-targets --no-fail-fast
 
+      # Tests open no window. The software driver of Mesa is installed above.
+      - name: Start the app on Wayland
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y mutter
+          sudo apt-get install -y $(python3 scripts/try_app.py packages)
+          cargo build --workspace
+          python3 scripts/try_app.py check packaging/smoke-test.sh "$PWD/target/debug/lumenark"
+
       # Here and not in the job of the plugins, because everything else it needs is compiled already.
       - name: Run example plugins in the app's pipeline
         if: matrix.os == 'ubuntu-latest'
@@ -292,6 +301,15 @@ jobs:
         run: |
           source "$HOME/.cargo/env"
           cargo test --workspace --all-targets --no-fail-fast
+
+      # Tests open no window. This is GNOME's Mutter, with mutter-devkit as its screen.
+      - name: Start the app on Wayland
+        run: |
+          source "$HOME/.cargo/env"
+          dnf install -y mutter mesa-vulkan-drivers python3
+          dnf install -y $(python3 scripts/try_app.py packages)
+          cargo build --workspace
+          python3 scripts/try_app.py check packaging/smoke-test.sh "$PWD/target/debug/lumenark"
 
   # ────────────────────────────────────────────
   # Build: verify release build compiles
