@@ -403,7 +403,7 @@ jobs:
     needs: build-fedora-rpm
     runs-on: ubuntu-latest
     container:
-      image: fedora:41
+      image: fedora:44
     steps:
       - uses: actions/checkout@v7
 

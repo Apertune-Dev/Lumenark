@@ -316,13 +316,19 @@ def check(options):
         # and nobody knows whether there was a window.
         if process.returncode == 0:
             wait_for(lambda: picture(state) == before, 10, f"The desktop changed by itself, so try again on {name}")
+        if process.returncode != 0:
+            sys.exit(f"{options.command[0]} has failed on {name}")
+        if not was_visible:
+            sys.exit(f"No window appeared on {name}")
+    except SystemExit:
+        # In CI, nobody can open this file afterwards.
+        log = FOLDER / "desktop.log"
+        if log.is_file():
+            print(f"The end of {log}:", *log.read_text(encoding="utf-8", errors="replace").splitlines()[-20:], sep="\n")
+        raise
     finally:
         if STATE.is_file():
             stop(argparse.Namespace(force=True))
-    if process.returncode != 0:
-        sys.exit(f"{options.command[0]} has failed on {name}")
-    if not was_visible:
-        sys.exit(f"No window appeared on {name}")
     print(f"{options.command[0]} works on {name}")
 
 
