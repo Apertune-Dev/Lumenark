@@ -102,6 +102,10 @@ owner accepts a language by merging the pull request.
 | Hindi (`hi`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Marathi (`mr`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Tamil (`ta`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Swedish (`sv`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Greek (`el`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Romanian (`ro`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Hungarian (`hu`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 
 ## For developers
 
