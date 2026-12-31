@@ -123,6 +123,9 @@ class TryApp(unittest.TestCase):
             self.check_program(["sleep", "0.6"], [b"empty"])
         with self.assertRaisesRegex(SystemExit, "has failed"):
             self.check_program(["sh", "-c", "sleep 0.6; exit 3"], [b"empty", b"window"])
+        for command in ([], ["/missing"]):
+            with self.assertRaisesRegex(SystemExit, "Name a program"):
+                self.check_program(command, [b"empty"])
 
     def run_program(self, command):
         """What `run` prints for a real program, but without a desktop."""

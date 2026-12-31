@@ -300,6 +300,8 @@ def packages(options):
 
 
 def check(options):
+    if not options.command or not shutil.which(options.command[0]):
+        sys.exit("Name a program that is installed: check <command>")
     commands, name = desktop(options)
     must_be_ready(commands, DESKTOP_PROGRAMS)
     try:
