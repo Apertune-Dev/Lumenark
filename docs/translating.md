@@ -90,7 +90,12 @@ owner accepts a language by merging the pull request.
 | Thai (`th`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Ukrainian (`uk`) | 2026-12-29 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Traditional Chinese (`zh-hant`), for Taiwan, Hong Kong, and Macau with words as in Taiwan | 2026-12-29 converted from the Simplified texts with OpenCC, then corrected by an AI agent (Claude by Anthropic) | Not yet |
+| Brazilian Portuguese (`pt-br`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI), adapted from the European Portuguese texts, without data of users | Not yet |
+| Czech (`cs`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Dutch (`nl`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Indonesian (`id`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Italian (`it`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
+| Turkish (`tr`) | 2026-12-30 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 | Vietnamese (`vi`) | 2026-12-31 by an AI agent (Mistral Vibe by Mistral AI) from the English texts, without data of users | Not yet |
 
 ## For developers
