@@ -6,7 +6,8 @@ change: the rows that the change touches, and one row that shares code with them
 
 It says neither what works ([roadmap](roadmap.md)) nor what still needs real hardware
 ([release checklist](release-checklist.md)). **Bold** names are texts of the app, and the last column names requirements
-in [`openspec/specs/`](../openspec/specs/). `check_docs.py` finds names that do not exist any more. A change that adds
+in [`openspec/specs/`](../openspec/specs/). `check_docs.py` finds names that do not exist any more, but not
+whether a name is at that place in the app. Correct the row if it is not. A change that adds
 something users can do adds a row, or changes one.
 
 "After a restart" always means: close the window, start the app again, and look at the same photo.
@@ -27,8 +28,8 @@ something users can do adds a row, or changes one.
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Rate and sort out photos | The grid, with the mouse and with the keyboard | Stars, colors, and flags on the photos, the filter finds them, and undo takes them back | `library`: Star Ratings, Color Labels, Flags (Pick / Reject), Library Filter Bar, Undo Changes in the Library |
-| Order photos | **+ New folder**, then dragging photos onto it | The folder has them, and the files did not move on disk | `library`: Virtual Folders, Assign Photos to Folders and Keywords |
-| Find a photo again | The search field, and **Save as smart folder** | Only photos that fit, and the smart folder finds new ones as well | `library`: Full-Text Search, Smart Folders |
+| Order photos | A new folder in the sidebar, then dragging photos onto it | The folder has them, and the files did not move on disk | `library`: Virtual Folders, Assign Photos to Folders and Keywords |
+| Find a photo again | The search field, and **Save as smart folder** while something is searched or filtered | Only photos that fit, and the smart folder finds new ones as well | `library`: Full-Text Search, Smart Folders |
 | See how a photo was taken | Selecting one photo in the grid | Camera, lens, exposure, and place beside the grid, without opening it | `library`: Shot Details of the Selected Photo |
 | Describe photos | The details of one and of several selected photos | The texts after a restart, and in the search | `library`: Editing Descriptions, Search in Descriptions |
 | Clean up similar photos | **Find similar photos…** | Photos side by side, a choice for each, and undo | `library`: Duplicate Photo Detection |
@@ -68,7 +69,7 @@ something users can do adds a row, or changes one.
 | Use another language | **Language** in the settings | All texts in it, and no cut or missing letters | `ui-framework`: Settings Window |
 | Work with the keyboard | A shortcut from the settings, also while a text field has the focus | The action, or the letter in the text field, but never both | `ui-framework`: Keyboard Shortcut System, Shortcuts and Text Input |
 | Go back to a backup | **Catalog backup…**, then **Restore…** | The library as it was | `library`: Catalog Backup and Restore |
-| Get keywords from an AI | **Suggest keywords** | Suggestions to accept or refuse, and nothing sent to another computer without permission | `ai-integration`: Auto-Tagging UI, Remote Operation Warning |
+| Get keywords from an AI | **Suggest keywords** | Fitting keywords on the photos, and nothing sent to another computer without permission | `ai-integration`: Auto-Tagging UI, Remote Operation Warning |
 | Let an assistant work | The settings from **Assistants**, in an MCP client | The changes in the open app, and in **Changes by assistants…** | `mcp-server`: Simultaneous Use, Changes by Assistants in the Application |
 | Install a plugin | **Plugins…** | A new effect for layers, and a plugin with an error does not stop the app | `plugins`: Managing Plugins, Isolation |
 | Install Lumenark | A download for the own system | It starts, with its icon, and keeps the library of the version before | `platform`: Complete Releases, Cross-Platform Support |

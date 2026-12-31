@@ -36,9 +36,13 @@ python3 scripts/try_app.py stop
 
 `--help` lists the packages that it needs. Take a picture after each step and look at it: a click that hits nothing
 looks like success otherwise. Click what a user would click, and do not call functions, change the catalog, or edit
-settings files instead. To check "after a restart", use `stop` and then `start --keep`.
+settings files instead.
 
-Only use copies of photos, in `target/try-app/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
+To check "after a restart", use `stop` and then `start --keep`. With photos in the library, the app asks for a backup
+when it closes, and `stop` says that it still runs: answer the question like a user, and use `stop` again. `stop --force`
+is a crash, not a restart.
+
+Only use copies of photos, in `target/try-app/photos/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
 and ImageMagick can make JPEG files.
 
 The script uses X11 and a software renderer. Say so in the report, and never conclude anything from it about Wayland,

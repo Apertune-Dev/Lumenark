@@ -320,8 +320,11 @@ def check_feature_map(root):
                 continue
             domain, names = match[1], match[2]
             named.add(domain)
-            for name in names.split(", "):
-                if name.strip() not in specs.get(domain, ()):
+            # Some names contain commas, so take out the longest ones first.
+            for name in sorted(specs.get(domain, ()), key=len, reverse=True):
+                names = re.sub(rf"(^|, ){re.escape(name)}(?=,|$)", r"\1", names.strip())
+            for name in names.split(","):
+                if name.strip():
                     yield f'{where} names "{name.strip()}", which openspec/specs/{domain} does not have'
     for domain in sorted(specs.keys() - named):
         yield f"{place}: nothing uses the domain {domain}"
@@ -356,9 +359,10 @@ def check_ci(root):
     place = ".github/workflows/ci.yml"
     text = (root / place).read_text(encoding="utf-8")
     jobs = re.split(r"^jobs:$", text, flags=re.M)[-1]
-    names = set(re.findall(r"^  ([\w-]+):$", jobs, re.M)) - {"all"}
-    needs = re.search(r"^  all:\n(?:(?:    .*)?\n)*?    needs: \[([^\]]*)\]", jobs, re.M)
-    needed = {name.strip() for name in needs[1].split(",")} if needs else set()
+    names = set(re.findall(r"^  ([\w-]+):(?: *#.*)?$", jobs, re.M)) - {"all"}
+    # A list in one line or over several, with brackets or with dashes
+    needs = re.search(r"^  all:.*\n(?:(?:    .*)?\n)*?    needs:((?:.*\n)(?:      .*\n|    \].*\n)*)", jobs, re.M)
+    needed = set(re.findall(r"[\w-]*\w", re.sub(r"#.*", "", needs[1]))) if needs else set()
     for name in sorted(names - needed):
         yield f'{place}: the job {name} is missing in the needs of "All checks"'
 

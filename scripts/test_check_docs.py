@@ -225,6 +225,12 @@ class CheckDocs(unittest.TestCase):
         self.replace("docs/feature-map.md", "`library`: Rating", "`library`: Stars; Rating")
         self.assert_problem('names "Stars"', "needs requirements like")
 
+    def test_feature_map_with_commas_in_a_name(self):
+        for file in ("openspec/specs", "openspec/changes/labels/specs"):
+            self.replace(f"{file}/library/spec.md", "Requirement: Rating", "Requirement: Stars, Colors, and Flags")
+        self.replace("docs/feature-map.md", "`library`: Rating", "`library`: Stars, Colors, and Flags, Colors")
+        self.assert_problem('names "Colors"')
+
     def test_feature_map_with_a_missing_column(self):
         self.replace("docs/feature-map.md", "| Stars |", "|")
         self.assert_problem("needs four columns", "nothing uses the domain library")
@@ -248,6 +254,17 @@ class CheckDocs(unittest.TestCase):
     def test_job_that_does_not_count(self):
         self.replace(".github/workflows/ci.yml", "needs: [test, docs]", "needs: [test]")
         self.assert_problem('the job docs is missing in the needs of "All checks"')
+
+    def test_job_with_a_comment(self):
+        self.replace(".github/workflows/ci.yml", "  docs:\n", "  docs: # New\n")
+        self.replace(".github/workflows/ci.yml", "needs: [test, docs]", "needs: [test]")
+        self.assert_problem("the job docs is missing")
+
+    def test_needs_over_several_lines(self):
+        for needs in ("needs: [\n      test,\n      docs,\n    ]", "needs:\n      - test\n      - docs"):
+            self.write(".github/workflows/ci.yml", FILES[".github/workflows/ci.yml"])
+            self.replace(".github/workflows/ci.yml", "needs: [test, docs]", needs)
+            self.assert_problem()
 
 
 if __name__ == "__main__":

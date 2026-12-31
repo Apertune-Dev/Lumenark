@@ -47,22 +47,24 @@ Code that compiles and passes its own tests can still do nothing for the user. A
 
 1. **Every scenario has a proof:** a test that fails without the change, or a try in the running app. For a bug, first
    reproduce it, and see its new test fail.
-2. **What users can see or touch was used like they would**, with the skill `try-app` and the rows of
-   [`docs/feature-map.md`](docs/feature-map.md). Start at the action of the user, such as the drop or the click, and not
-   at the function behind it. A change that adds something users can do also updates the map.
-3. **Somebody else judged it.** Whoever writes a change does not grade it. Give the skills `try-app` and `review-change`
-   to two new agents that did not write it, with only the branch and the task in the words of the user. They report, and
-   you fix and give it back to them, until nothing is left that must be fixed. After three rounds, ask the user. If your
-   agents cannot run commands, use a new session. If you cannot start either, say in the pull request that nobody else
-   reviewed it.
+2. **What users can see or touch was used like they would**, with the skill
+   [`try-app`](.agents/skills/try-app/SKILL.md) and the rows of [`docs/feature-map.md`](docs/feature-map.md). Start at
+   the action of the user, such as the drop or the click, and not at the function behind it. A change that adds something
+   users can do also updates the map.
+3. **Somebody else judged it.** Whoever writes a change does not grade it. Commit it, and give it to two new agents: one
+   with the skill `try-app`, and after it one with [`review-change`](.agents/skills/review-change/SKILL.md). Both get the
+   branch, the task and all corrections in the words of the user, and the second also the report of the first, but not
+   your explanations. They report, you fix, and they look again, until nothing is left that must be fixed. After three
+   rounds, ask the user. If your agents cannot run commands, use a new session. If you cannot start either, say in the
+   pull request that nobody else reviewed it.
 4. **Every correction became a check.** When the user, a review, or CI corrects you, add what would have caught it in the
    same pull request: a test, or else a lint in `clippy.toml` or `Cargo.toml`, or else a rule in `check_docs.py` with its
    test. Only if no program can see it, add a line to `docs/release-checklist.md`, or a rule here if it concerns
    every task.
 5. **The pull request says what was not tried.** Never write that something works if you only expect it to.
 
-Changes of only documents, translations, or tooling need no `try-app`. For a small fix of a few lines without a new
-behavior, one new agent with `review-change` is enough. Corrections of typos need neither.
+Changes that users cannot see or touch, such as documents and tooling, need only `review-change`. Corrections of typos
+need neither.
 
 ## Never
 

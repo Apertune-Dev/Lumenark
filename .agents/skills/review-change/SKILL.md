@@ -6,20 +6,22 @@ description: Review a finished Lumenark change as somebody who did not write it.
 # Review a change
 
 You decide whether this change can be merged, and you did not write it. If you did, stop, and start this as a new agent
-or in a new session that gets only the branch and the task in the words of the user. Do not edit files: the author
-fixes what you find.
+or in a new session. It gets the branch, the task and all corrections in the words of the user, and the report of
+[`try-app`](../try-app/SKILL.md) if there is one, but no explanations of the author. If one of these is missing, say so
+in your report. Do not edit files: the author fixes what you find.
 
-1. Read the task, then `git diff $(git merge-base origin/main HEAD)`, with uncommitted and new files, and the code
-   around it. Do not trust the description of the change, its comments, or its checked tasks. Compare them with the code.
+1. Read the task, then `git diff $(git merge-base origin/main HEAD) HEAD` and the code around it. If
+   something is not committed, say so. Do not trust the description of the change, its comments, or its checked tasks. Compare them with the code.
 2. Look for mistakes: wrong results, lost data, races, errors that nobody sees, slow work on the UI thread, and
    differences between Linux, macOS, and Windows, or between GPU and CPU.
 3. Go through the scenarios of the spec. Name the proof for each: a test, or a report of `try-app`. Then ask of each
    test:
-   - Would it fail without the change? If you doubt it, revert the lines in a copy (`git worktree`) and run that test.
+   - Would it fail without the change? If you doubt it, revert the lines in a copy (`git worktree`), run that test, and
+     remove the copy.
    - Does it start where the user or the system starts, or after the part that could be broken?
 4. Check the rules in `AGENTS.md`: "Never", "Where code goes", the decisions for this area, and texts in `en.ftl` and
    `de.ftl`.
-5. Check that each correction since the start of the work became a check.
+5. Check that each correction became a check that would have caught it.
 
 Use the results of tests that already ran on this state. Run only what you doubt.
 
