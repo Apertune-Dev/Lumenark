@@ -49,8 +49,8 @@ Code that compiles and passes its own tests can still do nothing for the user. A
    reproduce it, and see its new test fail.
 2. **What users can see or touch was used like they would**, with the skill
    [`try-app`](.agents/skills/try-app/SKILL.md) and the rows of [`docs/feature-map.md`](docs/feature-map.md). Start at
-   the action of the user, such as the drop or the click, and not at the function behind it. A new main task
-   of users gets a row there.
+   the action of the user, such as the drop or the click, and not at the function behind it. A new main task of users gets a
+   row there.
 3. **Somebody else judged it.** Whoever writes a change does not grade it. Commit it, and give it to two new agents: one
    with the skill `try-app`, and after it one with [`review-change`](.agents/skills/review-change/SKILL.md). Both get the
    branch, the task and all corrections in the words of the user, and the second also the report of the first, but not
@@ -64,9 +64,9 @@ Code that compiles and passes its own tests can still do nothing for the user. A
 5. **The pull request says what was not tried.** Never write that something works if you only expect it to.
 
 The files decide what may be left out, and not the author. Without a change in `crates/`, `vendor/`, `plugins/`,
-`assets/`, `packaging/`, `Cargo.toml`, or `Cargo.lock`, a change needs no try of the app, but a changed tool must be used
-for its job, also by the reviewer. Corrections of typos in comments and documents need neither. The pull request names what was left out and why, and the
-reviewer says whether that is right.
+`assets/`, `packaging/`, `Cargo.toml`, or `Cargo.lock`, a change needs no try of the app, but a changed tool must be
+used for its job, also by the reviewer. Corrections of typos in comments and documents need neither. The pull request
+names what was left out and why, and the reviewer says whether that is right.
 
 ## Never
 

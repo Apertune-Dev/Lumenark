@@ -17,10 +17,12 @@ trying belong into target/try-app/photos/.
 `do` passes everything on to xdotool. Its coordinates are those of the screenshots.
 
 Linux only. The app runs on Wayland, in GNOME's window manager Mutter, whose own window fills an invisible X11 screen.
-Versions of Mutter without --nested cannot do that, and Weston takes its place. It is not GNOME, so say so in reports.
-On Ubuntu, this needs:
-    apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
-and `weston`, `openbox` (for x11), or `nautilus` if they are used.
+Since GNOME 49, that is a viewer named mutter-devkit, with a title bar of its own above the desktop. Without Mutter, use
+`--on weston`, which is not GNOME, so say so in reports.
+    Fedora: dnf install xorg-x11-server-Xvfb mutter mutter-devkit pipewire wireplumber dbus-daemon xdotool \\
+                ImageMagick zenity mesa-vulkan-drivers
+    Ubuntu 24.04: apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
+Also `weston`, `openbox` (for x11), or `nautilus` if they are used.
 
 Drags between programs can be tried, too. Pens, graphics cards, the colors of screens, KDE, Windows, and macOS
 are different, so this proves nothing about them.
@@ -43,13 +45,15 @@ FOLDER = ROOT / "target/try-app"
 STATE = FOLDER / "state.json"
 LOG = FOLDER / "app.log"
 HOME = FOLDER / "home"
-PROGRAMS = {
-    "Xvfb": "xvfb",
-    "dbus-daemon": "dbus-daemon",
-    "xdotool": "xdotool",
-    "import": "imagemagick",
-    "zenity": "zenity",
+# The programs that are always needed
+PROGRAMS = ["Xvfb", "dbus-daemon", "xdotool", "import", "zenity"]
+# Packages with another name than their program, on Fedora and on Ubuntu
+PACKAGES = {
+    "Xvfb": ("xorg-x11-server-Xvfb", "xvfb"),
+    "import": ("ImageMagick", "imagemagick"),
 }
+# The viewer of Mutter since GNOME 49, which is not in the PATH
+DEVKIT = Path("/usr/libexec/mutter-devkit")
 # A bus without services, so that nothing starts a keychain or a file window that belongs to the user.
 BUS = """<busconfig>
   <type>session</type>
@@ -165,25 +169,52 @@ def wait_for(condition, seconds, problem):
 
 
 def desktop(options):
-    """The command for the window manager, and how the report must call it."""
+    """The commands for the window manager and what it needs, and how the report must call it."""
     width, height = options.size.split("x")
     if options.on == "x11":
-        return ["openbox"], "X11"
-    mutter = ["mutter", "--nested", "--wayland", "--no-x11", "--wayland-display=wayland-try"], "Wayland (Mutter)"
-    if options.on == "mutter" or (options.on is None and not shutil.which("mutter")):
-        return mutter
-    if options.on is None:
+        return [["openbox"]], "X11"
+    if options.on == "weston":
+        size = [f"--width={width}", f"--height={height}"]
+        return [["weston", "--backend=x11", "--no-config", "--socket=wayland-try", *size]], "Wayland (Weston, not GNOME)"
+    mutter = ["mutter", "--wayland", "--no-x11", "--wayland-display=wayland-try"]
+    if shutil.which("mutter"):
         text = subprocess.run(["mutter", "--help"], capture_output=True, text=True).stdout
-        if "--nested" in text:
-            return mutter
-    size = [f"--width={width}", f"--height={height}"]
-    return ["weston", "--backend=x11", "--no-config", "--socket=wayland-try", *size], "Wayland (Weston, not GNOME)"
+        if "--nested" not in text:
+            # The viewer gets its picture through PipeWire. This profile leaves the devices of the computer alone.
+            sound = [["pipewire"], ["wireplumber", "--profile=policy"]]
+            return [*sound, [*mutter, "--devkit"]], "Wayland (Mutter with mutter-devkit)"
+    return [[*mutter, "--nested"]], "Wayland (Mutter)"
+
+
+def missing_packages(commands):
+    """The packages to install for the programs that are missing, with the names of this system."""
+    fedora = shutil.which("dnf") is not None
+    missing = [name for name in [*PROGRAMS, *(command[0] for command in commands)] if not shutil.which(name)]
+    packages = [PACKAGES.get(name, (name, name))[0 if fedora else 1] for name in missing]
+    if any("--devkit" in command for command in commands) and not DEVKIT.exists():
+        packages.append("mutter-devkit")
+    return packages
+
+
+def fill_screen(state, size):
+    """Makes the viewer of Mutter as large as the invisible screen, and gives it the keyboard."""
+    window = ""
+
+    def is_there():
+        nonlocal window
+        command = ["xdotool", "search", "--onlyvisible", "--name", "Mutter Development Kit"]
+        window = subprocess.run(command, env=tools(state), capture_output=True, text=True).stdout.strip()
+        return window
+
+    wait_for(is_there, 20, f"The viewer of Mutter did not start. See {FOLDER}/desktop.log")
+    width, height = size.split("x")
+    actions = ["windowmove", window, "0", "0", "windowsize", window, width, height, "windowfocus", window]
+    subprocess.run(["xdotool", *actions], env=tools(state), check=True)
 
 
 def start(options):
-    command, name = desktop(options)
-    needed = {**PROGRAMS, command[0]: command[0]}
-    missing = [package for program, package in needed.items() if not shutil.which(program)]
+    commands, name = desktop(options)
+    missing = missing_packages(commands)
     if missing:
         sys.exit(f"Install these packages first: {' '.join(missing)}")
     if STATE.is_file():
@@ -212,9 +243,14 @@ def start(options):
     wait_for((Path(runtime) / "bus").exists, 10, "The bus did not start")
     with (FOLDER / "desktop.log").open("w", encoding="utf-8") as log:
         env = {**tools(state), "MUTTER_DEBUG_DUMMY_MODE_SPECS": options.size}
-        launch(state, "other", command, env=env, stdout=log, stderr=log)
+        for command in commands:
+            launch(state, "other", command, env=env, stdout=log, stderr=log)
+            if command[0] == "pipewire":
+                wait_for((Path(runtime) / "pipewire-0").exists, 10, "PipeWire did not start")
     if state["wayland"]:
         wait_for((Path(runtime) / "wayland-try").exists, 20, f"{name} did not start. See {FOLDER}/desktop.log")
+    if any("--devkit" in command for command in commands):
+        fill_screen(state, options.size)
     time.sleep(2)
 
     before = picture(state)
@@ -235,8 +271,11 @@ def run(options):
     app_must_run(state)
     if not shutil.which(options.command[0]):
         sys.exit(f"{options.command[0]} is not installed")
-    with (FOLDER / "other.log").open("a", encoding="utf-8") as log:
+    file = FOLDER / "other.log"
+    with file.open("w", encoding="utf-8") as log:
         launch(state, "other", options.command, env=programs(state), stdout=log, stderr=log)
+    if wait_for_end(state["others"][-1], 3):
+        sys.exit(f"{options.command[0]} has ended already:\n{file.read_text(encoding='utf-8', errors='replace')}")
     print("It can take half a minute until its window appears. Take a screenshot to see it")
 
 
@@ -253,7 +292,8 @@ def do(options):
     state = read_state()
     app_must_run(state)
     env = tools(state)
-    subprocess.run(["xdotool", *options.action], env=env, check=True)
+    if subprocess.run(["xdotool", *options.action], env=env, check=False).returncode != 0:
+        sys.exit("xdotool could not do that")
     # The app needs a moment to show what happened.
     time.sleep(0.5)
     if not is_running(state["app"]):
@@ -294,7 +334,7 @@ def main():
     command = commands.add_parser("start")
     command.add_argument("--keep", action="store_true", help="keep the library of the last start")
     command.add_argument("--size", default="1600x1000", help="size of the screen")
-    command.add_argument("--on", choices=["mutter", "weston", "x11"], help="default: Mutter, or else Weston")
+    command.add_argument("--on", choices=["mutter", "weston", "x11"], default="mutter", help="the desktop")
     command.set_defaults(run=start)
     command = commands.add_parser("run")
     command.add_argument("command", nargs=argparse.REMAINDER)

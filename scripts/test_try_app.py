@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import try_app
@@ -40,25 +41,37 @@ class TryApp(unittest.TestCase):
         self.assertNotIn("DISPLAY", wayland)
         self.assertNotIn("WAYLAND_DISPLAY", x11)
 
-    def desktop(self, on, help_text):
-        """The window manager that is chosen, with a Mutter that prints this help, or without one."""
+    def desktop(self, on, help_text=""):
+        """The window manager that is chosen, with a Mutter that prints this help."""
         options = argparse.Namespace(on=on, size="1600x1000")
         result = subprocess.CompletedProcess([], 0, stdout=help_text)
-        with mock.patch("shutil.which", return_value=help_text and "/usr/bin/mutter"):
+        with mock.patch("shutil.which", return_value="/usr/bin/mutter"):
             with mock.patch("subprocess.run", return_value=result):
                 return try_app.desktop(options)
 
-    def test_newer_mutter_is_replaced_and_named(self):
-        command, name = self.desktop(None, "--nested  Run as a nested compositor")
-        self.assertEqual((command[0], name), ("mutter", "Wayland (Mutter)"))
-        command, name = self.desktop(None, "--headless  Run as a headless display server")
-        self.assertEqual(command[0], "weston")
-        self.assertIn("not GNOME", name)
+    def test_old_and_new_mutter(self):
+        commands, name = self.desktop("mutter", "--nested  Run as a nested compositor")
+        self.assertIn("--nested", commands[-1])
+        self.assertEqual((len(commands), name), (1, "Wayland (Mutter)"))
+        commands, name = self.desktop("mutter", "--devkit  Run development kit")
+        self.assertIn("--devkit", commands[-1])
+        # Without the profile, it would use the microphones and cameras of the user.
+        self.assertEqual(commands[:-1], [["pipewire"], ["wireplumber", "--profile=policy"]])
 
-    def test_chosen_desktop(self):
-        self.assertEqual(self.desktop(None, None)[0][0], "mutter")  # Names what to install
-        for on, program in (("mutter", "mutter"), ("weston", "weston"), ("x11", "openbox")):
-            self.assertEqual(self.desktop(on, "--nested")[0][0], program)
+    def test_other_desktops_are_named(self):
+        commands, name = self.desktop("weston")
+        self.assertEqual(commands[0][0], "weston")
+        self.assertIn("not GNOME", name)
+        self.assertEqual(self.desktop("x11"), ([["openbox"]], "X11"))
+
+    def test_missing_packages_have_the_names_of_the_system(self):
+        for system, expected in (("dnf", "xorg-x11-server-Xvfb"), ("apt-get", "xvfb")):
+            with mock.patch("shutil.which", side_effect=lambda name: name == system or None):
+                with mock.patch.object(try_app, "DEVKIT", Path("/missing")):
+                    found = try_app.missing_packages([["mutter", "--devkit"]])
+            self.assertIn(expected, found)
+            self.assertIn("mutter", found)
+            self.assertIn("mutter-devkit", found)
 
     @unittest.skipUnless(sys.platform == "linux", "needs /proc")
     def test_only_own_processes_are_running(self):

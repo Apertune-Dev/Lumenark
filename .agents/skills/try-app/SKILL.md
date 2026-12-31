@@ -50,10 +50,11 @@ Never use the button that prints in the Print module, because it can reach a rea
 Only use copies of photos, in `target/try-app/photos/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
 and ImageMagick can make JPEG files.
 
-The app runs on Wayland, in GNOME's window manager, as for most users of Fedora, Ubuntu, and Debian. If
-`start` says "Weston, not GNOME", the installed Mutter cannot do that, and what depends on GNOME was not tried. For changes of
-windows, the clipboard, drags, or pens, also use `start --on x11`. To drag files into the app, start a file browser next
-to it, and move the pointer in steps:
+The app runs on Wayland, in GNOME's window manager, as for most users of Fedora, Ubuntu, and Debian. On Fedora and other
+systems with GNOME 49 or later, the desktop has a second title bar named "Mutter Development Kit" above it, which is not
+a part of the app: never use its buttons. For changes of windows, the clipboard, drags, or pens, also use `start --on
+x11`. To drag files into the app, start a file browser next to it, which must not run as root on newer systems, and move
+the pointer in steps from the place of the file in a picture:
 
 ```bash
 python3 scripts/try_app.py run nautilus target/try-app/photos
