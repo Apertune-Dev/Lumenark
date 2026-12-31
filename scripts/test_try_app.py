@@ -1,5 +1,6 @@
 """Tests of try_app.py: it must never touch the library or the desktop of the user."""
 
+import argparse
 import os
 import subprocess
 import sys
@@ -38,6 +39,26 @@ class TryApp(unittest.TestCase):
         # An app that cannot use Wayland must fail, and not use X11 without anybody noticing.
         self.assertNotIn("DISPLAY", wayland)
         self.assertNotIn("WAYLAND_DISPLAY", x11)
+
+    def desktop(self, on, help_text):
+        """The window manager that is chosen, with a Mutter that prints this help, or without one."""
+        options = argparse.Namespace(on=on, size="1600x1000")
+        result = subprocess.CompletedProcess([], 0, stdout=help_text)
+        with mock.patch("shutil.which", return_value=help_text and "/usr/bin/mutter"):
+            with mock.patch("subprocess.run", return_value=result):
+                return try_app.desktop(options)
+
+    def test_newer_mutter_is_replaced_and_named(self):
+        command, name = self.desktop(None, "--nested  Run as a nested compositor")
+        self.assertEqual((command[0], name), ("mutter", "Wayland (Mutter)"))
+        command, name = self.desktop(None, "--headless  Run as a headless display server")
+        self.assertEqual(command[0], "weston")
+        self.assertIn("not GNOME", name)
+
+    def test_chosen_desktop(self):
+        self.assertEqual(self.desktop(None, None)[0][0], "mutter")  # Names what to install
+        for on, program in (("mutter", "mutter"), ("weston", "weston"), ("x11", "openbox")):
+            self.assertEqual(self.desktop(on, "--nested")[0][0], program)
 
     @unittest.skipUnless(sys.platform == "linux", "needs /proc")
     def test_only_own_processes_are_running(self):

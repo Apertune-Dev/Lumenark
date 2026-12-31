@@ -50,7 +50,8 @@ Never use the button that prints in the Print module, because it can reach a rea
 Only use copies of photos, in `target/try-app/photos/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
 and ImageMagick can make JPEG files.
 
-The app runs on Wayland, in GNOME's window manager, as for most users of Fedora, Ubuntu, and Debian. For changes of
+The app runs on Wayland, in GNOME's window manager, as for most users of Fedora, Ubuntu, and Debian. If
+`start` says "Weston, not GNOME", the installed Mutter cannot do that, and what depends on GNOME was not tried. For changes of
 windows, the clipboard, drags, or pens, also use `start --on x11`. To drag files into the app, start a file browser next
 to it, and move the pointer in steps:
 

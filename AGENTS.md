@@ -63,9 +63,9 @@ Code that compiles and passes its own tests can still do nothing for the user. A
    every task.
 5. **The pull request says what was not tried.** Never write that something works if you only expect it to.
 
-The files decide what may be left out, and not the author. Without a change in `crates/`, `vendor/`, `assets/`,
-`packaging/`, `Cargo.toml`, or `Cargo.lock`, a change needs no try of the app, but a changed tool must be used for its
-job, also by the reviewer. Corrections of typos need neither. The pull request names what was left out and why, and the
+The files decide what may be left out, and not the author. Without a change in `crates/`, `vendor/`, `plugins/`,
+`assets/`, `packaging/`, `Cargo.toml`, or `Cargo.lock`, a change needs no try of the app, but a changed tool must be used
+for its job, also by the reviewer. Corrections of typos in comments and documents need neither. The pull request names what was left out and why, and the
 reviewer says whether that is right.
 
 ## Never

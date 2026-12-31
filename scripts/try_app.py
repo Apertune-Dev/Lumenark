@@ -22,7 +22,7 @@ On Ubuntu, this needs:
     apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
 and `weston`, `openbox` (for x11), or `nautilus` if they are used.
 
-Drags between programs work as on a real desktop. Pens, graphics cards, the colors of screens, KDE, Windows, and macOS
+Drags between programs can be tried, too. Pens, graphics cards, the colors of screens, KDE, Windows, and macOS
 are different, so this proves nothing about them.
 """
 
@@ -294,7 +294,7 @@ def main():
     command = commands.add_parser("start")
     command.add_argument("--keep", action="store_true", help="keep the library of the last start")
     command.add_argument("--size", default="1600x1000", help="size of the screen")
-    command.add_argument("--on", choices=["mutter", "weston", "x11"], help="instead of Mutter if it can, or else Weston")
+    command.add_argument("--on", choices=["mutter", "weston", "x11"], help="default: Mutter, or else Weston")
     command.set_defaults(run=start)
     command = commands.add_parser("run")
     command.add_argument("command", nargs=argparse.REMAINDER)
