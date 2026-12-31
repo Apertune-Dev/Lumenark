@@ -22,8 +22,8 @@ Since GNOME 49, that is a viewer named mutter-devkit, with a title bar of its ow
     Fedora: dnf install xorg-x11-server-Xvfb mutter mutter-devkit pipewire wireplumber dbus-daemon xdotool \\
                 ImageMagick zenity mesa-vulkan-drivers
     Ubuntu 24.04: apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
-Also `weston`, `nautilus`, or for x11 `openbox` and `libxkbcommon-x11` (Ubuntu: `libxkbcommon-x11-0`), if they are used. In a
-small container of Fedora, `default-fonts` as well, or stars are empty boxes.
+Also, if they are used, `weston`, `nautilus`, or for x11 `openbox` and `libxkbcommon-x11` (Ubuntu: `libxkbcommon-x11-0`).
+In a small container of Fedora, `default-fonts` as well, or stars are empty boxes.
 
 Drags between programs can be tried, too. Pens, graphics cards, the colors of screens, KDE, Windows, and macOS
 are different, so this proves nothing about them.

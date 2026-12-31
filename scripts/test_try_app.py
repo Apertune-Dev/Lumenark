@@ -1,9 +1,12 @@
 """Tests of try_app.py: it must never touch the library or the desktop of the user."""
 
 import argparse
+import contextlib
+import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -80,6 +83,33 @@ class TryApp(unittest.TestCase):
                     found = try_app.missing_packages(commands)
                 for name in names:
                     self.assertIn(name, found)
+
+    def run_program(self, command):
+        """What `run` prints for a real program, but without a desktop."""
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as output:
+
+            def launch(_state, _role, command, env, **others):
+                process = subprocess.Popen(command, **others)
+                self.addCleanup(process.wait)
+                self.addCleanup(process.kill)
+                return process
+
+            with (
+                mock.patch.multiple(try_app, FOLDER=Path(folder), launch=launch, app_must_run=mock.Mock()),
+                mock.patch.object(try_app, "read_state", return_value={}),
+                mock.patch.object(try_app, "programs", return_value={}),
+            ):
+                try_app.run(argparse.Namespace(command=command))
+        return output.getvalue()
+
+    @unittest.skipUnless(sys.platform == "linux", "the script is for Linux")
+    def test_other_programs(self):
+        # Nautilus hands its folder over to the one that is open, and ends.
+        self.assertIn("has ended, which is fine", self.run_program(["true"]))
+        # The system knows a script by the name of its interpreter.
+        self.assertNotIn("has ended", self.run_program(["sh", "-c", "exec sleep 30"]))
+        with self.assertRaisesRegex(SystemExit, "(?s)has failed.*reason"):
+            self.run_program(["sh", "-c", "echo reason; exit 3"])
 
     @unittest.skipUnless(sys.platform == "linux", "needs /proc")
     def test_only_own_processes_are_running(self):
