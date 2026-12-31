@@ -22,13 +22,15 @@ Since GNOME 49, that is a viewer named mutter-devkit, with a title bar of its ow
     Fedora: dnf install xorg-x11-server-Xvfb mutter mutter-devkit pipewire wireplumber dbus-daemon xdotool \\
                 ImageMagick zenity mesa-vulkan-drivers
     Ubuntu 24.04: apt-get install xvfb mutter dbus-daemon xdotool imagemagick zenity mesa-vulkan-drivers
-Also `weston`, `openbox` (for x11), or `nautilus` if they are used.
+Also `weston`, `nautilus`, or for x11 `openbox` and `libxkbcommon-x11` (Ubuntu: `libxkbcommon-x11-0`), if they are used. In a
+small container of Fedora, `default-fonts` as well, or stars are empty boxes.
 
 Drags between programs can be tried, too. Pens, graphics cards, the colors of screens, KDE, Windows, and macOS
 are different, so this proves nothing about them.
 """
 
 import argparse
+import ctypes.util
 import json
 import os
 import shutil
@@ -47,10 +49,11 @@ LOG = FOLDER / "app.log"
 HOME = FOLDER / "home"
 # The programs that are always needed
 PROGRAMS = ["Xvfb", "dbus-daemon", "xdotool", "import", "zenity"]
-# Packages with another name than their program, on Fedora and on Ubuntu
+# Packages with another name than their program or library, on Fedora and on Ubuntu
 PACKAGES = {
     "Xvfb": ("xorg-x11-server-Xvfb", "xvfb"),
     "import": ("ImageMagick", "imagemagick"),
+    "xkbcommon-x11": ("libxkbcommon-x11", "libxkbcommon-x11-0"),
 }
 # The viewer of Mutter since GNOME 49, which is not in the PATH
 DEVKIT = Path("/usr/libexec/mutter-devkit")
@@ -103,22 +106,20 @@ def programs(state):
     return environment(HOME, state["runtime"], **screen)
 
 
+def start_time(number):
+    """When a process started, or None if it has ended. With its number, this identifies a process."""
+    try:
+        text = Path(f"/proc/{number}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    # The name in front can contain spaces and brackets.
+    fields = text.rpartition(")")[2].split()
+    return None if fields[0] == "Z" else fields[19]
+
+
 def is_running(process):
     """Whether a process that this script started still runs, and not another one with its number."""
-    try:
-        name = Path(f"/proc/{process['id']}/cmdline").read_bytes().split(b"\0")[0]
-        state = Path(f"/proc/{process['id']}/stat").read_text().rpartition(")")[2].split()[0]
-    except OSError:
-        return False
-    return state != "Z" and Path(os.fsdecode(name)).name == process["name"]
-
-
-def wait_for_start(process):
-    """Waits until the system shows a new process under its name, which takes a moment."""
-    for _ in range(100):
-        if is_running(process):
-            return
-        time.sleep(0.01)
+    return process["started"] is not None and start_time(process["id"]) == process["started"]
 
 
 def read_state():
@@ -146,13 +147,13 @@ def build():
 def launch(state, role, command, **others):
     """Starts a program that `stop` will end."""
     process = subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL, **others)
-    entry = {"id": process.pid, "name": Path(command[0]).name}
+    entry = {"id": process.pid, "started": start_time(process.pid)}
     if role == "app":
         state["app"] = entry
     else:
         state["others"].append(entry)
     STATE.write_text(json.dumps(state), encoding="utf-8")
-    wait_for_start(entry)
+    return process
 
 
 def picture(state):
@@ -168,6 +169,10 @@ def wait_for(condition, seconds, problem):
     sys.exit(problem)
 
 
+def is_fedora():
+    return shutil.which("dnf") is not None
+
+
 def desktop(options):
     """The commands for the window manager and what it needs, and how the report must call it."""
     width, height = options.size.split("x")
@@ -179,18 +184,23 @@ def desktop(options):
     mutter = ["mutter", "--wayland", "--no-x11", "--wayland-display=wayland-try"]
     if shutil.which("mutter"):
         text = subprocess.run(["mutter", "--help"], capture_output=True, text=True).stdout
-        if "--nested" not in text:
-            # The viewer gets its picture through PipeWire. This profile leaves the devices of the computer alone.
-            sound = [["pipewire"], ["wireplumber", "--profile=policy"]]
-            return [*sound, [*mutter, "--devkit"]], "Wayland (Mutter with mutter-devkit)"
+        is_new = "--nested" not in text
+    else:
+        is_new = is_fedora()
+    if is_new:
+        # The viewer gets its picture through PipeWire. This profile leaves the devices of the computer alone.
+        pipewire = [["pipewire"], ["wireplumber", "--profile=policy"]]
+        return [*pipewire, [*mutter, "--devkit"]], "Wayland (Mutter with mutter-devkit)"
     return [[*mutter, "--nested"]], "Wayland (Mutter)"
 
 
 def missing_packages(commands):
     """The packages to install for the programs that are missing, with the names of this system."""
-    fedora = shutil.which("dnf") is not None
     missing = [name for name in [*PROGRAMS, *(command[0] for command in commands)] if not shutil.which(name)]
-    packages = [PACKAGES.get(name, (name, name))[0 if fedora else 1] for name in missing]
+    # The app loads this library while it runs, and only on X11.
+    if commands == [["openbox"]] and not ctypes.util.find_library("xkbcommon-x11"):
+        missing.append("xkbcommon-x11")
+    packages = [PACKAGES.get(name, (name, name))[0 if is_fedora() else 1] for name in missing]
     if any("--devkit" in command for command in commands) and not DEVKIT.exists():
         packages.append("mutter-devkit")
     return packages
@@ -262,6 +272,9 @@ def start(options):
         return picture(state) != before
 
     wait_for(is_visible, 30, f"No window after 30 seconds. See {LOG}")
+    # The first click on a desktop inside of another one is lost if the pointer was never above it.
+    width, height = map(int, options.size.split("x"))
+    subprocess.run(["xdotool", "mousemove", str(width // 2), str(height - 60)], env=tools(state), check=True)
     time.sleep(2)
     print(f"The app runs on {name}. Its files and its log are in {FOLDER}")
 
@@ -273,9 +286,13 @@ def run(options):
         sys.exit(f"{options.command[0]} is not installed")
     file = FOLDER / "other.log"
     with file.open("w", encoding="utf-8") as log:
-        launch(state, "other", options.command, env=programs(state), stdout=log, stderr=log)
-    if wait_for_end(state["others"][-1], 3):
-        sys.exit(f"{options.command[0]} has ended already:\n{file.read_text(encoding='utf-8', errors='replace')}")
+        process = launch(state, "other", options.command, env=programs(state), stdout=log, stderr=log)
+    try:
+        if process.wait(3) != 0:
+            sys.exit(f"{options.command[0]} has failed:\n{file.read_text(encoding='utf-8', errors='replace')}")
+        print(f"{options.command[0]} has ended, which is fine if it was open already and shows a new window")
+    except subprocess.TimeoutExpired:
+        pass
     print("It can take half a minute until its window appears. Take a screenshot to see it")
 
 

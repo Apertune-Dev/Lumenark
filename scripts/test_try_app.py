@@ -65,25 +65,34 @@ class TryApp(unittest.TestCase):
         self.assertEqual(self.desktop("x11"), ([["openbox"]], "X11"))
 
     def test_missing_packages_have_the_names_of_the_system(self):
-        for system, expected in (("dnf", "xorg-x11-server-Xvfb"), ("apt-get", "xvfb")):
-            with mock.patch("shutil.which", side_effect=lambda name: name == system or None):
-                with mock.patch.object(try_app, "DEVKIT", Path("/missing")):
-                    found = try_app.missing_packages([["mutter", "--devkit"]])
-            self.assertIn(expected, found)
-            self.assertIn("mutter", found)
-            self.assertIn("mutter-devkit", found)
+        systems = {
+            "dnf": (["xorg-x11-server-Xvfb", "mutter", "mutter-devkit", "pipewire"], ["openbox", "libxkbcommon-x11"]),
+            "apt-get": (["xvfb", "mutter"], ["openbox", "libxkbcommon-x11-0"]),
+        }
+        for system, expected in systems.items():
+            for on, names in zip(("mutter", "x11"), expected):
+                with (
+                    mock.patch("shutil.which", side_effect=lambda name: name == system or None),
+                    mock.patch("ctypes.util.find_library", return_value=None),
+                    mock.patch.object(try_app, "DEVKIT", Path("/missing")),
+                ):
+                    commands, _ = try_app.desktop(argparse.Namespace(on=on, size="1600x1000"))
+                    found = try_app.missing_packages(commands)
+                for name in names:
+                    self.assertIn(name, found)
 
     @unittest.skipUnless(sys.platform == "linux", "needs /proc")
     def test_only_own_processes_are_running(self):
         process = subprocess.Popen(["sleep", "30"])
         try:
-            try_app.wait_for_start({"id": process.pid, "name": "sleep"})
-            self.assertTrue(try_app.is_running({"id": process.pid, "name": "sleep"}))
-            self.assertFalse(try_app.is_running({"id": process.pid, "name": "lumenark"}))
+            entry = {"id": process.pid, "started": try_app.start_time(process.pid)}
+            self.assertTrue(try_app.is_running(entry))
+            self.assertFalse(try_app.is_running({**entry, "started": "1"}))
         finally:
             process.kill()
             process.wait()
-        self.assertFalse(try_app.is_running({"id": process.pid, "name": "sleep"}))
+        self.assertFalse(try_app.is_running(entry))
+        self.assertFalse(try_app.is_running({"id": process.pid, "started": None}))
 
 
 if __name__ == "__main__":

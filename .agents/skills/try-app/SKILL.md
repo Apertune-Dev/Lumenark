@@ -45,6 +45,8 @@ is a crash, not a restart.
 In a file window, GTK completes a path while it is typed, which can add letters. Use `do key shift+End Delete` before
 `do key Return`, and check the path in a picture.
 
+`do type` loses letters like ö without a message. That is not a mistake of the app: only type ASCII.
+
 Never use the button that prints in the Print module, because it can reach a real printer. Use **Save as PDF…**.
 
 Only use copies of photos, in `target/try-app/photos/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
