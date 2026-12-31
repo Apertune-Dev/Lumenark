@@ -7,8 +7,9 @@ change: the rows that the change touches, and one row that shares code with them
 It says neither what works ([roadmap](roadmap.md)) nor what still needs real hardware
 ([release checklist](release-checklist.md)). **Bold** names are texts of the app, and the last column names requirements
 in [`openspec/specs/`](../openspec/specs/). `check_docs.py` finds names that do not exist any more, but not
-whether a name is at that place in the app. Correct the row if it is not. A change that adds
-something users can do adds a row, or changes one.
+whether a name is at that place in the app. Correct the row if it is not. It has only
+the main tasks, so a change adds a row only for something that users would start Lumenark for. Otherwise, a row that is
+there may need another word, or nothing. If a text changes, replace it in its row, which `check_docs.py` names.
 
 "After a restart" always means: close the window, start the app again, and look at the same photo.
 

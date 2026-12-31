@@ -18,4 +18,4 @@ if somebody should try them by hand. -->
 
 ## Review
 
-<!-- Who looked at it without having written it, what they found, and which checks the corrections became. -->
+<!-- Which steps of "Done means proven" in AGENTS.md were left out, and why. Who looked at it without having written it, what they found, and which checks the corrections became. -->

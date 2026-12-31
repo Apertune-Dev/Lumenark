@@ -23,6 +23,8 @@ in your report. Do not edit files: the author fixes what you find.
 4. Check the rules in `AGENTS.md`: "Never", "Where code goes", the decisions for this area, and texts in `en.ftl` and
    `de.ftl`.
 5. Check that each correction became a check that would have caught it.
+6. Check whether the author left out a step of "Done means proven" in `AGENTS.md`, and whether the changed files allow
+   that. If a tool changed, use it for its job yourself.
 
 Use the results of tests that already ran on this state. Run only what you doubt.
 

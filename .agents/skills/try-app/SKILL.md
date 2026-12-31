@@ -50,9 +50,19 @@ Never use the button that prints in the Print module, because it can reach a rea
 Only use copies of photos, in `target/try-app/photos/`. `crates/lumenark-services/tests/fixtures/lens.dng` is a small RAW photo,
 and ImageMagick can make JPEG files.
 
-The script uses X11 and a software renderer. Say so in the report, and never conclude anything from it about Wayland,
-Windows, macOS, real graphics cards, cameras, pens, or HDR. For a change that depends on one of these, try it there, or
-report it as not tried.
+The app runs on Wayland, in GNOME's window manager, as for most users of Fedora, Ubuntu, and Debian. For changes of
+windows, the clipboard, drags, or pens, also use `start --on x11`. To drag files into the app, start a file browser next
+to it, and move the pointer in steps:
+
+```bash
+python3 scripts/try_app.py run nautilus target/try-app/photos
+python3 scripts/try_app.py do mousemove 450 117 mousedown 1 sleep 0.2 mousemove 470 130 sleep 0.2 \
+    mousemove 1000 650 sleep 0.2 mousemove 1005 655 sleep 0.5 mouseup 1
+```
+
+Say in the report which desktop `start` named, and that a software renderer was used. Never conclude anything from it
+about KDE, Windows, macOS, real graphics cards, cameras, pens, or HDR. For a change that depends on one of these, try it
+there, or report it as not tried.
 
 If you can look at the app only on the computer of the user, ask them to try it, with exact steps and what they must see.
 
