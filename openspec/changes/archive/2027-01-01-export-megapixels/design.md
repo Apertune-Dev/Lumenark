@@ -5,7 +5,8 @@
   reliable with fractions. More decimal places are not useful, because a side only has whole pixels.
 - **Both sides are rounded to the nearest pixel,** so a photo can have slightly more or fewer pixels than the chosen number:
   2.5 megapixels of a photo with 6000 × 4000 are 1936 × 1291, which is 2,499,376.
-- **At most 400 megapixels,** because photos are not enlarged beyond that.
+- **At most 400 megapixels,** because photos are not enlarged beyond that. That limit allows for the
+  rounding, because 400 megapixels of a photo with 6000 × 4500 are 400,011,174 pixels.
 - **A photo that would keep its width and height is left alone.** Otherwise, a photo with 6001 × 3999 would
   go through the network for minutes to reach 24 megapixels, and have the same size after it.
 - **A decimal comma works like a point** in the field, because many keyboards and languages use it.

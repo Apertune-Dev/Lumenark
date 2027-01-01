@@ -56,6 +56,12 @@ impl SquareWork for Double<'_> {
     }
 }
 
+/// Sides are rounded to whole pixels, so a photo with exactly `MOST_PIXELS` can have a few more.
+fn has_too_many_pixels(width: u32, height: u32) -> bool {
+    let without_rounding = |side: u32| u64::from(side.saturating_sub(1));
+    without_rounding(width) * without_rounding(height) > MOST_PIXELS
+}
+
 /// The most pixels that a side can have in a file.
 pub(super) fn longest_side(format: Option<ImageFormat>) -> u32 {
     match format {
@@ -88,7 +94,7 @@ pub(crate) fn enlarge_to(
     (width, height): (u32, u32),
     on_progress: OnProgress<'_>,
 ) -> Result<LinearImage, ServiceError> {
-    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+    if has_too_many_pixels(width, height) {
         return Err(ServiceError::TooLargeToEnlarge { width, height });
     }
     let (old_width, old_height) = image.dimensions();
@@ -121,6 +127,20 @@ mod tests {
     use super::*;
 
     const MOST: u32 = 65_535;
+
+    #[test]
+    fn test_the_most_megapixels_are_not_too_many() {
+        let is_too_large = |tenths, (width, height)| {
+            let target = ResizeTarget::Megapixels { tenths };
+            let (width, height) = target.enlarged(width, height).unwrap();
+            has_too_many_pixels(width, height)
+        };
+        // Rounded up to 400,011,174 pixels, and sizes of other cameras.
+        for size in [(6000, 4500), (8256, 5504), (9504, 6336), (4672, 7008)] {
+            assert!(!is_too_large(4000, size), "{size:?}");
+            assert!(is_too_large(4010, size), "{size:?}");
+        }
+    }
 
     /// Black and white stripes that lean to the side, with soft edges, in a photo with `size` pixels for one
     /// unit.
