@@ -192,6 +192,8 @@ content-credentials-update-failed = Das Update ist fehlgeschlagen: { $error }. D
 content-credentials-updated = Die Liste der Signierer wurde auf { $date } aktualisiert
 # { $date } is the issue date of the list in use, as YYYY-MM-DD.
 content-credentials-already-newest = Die verwendete Liste ist bereits die neueste (vom { $date }); es wurde nichts geändert
+# { $error } is the problem that kept the downloaded lists from being removed.
+content-credentials-remove-failed = Die heruntergeladenen Listen konnten nicht entfernt werden: { $error }. Sie werden weiter verwendet.
 
 # Content Credentials of a photo. Names, times, and edit labels come from the
 # file and stay raw values, shown as plain text. The app never says that

@@ -20,7 +20,7 @@ mod update;
 
 pub use update::{
     ContentCredentialsSettings, TRUST_LIST_BASE_URL, TrustListUpdate, TrustListUpdateError,
-    trust_lists, update_trust_lists,
+    remove_stored_trust_lists, trust_lists, update_trust_lists,
 };
 
 /// The trust list of signers, built into the app (CC BY 4.0, see
@@ -36,7 +36,10 @@ pub const BUNDLED_TRUST_LIST_DATE: &str = "2026-12-21";
 /// Longest text taken from a file. Everything in a file is untrusted input.
 const MAX_TEXT_LEN: usize = 256;
 
-/// Largest manifest that is read, in megabytes. Larger ones count as unreadable.
+/// Largest decompressed manifest store that is read, in megabytes. Larger
+/// ones count as unreadable. `c2pa` applies this limit when it decompresses
+/// a brotli-compressed manifest store, against decompression bombs; an
+/// uncompressed store is bounded only by the size of the file.
 const MAX_MANIFEST_MB: usize = 8;
 
 /// The trust lists that credentials are checked against.
@@ -137,9 +140,10 @@ pub enum IngredientState {
 /// This is cheap enough to run for every photo before an export: the
 /// manifest is read, but its signature is not verified, so the file is not
 /// hashed. Formats that cannot contain readable credentials count as none.
-/// A file that cannot be read at all counts as having credentials, so that
-/// the warning before an export errs toward saying too much rather than
-/// losing credentials silently.
+/// A file that can be opened but not parsed counts as having credentials,
+/// so that the warning before an export errs toward saying too much rather
+/// than losing credentials silently; a file that cannot be opened counts as
+/// none.
 pub fn has_credentials(path: &Path) -> bool {
     let Some(format) = c2pa::format_from_path(path) else {
         return false;
@@ -571,6 +575,48 @@ pub(crate) mod tests {
         if let CredentialsState::Present(credentials) = state {
             assert_eq!(credentials.signature, SignatureState::ChangedAfterSigning);
         }
+    }
+
+    #[test]
+    fn a_compressed_manifest_larger_than_the_limit_is_unreadable() {
+        let (chain, key, _ca_pem) = ca_and_cert("Signer");
+        let signer = c2pa::create_signer::from_keys(
+            chain.as_bytes(),
+            key.as_bytes(),
+            SigningAlg::Es256,
+            None,
+        )
+        .expect("test signer");
+        // Signing compresses the manifest store and has no size limit; the
+        // limit is applied when the store is decompressed while reading.
+        let settings = Settings::new()
+            .with_value("verify.verify_trust", false)
+            .and_then(|s| s.with_value("core.prefer_compress_manifests", true))
+            .expect("test settings");
+        let context = Context::new()
+            .with_settings(settings)
+            .expect("test context");
+        let mut builder = Builder::from_context(context);
+        builder.set_intent(c2pa::BuilderIntent::Edit);
+        // An assertion that makes the decompressed store larger than 8 MB.
+        let large = serde_json::json!({ "data": "x".repeat(9 * 1024 * 1024) });
+        builder
+            .add_assertion_json("lumenark.test.large", &large)
+            .expect("test assertion");
+        let mut source = Cursor::new(test_jpeg());
+        let mut dest = Cursor::new(Vec::new());
+        builder
+            .sign(signer.as_ref(), "jpeg", &mut source, &mut dest)
+            .expect("test JPEG can be signed");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_temp(&dir, "large.jpg", &dest.into_inner());
+        // Reading decompresses the store with the limit; a larger store
+        // counts as unreadable.
+        let state = read_credentials(&path, &bundled_trust_lists());
+        assert!(
+            matches!(state, CredentialsState::Unreadable),
+            "a too large manifest must not be read, got {state:?}"
+        );
     }
 
     #[test]

@@ -72,6 +72,8 @@ pub enum TrustListUpdateError {
     NoIssueDate,
     #[error("the new lists could not be stored: {0}")]
     Store(String),
+    #[error("the downloaded lists could not be removed: {0}")]
+    Remove(String),
 }
 
 fn store_path(config_dir: &Path) -> PathBuf {
@@ -91,10 +93,22 @@ fn load_stored(config_dir: &Path) -> Option<StoredLists> {
             return None;
         }
     }
-    if stored.issue_date.len() != 10 {
+    if !valid_issue_date(&stored.issue_date) {
         return None;
     }
     Some(stored)
+}
+
+/// Whether the date is a real calendar date of the form YYYY-MM-DD, so that
+/// dates compare as strings. A hand-edited store with another form is not
+/// used.
+fn valid_issue_date(date: &str) -> bool {
+    date.len() == 10
+        && date.chars().enumerate().all(|(index, c)| match index {
+            4 | 7 => c == '-',
+            _ => c.is_ascii_digit(),
+        })
+        && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
 }
 
 /// The trust lists that are used: the downloaded ones if they are newer than
@@ -182,6 +196,17 @@ pub async fn update_trust_lists(
     Ok(TrustListUpdate::Updated(candidate))
 }
 
+/// Removes the downloaded lists, so that the lists of the release are used
+/// again. This is what turning updates off does; a missing store is not an
+/// error.
+pub fn remove_stored_trust_lists(config_dir: &Path) -> Result<(), TrustListUpdateError> {
+    match std::fs::remove_file(store_path(config_dir)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(TrustListUpdateError::Remove(error.to_string())),
+    }
+}
+
 /// Whether the address is HTTPS, or plain HTTP on this computer for tests.
 fn is_allowed_address(base_url: &str) -> bool {
     if base_url.starts_with("https://") {
@@ -240,12 +265,7 @@ fn issue_date(json: &[u8]) -> Result<String, TrustListUpdateError> {
         .ok_or(TrustListUpdateError::NoIssueDate)?;
     let date = raw.get(..10).ok_or(TrustListUpdateError::NoIssueDate)?;
     // YYYY-MM-DD, so that dates compare as strings.
-    let valid = date.len() == 10
-        && date.chars().enumerate().all(|(index, c)| match index {
-            4 | 7 => c == '-',
-            _ => c.is_ascii_digit(),
-        });
-    if !valid {
+    if !valid_issue_date(date) {
         return Err(TrustListUpdateError::NoIssueDate);
     }
     Ok(date.to_string())
@@ -416,6 +436,20 @@ mod tests {
         // Reading the lists only touches the disk, never the network, and
         // stores nothing.
         assert!(!store_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn reading_the_lists_never_connects() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (server, _base_url) = start_server();
+        // Reading the lists is the path that is used while updates are off;
+        // it only touches the disk and never asks the server anything.
+        let _ = trust_lists(dir.path());
+        let _ = bundled_trust_lists();
+        assert!(
+            server.lock().expect("test server lock").requests.is_empty(),
+            "reading the lists must not connect"
+        );
     }
 
     #[tokio::test]
@@ -641,6 +675,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn turning_updates_off_goes_back_to_the_release_list() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (server, base_url) = start_server();
+        let (_chain, _key, ca_pem) = ca_and_cert("Signer");
+        server
+            .lock()
+            .expect("test server lock")
+            .serve_lists(&ca_pem, &ca_pem, "2027-06-01");
+        let update = update_trust_lists(dir.path(), &base_url)
+            .await
+            .expect("update succeeds");
+        assert!(matches!(update, TrustListUpdate::Updated(_)));
+        assert_eq!(trust_lists(dir.path()).issue_date, "2027-06-01");
+
+        // Turning updates off removes the downloaded lists; the lists of the
+        // release are used again. Removing once more is not an error.
+        remove_stored_trust_lists(dir.path()).expect("removal succeeds");
+        assert_eq!(trust_lists(dir.path()).issue_date, BUNDLED_TRUST_LIST_DATE);
+        assert!(!store_path(dir.path()).exists());
+        remove_stored_trust_lists(dir.path()).expect("removal without store succeeds");
+    }
+
+    #[tokio::test]
     async fn a_damaged_store_falls_back_to_the_bundled_lists() {
         let dir = tempfile::tempdir().expect("tempdir");
         let folder = dir.path().join(STORE_FOLDER);
@@ -653,6 +710,21 @@ mod tests {
             signers_pem: "no certificate here".to_string(),
             time_stamps_pem: "no certificate here".to_string(),
             issue_date: "2027-06-01".to_string(),
+        };
+        std::fs::write(
+            store_path(dir.path()),
+            serde_json::to_string(&stored).expect("store json"),
+        )
+        .expect("damaged store");
+        assert_eq!(trust_lists(dir.path()).issue_date, BUNDLED_TRUST_LIST_DATE);
+
+        // A hand-edited store whose date is not YYYY-MM-DD is not used
+        // either, even if it would win by string comparison.
+        let (_chain, _key, ca_pem) = ca_and_cert("Signer");
+        let stored = StoredLists {
+            signers_pem: ca_pem.clone(),
+            time_stamps_pem: ca_pem,
+            issue_date: "9999-99-99".to_string(),
         };
         std::fs::write(
             store_path(dir.path()),

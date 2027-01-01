@@ -180,6 +180,8 @@ define_messages! {
     ContentCredentialsUpdated => "content-credentials-updated" ["date"],
     /// Status message when the list in use is already the newest.
     ContentCredentialsAlreadyNewest => "content-credentials-already-newest" ["date"],
+    /// Status message when turning updates off could not remove the lists.
+    ContentCredentialsRemoveFailed => "content-credentials-remove-failed" ["error"],
     // Content Credentials of a photo: the mark in the info panel and the
     // window with the details. All names and texts come from the file and
     // stay raw values, shown as plain text.

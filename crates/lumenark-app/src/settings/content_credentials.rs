@@ -6,7 +6,10 @@
 //! connections.
 
 use eframe::egui;
-use lumenark_services::{TRUST_LIST_BASE_URL, TrustListUpdate, trust_lists, update_trust_lists};
+use lumenark_services::{
+    TRUST_LIST_BASE_URL, TrustListUpdate, remove_stored_trust_lists, trust_lists,
+    update_trust_lists,
+};
 
 use crate::app::LumenarkApp;
 use crate::app::paths::config_dir;
@@ -25,10 +28,10 @@ impl LumenarkApp {
         ui.weak(localization.text(MessageId::ContentCredentialsUpdatesDescription));
         ui.add_space(8.0);
 
-        // The date of the list that is used.
-        if let Some(dir) = config_dir() {
-            let lists = trust_lists(&dir);
-            let args = MessageArgs::new().with("date", lists.issue_date.as_str());
+        // The date of the list that is used, remembered so that the stored
+        // lists are not read and parsed on the UI thread on every repaint.
+        if let Some(date) = &self.credentials.list_date {
+            let args = MessageArgs::new().with("date", date.as_str());
             ui.label(localization.format(MessageId::ContentCredentialsListDate, &args));
             ui.add_space(8.0);
         }
@@ -39,8 +42,17 @@ impl LumenarkApp {
             .changed();
         if changed {
             // Turning updates off stops the downloads and goes back to the
-            // list of the release; turning them on says where the lists come
-            // from in the description above.
+            // list of the release: the downloaded lists are removed. Turning
+            // them on says where the lists come from in the description above.
+            if !self.settings.content_credentials.updates_enabled
+                && let Some(dir) = config_dir()
+                && let Err(error) = remove_stored_trust_lists(&dir)
+            {
+                let reason = error.to_string();
+                let args = MessageArgs::new().with("error", reason.as_str());
+                self.show_message(MessageId::ContentCredentialsRemoveFailed, &args);
+            }
+            self.refresh_credentials_list_date();
             self.save_settings();
         }
 
@@ -106,12 +118,20 @@ impl LumenarkApp {
                 self.save_settings();
             }
         }
+        self.refresh_credentials_list_date();
+    }
+
+    /// Remembers the date of the list in use, so that the settings page does
+    /// not read and parse the stored lists on the UI thread on every repaint.
+    pub(crate) fn refresh_credentials_list_date(&mut self) {
+        self.credentials.list_date = config_dir().map(|dir| trust_lists(&dir).issue_date);
     }
 
     /// Downloads newer lists at the start, if updates are on and the list in
     /// use is older than a week. This happens in the background and never
     /// because a photo is shown.
     pub(crate) fn update_trust_lists_at_startup(&mut self, ctx: &egui::Context) {
+        self.refresh_credentials_list_date();
         if !self.settings.content_credentials.updates_enabled {
             return;
         }

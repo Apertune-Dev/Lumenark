@@ -54,7 +54,7 @@ pub use credentials::{
     BUNDLED_TRUST_LIST_DATE, ContentCredentialsSettings, Credentials, CredentialsState,
     IngredientCredentials, IngredientState, SignatureState, TRUST_LIST_BASE_URL, TrustListUpdate,
     TrustListUpdateError, TrustLists, bundled_trust_lists, has_credentials, read_credentials,
-    trust_lists, update_trust_lists,
+    remove_stored_trust_lists, trust_lists, update_trust_lists,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DenoiseJob,

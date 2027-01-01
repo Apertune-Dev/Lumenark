@@ -182,6 +182,8 @@ content-credentials-update-failed = The update failed: { $error }. The list from
 content-credentials-updated = The list of signers was updated to { $date }
 # { $date } is the issue date of the list in use, as YYYY-MM-DD.
 content-credentials-already-newest = The list in use is already the newest (from { $date }); nothing was changed
+# { $error } is the problem that kept the downloaded lists from being removed.
+content-credentials-remove-failed = The downloaded lists could not be removed: { $error }. They are still used.
 
 # Content Credentials of a photo. Names, times, and edit labels come from the
 # file and stay raw values, shown as plain text. The app never says that

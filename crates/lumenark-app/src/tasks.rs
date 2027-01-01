@@ -60,7 +60,9 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
-    Exported(Result<BatchExportReport, TaskError>),
+    /// An export finished: the report, and how many of the exported photos
+    /// had Content Credentials that the files do not keep.
+    Exported(Result<(BatchExportReport, usize), TaskError>),
     /// A print was sent or written, or not.
     Printed(Result<(), TaskError>),
     /// Nothing waits for the Hub any more, or publishing was stopped.
@@ -300,8 +302,8 @@ mod tests {
     use super::*;
 
     fn result_of(
-        work: impl FnOnce() -> Result<BatchExportReport, ServiceError> + Send + 'static,
-    ) -> Result<BatchExportReport, TaskError> {
+        work: impl FnOnce() -> Result<(BatchExportReport, usize), ServiceError> + Send + 'static,
+    ) -> Result<(BatchExportReport, usize), TaskError> {
         let mut tasks = Tasks::new().unwrap();
         tasks.run(&egui::Context::default(), work, TaskResult::Exported);
         assert!(tasks.is_busy());
@@ -318,7 +320,7 @@ mod tests {
             remaining: 3,
             ..Default::default()
         };
-        assert_eq!(result_of(|| Ok(report)).unwrap().remaining, 3);
+        assert_eq!(result_of(|| Ok((report, 0))).unwrap().0.remaining, 3);
         let error = result_of(|| Err(ServiceError::NothingToGroup)).unwrap_err();
         assert_eq!(error.to_string(), "No layers to group");
     }
@@ -360,7 +362,7 @@ mod tests {
             started.send(()).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(100));
             sender.send(()).unwrap();
-            Ok(BatchExportReport::default())
+            Ok((BatchExportReport::default(), 0))
         };
         tasks.run(&egui::Context::default(), work, TaskResult::Exported);
         has_started.recv().unwrap();

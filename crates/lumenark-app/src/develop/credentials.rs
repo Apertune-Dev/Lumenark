@@ -33,6 +33,9 @@ pub(crate) struct CredentialsView {
     loading: Option<ImageId>,
     /// Whether the window with the details is open.
     window_open: bool,
+    /// The issue date of the trust list in use, remembered for the settings
+    /// page, so that the stored lists are not read on the UI thread.
+    pub(crate) list_date: Option<String>,
 }
 
 impl LumenarkApp {

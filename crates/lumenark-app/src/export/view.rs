@@ -12,19 +12,18 @@ use lumenark_core::{
     CodecDetail, ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, Place,
     PrinterProfile, RenderingIntent, ResizeTarget, SharpenPreset,
 };
-use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy, has_credentials};
+use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::choice_row;
 use crate::export::gallery::ExportTo;
-use crate::export::run::{QueueOrigin, QueuedPhoto, describe};
+use crate::export::run::{QueueOrigin, QueuedPhoto, describe, export_keeps_credentials};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview_text,
     paint_texture,
 };
 use crate::localization::{Localizer, MessageArgs, MessageId, codec_detail_text};
 use crate::settings::ui_black_point;
-use crate::tasks::TaskResult;
 use crate::thumbnail_textures::ThumbnailFailure;
 use crate::toggle::ToggleUi;
 
@@ -380,6 +379,10 @@ impl LumenarkApp {
                 export_to == ExportTo::Gallery || self.export_files().is_complete();
             let ready = !self.export_state.queue().is_empty() && has_destination;
             self.ui_export_credentials_warning(ui, export_to);
+            // An export starts only once the check for the current queue and
+            // format is final, so that the warning above was shown. A pure
+            // gallery publish writes no files and needs no check.
+            let check_final = self.credentials_check_final();
             if export_to != ExportTo::Files {
                 let text = match export_to {
                     ExportTo::Gallery => self.localization.text(MessageId::ExportActionPublish),
@@ -387,7 +390,8 @@ impl LumenarkApp {
                         .localization
                         .text(MessageId::ExportActionExportAndPublish),
                 };
-                let button = ui.add_enabled(ready, export_action_button(ui, &text));
+                let publish_ready = ready && (export_to == ExportTo::Gallery || check_final);
+                let button = ui.add_enabled(publish_ready, export_action_button(ui, &text));
                 let button = button
                     .on_hover_text(self.localization.text(MessageId::ExportActionPublishHint))
                     .on_disabled_hover_text(
@@ -402,7 +406,7 @@ impl LumenarkApp {
                 return;
             }
             let text = self.localization.text(MessageId::ExportActionExport);
-            let button = ui.add_enabled(ready, export_action_button(ui, &text));
+            let button = ui.add_enabled(ready && check_final, export_action_button(ui, &text));
             let button = if ready {
                 button.on_hover_text(self.localization.text(MessageId::ExportActionExportHint))
             } else {
@@ -426,7 +430,7 @@ impl LumenarkApp {
             return;
         }
         let format = self.settings.export_format;
-        if format == ImageFormat::Dng {
+        if export_keeps_credentials(format) {
             return;
         }
         let ids: Vec<ImageId> = self
@@ -438,36 +442,7 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
-        let matches = self.export_state.credentials_check.as_ref().is_some_and(
-            |(checked, checked_format, _)| *checked == ids && *checked_format == format,
-        );
-        let loading =
-            self.export_state.credentials_loading.as_ref().is_some_and(
-                |(loading, loading_format)| *loading == ids && *loading_format == format,
-            );
-        if !matches && !loading {
-            // The paths are looked up here; the reading runs on another thread.
-            let paths: Vec<PathBuf> = ids
-                .iter()
-                .filter_map(|id| {
-                    self.library
-                        .library
-                        .image(*id)
-                        .map(|image| image.path.clone())
-                })
-                .collect();
-            self.export_state.credentials_loading = Some((ids.clone(), format));
-            let check_ids = ids.clone();
-            self.tasks.run(
-                ui.ctx(),
-                move || Ok(paths.iter().filter(|path| has_credentials(path)).count()),
-                move |result| TaskResult::ExportCredentialsChecked {
-                    ids: check_ids,
-                    format,
-                    with: result.unwrap_or(0),
-                },
-            );
-        }
+        self.ensure_credentials_check(ui.ctx());
         if let Some((checked, checked_format, with)) = &self.export_state.credentials_check
             && *checked == ids
             && *checked_format == format
