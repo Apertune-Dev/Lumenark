@@ -1,7 +1,5 @@
 # Proposal: Info Panel Location
 
-**Status: draft**
-
 ## Why
 
 Many photos carry GPS coordinates in their EXIF metadata. The metadata

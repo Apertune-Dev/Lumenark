@@ -30,7 +30,15 @@
 - [x] Photos with GPS data show a "Location" row (coordinates + place name) after "Shutter" and the map below the grid; photos without GPS data are unchanged
   - Location row shows `60.1699° N, 24.9384° E — Helsinki, FI` format. Map appears below the grid only when GPS data exists.
 - [x] A switch in **Settings > General** turns the map off. Nothing is requested then, and settings profiles do not change it
-- [ ] Manual check on a real photo with GPS data: coordinates, place name, map, marker, and attribution are correct; cached tiles work offline
+- [x] Manual check on a real photo with GPS data: coordinates, place name, map, marker, and attribution are correct; cached tiles work offline
+  - The project owner saw the map with pictures of the area for a photo with a location, in 1.0.0-alpha5 on Fedora 45.
+  - The rest was tried in the running app on Linux (Wayland, Mutter, software renderer) with JPEG files that got their GPS
+    tags from ExifTool, and a stand-in for the tile server on the same computer: coordinates and place names in the north
+    east and the south east, the marker, the credit, a photo without a location, expired tiles after a restart without a
+    network, and no request while the map is turned off, also after a restart.
+  - Not tried: Windows and macOS. They are in `docs/release-checklist.md`.
+- [x] The About dialog names OpenStreetMap and its license, which the requirement "About Dialog" asks for and which was missing
+- [x] Test: tiles that were seen stay without a network, also after they expired, and the server is told that Lumenark asks
 
 ## 5. Review
 
