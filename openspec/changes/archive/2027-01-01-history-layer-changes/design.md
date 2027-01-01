@@ -14,5 +14,6 @@
 - **A step back can be named after one change.** If an earlier state is just one change away from the one that a user went back to,
   the step is named after that change, as for the whole photo. Nothing in the history says whether the user clicked the step or
   changed it back
-- **Two earlier states can be equally close.** After going back to an older step, undoing that, and deleting a layer, the step can
+- **Another state can be as close, or closer.** A step that sets two settings back at once is named after one of them if an earlier
+  state differs only by that one. After going back to an older step, undoing that, and deleting a layer, the step can
   name the layer that is missing in the other state. Only saving the edited state would solve that, so it is a known gap

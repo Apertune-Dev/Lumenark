@@ -397,7 +397,7 @@ fn by_id(layers: &[Layer]) -> HashMap<LayerId, &Layer> {
 #[cfg(test)]
 mod tests {
     use lumenark_core::{
-        BlendMode, ColorTag, ImageId, LookGroup, Mask, MaskCombine, MaskComponent,
+        BlendMode, ColorTag, ImageId, LookGroup, Mask, MaskCombine, MaskComponent, PluginEffect,
     };
 
     use super::*;
@@ -668,6 +668,41 @@ mod tests {
             last_change(vec![before, renamed]),
             one_layer("Clouds", vec![HistoryPartDescriptor::LayerName])
         );
+    }
+
+    #[test]
+    fn test_another_value_of_a_plugin_effect() {
+        let mut before = EditGraph::new(ImageId::new());
+        before.layers = vec![Layer::effect(PluginEffect {
+            plugin: "org.example.glow".to_string(),
+            name: "Glow".to_string(),
+            values: Default::default(),
+        })];
+        let mut after = before.clone();
+        if let LayerType::Effect(effect) = &mut after.layers[0].layer_type {
+            effect.values.insert("amount".to_string(), 0.5);
+        }
+        assert_eq!(
+            last_change(vec![before, after]),
+            one_layer("Glow", vec![HistoryPartDescriptor::Effect])
+        );
+    }
+
+    #[test]
+    fn test_moving_a_layer_into_and_out_of_a_group() {
+        let mut outside = EditGraph::new(ImageId::new());
+        outside.layers = vec![Layer::group("Group", vec![layer("Sky")]), layer("Face")];
+        let mut inside = outside.clone();
+        let face = inside.layers.pop().unwrap();
+        if let LayerType::Group { layers } = &mut inside.layers[0].layer_type {
+            layers.push(face);
+        }
+        let order = layers(LayerChangeDescriptor::Order);
+        assert_eq!(
+            last_change(vec![outside.clone(), inside.clone()]),
+            order.clone()
+        );
+        assert_eq!(last_change(vec![inside, outside]), order);
     }
 
     #[test]

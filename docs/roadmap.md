@@ -289,4 +289,4 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |
 | Six crates in the dependency tree are unmaintained with no safe upgrade: chrono (a direct dependency, to be replaced with jiff), paste, ttf-parser, zvariant, zbus_names, and zvariant_derive. `deny.toml` blocks new unmaintained advisories on direct dependencies | Unassigned |
-| The history does not save which state was edited, so it compares states to name a step. After going back to an older step and undoing that, the next step can have the name of another change that leads to the same edits. The edits themselves are right | Unassigned |
+| The history does not save which state was edited, so it compares states to name a step. If another state leads to the same edits with fewer changes, the step gets the name of those, such as after going back to an older step and undoing that, or if one step sets several settings back. The edits themselves are right | Unassigned |
