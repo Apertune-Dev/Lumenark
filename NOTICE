@@ -131843,7 +131843,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### `zbus 5.19.2` — `LICENSE`
+### `zbus 5.19.3` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -131877,7 +131877,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus 6.11.0` — `LICENSE`
+### `zbus 6.12.0` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -132219,7 +132219,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus_macros 5.19.2` — `LICENSE`
+### `zbus_macros 5.19.3` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -132253,7 +132253,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus_macros 6.11.0` — `LICENSE`
+### `zbus_macros 6.12.0` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -132321,7 +132321,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### `zbus_utils 6.2.1` — `LICENSE`
+### `zbus_utils 6.3.0` — `LICENSE`
 
 **Source SHA-256:** `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`
 
@@ -151546,12 +151546,12 @@ SOFTWARE.
 
 **Used by:**
 
-- [`zbus 5.19.2`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus 6.11.0`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus_macros 5.19.2`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus_macros 6.11.0`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus 5.19.3`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus 6.12.0`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus_macros 5.19.3`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus_macros 6.12.0`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zbus_names 4.3.5`](https://github.com/z-galaxy/zbus/) — `MIT`
-- [`zbus_utils 6.2.1`](https://github.com/z-galaxy/zbus/) — `MIT`
+- [`zbus_utils 6.3.0`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zbus_xml 5.2.1`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zvariant 5.15.2`](https://github.com/z-galaxy/zbus/) — `MIT`
 - [`zvariant_derive 5.15.1`](https://github.com/z-galaxy/zbus/) — `MIT`
