@@ -50,7 +50,7 @@ mod watermark;
 
 pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
-    STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, WhiteBalance,
+    STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, ToneRegions, WhiteBalance,
 };
 pub use api_key::ApiKey;
 pub use capture_time::{

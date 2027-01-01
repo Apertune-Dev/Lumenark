@@ -1837,6 +1837,8 @@ define_messages! {
     DevelopChannelEdited => "develop-channel-edited" ["name"],
     DevelopCurveRemovePoint => "develop-curve-remove-point" [],
     DevelopCurveRemovePointHint => "develop-curve-remove-point-hint" [],
+    /// `region` is a stable select key of a range of tones that bends a curve.
+    DevelopCurveRegionName => "develop-curve-region-name" ["region"],
     DevelopMixerNotUsedBw => "develop-mixer-not-used-bw" [],
     DevelopSharpeningAmount => "develop-sharpening-amount" [],
     DevelopSharpeningRadius => "develop-sharpening-radius" [],

@@ -3229,6 +3229,15 @@ develop-channel-name =
 develop-channel-edited = { $name } •
 develop-curve-remove-point = Punkt entfernen
 develop-curve-remove-point-hint = Klicken Sie auf die Kurve, um einen Punkt hinzuzufügen oder auszuwählen
+# { $region } is a stable select key of a range of tones that a slider below the
+# curve makes brighter or darker, not display text. From bright to dark.
+develop-curve-region-name =
+    { $region ->
+        [highlights] Lichter
+        [lights] Helle Töne
+        [darks] Dunkle Töne
+       *[shadows] Tiefen
+    }
 develop-mixer-not-used-bw = In Schwarzweiß nicht verwendet
 develop-sharpening-amount = Betrag
 develop-sharpening-radius = Radius
