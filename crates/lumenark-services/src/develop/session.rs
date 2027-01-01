@@ -177,6 +177,7 @@ impl ImageSession {
             photo: Arc::clone(&self.photo),
             graph: self.graph.clone(),
             denoise: self.denoise_job(),
+            texts: crate::print::PrintTexts::of(&self.image_ref),
         }
     }
 

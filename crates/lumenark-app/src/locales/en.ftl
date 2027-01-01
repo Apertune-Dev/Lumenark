@@ -4415,6 +4415,23 @@ print-layout-template = { $template ->
    *[picture-package] Picture Package
 }
 print-rotate-to-fit = Rotate to fit
+# What is printed below each photo.
+print-caption = Text below
+print-caption-value = { $text ->
+   *[none] None
+    [title] Title
+    [caption] Caption
+    [file-name] File name
+}
+print-caption-size-prefix = { "Size: " }
+print-caption-missing = { $count ->
+    [one] { $count } photo does not have this text
+   *[other] { $count } photos do not have this text
+}
+print-caption-unknown-characters = { $count ->
+    [one] The text of { $count } photo has characters that cannot be printed. They are left out.
+   *[other] The texts of { $count } photos have characters that cannot be printed. They are left out.
+}
 print-alignment = Alignment
 print-alignment-value = { $alignment ->
    *[center] Center
@@ -4430,6 +4447,8 @@ print-add-cell = + Add cell
 print-page = Page
 print-paper = Paper
 print-paper-custom = Custom
+print-paper-width-prefix = { "Width: " }
+print-paper-height-prefix = { "Height: " }
 print-orientation = Orientation
 print-orientation-value = { $orientation ->
    *[portrait] Portrait
@@ -4444,6 +4463,10 @@ print-margin-side = { $side ->
 }
 print-output = Output
 print-dpi-prefix = { "DPI: " }
+print-colors = Colors
+print-colors-hint = Keep sRGB if the printer takes care of the colors. With a profile, turn off the color correction of the printer.
+print-profile-hint = Use an ICC file for your printer and paper
+error-print-cmyk-profile = This profile is for CMYK. Printing needs one for RGB
 print-sharpening = Sharpening
 print-sharpening-value = { $preset ->
     [none] None

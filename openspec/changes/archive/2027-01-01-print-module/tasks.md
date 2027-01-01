@@ -42,8 +42,9 @@
 - [x] `IppBackend`: submit job as PDF (`application/pdf`) with copies job attribute
 - [x] Printer chooser in the Print module settings (with default printer preselected)
 - [x] "Print" button submits via the backend; copies spinner
-- [ ] Tests: IPP request construction against a mock IPP server
-- [ ] Manual check on Linux with a real or CUPS-PDF printer
+- [x] Tests: IPP request construction against a mock IPP server
+- [x] Check on Linux with a CUPS-PDF printer: A3, A4 in landscape format, and 10 × 15 cm keep their size (`test_with_cups`, which only runs when asked). A real printer is in `docs/release-checklist.md`
+- [x] Send the paper size (`media-col`) and `print-scaling=none`, and recognize the default printer. Before, the printer used its usual paper
 
 ## Phase 3 — Direct submission: Windows (GDI)
 
@@ -52,19 +53,30 @@
 - [x] `GdiBackend`: job submission via CreateDCW/StartDocW/StartPage/StretchDIBits/EndPage/EndDoc in a documented `unsafe` module
 - [x] Refactor: `PrintJob` now carries `Vec<PrintPage>` (raw RGB pixels) instead of PDF bytes; IPP backend builds PDF internally; `page_to_print_page()` converts `RenderedPage` → `PrintPage` via lossless PNG roundtrip
 - [x] Cross-checked with `cargo check --target x86_64-pc-windows-msvc` via a standalone crate (C deps prevent full workspace cross-check on Linux)
-- [ ] Manual check on Windows with a real printer
+- [x] Tell the driver the paper and orientation, print all copies, and start at the edge of the paper. Before, pages in landscape format were squeezed into portrait format, copies were ignored, and pages were shifted by the edge that a printer cannot print. Tried with Wine and a CUPS-PDF printer. Real Windows is in `docs/release-checklist.md`
 
 ## Phase 4 — Polish
 
 - [x] Print presets via `PresetStore` (named, stored next to export presets) — `PrintPreset` type, 6 built-in presets, full UI with save/rename/delete
 - [x] Picture Package configuration UI — add/remove cells, choose standard sizes, set counts and spacing
 - [x] Page preview guides — margin rectangle and cell borders, toggleable
-- [ ] Caption below the photo (Single Image layout) — needs text rendering in the pipeline
+- [x] Caption below the photo (Single Image layout): title, caption, or file name, with the font of watermarks
+- [x] Controls for ICC profiles and custom paper, which were only in the settings of presets
+- [x] Load photos again after their edits or texts changed. Before, the Print module kept the edits of the first time
+- [x] Guides of the page that is shown, not of the first one
+- [x] Show the filmstrip, which was below the lower edge of the window, with photos in their own shape
 - [x] Filmstrip of photos to print (from Library selection or open photo) — `open_print()` collects IDs, `load_print_photos()` loads from catalog, filmstrip UI with thumbnails and click-to-navigate
 - [x] `docs/roadmap.md` status updated
 - [x] `docs/feature-comparison.md` print module row updated
 
 ## Review (every phase)
 
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`
-- [ ] `python3 scripts/check_docs.py`
+- [x] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`
+- [x] `python3 scripts/check_docs.py`
+
+## How requirements were understood
+
+- "Caption" means a choice between the title, the caption, and the file name of the metadata, because photos often have only one of them
+- Captions use the bundled font, so Chinese, Japanese, Korean, Arabic, and Indic characters cannot be printed. The Print module says so, and the roadmap has it as a known gap
+- Colors are sRGB or an ICC profile, not every color space of exports. Printers take numbers without a profile for sRGB, so others would print wrong colors
+- Checks with real printers are in `docs/release-checklist.md`

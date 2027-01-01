@@ -6,27 +6,34 @@
 //! selection or the open photo in Develop. "Save as PDF" and "Print" render at
 //! full print resolution on another thread.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
-use lumenark_core::{ExportColor, ImageId, OutputSharpening, SharpenPreset};
+use lumenark_core::{EditGraph, ExportColor, ImageId, OutputSharpening, SharpenPreset};
+use lumenark_image::OutputColor;
 use lumenark_services::{
-    Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PhotoSize,
-    PicturePackageOptions, PrintBackend, PrintPhoto, PrintPreset, PrintProgress, PrintRun,
-    PrintSettings, PrintTarget, PrinterInfo, RenderedPage, SingleImageOptions,
-    builtin_print_presets, compute_placements, find_print_preset, load_photo, open_loaded,
-    photos_to_enlarge, platform_backend, render_preview,
+    Alignment, CaptionOptions, CaptionText, ContactSheetOptions, LayoutTemplate, Orientation,
+    PaperSize, PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintPhoto, PrintPreset,
+    PrintProgress, PrintRun, PrintSettings, PrintTarget, PrintTexts, PrinterInfo, RenderedPage,
+    SingleImageOptions, builtin_print_presets, check_captions, find_print_preset, load_photo,
+    open_loaded, photos_to_enlarge, platform_backend, print_placements, render_preview,
 };
 use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
+use crate::export::view::{pick_profile, ui_profile_options, with_profile};
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
 
 /// DPI for the on-screen preview. Lower than the print DPI for speed.
 const PREVIEW_DPI: f64 = 72.0;
+
+/// The sides of paper that can be entered. A page needs several gigabytes of memory if it is larger and
+/// has many dots per inch.
+const PAPER_MM: RangeInclusive<f64> = 50.0..=610.0;
 
 /// Dialog for saving or renaming a print preset.
 #[derive(Default)]
@@ -45,6 +52,26 @@ enum PrintPresetAction {
     Delete,
 }
 
+/// A photo to print.
+struct LoadedPhoto {
+    id: ImageId,
+    /// The edits in the catalog when it was loaded. `None` if it is the open photo, whose edits can be
+    /// newer.
+    stored: Option<EditGraph>,
+    photo: PrintPhoto,
+}
+
+/// The loaded photo, if its edits are still these. Otherwise, it must be loaded again.
+fn take_unchanged(
+    photos: &mut Vec<LoadedPhoto>,
+    id: ImageId,
+    graph: &EditGraph,
+) -> Option<LoadedPhoto> {
+    let is_same = |it: &LoadedPhoto| it.id == id && it.stored.as_ref() == Some(graph);
+    let index = photos.iter().position(is_same)?;
+    Some(photos.swap_remove(index))
+}
+
 /// State of the Print module.
 pub(crate) struct PrintState {
     /// The current print settings.
@@ -53,6 +80,8 @@ pub(crate) struct PrintState {
     preview_textures: Vec<TextureHandle>,
     /// Whether the preview needs re-rendering.
     dirty: bool,
+    /// Where the photos are on the pages of the preview.
+    placements: Vec<Vec<Placement>>,
     /// The page shown in the preview.
     current_page: usize,
     /// Status message after saving or printing.
@@ -74,9 +103,11 @@ pub(crate) struct PrintState {
     /// IDs of the photos to print, from the Library selection or the open photo.
     photo_ids: Vec<ImageId>,
     /// Loaded photos, cached to avoid reloading on every frame.
-    loaded_photos: Vec<PrintPhoto>,
-    /// Whether the loaded photos match `photo_ids`.
+    loaded_photos: Vec<LoadedPhoto>,
+    /// Whether the loaded photos match `photo_ids`, with their current edits and texts.
     photos_current: bool,
+    /// Whether the user chose to enter a paper size, which can be that of a known paper.
+    has_own_paper: bool,
     /// The print that is prepared on another thread.
     running: Option<RunningPrint>,
 }
@@ -139,6 +170,18 @@ fn alignment_label(localization: &Localizer, alignment: Alignment) -> String {
     localization.format(MessageId::PrintAlignmentValue, &args)
 }
 
+/// Display what is printed below photos. `None` is nothing.
+fn caption_label(localization: &Localizer, text: Option<CaptionText>) -> String {
+    let key = match text {
+        None => "none",
+        Some(CaptionText::Title) => "title",
+        Some(CaptionText::Caption) => "caption",
+        Some(CaptionText::FileName) => "file-name",
+    };
+    let args = MessageArgs::new().with("text", key);
+    localization.format(MessageId::PrintCaptionValue, &args)
+}
+
 /// Stable select key for a paper orientation; serialized enum names stay in services.
 fn orientation_key(orientation: Orientation) -> &'static str {
     match orientation {
@@ -188,6 +231,7 @@ impl PrintState {
         Self {
             settings: PrintSettings::default(),
             preview_textures: Vec::new(),
+            placements: Vec::new(),
             dirty: true,
             current_page: 0,
             status: None,
@@ -201,6 +245,7 @@ impl PrintState {
             photo_ids: Vec::new(),
             loaded_photos: Vec::new(),
             photos_current: false,
+            has_own_paper: false,
             running: None,
         }
     }
@@ -215,11 +260,12 @@ impl PrintState {
         self.dirty = true;
     }
 
-    /// Set the photos to print and mark them as needing loading.
+    /// Set the photos to print and mark them as needing loading. Also if they are the same as before,
+    /// because their edits and texts can be new.
     pub(crate) fn set_photo_ids(&mut self, ids: Vec<ImageId>) {
+        self.photos_current = false;
         if self.photo_ids != ids {
             self.photo_ids = ids;
-            self.photos_current = false;
             self.dirty = true;
             self.current_page = 0;
         }
@@ -253,45 +299,58 @@ impl LumenarkApp {
         if self.print_state.photos_current {
             return;
         }
-        self.print_state.loaded_photos.clear();
+        let mut before = std::mem::take(&mut self.print_state.loaded_photos);
         self.print_state.photos_current = true;
-
-        let Some(catalog) = &self.catalog else {
-            return;
-        };
+        self.print_state.dirty = true;
 
         for &id in &self.print_state.photo_ids {
-            // Use the open session if it matches, to avoid reloading.
-            if let Some(session) = &mut self.session
-                && session.image_ref().id == id
-            {
-                self.print_state.loaded_photos.push(session.print_photo());
-                continue;
-            }
-            // Load from the catalog.
-            let Ok((image, _graph)) = catalog.get_image(id) else {
-                continue;
+            let stored = self.catalog.as_ref().and_then(|it| it.get_image(id).ok());
+            // The open photo can have edits that are not stored yet.
+            let session = self.session.as_mut().filter(|it| it.image_ref().id == id);
+            let mut loaded = if let Some(session) = session {
+                LoadedPhoto {
+                    id,
+                    stored: None,
+                    photo: session.print_photo(),
+                }
+            } else {
+                let Some((image, graph)) = &stored else {
+                    continue;
+                };
+                if !image.path.exists() {
+                    continue;
+                }
+                if let Some(same) = take_unchanged(&mut before, id, graph) {
+                    same
+                } else {
+                    let opened = load_photo(&self.renderer, &image.path)
+                        .and_then(|it| open_loaded(self.catalog.as_ref(), it, Some(id)));
+                    match opened {
+                        Ok(mut session) => LoadedPhoto {
+                            id,
+                            stored: Some(graph.clone()),
+                            photo: session.print_photo(),
+                        },
+                        Err(error) => {
+                            tracing::warn!(%error, ?id, "Failed to load photo for printing");
+                            continue;
+                        }
+                    }
+                }
             };
-            if !image.path.exists() {
-                continue;
+            // The title may have changed since the photo was opened.
+            if let Some((image, _)) = &stored {
+                loaded.photo.texts = PrintTexts::of(image);
             }
-            match load_photo(&self.renderer, &image.path)
-                .and_then(|loaded| open_loaded(Some(catalog), loaded, Some(id)))
-            {
-                Ok(mut session) => {
-                    self.print_state.loaded_photos.push(session.print_photo());
-                }
-                Err(error) => {
-                    tracing::warn!(%error, ?id, "Failed to load photo for printing");
-                }
-            }
+            self.print_state.loaded_photos.push(loaded);
         }
     }
 
     /// Render the Print module.
     pub(crate) fn ui_print(&mut self, ui: &mut egui::Ui) {
         self.load_print_photos();
-        let photos = self.print_state.loaded_photos.clone();
+        let loaded = &self.print_state.loaded_photos;
+        let photos: Vec<_> = loaded.iter().map(|it| it.photo.clone()).collect();
 
         if photos.is_empty() {
             ui.centered_and_justified(|ui| {
@@ -313,12 +372,15 @@ impl LumenarkApp {
                 });
             });
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.ui_print_preview(ui, &photos);
-            ui.add_space(8.0);
-            ui.separator();
+        // Before the preview, which fills the rest.
+        egui::Panel::bottom("print_filmstrip").show(ui, |ui| {
             ui.add_space(4.0);
             self.ui_print_filmstrip(ui);
+            ui.add_space(4.0);
+        });
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.ui_print_preview(ui, &photos);
         });
     }
 
@@ -341,16 +403,18 @@ impl LumenarkApp {
                 for (index, &id) in ids.iter().enumerate() {
                     let is_current =
                         self.photo_index_for_page(self.print_state.current_page) == Some(index);
-                    let available = ui.available_size();
-                    let size = Vec2::new(thumb_size, thumb_size.min(available.y));
+                    let size = Vec2::splat(thumb_size);
 
                     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
 
                     // Draw the thumbnail or a placeholder.
                     if let Some(texture) = self.library.thumbnails.get(id) {
+                        // The whole photo in its shape, in the middle.
+                        let size = texture.resolution_vec2();
+                        let size = size * (thumb_size / size.max_elem().max(1.0));
                         ui.painter().image(
                             texture.id(),
-                            rect,
+                            egui::Rect::from_center_size(rect.center(), size),
                             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             egui::Color32::WHITE,
                         );
@@ -392,33 +456,14 @@ impl LumenarkApp {
 
     /// Which photo index is shown on the given page, for filmstrip highlighting.
     fn photo_index_for_page(&self, page: usize) -> Option<usize> {
-        let settings = &self.print_state.settings;
-        let aspects: Vec<(u32, u32)> = self
-            .print_state
-            .loaded_photos
-            .iter()
-            .map(|p| p.dimensions())
-            .collect();
-        let pages = compute_placements(&settings.template, &settings.setup, &aspects);
-        pages
-            .get(page)
-            .and_then(|placements| placements.first())
-            .map(|p| p.photo_index)
+        let placements = self.print_state.placements.get(page)?;
+        placements.first().map(|it| it.photo_index)
     }
 
     /// Which page contains the given photo index, for filmstrip navigation.
     fn page_for_photo(&self, photo_index: usize) -> Option<usize> {
-        let settings = &self.print_state.settings;
-        let aspects: Vec<(u32, u32)> = self
-            .print_state
-            .loaded_photos
-            .iter()
-            .map(|p| p.dimensions())
-            .collect();
-        let pages = compute_placements(&settings.template, &settings.setup, &aspects);
-        pages
-            .iter()
-            .position(|placements| placements.iter().any(|p| p.photo_index == photo_index))
+        let mut pages = self.print_state.placements.iter();
+        pages.position(|placements| placements.iter().any(|it| it.photo_index == photo_index))
     }
 
     fn ui_print_settings(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
@@ -428,6 +473,7 @@ impl LumenarkApp {
         ui.separator();
         ui.add_space(4.0);
         changed |= self.ui_print_layout(ui);
+        changed |= self.ui_print_caption(ui, photos);
         changed |= self.ui_print_page_setup(ui);
         changed |= self.ui_print_output(ui);
         self.ui_print_enlargement(ui, photos);
@@ -578,6 +624,7 @@ impl LumenarkApp {
         };
         self.print_state.settings = preset.settings.clone();
         self.print_state.preset = Some(preset.name);
+        self.print_state.has_own_paper = false;
         true
     }
 
@@ -914,6 +961,55 @@ impl LumenarkApp {
         changed
     }
 
+    /// The text below the photos. Returns whether anything changed.
+    fn ui_print_caption(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) -> bool {
+        let localization = &self.localization;
+        let settings = &mut self.print_state.settings;
+        let LayoutTemplate::SingleImage(options) = &mut settings.template else {
+            return false;
+        };
+        let mut changed = false;
+        let current = options.caption.map(|it| it.text);
+        egui::ComboBox::new("Caption", localization.text(MessageId::PrintCaption))
+            .selected_text(caption_label(localization, current))
+            .show_ui(ui, |ui| {
+                for text in [None].into_iter().chain(CaptionText::ALL.map(Some)) {
+                    let label = caption_label(localization, text);
+                    if ui.selectable_label(current == text, label).clicked() && current != text {
+                        // The size stays when the text changes.
+                        options.caption = text.map(|text| CaptionOptions {
+                            text,
+                            ..options.caption.unwrap_or(CaptionOptions::new(text))
+                        });
+                        changed = true;
+                    }
+                }
+            });
+        if let Some(caption) = &mut options.caption {
+            let size = egui::DragValue::new(&mut caption.size_pt)
+                .range(6.0..=48.0)
+                .speed(0.1)
+                .max_decimals(1)
+                .prefix(localization.text(MessageId::PrintCaptionSizePrefix))
+                .suffix(" pt");
+            changed |= ui.add(size).changed();
+        }
+        let check = check_captions(settings, photos);
+        for (count, message) in [
+            (check.without_text, MessageId::PrintCaptionMissing),
+            (
+                check.with_unknown_characters,
+                MessageId::PrintCaptionUnknownCharacters,
+            ),
+        ] {
+            if count > 0 {
+                let args = MessageArgs::new().with("count", count);
+                ui.weak(localization.format(message, &args));
+            }
+        }
+        changed
+    }
+
     /// Paper size, orientation, and margins. Returns whether anything changed.
     fn ui_print_page_setup(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
@@ -923,20 +1019,7 @@ impl LumenarkApp {
         ui.strong(self.localization.text(MessageId::PrintPage));
         ui.add_space(4.0);
 
-        let paper_name = PaperSize::BUILT_IN
-            .iter()
-            .find(|(_, size)| *size == self.print_state.settings.setup.paper)
-            .map(|(name, _)| (*name).to_string())
-            .unwrap_or_else(|| self.localization.text(MessageId::PrintPaperCustom));
-        egui::ComboBox::new("Paper", self.localization.text(MessageId::PrintPaper))
-            .selected_text(paper_name)
-            .show_ui(ui, |ui| {
-                for (name, size) in PaperSize::BUILT_IN {
-                    changed |= ui
-                        .selectable_value(&mut self.print_state.settings.setup.paper, size, name)
-                        .changed();
-                }
-            });
+        changed |= self.ui_print_paper(ui);
 
         let orientations = [Orientation::Portrait, Orientation::Landscape];
         let orientation_labels =
@@ -983,7 +1066,49 @@ impl LumenarkApp {
         changed
     }
 
-    /// DPI and print sharpening. Returns whether anything changed.
+    /// A known paper, or the size of another one. Returns whether anything changed.
+    fn ui_print_paper(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        let localization = &self.localization;
+        let state = &mut self.print_state;
+        let paper = &mut state.settings.setup.paper;
+        let mut known = PaperSize::BUILT_IN.iter();
+        let known = known.find(|(_, size)| size == paper && !state.has_own_paper);
+        let own_name = localization.text(MessageId::PrintPaperCustom);
+        egui::ComboBox::new("Paper", localization.text(MessageId::PrintPaper))
+            .selected_text(known.map_or(own_name.as_str(), |(name, _)| *name))
+            .show_ui(ui, |ui| {
+                for (name, size) in PaperSize::BUILT_IN {
+                    let is_chosen = known.is_some_and(|(_, known)| *known == size);
+                    if ui.selectable_label(is_chosen, name).clicked() {
+                        *paper = size;
+                        state.has_own_paper = false;
+                        changed = true;
+                    }
+                }
+                if ui.selectable_label(known.is_none(), &own_name).clicked() {
+                    state.has_own_paper = true;
+                }
+            });
+        if known.is_none() {
+            ui.horizontal(|ui| {
+                for (length, prefix) in [
+                    (&mut paper.width_mm, MessageId::PrintPaperWidthPrefix),
+                    (&mut paper.height_mm, MessageId::PrintPaperHeightPrefix),
+                ] {
+                    let value = egui::DragValue::new(length)
+                        .range(PAPER_MM)
+                        .max_decimals(1)
+                        .prefix(localization.text(prefix))
+                        .suffix(" mm");
+                    changed |= ui.add(value).changed();
+                }
+            });
+        }
+        changed
+    }
+
+    /// DPI, colors, and print sharpening. Returns whether anything changed.
     fn ui_print_output(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         ui.add_space(8.0);
@@ -1000,8 +1125,53 @@ impl LumenarkApp {
             )
             .changed();
 
+        self.ui_print_colors(ui);
         changed |= self.ui_print_sharpening(ui);
         changed
+    }
+
+    /// The colors that the printer gets. The preview does not show them.
+    fn ui_print_colors(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let localization = &self.localization;
+            let color = &mut self.print_state.settings.color;
+            egui::ComboBox::new("Colors", localization.text(MessageId::PrintColors))
+                .selected_text(color.name())
+                .truncate()
+                .show_ui(ui, |ui| {
+                    let srgb = ExportColor::default();
+                    let name = srgb.name();
+                    ui.selectable_value(color, srgb, name);
+                })
+                .response
+                .on_hover_text(localization.text(MessageId::PrintColorsHint));
+            if ui
+                .button(localization.text(MessageId::ExportProfile))
+                .on_hover_text(localization.text(MessageId::PrintProfileHint))
+                .clicked()
+            {
+                self.choose_print_profile();
+            }
+        });
+        if let ExportColor::Profile(profile) = &mut self.print_state.settings.color {
+            ui_profile_options(ui, profile, &self.localization);
+            ui.weak(self.localization.text(MessageId::PrintColorsHint));
+        }
+    }
+
+    fn choose_print_profile(&mut self) {
+        let Some(path) = pick_profile(&self.localization) else {
+            return;
+        };
+        let color = with_profile(&self.print_state.settings.color, path);
+        // Better now than when the print starts.
+        match OutputColor::new(&color) {
+            Ok(output) if output.is_cmyk() => {
+                self.show_message(MessageId::ErrorPrintCmykProfile, &MessageArgs::new());
+            }
+            Ok(_) => self.print_state.settings.color = color,
+            Err(e) => self.show_message_error(MessageId::ErrorExportProfile, &e),
+        }
     }
 
     /// Whether a network enlarges small photos. The preview does not show it.
@@ -1142,20 +1312,13 @@ impl LumenarkApp {
             );
 
             if self.print_state.show_guides {
-                let aspects: Vec<(u32, u32)> = photos.iter().map(|p| p.dimensions()).collect();
-                self.paint_print_guides(ui, rect, display_size, &aspects);
+                self.paint_print_guides(ui, rect, display_size);
             }
         });
     }
 
     /// Draw margin and cell borders on the preview.
-    fn paint_print_guides(
-        &self,
-        ui: &mut egui::Ui,
-        rect: egui::Rect,
-        display_size: Vec2,
-        photo_aspects: &[(u32, u32)],
-    ) {
+    fn paint_print_guides(&self, ui: &mut egui::Ui, rect: egui::Rect, display_size: Vec2) {
         let settings = &self.print_state.settings;
         let (page_w_mm, page_h_mm) = settings.setup.page_mm();
         if page_w_mm <= 0.0 || page_h_mm <= 0.0 {
@@ -1185,9 +1348,9 @@ impl LumenarkApp {
             );
         }
 
-        // Cell borders for the current layout.
-        let pages = compute_placements(&settings.template, &settings.setup, photo_aspects);
-        let Some(placements) = pages.first() else {
+        // Cell borders of this page.
+        let page = self.print_state.current_page;
+        let Some(placements) = self.print_state.placements.get(page) else {
             return;
         };
         for placement in placements {
@@ -1211,6 +1374,7 @@ impl LumenarkApp {
     fn render_print_preview(&mut self, photos: &[PrintPhoto], ctx: &egui::Context) {
         self.print_state.dirty = false;
         self.print_state.preview_textures.clear();
+        self.print_state.placements = print_placements(&self.print_state.settings, photos);
 
         let mut preview_settings = self.print_state.settings.clone();
         preview_settings.dpi = PREVIEW_DPI;
@@ -1540,6 +1704,55 @@ mod tests {
             assert_eq!(sharpening_key(sharpening), key);
             assert_eq!(sharpening_label(&localization, key), label);
         }
+    }
+
+    #[test]
+    fn test_new_edits_are_printed() {
+        let id = ImageId::new();
+        let mut state = PrintState::new();
+        state.set_photo_ids(vec![id]);
+        state.photos_current = true;
+        // The same photo again, for example after going to Develop.
+        state.set_photo_ids(vec![id]);
+        assert!(!state.photos_current);
+
+        let graph = EditGraph::new(id);
+        let image = lumenark_image::LinearImage::new(2, 2);
+        let photo = PrintPhoto {
+            photo: Arc::new(lumenark_image::Photo::new(image, None)),
+            graph: graph.clone(),
+            denoise: None,
+            texts: PrintTexts::default(),
+        };
+        let mut edited = graph.clone();
+        edited.geometry.size = [0.5, 1.0];
+        let stored = |stored| {
+            vec![LoadedPhoto {
+                id,
+                stored,
+                photo: photo.clone(),
+            }]
+        };
+        assert!(take_unchanged(&mut stored(Some(graph.clone())), id, &edited).is_none());
+        // It was open in Develop, so nobody knows which of its edits were stored.
+        assert!(take_unchanged(&mut stored(None), id, &graph).is_none());
+        assert!(take_unchanged(&mut stored(Some(graph.clone())), id, &graph).is_some());
+    }
+
+    #[test]
+    fn test_caption_messages() {
+        let localization = Localizer::bootstrap();
+        let texts = [None].into_iter().chain(CaptionText::ALL.map(Some));
+        let labels: Vec<_> = texts.map(|it| caption_label(&localization, it)).collect();
+        assert_eq!(labels, ["None", "Title", "Caption", "File name"]);
+        let count = |message, count: usize| {
+            localization.format(message, &MessageArgs::new().with("count", count))
+        };
+        let missing = MessageId::PrintCaptionMissing;
+        assert_eq!(count(missing, 1), "1 photo does not have this text");
+        assert_eq!(count(missing, 2), "2 photos do not have this text");
+        let unknown = count(MessageId::PrintCaptionUnknownCharacters, 1);
+        assert!(unknown.starts_with("The text of 1 photo has"), "{unknown}");
     }
 
     #[test]

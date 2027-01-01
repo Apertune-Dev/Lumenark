@@ -4669,6 +4669,26 @@ print-layout-template =
        *[picture-package] Bildpaket
     }
 print-rotate-to-fit = Passend drehen
+# Was unter jedem Foto gedruckt wird.
+print-caption = Text darunter
+print-caption-value =
+    { $text ->
+       *[none] Keiner
+        [title] Titel
+        [caption] Beschreibung
+        [file-name] Dateiname
+    }
+print-caption-size-prefix = { "Größe: " }
+print-caption-missing =
+    { $count ->
+        [one] { $count } Foto hat diesen Text nicht
+       *[other] { $count } Fotos haben diesen Text nicht
+    }
+print-caption-unknown-characters =
+    { $count ->
+        [one] Der Text von { $count } Foto enthält Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+       *[other] Die Texte von { $count } Fotos enthalten Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+    }
 print-alignment = Ausrichtung
 print-alignment-value =
     { $alignment ->
@@ -4686,6 +4706,8 @@ print-add-cell = + Zelle hinzufügen
 print-page = Seite
 print-paper = Papier
 print-paper-custom = Eigenes
+print-paper-width-prefix = { "Breite: " }
+print-paper-height-prefix = { "Höhe: " }
 print-orientation = Seitenformat
 print-orientation-value =
     { $orientation ->
@@ -4702,6 +4724,10 @@ print-margin-side =
     }
 print-output = Ausgabe
 print-dpi-prefix = { "DPI: " }
+print-colors = Farben
+print-colors-hint = Behalten Sie sRGB, wenn sich der Drucker um die Farben kümmert. Schalten Sie mit einem Profil die Farbkorrektur des Druckers aus.
+print-profile-hint = Eine ICC-Datei für Ihren Drucker und Ihr Papier verwenden
+error-print-cmyk-profile = Dieses Profil ist für CMYK. Zum Drucken ist eines für RGB nötig
 print-sharpening = Schärfung
 print-sharpening-value =
     { $preset ->

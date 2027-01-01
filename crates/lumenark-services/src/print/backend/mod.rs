@@ -2,7 +2,7 @@
 //!
 //! The layout and rendering code is shared; only the submission backend is
 //! per-OS. Linux and macOS use IPP to the local CUPS server; Windows uses
-//! the GDI print API (a later phase). The app picks the backend at startup,
+//! the GDI print API. The app picks the backend at startup,
 //! like `TrashMover` (ADR-036).
 
 #[cfg(windows)]
@@ -27,6 +27,7 @@ pub struct PrinterInfo {
 }
 
 /// One page of a print job, as 8-bit RGB pixels in the output color space.
+#[derive(Clone)]
 pub struct PrintPage {
     /// RGB pixels, 8 bits per channel, row-major from the top-left.
     /// Length is `width * height * 3`.

@@ -129,6 +129,7 @@ mod tests {
                 photo: Arc::new(photo),
                 graph: EditGraph::new(ImageId::new()),
                 denoise: None,
+                texts: Default::default(),
             }],
             target: PrintTarget::Pdf(path),
         }

@@ -152,4 +152,25 @@ mod tests {
         assert!(content.contains("/Width 1240"), "all columns");
         assert!(content.contains("/Height 1753"), "all rows");
     }
+
+    #[test]
+    fn test_pages_have_the_size_of_the_paper() {
+        let pages = [test_page(210.0, 297.0, 30.0), test_page(150.0, 100.0, 30.0)];
+        let color = ExportColor::Standard(ColorSpace::Srgb);
+        let pages = pages.iter().map(|page| page_to_print_page(page, &color));
+        let pdf = pdf_bytes(pages.map(Result::unwrap).collect());
+        let content = String::from_utf8_lossy(&pdf);
+        let boxes = content.split("/MediaBox").skip(1).map(|rest| {
+            let numbers = rest.trim_start().strip_prefix('[').unwrap();
+            let numbers = numbers.split(']').next().unwrap().split_whitespace();
+            numbers.map(|it| it.parse().unwrap()).collect::<Vec<f64>>()
+        });
+        let boxes: Vec<_> = boxes.collect();
+        assert_eq!(boxes.len(), 2);
+        // In points, of which an inch has 72.
+        for (found, [width, height]) in boxes.iter().zip([[595.3, 841.9], [425.2, 283.5]]) {
+            assert!((found[2] - width).abs() < 0.1, "{found:?}");
+            assert!((found[3] - height).abs() < 0.1, "{found:?}");
+        }
+    }
 }

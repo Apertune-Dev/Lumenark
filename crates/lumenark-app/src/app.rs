@@ -4409,9 +4409,7 @@ mod tests {
             ServiceError::Image(lumenark_image::ImageError::LensDatabase(
                 "db error".to_string(),
             )),
-            ServiceError::Image(lumenark_image::ImageError::Watermark(
-                "wm error".to_string(),
-            )),
+            ServiceError::Image(lumenark_image::ImageError::Text("wm error".to_string())),
             ServiceError::Image(lumenark_image::ImageError::Effect {
                 name: "blur".to_string(),
                 message: "effect error".to_string(),
