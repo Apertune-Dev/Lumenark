@@ -1,5 +1,6 @@
 //! Finds people in photos, and the parts that they consist of: hair, skin, eyes, and more.
-//! Also finds the sky ([`find_sky`]).
+//! Also finds the sky ([`find_sky`]), and only the faces with how far their eyes are open
+//! ([`find_faces`]), which is faster.
 //!
 //! Three small neural networks run on this computer (ADR-045). They come with the app, see
 //! `assets/people/README.md`. The first one finds faces, the second one the shape of the eyes
@@ -12,6 +13,7 @@ mod areas;
 mod blemishes;
 mod crop;
 mod faces;
+mod looks;
 mod models;
 mod owners;
 mod red_eyes;
@@ -27,6 +29,7 @@ use crate::faces::Face;
 use crate::owners::Owners;
 use crate::shapes::Canvas;
 
+pub use crate::looks::{FaceLook, are_eyes_closed, find_faces};
 pub use crate::sky::find_sky;
 
 /// A round place, such as a blemish or an eye. Both values are fractions of the photo.

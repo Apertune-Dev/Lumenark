@@ -2931,6 +2931,24 @@ import-group-with-key = { $action } ({ $key })
 # The title of a photo that is clearly sharper than others of its group.
 import-group-sharpest = { $title } · Schärfer
 import-sharpest-hint = Deutlich schärfer als andere Fotos dieser Gruppe. Prüfen Sie Gesichter selbst, weil auch ein scharfer Hintergrund zählt
+# Faces in similar photos. These are only guesses, so the texts say "seem".
+faces-sharper = Gesicht schärfer
+faces-sharper-hint = Die Gesichter sind deutlich schärfer als in anderen Fotos dieser Gruppe
+faces-closed-eyes = Augen zu: { $count }
+faces-closed-eyes-hint =
+    { $count ->
+        [one] Eine Person scheint die Augen geschlossen zu haben
+       *[other] { $count } Personen scheinen die Augen geschlossen zu haben
+    }
+# The title of a photo, and something that is known about it.
+faces-title = { $title } · { $hint }
+# On the face of somebody who seems to have closed eyes.
+faces-closed = Augen zu?
+faces-large = Gesichter
+faces-large-hint = Gesichter groß statt der Fotos zeigen, oder wieder die Fotos
+faces-measuring = Schärfe und Gesichter werden verglichen…
+import-find-faces = Gesichter ähnlicher Fotos vergleichen
+import-find-faces-hint = Markiert Fotos mit schärferen Gesichtern oder geschlossenen Augen, auch in der Bibliothek. Das geschieht auf Ihrem Computer, und niemand wird erkannt
 import-group-identical-hint = Nur eine dieser Dateien wird importiert, wenn Sie nicht mehr behalten
 import-groups-all-decided = Sie haben über alle Gruppen entschieden
 

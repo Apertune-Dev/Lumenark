@@ -7,8 +7,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Align2, Color32, Key, Modifiers, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    Candidate, FailedFile, FoundSimilar, ImageSession, ImportProgress, Library, ServiceError,
-    SimilarGroup, SystemTrash, can_use_file_of, sharpest_photos,
+    Candidate, FailedFile, FoundSimilar, ImageSession, ImportProgress, Library, PhotoHint,
+    ServiceError, SimilarGroup, SystemTrash, can_use_file_of, photo_hints,
 };
 
 use crate::app::LumenarkApp;
@@ -19,6 +19,9 @@ use crate::import::duplicates::{
 };
 use crate::import::group_review::with_key;
 use crate::import::ui_files;
+use crate::library::face_views::{
+    ComparedFaces, FaceViews, hint_texts, paint_hints, title_with_hints,
+};
 use crate::library::sidebar::{ui_confirm_localized, ui_confirm_with_localized};
 use crate::library::similar_photos::SimilarSearch;
 use crate::library::view::paint_badge;
@@ -28,7 +31,7 @@ mod groups;
 
 use groups::{Decisions, Group, Member};
 
-/// The sharpness of this many groups is compared in advance, with the shown one.
+/// The photos of this many groups are compared for hints in advance, with the shown one.
 const MEASURED_AHEAD: usize = 4;
 
 /// What the user decides.
@@ -80,14 +83,16 @@ pub(crate) struct SimilarReview {
     left_out: usize,
     /// The shown photo and its group before each decision, until the decisions are applied.
     earlier: Vec<((usize, usize), Group)>,
-    /// Compares the sharpness of a group.
+    /// Whether the hints are about faces, too.
+    finds_faces: bool,
+    /// Compares the photos of a group for hints.
     measuring: Option<Measuring>,
 }
 
 struct Measuring {
     photos: Vec<ImageId>,
     progress: Arc<ImportProgress>,
-    are_sharpest: Background<Option<Vec<bool>>>,
+    hints: Background<Option<Vec<PhotoHint>>>,
 }
 
 impl Drop for Measuring {
@@ -106,7 +111,7 @@ impl SimilarReview {
                 has_same_content: photo.has_same_content,
                 was_kept: photo.was_kept,
                 choice: None,
-                is_sharpest: false,
+                hint: PhotoHint::default(),
             });
             Group {
                 members: members.collect(),
@@ -119,10 +124,10 @@ impl SimilarReview {
         if groups.is_empty() {
             return None;
         }
-        if let Some(are_sharpest) = &found.first_sharpest
-            && are_sharpest.len() == groups[0].members.len()
+        if let Some(hints) = found.first_hints
+            && hints.len() == groups[0].members.len()
         {
-            groups[0].set_sharpest(are_sharpest, true);
+            groups[0].set_hints(hints, true);
         }
         let first = groups[0].first();
         Some(Self {
@@ -138,6 +143,7 @@ impl SimilarReview {
             failed: found.hashes.failed,
             left_out: kept,
             earlier: Vec::new(),
+            finds_faces: found.finds_faces,
             measuring: None,
         })
     }
@@ -182,6 +188,12 @@ impl SimilarReview {
             let previous = group.checked_sub(1)?;
             Some((previous, self.groups[previous].last()))
         }
+    }
+
+    /// Those of the photo that stays, and of the other one.
+    fn shown_hints(&self) -> [PhotoHint; 2] {
+        let members = [self.group().kept, self.shown.1];
+        members.map(|member| self.group().members[member].hint.clone())
     }
 
     fn can_replace(&self, library: &Library) -> bool {
@@ -243,7 +255,7 @@ impl SimilarReview {
             // It can be known only since the decision.
             group.is_measured = current.is_measured;
             for (member, current) in group.members.iter_mut().zip(&current.members) {
-                member.is_sharpest = current.is_sharpest;
+                member.hint.clone_from(&current.hint);
             }
             self.groups[shown.0] = group;
             self.show(shown);
@@ -279,7 +291,7 @@ impl SimilarReview {
             let count = group.members.len();
             group.members.retain(|member| exists(member.id));
             if group.members.len() < count {
-                group.forget_sharpest();
+                group.forget_hints();
             }
             let position = group.members.iter().position(|member| member.id == kept);
             match position {
@@ -319,7 +331,16 @@ impl SimilarReview {
         done
     }
 
-    /// The next group whose sharpness is not known, near the shown one.
+    /// Start again with the hints if the user wants others.
+    fn set_finds_faces(&mut self, finds_faces: bool) {
+        if self.finds_faces != finds_faces {
+            self.finds_faces = finds_faces;
+            self.measuring = None;
+            self.groups.iter_mut().for_each(Group::forget_hints);
+        }
+    }
+
+    /// The next group without hints, near the shown one.
     fn next_unmeasured(&self) -> Option<&Group> {
         let groups = self.groups.iter().skip(self.shown.0).take(MEASURED_AHEAD);
         groups.into_iter().find(|group| !group.is_measured)
@@ -327,13 +348,13 @@ impl SimilarReview {
 
     /// Use the result for a group. The shown one keeps the photo that stays, because the next key of the
     /// user is about what they see.
-    fn set_sharpest(&mut self, photos: &[ImageId], are_sharpest: &[bool]) {
+    fn set_hints(&mut self, photos: &[ImageId], hints: Vec<PhotoHint>) {
         let shown = self.shown.0;
         let mut groups = self.groups.iter_mut().enumerate();
         // Photos can be gone meanwhile.
         let found = groups.find(|(_, group)| group.members.iter().map(|m| &m.id).eq(photos));
         if let Some((index, group)) = found {
-            group.set_sharpest(are_sharpest, index != shown);
+            group.set_hints(hints, index != shown);
         }
     }
 
@@ -403,6 +424,8 @@ impl LumenarkApp {
         if review.question.is_some() || !self.library.trash_failures.is_empty() {
             return;
         }
+        self.face_views
+            .read_keys(ctx, review.shown_hints().each_ref());
         let actions = read_keys(ctx, review);
         self.follow_similar(ctx, actions);
     }
@@ -438,6 +461,7 @@ impl LumenarkApp {
         self.similar.review = None;
         self.preview_before.invalidate();
         self.compare_preview.invalidate();
+        self.face_views.invalidate();
         self.next_photos.clear();
     }
 
@@ -460,7 +484,13 @@ impl LumenarkApp {
         let localization = self.localization.clone();
         egui::Panel::top("similar_top").show(ui, |ui| {
             ui.add_space(4.0);
-            ui_top(ui, &review, &localization, &mut actions);
+            ui_top(
+                ui,
+                &review,
+                &mut self.face_views,
+                &localization,
+                &mut actions,
+            );
             ui.add_space(4.0);
         });
         egui::Panel::bottom("similar_bottom").show(ui, |ui| {
@@ -539,13 +569,10 @@ impl LumenarkApp {
                     let painter = ui.painter_at(rect);
                     paint_badge(&painter, corner, Align2::LEFT_BOTTOM, &text, color);
                     let mut response = response.on_hover_text(file);
-                    if member.is_sharpest {
-                        let args = MessageArgs::new().with("kind", "sharpest");
-                        let text = localization.format(MessageId::ImportBadge, &args);
-                        let corner = rect.left_top() + vec2(4.0, 4.0);
-                        paint_badge(&painter, corner, Align2::LEFT_TOP, &text, Color32::WHITE);
-                        let hint = localization.text(MessageId::ImportSharpestHint);
-                        response = response.on_hover_text(hint);
+                    let hints = hint_texts(&member.hint, &localization);
+                    paint_hints(&painter, rect, &hints);
+                    for hint in hints {
+                        response = response.on_hover_text(hint.help);
                     }
                     if response.clicked() && !is_kept {
                         clicked = Some((shown_group, position));
@@ -578,6 +605,8 @@ impl LumenarkApp {
             }
         }
         self.read_similar_ahead(ui.ctx(), review);
+        let hints = review.shown_hints();
+        let hints = hints.each_ref();
 
         let area = ui.available_rect_before_wrap();
         let middle = area.center().x;
@@ -593,21 +622,13 @@ impl LumenarkApp {
             (left, &kept, &mut review.kept, &mut self.preview_before),
             (right, &other, &mut review.other, &mut self.compare_preview),
         ];
-        let group = &review.groups[review.shown.0];
-        let are_sharpest =
-            [group.kept, review.shown.1].map(|index| group.members[index].is_sharpest);
         for (index, (area, image, side, preview)) in sides.into_iter().enumerate() {
             let title = localization.text(if index == 0 {
                 MessageId::LibrarySimilarStays
             } else {
                 MessageId::LibrarySimilarSimilar
             });
-            let title = if are_sharpest[index] {
-                let args = MessageArgs::new().with("title", title.as_str());
-                localization.format(MessageId::ImportGroupSharpest, &args)
-            } else {
-                title
-            };
+            let title = title_with_hints(title, hints[index], &localization);
             let note = localization.text(MessageId::LibrarySimilarVideo);
             let placeholder = LocalizedPlaceholder {
                 id: ["Stays", "Similar"][index],
@@ -616,15 +637,29 @@ impl LumenarkApp {
                 note,
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
-            ui_compared_side_localized(
-                ui,
-                photo,
+            let compared = ComparedFaces {
                 side,
-                preview,
-                &self.renderer,
-                &placeholder,
-                &localization,
-            );
+                path: &image.path,
+                hint: hints[index],
+                title: &placeholder.title,
+            };
+            let can_show_faces = compared.session().is_some();
+            let [whole, faces] = self.face_views.divide(photo, hints, can_show_faces);
+            if let Some(faces) = faces {
+                let renderer = &self.renderer;
+                (self.face_views).ui(ui, faces, index, &compared, hints, renderer, &localization);
+            }
+            if let Some(whole) = whole {
+                ui_compared_side_localized(
+                    ui,
+                    whole,
+                    side,
+                    preview,
+                    &self.renderer,
+                    &placeholder,
+                    &localization,
+                );
+            }
             let below = area.with_min_y(photo.bottom() + GAP);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
                 let id = ["kept_facts", "similar_facts"][index];
@@ -634,14 +669,15 @@ impl LumenarkApp {
         review.synchronize();
     }
 
-    /// Compare the sharpness of the photos in the background, one group after the other.
+    /// Compare the photos for hints in the background, one group after the other.
     fn measure_similar(&self, ctx: &egui::Context, review: &mut SimilarReview) {
+        review.set_finds_faces(self.settings.import.finds_faces);
         if let Some(measuring) = &review.measuring {
             // Files that are read cannot be moved to the trash.
             if review.question.is_some() {
                 measuring.progress.cancel();
             }
-            let Some(result) = measuring.are_sharpest.result() else {
+            let Some(result) = measuring.hints.result() else {
                 return;
             };
             let photos = measuring.photos.clone();
@@ -650,12 +686,12 @@ impl LumenarkApp {
             if is_cancelled {
                 return;
             }
-            let are_sharpest = result.unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "Failed to compare the sharpness");
+            let hints = result.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "Failed to compare similar photos");
                 None
             });
             // It is not tried again if it failed.
-            review.set_sharpest(&photos, &are_sharpest.unwrap_or_default());
+            review.set_hints(&photos, hints.unwrap_or_default());
         }
         if review.question.is_some() {
             return;
@@ -673,11 +709,12 @@ impl LumenarkApp {
         }
         let progress = Arc::new(ImportProgress::default());
         let of = Arc::clone(&progress);
-        let work = move || Ok::<_, ServiceError>(sharpest_photos(&photos, &of));
+        let finds_faces = review.finds_faces;
+        let work = move || Ok::<_, ServiceError>(photo_hints(&photos, finds_faces, &of));
         review.measuring = Some(Measuring {
             photos: ids,
             progress,
-            are_sharpest: Background::start(ctx, work),
+            hints: Background::start(ctx, work),
         });
     }
 
@@ -1009,10 +1046,11 @@ fn read_keys(ctx: &egui::Context, review: &SimilarReview) -> Actions {
 fn ui_top(
     ui: &mut egui::Ui,
     review: &SimilarReview,
+    faces: &mut FaceViews,
     localization: &Localizer,
     actions: &mut Actions,
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let help = localization.text(MessageId::LibrarySimilarAllPhotosHint);
         actions.closes = ui
             .button(localization.text(MessageId::LibrarySimilarAllPhotos))
@@ -1053,9 +1091,14 @@ fn ui_top(
             let args = MessageArgs::new().with("count", review.group().open().count());
             ui.weak(localization.format(MessageId::LibrarySimilarUndecidedCount, &args));
         }
+        ui.separator();
+        faces.ui_button(ui, review.shown_hints().each_ref(), localization);
         if !review.group().is_measured {
-            ui.separator();
-            ui.weak(localization.text(MessageId::LibrarySimilarMeasuring));
+            ui.weak(localization.text(if review.finds_faces {
+                MessageId::FacesMeasuring
+            } else {
+                MessageId::LibrarySimilarMeasuring
+            }));
         }
         if review.left_out > 0 {
             let args = MessageArgs::new().with("count", review.left_out);

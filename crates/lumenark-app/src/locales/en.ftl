@@ -2907,6 +2907,23 @@ import-group-with-key = { $action } ({ $key })
 # The title of a photo that is clearly sharper than others of its group.
 import-group-sharpest = { $title } · Sharper
 import-sharpest-hint = Clearly sharper than other photos of this group. Check faces yourself, because a sharp background counts as well
+# Faces in similar photos. These are only guesses, so the texts say "seem".
+faces-sharper = Sharper faces
+faces-sharper-hint = The faces are clearly sharper than in other photos of this group
+faces-closed-eyes = Closed eyes: { $count }
+faces-closed-eyes-hint = { $count ->
+    [one] One person seems to have closed eyes
+   *[other] { $count } people seem to have closed eyes
+}
+# The title of a photo, and something that is known about it.
+faces-title = { $title } · { $hint }
+# On the face of somebody who seems to have closed eyes.
+faces-closed = Closed eyes?
+faces-large = Faces
+faces-large-hint = Show the faces large instead of the photos, or the photos again
+faces-measuring = Comparing sharpness and faces…
+import-find-faces = Compare faces in similar photos
+import-find-faces-hint = Marks photos with sharper faces or closed eyes, also in the Library. This happens on your computer, and nobody is recognized
 import-group-identical-hint = Only one of these files is imported unless you keep more
 import-groups-all-decided = You decided about all groups
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
