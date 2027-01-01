@@ -4983,7 +4983,6 @@ pen-tablet-slider-strength = 強度
 pen-tablet-mask-hint = 將所選圖層的遮罩顯示為紅色
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = 顯示同一張相片，用於繪圖螢幕或任何其他螢幕。桌面必須延伸主螢幕，而不是鏡像。
 pen-second-window-screen = 螢幕
 pen-second-window-tools = 工具
 pen-second-window-tools-hint = 第二視窗中的筆刷、橡皮擦和修復

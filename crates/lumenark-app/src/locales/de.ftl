@@ -5570,7 +5570,7 @@ pen-tablet-slider-strength = Stärke
 pen-tablet-mask-hint = Die Maske der ausgewählten Ebene rot färben
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Zeigt dasselbe Foto, für ein Tablet mit Bildschirm oder jeden anderen. Der Desktop muss den Hauptbildschirm erweitern, nicht spiegeln.
+pen-second-window-purpose = Zeigt ein Foto auf einem Tablet mit Bildschirm oder auf jedem anderen. Der Desktop muss den Hauptbildschirm erweitern, nicht spiegeln.
 pen-second-window-screen = Bildschirm
 pen-second-window-tools = Werkzeuge
 pen-second-window-tools-hint = Pinsel, Radierer und Reparatur im zweiten Fenster

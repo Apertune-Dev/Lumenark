@@ -3168,7 +3168,7 @@ define_messages! {
     PenTabletMaskHint => "pen-tablet-mask-hint" [],
 
     // The second-window settings on the Pen page. Screen names stay raw.
-    PenSecondWindowDescription => "pen-second-window-description" [],
+    PenSecondWindowPurpose => "pen-second-window-purpose" [],
     PenSecondWindowScreen => "pen-second-window-screen" [],
     PenSecondWindowTools => "pen-second-window-tools" [],
     PenSecondWindowToolsHint => "pen-second-window-tools-hint" [],

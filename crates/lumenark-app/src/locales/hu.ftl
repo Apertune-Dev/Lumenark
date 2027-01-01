@@ -5205,7 +5205,6 @@ pen-tablet-slider-strength = Erősség
 pen-tablet-mask-hint = A kijelölt réteg maszkjának piros színezése
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Ugyanazt a fényképet mutatja, képernyővel rendelkező tábla vagy bármely más számára. Az asztalnak ki kell terjesztenie a főképernyőt, nem tükröznie.
 pen-second-window-screen = Képernyő
 pen-second-window-tools = Eszközök
 pen-second-window-tools-hint = Ecset, radír és javítás a második ablakban

@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = Kekuatan
 pen-tablet-mask-hint = Warnai masker lapisan yang dipilih merah
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Menampilkan foto yang sama, untuk tablet dengan layar atau layar lain. Desktop harus memperluas layar utama, bukan mencerminkannya.
 pen-second-window-screen = Layar
 pen-second-window-tools = Alat
 pen-second-window-tools-hint = Kuas, penghapus, dan perbaikan di jendela kedua

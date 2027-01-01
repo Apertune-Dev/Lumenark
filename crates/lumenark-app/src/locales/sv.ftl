@@ -5031,7 +5031,6 @@ pen-tablet-slider-strength = Styrka
 pen-tablet-mask-hint = Färga masken för det valda lagret röd
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Visar samma foto, för en surfplatta med en skärm eller någon annan. Skrivbordet måste utöka huvudskärmen, inte spegla den.
 pen-second-window-screen = Skärm
 pen-second-window-tools = Verktyg
 pen-second-window-tools-hint = Pensel, suddgummi och reparation i det andra fönstret

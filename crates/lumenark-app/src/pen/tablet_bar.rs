@@ -323,7 +323,7 @@ impl LumenarkApp {
     /// Render the settings of the second window.
     pub(crate) fn ui_second_window_settings(&mut self, ui: &mut egui::Ui) {
         let localization = self.localization.clone();
-        ui.weak(localization.text(MessageId::PenSecondWindowDescription));
+        ui.weak(localization.text(MessageId::PenSecondWindowPurpose));
         ui.add_space(4.0);
         egui::Grid::new("second_window_settings")
             .num_columns(2)
@@ -441,8 +441,8 @@ mod tests {
             (MessageId::LibraryRedo, "Redo"),
             (MessageId::ScreensSecondWindowFullScreen, "Full screen"),
             (
-                MessageId::PenSecondWindowDescription,
-                "Shows the same photo, for a tablet with a screen or any other one. The desktop has to extend the main screen, not mirror it.",
+                MessageId::PenSecondWindowPurpose,
+                "Shows a photo on a tablet with a screen or on any other one. The desktop has to extend the main screen, not mirror it.",
             ),
             (MessageId::PenSecondWindowScreen, "Screen"),
             (MessageId::PenSecondWindowTools, "Tools"),

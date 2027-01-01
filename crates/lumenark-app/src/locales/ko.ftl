@@ -4691,7 +4691,6 @@ pen-tablet-slider-strength = 강도
 pen-tablet-mask-hint = 선택한 레이어의 마스크를 빨간색으로 칠하기
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = 같은 사진을 표시합니다. 화면이 있는 태블릿 또는 다른 것용입니다. 데스크톱은 주 화면을 미러링이 아닌 확장해야 합니다.
 pen-second-window-screen = 화면
 pen-second-window-tools = 도구
 pen-second-window-tools-hint = 두 번째 창의 브러시, 지우개 및 복원

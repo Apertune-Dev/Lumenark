@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = Lakas
 pen-tablet-mask-hint = Kulayan ng pula ang mask ng napiling layer
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Ipinapakita ang parehong larawan, para sa isang tablet na may screen o anumang iba pa. Dapat palawakin ng desktop ang main screen, hindi i-mirror ito.
 pen-second-window-screen = Iskrin
 pen-second-window-tools = Mga Tool
 pen-second-window-tools-hint = Brush, eraser, at pag-aayos sa ikalawang window

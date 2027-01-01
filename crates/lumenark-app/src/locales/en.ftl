@@ -5223,7 +5223,7 @@ pen-tablet-slider-strength = Strength
 pen-tablet-mask-hint = Color the mask of the selected layer red
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Shows the same photo, for a tablet with a screen or any other one. The desktop has to extend the main screen, not mirror it.
+pen-second-window-purpose = Shows a photo on a tablet with a screen or on any other one. The desktop has to extend the main screen, not mirror it.
 pen-second-window-screen = Screen
 pen-second-window-tools = Tools
 pen-second-window-tools-hint = Brush, eraser, and repair in the second window

@@ -4168,7 +4168,6 @@ pen-tablet-slider-strength = ความแรง
 pen-tablet-mask-hint = ระบายมาสก์ของเลเยอร์ที่เลือกเป็นสีแดง
 
 # The second-window settings on the Pen page.
-pen-second-window-description = แสดงภาพเดียวกัน สำหรับแท็บเล็ตที่มีหน้าจอหรือหน้าจออื่น เดสก์ท็อปต้องขยายหน้าจอหลัก ไม่ใช่ทำซ้ำ
 pen-second-window-screen = หน้าจอ
 pen-second-window-tools = เครื่องมือ
 pen-second-window-tools-hint = แปรง ยางลบ และซ่อมแซมในหน้าต่างที่สอง
