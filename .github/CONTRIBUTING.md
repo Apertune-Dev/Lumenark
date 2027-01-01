@@ -13,13 +13,15 @@ code to make a useful contribution.
 - Help cover Linux, Windows, and macOS, different GPUs, RAW and other image
   formats, cameras, import/export workflows, and accessibility or keyboard use.
 - Report reproducible problems with the [bug report template](https://github.com/Apertune-Dev/Lumenark/issues/new?template=bug_report.md).
-  Include your OS, GPU, Lumenark version or commit, installation method, exact
-  steps, expected and actual behavior, and relevant logs.
+  **Report a problem…** in the menu of Lumenark collects the version, system, GPU,
+  and log for it. Add the installation method, exact steps, and expected and
+  actual behavior.
 - Use copies of photos and catalogs for data-safety testing. Never use your only
   copy of irreplaceable files for a potentially destructive test.
 
-For diagnostic logs, run `RUST_LOG=debug cargo run -p lumenark-app` and include
-only the relevant lines.
+For more details in the log, start Lumenark with `RUST_LOG=debug`, for example
+`RUST_LOG=debug cargo run -p lumenark-app`. The logs of the last sessions are in the
+folder `logs` of its local data (Linux: `~/.local/share/lumenark/logs`).
 
 ### Write code and tests
 

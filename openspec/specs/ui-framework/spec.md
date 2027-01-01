@@ -535,7 +535,7 @@ source the application adds, such as map tiles and place-name data.
 The application SHALL provide a menu button with a hamburger icon in
 the main window's toolbar, in place of a dedicated settings button.
 The menu SHALL contain entries for the settings, the catalog backups,
-the About dialog, and exiting the application. The first three open
+reporting a problem, the About dialog, and exiting the application. All but the last open
 their windows; the exit entry closes the application like the
 window's close button.
 
@@ -549,7 +549,7 @@ window's close button.
 
 #### Scenario: Application menu entries
 - **WHEN** a user opens the hamburger menu
-- **THEN** it SHALL show entries for the settings, the catalog backups, the About dialog, and exit
+- **THEN** it SHALL show entries for the settings, the catalog backups, reporting a problem, the About dialog, and exit
 
 #### Scenario: Exit from the application menu
 - **WHEN** a user chooses Exit in the hamburger menu

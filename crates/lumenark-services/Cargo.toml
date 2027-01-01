@@ -45,6 +45,7 @@ trash = { workspace = true }
 tract-onnx = { workspace = true }
 tract-wgpu = { workspace = true }
 uuid = { workspace = true }
+whoami = { workspace = true, default-features = false, features = ["std"] }
 
 # Tethering is not available on Windows (ADR-030).
 [target.'cfg(unix)'.dependencies]

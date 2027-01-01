@@ -24,30 +24,26 @@ assignees: ""
 
 <!-- What actually happened? Include error messages if any. -->
 
-## Environment
+## Report from Lumenark
 
-- **OS:** <!-- e.g. Fedora 45, Windows 11, macOS 15 -->
-- **GPU:** <!-- e.g. NVIDIA RTX 5070, AMD RX 7900, Intel Arc, Apple M3, none -->
-- **Lumenark version:** <!-- e.g. 1.0.0-alpha4, or commit hash -->
-- **Install method:** <!-- e.g. cargo install, pre-built binary, built from source -->
+<!--
+In Lumenark, choose "Report a problem…" in the menu, copy the report, and paste it below this line.
+It has the version, system, graphics card, and log. Everybody can read it here, so delete what is private.
 
-## Photo details (if applicable)
+If Lumenark does not start, write down the version, system, and graphics card. The latest log is in the folder:
+  Linux:   ~/.local/share/lumenark/logs
+  Windows: %LOCALAPPDATA%\lumenark\lumenark\data\logs
+  macOS:   ~/Library/Application Support/dev.lumenark.lumenark/logs
+-->
+
+- **Install method:** <!-- e.g. RPM, .deb, downloaded archive, built from source -->
+
+## Photo details (if applicable, and not in the report)
 
 - **Format:** <!-- e.g. CR3, NEF, ARW, DNG, JPEG, TIFF -->
 - **Camera:** <!-- e.g. Canon EOS R5, Nikon Z6, Sony A7 IV -->
 - **File size:** <!-- e.g. 45 MB -->
 - **Resolution:** <!-- e.g. 8192 x 5464 -->
-
-## Logs
-
-<!--
-Run with `RUST_LOG=debug cargo run -p lumenark-app` and paste relevant
-log lines here. Remove any personal information (file paths, names).
--->
-
-```
-<!-- paste logs here -->
-```
 
 ## Data safety
 
