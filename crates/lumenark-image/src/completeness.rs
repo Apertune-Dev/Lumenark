@@ -36,8 +36,13 @@ pub fn completeness(path: &Path, file: &[u8]) -> Completeness {
         [0xff, 0xd8, 0xff, ..] => of_jpeg(file),
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => of_png(file),
         [b'R', b'I', b'F', b'F', a, b, c, d, ..] => {
-            let size = u32::from_le_bytes([*a, *b, *c, *d]);
-            with_all(file, u64::from(size) + 8)
+            let size = u64::from(u32::from_le_bytes([*a, *b, *c, *d]));
+            if size == file.len() as u64 {
+                // Some programs count the first 8 bytes, which are not a part of the size.
+                Completeness::Unknown
+            } else {
+                with_all(file, size + 8)
+            }
         }
         [b'I', b'I', 42 | 43, 0, ..] | [b'M', b'M', 0, 42 | 43, ..] => of_tiff(file),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] | [0, 0, 0, 12, b'J', b'X', b'L', b' ', ..] => {
@@ -131,8 +136,13 @@ fn of_png(file: &[u8]) -> Completeness {
 
 fn of_tiff(file: &[u8]) -> Completeness {
     match TiffEnds::read(file) {
+        Some(ends) if ends.pixels > 0 => match with_all(file, ends.pixels) {
+            // The photo can be used without its metadata, and other programs can damage that.
+            Completeness::Complete if ends.other > file.len() as u64 => Completeness::Unknown,
+            found => found,
+        },
+        // The directory is missing, which says where the pixels are.
         Some(ends) if ends.other > file.len() as u64 => Completeness::Incomplete,
-        Some(ends) if ends.pixels > 0 => with_all(file, ends.pixels),
         _ => Completeness::Unknown,
     }
 }
@@ -190,7 +200,10 @@ impl TiffEnds {
                     513 => jpeg[0] = values.first().copied().unwrap_or(0),
                     514 => jpeg[1] = values.first().copied().unwrap_or(0),
                     // More images, EXIF data, and the location.
-                    330 | 34665 | 34853 => directories.extend(values),
+                    330 | 34665 | 34853 => {
+                        // Some programs write 0 instead of leaving it out.
+                        directories.extend(values.into_iter().filter(|start| *start != 0));
+                    }
                     _ => {}
                 }
             }
@@ -278,7 +291,7 @@ impl<'a> TiffReader<'a> {
 /// HEIC, AVIF, and JPEG XL files consist of boxes, each with its size and kind (ISO/IEC 14496-12).
 fn of_boxes(file: &[u8]) -> Completeness {
     let mut position = 0_usize;
-    let mut has_pixels = false;
+    let (mut has_pixels, mut has_description) = (false, false);
     while position < file.len() {
         let Some(&[a, b, c, d, ref kind @ ..]) = file[position..].first_chunk::<8>() else {
             return Completeness::Incomplete;
@@ -306,9 +319,11 @@ fn of_boxes(file: &[u8]) -> Completeness {
             return Completeness::Incomplete;
         }
         has_pixels |= matches!(kind, b"mdat" | b"jxlc" | b"jxlp");
+        // Parts of JPEG XL describe themselves.
+        has_description |= matches!(kind, b"meta" | b"moov" | b"jxlc" | b"jxlp");
         position = end as usize;
     }
-    if has_pixels {
+    if has_pixels && has_description {
         with_all(file, 0)
     } else {
         // It could end exactly between two boxes.
@@ -423,13 +438,41 @@ mod tests {
         file.extend(directory(&other, 0));
         file.extend([100; 2 * SIZE as usize]);
         assert_eq!(check("a.tif", &file), Completeness::Complete);
-        for part in [600, second as usize + 9, end as usize - 9, file.len() - 9] {
-            let found = check("a.tif", &file[..part]);
-            assert_eq!(found, Completeness::Incomplete, "{part} bytes");
+        for (part, expected) in [
+            (20, Completeness::Incomplete),
+            (600, Completeness::Incomplete),
+            // The first image is there, but not the directory of the second one.
+            (second as usize + 1, Completeness::Unknown),
+            (end as usize - 9, Completeness::Incomplete),
+            // Only a part of the profile is missing.
+            (file.len() - 9, Completeness::Unknown),
+        ] {
+            assert_eq!(check("a.tif", &file[..part]), expected, "{part} bytes");
         }
         // No decoder knows what this is, but its pixels are missing.
         assert_eq!(check("a.nef", &file), Completeness::Unknown);
         assert_eq!(check("a.nef", &file[..600]), Completeness::Incomplete);
+    }
+
+    #[test]
+    fn test_usable_photos_with_wrong_metadata_are_not_left_out() {
+        for (tag, value, expected) in [
+            (34665, 0, Completeness::Complete),
+            (34853, 0, Completeness::Complete),
+            (34665, 9000, Completeness::Unknown),
+            (50000, 9000, Completeness::Unknown),
+        ] {
+            let count = if tag == 50000 { 100 } else { 1 };
+            let entries = [(273, 4, 1, 50), (279, 4, 1, 1000), (tag, 4, count, value)];
+            let mut file = b"II\x2a\0\x08\0\0\0".to_vec();
+            file.extend(directory(&entries, 0));
+            file.extend([100; 1000]);
+            assert_eq!(check("a.tif", &file), expected, "{tag} with {value}");
+        }
+        let mut file = include_bytes!("test_files/webp-gradient.webp").to_vec();
+        let length = file.len() as u32;
+        file[4..8].copy_from_slice(&length.to_le_bytes());
+        assert_eq!(check("a.webp", &file), Completeness::Unknown);
     }
 
     #[test]
