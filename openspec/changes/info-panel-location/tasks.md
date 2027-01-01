@@ -23,7 +23,7 @@
 - [x] OSM tiles are fetched with an identifying User-Agent and cached on disk in the platform cache directory
   - User-Agent: `Lumenark/<version>`. Cache: `cache_dir()/map-tiles` via `app_folders()`.
 - [x] The photo info embeds the map centered on the photo's position with a marker, pan/zoom, and a visible "© OpenStreetMap contributors" credit in a corner of the map
-  - `MapPanel` in `lumenark-app/src/develop/map_panel.rs`. Marker via `Plugin`, attribution as a hyperlink below the map. Fixed height 200px, initial zoom 12.
+  - `MapPanel` in `lumenark-app/src/develop/map_panel.rs`. Marker via `Plugin`, attribution as a hyperlink in a corner of the map. Fixed height 200px, initial zoom 12.
 
 ## 4. Photo info
 

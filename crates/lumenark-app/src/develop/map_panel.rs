@@ -55,8 +55,6 @@ impl MapPanel {
         let is_known = self.centered_on == Some(position);
         if !may_show(place, ui.clip_rect(), is_known) {
             ui.allocate_space(size);
-            ui.painter()
-                .rect_filled(place, 4.0, ui.visuals().extreme_bg_color);
             return;
         }
         if self.tiles.is_none() {
@@ -95,9 +93,11 @@ impl MapPanel {
 
         // Required by the OSM tile usage policy: visible without interaction, and therefore in a
         // corner of the part that is in sight.
-        let corner = place.intersect(ui.clip_rect()).right_bottom() - Vec2::splat(4.0);
+        let mut corner = place.intersect(ui.clip_rect()).right_bottom() - Vec2::splat(4.0);
         let font = egui::TextStyle::Small.resolve(ui.style());
         let size = Vec2::new(text_width(ui, CREDIT, font.clone()), font.size + 2.0);
+        // Not over the text above the map, if only an edge is in sight.
+        corner.y = corner.y.max(place.top() + size.y + 4.0);
         let credit = Rect::from_min_size(corner - size, size);
         let background = ui.visuals().panel_fill;
         ui.painter()

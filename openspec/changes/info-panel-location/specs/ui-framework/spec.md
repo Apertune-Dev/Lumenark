@@ -49,5 +49,5 @@ of the application, not in this panel.
 - **AND** the application SHALL NOT request tiles, also after a restart or after switching the settings profile
 
 #### Scenario: Map out of sight
-- **WHEN** a user opens the History tab, and less than most of the map is in the visible part
+- **WHEN** a user opens the History tab, and only a small part of the map, or nothing of it, is visible
 - **THEN** the application SHALL NOT request tiles before the user scrolls to the map
