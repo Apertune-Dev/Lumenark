@@ -3,23 +3,26 @@
 //!
 //! A photo on a camera has no file on disk. The scan copies it into a temporary folder first.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Key, Modifiers};
+use lumenark_catalog::Catalog;
 use lumenark_services::{CameraCopy, Candidate, ImageSession};
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::backup_window::size_text;
 use crate::import::duplicates::{
-    Choice, LocalizedPlaceholder, Side, StripCell, file_size, ui_choice,
+    Choice, LocalizedPlaceholder, Review, Side, StripCell, file_size, ui_choice,
     ui_compared_side_localized, ui_strip,
 };
-use crate::import::group_review::with_key;
+use crate::import::group_review::{NewReview, with_key};
 use crate::import::stacks::Cell;
 use crate::import::view::{Comparison, ImportView, Item, PhotoList};
 use crate::localization::{Localizer, MessageArgs, MessageId};
+use crate::tasks::TaskError;
 
 /// How many photos of a camera are kept on disk: two to compare, and some around them.
 const MAX_COPIES: usize = 5;
@@ -37,26 +40,32 @@ pub(crate) enum LargeFile {
 /// Temporary copies of photos on a camera, by their position in the list. The one that was needed last is
 /// at the end. `None` if the camera did not send it.
 #[derive(Default)]
-pub(crate) struct Copies(Vec<(usize, Option<CameraCopy>)>);
+pub(crate) struct Copies {
+    photos: Vec<(usize, Option<CameraCopy>)>,
+    /// What the scan should copy next.
+    requested: Vec<usize>,
+    /// Whether the camera does not send anything any more.
+    has_ended: bool,
+}
 
 impl Copies {
     pub fn add(&mut self, index: usize, copy: Option<CameraCopy>) {
         // A second copy of the same photo would only be loaded again.
         if !self.contains(index) {
-            self.0.push((index, copy));
-            let surplus = self.0.len().saturating_sub(MAX_COPIES);
-            self.0.drain(..surplus);
+            self.photos.push((index, copy));
+            let surplus = self.photos.len().saturating_sub(MAX_COPIES);
+            self.photos.drain(..surplus);
         }
     }
 
     fn contains(&self, index: usize) -> bool {
-        self.0.iter().any(|(of, _)| *of == index)
+        self.photos.iter().any(|(of, _)| *of == index)
     }
 
     /// Keep these photos for longer than others, the first one longest. Returns those that are missing.
     fn need(&mut self, wanted: &[usize]) -> Vec<usize> {
         // The sort is stable, so the others stay in their order.
-        self.0.sort_by_key(|(of, _)| {
+        self.photos.sort_by_key(|(of, _)| {
             let position = wanted.iter().position(|index| index == of);
             position.map_or(0, |position| wanted.len() - position)
         });
@@ -65,12 +74,57 @@ impl Copies {
     }
 
     fn file(&self, index: usize) -> LargeFile {
-        match self.0.iter().find(|(of, _)| *of == index) {
+        match self.photos.iter().find(|(of, _)| *of == index) {
             Some((_, Some(copy))) => LargeFile::Ready(copy.path().to_path_buf()),
             Some((_, None)) => LargeFile::Missing,
+            None if self.has_ended => LargeFile::Missing,
             None => LargeFile::Copying,
         }
     }
+
+    /// The camera was unplugged, for example. Photos that were copied before can still be shown.
+    pub fn end(&mut self) {
+        self.has_ended = true;
+    }
+}
+
+/// The sizes of files, read on another thread because memory cards and network drives can be slow.
+#[derive(Default)]
+pub(crate) struct FileSizes {
+    known: HashMap<PathBuf, Option<u64>>,
+    running: Option<(PathBuf, Background<Option<u64>>)>,
+}
+
+impl FileSizes {
+    /// `None` until it is known.
+    fn get(&mut self, ctx: &egui::Context, path: &Path) -> Option<u64> {
+        if let Some((of, work)) = &self.running
+            && let Some(result) = work.result()
+        {
+            self.known.insert(of.clone(), result.ok().flatten());
+            self.running = None;
+        }
+        if let Some(size) = self.known.get(path) {
+            return *size;
+        }
+        if self.running.is_none() {
+            let file = path.to_path_buf();
+            let read = move || Ok::<_, TaskError>(file_size(&file));
+            self.running = Some((path.to_path_buf(), Background::start(ctx, read)));
+        }
+        None
+    }
+}
+
+/// What the import view shows in its middle.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// A new photo next to one of the library.
+    Library,
+    /// New photos next to each other.
+    New,
+    Large,
+    Grid,
 }
 
 impl ImportView {
@@ -93,10 +147,69 @@ impl ImportView {
         }
         wanted.retain(|index| !self.photos.items[*index].candidate.format.is_video());
         wanted.truncate(MAX_COPIES);
-        let missing = self.copies.need(&wanted);
+        self.copies.requested = self.copies.need(&wanted);
         if let Some(scan) = &self.scan {
-            scan.request_copies(missing);
+            scan.request_copies(self.copies.requested.clone());
         }
+    }
+
+    /// What to show in this frame.
+    pub fn shown(&mut self) -> Shown {
+        if self.review.is_some() {
+            Shown::Library
+        } else if self.new_review.is_some() {
+            Shown::New
+        } else if self.large.is_some() {
+            Shown::Large
+        } else {
+            // Nothing large is shown, so the camera can send previews again.
+            self.request_large(Vec::new());
+            Shown::Grid
+        }
+    }
+
+    /// Show something else instead of the grid. Comparing with the library needs the catalog.
+    pub fn open(&mut self, comparison: Comparison, catalog: Option<&Catalog>) {
+        match comparison {
+            Comparison::Library(index) => {
+                self.review = catalog.map(|catalog| Review::new(catalog, &self.photos, index));
+            }
+            Comparison::New(index) => {
+                self.new_review = NewReview::new(&mut self.photos, index);
+            }
+            Comparison::Large(index) => self.large = Some(LargeView::new(index)),
+        }
+    }
+
+    /// Follow what the user did in the large view. A comparison goes back to it.
+    fn leave_large(
+        &mut self,
+        large: LargeView,
+        stays: bool,
+        comparison: Option<Comparison>,
+        catalog: Option<&Catalog>,
+    ) {
+        self.large = stays.then_some(large);
+        if let Some(comparison) = comparison {
+            self.open(comparison, catalog);
+        }
+    }
+
+    /// The size of the complete file, once it is there.
+    pub fn large_size(&mut self, ctx: &egui::Context, index: usize) -> Option<u64> {
+        match self.large_file(index) {
+            LargeFile::Ready(path) => self.file_sizes.get(ctx, &path),
+            _ => None,
+        }
+    }
+
+    /// Go back one step. Returns whether there was one, or whether only the grid is left.
+    pub fn go_back(&mut self) -> bool {
+        // A comparison can come from the large view.
+        self.review.take().is_some()
+            || self.new_review.take().is_some()
+            || self.large.take().is_some()
+            || self.photos.close_stack()
     }
 
     /// What to say about a photo that is not shown large.
@@ -208,23 +321,20 @@ fn around(order: &[usize], shown: usize) -> [Option<usize>; 2] {
 }
 
 impl LumenarkApp {
-    /// Render the photo instead of the grid of the import view. Returns what to compare it with, if the
-    /// user wants that.
-    pub(crate) fn ui_import_large(&mut self, ui: &mut egui::Ui) -> Option<Comparison> {
-        let mut view = self.import.view.take()?;
-        let mut compares = None;
+    /// Render the photo instead of the grid of the import view.
+    pub(crate) fn ui_import_large(&mut self, ui: &mut egui::Ui) {
+        let Some(mut view) = self.import.view.take() else {
+            return;
+        };
         if let Some(mut large) = view.large.take() {
-            let (stays, comparison) = self.ui_large_photo(ui, &mut view, &mut large);
-            compares = comparison;
-            if stays && compares.is_none() {
-                view.large = Some(large);
-            } else {
+            let (stays, compares) = self.ui_large_photo(ui, &mut view, &mut large);
+            if !stays || compares.is_some() {
                 self.compare_preview.invalidate();
                 self.next_photos.clear();
             }
+            view.leave_large(large, stays, compares, self.catalog.as_ref());
         }
         self.import.view = Some(view);
-        compares
     }
 
     /// Returns whether it stays open.
@@ -241,9 +351,10 @@ impl LumenarkApp {
             return (false, None);
         }
         let mut actions = Actions::default();
+        let size = view.large_size(ui.ctx(), large.shown);
         egui::Panel::top("import_large_top").show(ui, |ui| {
             ui.add_space(4.0);
-            ui_top(ui, view, large, &order, localization, &mut actions);
+            ui_top(ui, view, large, &order, size, localization, &mut actions);
             ui.add_space(4.0);
         });
         egui::Panel::bottom("import_large_bottom").show(ui, |ui| {
@@ -346,6 +457,7 @@ fn ui_top(
     view: &ImportView,
     large: &LargeView,
     order: &[usize],
+    size: Option<u64>,
     localization: &Localizer,
     actions: &mut Actions,
 ) {
@@ -395,7 +507,7 @@ fn ui_top(
             let time = image.captured_at;
             let facts = [
                 Some(format!("{} × {}", image.width, image.height)),
-                file_size(&image.path).map(size_text),
+                size.map(size_text),
                 time.map(|time| time.format("%Y-%m-%d %H:%M:%S").to_string()),
             ];
             let facts: Vec<_> = facts.into_iter().flatten().collect();

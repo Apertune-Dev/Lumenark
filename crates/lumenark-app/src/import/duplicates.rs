@@ -336,7 +336,6 @@ pub(crate) struct Review {
     versions: Vec<Version>,
     /// The version to compare with.
     version: usize,
-    new_file_size: Option<u64>,
     new: Side,
     library: Side,
     /// Zoom and position of both photos.
@@ -351,7 +350,6 @@ impl Review {
             index,
             versions: Vec::new(),
             version: 0,
-            new_file_size: None,
             new: Side::new(),
             library: Side::new(),
             shared_view: (1.0, Vec2::ZERO),
@@ -366,7 +364,6 @@ impl Review {
         let item = &photos.items[index];
         (self.index, self.scrolls) = (index, true);
         self.versions = versions(catalog, &item.candidate);
-        self.new_file_size = file_size(&item.candidate.path);
         self.version = match &item.resolution {
             Some(DuplicateAction::Replace(photo)) => {
                 let mut versions = self.versions.iter();
@@ -594,6 +591,8 @@ impl LumenarkApp {
         } else {
             self.preview_before.invalidate();
             self.compare_preview.invalidate();
+            // The button goes to all photos, also if the user came from a large one.
+            view.large = None;
         }
         self.import.view = Some(view);
     }
@@ -692,6 +691,7 @@ impl LumenarkApp {
         let ids: Vec<_> = review.versions.iter().map(|v| v.image.id).collect();
         self.request_thumbnails(ui.ctx(), &ids);
 
+        let size = view.large_size(ui.ctx(), review.index);
         let item = &view.photos.items[review.index];
         let replaces = item.choice() == Choice::Replace;
         let new_edits = localization.text(if replaces {
@@ -700,12 +700,7 @@ impl LumenarkApp {
             MessageId::ImportEditsAsImported
         });
         let new_image = review.new.session().map(ImageSession::image_ref);
-        let new_facts = Facts::new(
-            new_image,
-            &item.candidate.path,
-            review.new_file_size,
-            new_edits,
-        );
+        let new_facts = Facts::new(new_image, &item.candidate.path, size, new_edits);
         let library_facts = review.chosen_version().map(|version| {
             let (image, edits) = (
                 &version.image,

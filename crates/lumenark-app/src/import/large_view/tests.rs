@@ -121,7 +121,7 @@ fn test_copies_that_are_needed_stay() {
     copies.add(7, None);
     copies.add(8, None);
     assert!(copies.contains(0) && copies.contains(2) && copies.contains(7));
-    assert_eq!(copies.0.len(), MAX_COPIES);
+    assert_eq!(copies.photos.len(), MAX_COPIES);
 }
 
 #[test]
@@ -134,4 +134,98 @@ fn test_photos_of_a_folder_need_no_copy() {
     // Videos can be huge, and the app cannot show them.
     view.photos.items[1].candidate.format = ImageFormat::Video;
     assert_eq!(view.large_file(1), LargeFile::Missing);
+}
+
+#[test]
+fn test_going_back_one_step_after_the_other() {
+    let mut view = ImportView::default();
+    view.photos = list(false);
+    view.photos.toggle_stack(0);
+    view.open(Comparison::Large(1), None);
+    assert_eq!(view.shown(), Shown::Large);
+    let large = view.large.take().unwrap();
+    view.leave_large(large, true, Some(Comparison::New(1)), None);
+    assert_eq!(view.shown(), Shown::New);
+    assert!(view.go_back());
+    assert_eq!(view.shown(), Shown::Large, "the user came from there");
+    assert!(view.go_back());
+    assert_eq!(view.shown(), Shown::Grid);
+    assert!(view.go_back() && view.photos.stacks.open.is_none());
+    assert!(!view.go_back(), "only the grid is left");
+}
+
+#[test]
+fn test_the_grid_needs_no_copies() {
+    let mut view = ImportView::default();
+    view.photos = list(false);
+    view.camera = Some(UsbCamera::default());
+    view.open(Comparison::Large(1), None);
+    view.request_large(vec![1, 3]);
+    assert_eq!(view.shown(), Shown::Large);
+    assert_eq!(view.copies.requested, [1, 3]);
+    view.go_back();
+    // Otherwise, the previews of the grid would wait for them.
+    assert_eq!(view.shown(), Shown::Grid);
+    assert!(view.copies.requested.is_empty());
+}
+
+#[test]
+fn test_unplugged_cameras_send_no_copies() {
+    let mut view = ImportView::default();
+    view.photos = list(false);
+    view.camera = Some(UsbCamera::default());
+    assert_eq!(view.large_file(1), LargeFile::Copying);
+    view.copies.end();
+    assert_eq!(view.large_file(1), LargeFile::Missing);
+}
+
+#[test]
+fn test_size_of_the_complete_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("a.jpg");
+    std::fs::write(&path, [0; 1234]).unwrap();
+    let ctx = egui::Context::default();
+    let mut view = ImportView::default();
+    view.photos = list(false);
+    view.photos.items[1].candidate.path = path;
+    let start = std::time::Instant::now();
+    let mut size = None;
+    while size.is_none() && start.elapsed().as_secs() < 60 {
+        size = view.large_size(&ctx, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(size, Some(1234));
+    // The path of a photo on a camera is not one on disk.
+    view.camera = Some(UsbCamera::default());
+    assert_eq!(view.large_size(&ctx, 1), None);
+}
+
+#[test]
+fn test_three_identical_new_files() {
+    let three = || {
+        let mut list = list(false);
+        let group = [1, 2, 3].map(|index| SimilarNewPhoto {
+            index,
+            content: 1,
+            has_same_content: true,
+            captured_at: None,
+            is_sharpest: false,
+        });
+        list.set_groups(vec![group.to_vec()]);
+        list
+    };
+    let added = |list: &PhotoList| [1, 2, 3].map(|index| list.is_added(index));
+    let mut list = three();
+    assert_eq!(added(&list), [true, false, false]);
+    list.choose_import(3, true);
+    assert_eq!(added(&list), [true, false, true]);
+    // The one that the user wants stays, and no other one takes the place.
+    list.choose_import(1, false);
+    assert_eq!(added(&list), [false, false, true]);
+
+    let mut list = three();
+    list.choose_import(1, false);
+    assert_eq!(added(&list), [false, true, false]);
+    list.choose_import(3, true);
+    assert_eq!(added(&list), [false, true, true]);
 }

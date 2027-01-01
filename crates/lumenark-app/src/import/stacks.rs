@@ -489,7 +489,6 @@ fn ui_stack(
         actions.clicked = Some(GridClick {
             photo: cover,
             stack: Some(group),
-            is_double: response.double_clicked(),
         });
     }
     response.context_menu(|ui| {
