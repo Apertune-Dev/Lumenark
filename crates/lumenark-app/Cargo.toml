@@ -14,14 +14,14 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-lumenark-ai = { version = "1.0.0-alpha4", path = "../lumenark-ai" }
-lumenark-catalog = { version = "1.0.0-alpha4", path = "../lumenark-catalog" }
-lumenark-core = { version = "1.0.0-alpha4", path = "../lumenark-core" }
-lumenark-image = { version = "1.0.0-alpha4", path = "../lumenark-image" }
-lumenark-mcp = { version = "1.0.0-alpha4", path = "../lumenark-mcp" }
-lumenark-pen = { version = "1.0.0-alpha4", path = "../lumenark-pen" }
-lumenark-services = { version = "1.0.0-alpha4", path = "../lumenark-services" }
-lumenark-screen = { version = "1.0.0-alpha4", path = "../lumenark-screen" }
+lumenark-ai = { version = "1.0.0-alpha5", path = "../lumenark-ai" }
+lumenark-catalog = { version = "1.0.0-alpha5", path = "../lumenark-catalog" }
+lumenark-core = { version = "1.0.0-alpha5", path = "../lumenark-core" }
+lumenark-image = { version = "1.0.0-alpha5", path = "../lumenark-image" }
+lumenark-mcp = { version = "1.0.0-alpha5", path = "../lumenark-mcp" }
+lumenark-pen = { version = "1.0.0-alpha5", path = "../lumenark-pen" }
+lumenark-services = { version = "1.0.0-alpha5", path = "../lumenark-services" }
+lumenark-screen = { version = "1.0.0-alpha5", path = "../lumenark-screen" }
 chrono = { workspace = true }
 fluent-bundle = { workspace = true }
 fluent-syntax = { workspace = true }
@@ -58,7 +58,7 @@ objc2-foundation = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
-lumenark-heif = { version = "1.0.0-alpha4", path = "../lumenark-heif" }
+lumenark-heif = { version = "1.0.0-alpha5", path = "../lumenark-heif" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 wayland-client = { workspace = true, features = ["dlopen", "system"] }

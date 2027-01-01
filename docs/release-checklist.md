@@ -15,14 +15,15 @@ real Macs too.
 Without a release: on GitHub, open **Actions → Release → Run workflow**, wait until it is done, and
 download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release, which GitHub
 locks: its files and name can never be changed or used again. The text at its top is
-[`release-introduction.md`](../.github/release-introduction.md).
+[`release-introduction.md`](../.github/release-introduction.md). Its parts **What is new** and **Before you
+update** are about one version, so write them again for each release.
 
 | System | File | First start |
 |---|---|---|
 | Windows | `lumenark-app-x86_64-pc-windows-msvc.zip` | If Windows warns: **More info → Run anyway** |
 | macOS, Apple Silicon | `Lumenark-aarch64-apple-darwin.app.zip` | Ad-hoc signed; if macOS blocks it: **System Settings → Privacy & Security → Open Anyway** |
 | macOS, Intel | `Lumenark-x86_64-apple-darwin.app.zip` | Ad-hoc signed; same |
-| Fedora | `lumenark-….x86_64.rpm` | `sudo dnf install ./lumenark-….rpm` |
+| Fedora 44 or later | `lumenark-….x86_64.rpm` | `sudo dnf install ./lumenark-….rpm` |
 | Ubuntu 22.04 or later | `lumenark_…_amd64.deb`, `lumenark_…_arm64.deb` for ARM | `sudo apt install ./lumenark_…_amd64.deb` |
 | Other Linux | `lumenark-app-x86_64-unknown-linux-gnu.tar.xz` | Start `lumenark` in it |
 
