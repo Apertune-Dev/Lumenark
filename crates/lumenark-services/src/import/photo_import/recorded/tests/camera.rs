@@ -312,3 +312,17 @@ fn test_reading_the_jobs_changes_nothing() {
     assert_eq!(state(), ImportJobState::Interrupted);
     assert_eq!(std::fs::read(&file).unwrap(), content);
 }
+
+#[test]
+fn test_a_usb_camera_has_nothing_to_eject() {
+    let setup = Setup::new();
+    setup.card();
+    let camera = setup.camera();
+    let options = ejecting(setup.camera_options(&camera, false));
+    let ejector = TestEjector::new(&setup, None);
+    let job = ejector.run(setup.create(&options), &ImportProgress::default());
+    assert_eq!(job.state, ImportJobState::Completed);
+    let report = job.report();
+    assert!(report.ejected.is_empty() && report.not_ejected.is_empty());
+    assert!(ejector.left.borrow().is_empty());
+}

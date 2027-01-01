@@ -131,6 +131,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Show the camera JPEG of RAW and JPEG pairs (J) in the Library and in Develop, also HEIC and photos in portrait
       format, and export it
 - [ ] While more than 10,000 photos are imported, with the catalog on a hard disk if possible, the window stays responsive in Library and Develop, and no error about the catalog appears
+- [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a card reader and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser, the next card in the same reader is recognized, and with a file of the card open in another program, the report says why it was not ejected
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
 - [ ] During a tethered session, the second window with **Latest capture** in full screen on another screen: each new photo

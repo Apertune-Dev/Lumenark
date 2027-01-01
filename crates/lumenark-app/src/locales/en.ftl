@@ -2245,11 +2245,22 @@ import-summary = { $state ->
    *[nonzero] { ", " }{ $left } left
 }
 
+# $problem is the complete import-summary.
+import-summary-with-card = { $problem-kind ->
+    [none] { "" }
+   *[present] { $problem }.{ " " }
+}{ $card ->
+    [ejected] You can remove the memory card now
+   *[not-ejected] The memory card was not ejected
+}
+
 import-report-title = Import report
 
 import-report-not-imported = Not imported
 
 import-report-not-removed = Imported, but still on the camera or card
+
+import-report-not-ejected = Not ejected. Close programs that use the card, and eject it in your file browser before you remove it
 
 import-report-failed-sidecars = Imported without their XMP sidecar
 
@@ -2498,6 +2509,10 @@ import-move-hint = Each photo is deleted from the source after checking its copy
 import-destination-folder = Folder for the photos
 
 import-by-date = Use subfolders for year, month, and day
+
+import-eject-card = Eject the memory card after the import
+
+import-eject-card-hint = You can then remove the card, and its reader stays ready for the next one. Cameras connected by USB have nothing to eject
 
 import-back-to-library-hint = Back to the library (Esc)
 

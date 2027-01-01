@@ -8,7 +8,7 @@ use lumenark_services::{
 
 use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::backup_window::local_time;
-use crate::import::{job_summary, ui_files};
+use crate::import::{job_summary, summary_status, ui_files};
 use crate::localization::{
     Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
 };
@@ -288,12 +288,7 @@ impl LumenarkApp {
                 let entry = entries.into_iter().find(|entry| entry.job.id == id);
                 let report = entry.map(|entry| (entry.summary.clone(), entry.job.report()));
                 if let Some((summary, report)) = report {
-                    let summary = StatusMessage::localized(
-                        &self.localization,
-                        MessageId::ImportSummary,
-                        &summary.as_args(),
-                        false,
-                    );
+                    let summary = summary_status(&self.localization, &summary, &report);
                     self.import.show_report(summary, report);
                 }
                 Ok(())

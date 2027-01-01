@@ -11,7 +11,7 @@ use lumenark_core::{FolderId, ImageFormat, PerceptualHash};
 use lumenark_services::{
     Destination, DuplicateAction, FailedFile, ImportCandidate, ImportComparison, ImportJobStore,
     ImportOptions, ImportScan, ImportSource, ScanOptions, ScanUpdate, ServiceError,
-    ThumbnailResult, UsbCamera, find_devices, is_on_camera,
+    ThumbnailResult, UsbCamera, cards_of, find_devices, is_on_camera,
 };
 
 use crate::app::{LumenarkApp, service_error_message, task_error_message};
@@ -356,6 +356,9 @@ pub(crate) struct ImportView {
     /// The source that `is_camera` is about.
     checked_source: String,
     is_camera: bool,
+    /// The memory cards that the source is on, which can be ejected after the import.
+    /// `None` until they are found.
+    cards: Option<Vec<PathBuf>>,
     /// Connected cameras and memory cards. `None` while searching.
     devices: Option<Vec<ImportSource>>,
     /// Whether the user wants to search again.
@@ -524,6 +527,43 @@ impl ImportView {
         self.is_camera || self.camera.is_some()
     }
 
+    /// Whether the import can eject its source. Not if the library uses files on the same drive.
+    fn can_eject(&self, settings: &ImportSettings) -> bool {
+        let settings = self.project_files.choice(settings);
+        if !settings.copies_files && !self.is_on_camera() {
+            return false;
+        }
+        let destination = settings.destination.trim();
+        let is_needed = |card: &PathBuf| Path::new(destination).starts_with(card);
+        let cards = self.cards.as_deref().unwrap_or_default();
+        self.camera.is_none() && !cards.is_empty() && !cards.iter().any(is_needed)
+    }
+
+    /// Whether the import ejects its source. The import looks for cards itself if they are not known yet.
+    fn ejects_card(&self, settings: &ImportSettings) -> bool {
+        settings.ejects_card && (self.cards.is_none() || self.can_eject(settings))
+    }
+
+    /// Use the cards that were found for a source, unless the user chose another one meanwhile.
+    fn show_cards(&mut self, source: &ImportSource, cards: Vec<PathBuf>) {
+        if self
+            .scanned
+            .as_ref()
+            .is_some_and(|scanned| scanned.source == *source)
+        {
+            self.cards = Some(cards);
+        }
+    }
+
+    /// Forget what is known about the source. A card can have been inserted or removed.
+    fn search_again(&mut self) {
+        self.devices = None;
+        self.checked_source.clear();
+        // Photos may have been added as well.
+        self.scanned = None;
+        self.cards = None;
+    }
+
     /// Returns whether the user is typing, so that the source is not complete.
     fn ui_source(
         &mut self,
@@ -629,18 +669,21 @@ impl ImportView {
     fn ui_files(
         &mut self,
         ui: &mut egui::Ui,
-        settings: &mut ImportSettings,
+        remembered: &mut ImportSettings,
         localization: &Localizer,
     ) {
         let is_on_camera = self.is_on_camera();
         ui.strong(localization.text(MessageId::SettingsFiles));
         self.project_files
-            .choice_mut(settings)
+            .choice_mut(remembered)
             .ui_files(ui, is_on_camera, localization);
-        let settings = self.project_files.choice(settings);
+        let settings = self.project_files.choice(remembered);
         if settings.copies_files || is_on_camera {
             let destination = &settings.destination;
             self.project_files.ui_note(ui, destination, localization);
+        }
+        if self.can_eject(remembered) {
+            remembered.ui_eject(ui, localization);
         }
     }
 
@@ -1157,6 +1200,15 @@ impl ImportSettings {
         ui.add_space(4.0);
         ui.label(localization.text(MessageId::SettingsFiles));
         self.ui_files(ui, false, localization);
+        self.ui_eject(ui, localization);
+    }
+
+    fn ui_eject(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.ejects_card,
+            localization.text(MessageId::ImportEjectCard),
+        )
+        .on_hover_text(localization.text(MessageId::ImportEjectCardHint));
     }
 
     fn ui_pairs(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
@@ -1263,6 +1315,8 @@ impl LumenarkApp {
             self.settings.import.destination = suggestion.display().to_string();
         }
         self.finish_descriptions(&[]);
+        // That a card can be removed is only true for the one of the last import.
+        self.forget_message(MessageId::ImportSummaryWithCard);
         // Devices are only interesting for a folder, not for dropped files. Whether dropped files
         // are on a card is checked once, not in every frame.
         let searches_devices = files.is_none();
@@ -1284,6 +1338,15 @@ impl LumenarkApp {
     fn search_devices(&mut self, ctx: &egui::Context) {
         self.tasks
             .run(ctx, || Ok(find_devices()), TaskResult::Devices);
+    }
+
+    pub(crate) fn show_source_cards(
+        &mut self,
+        result: Result<(Vec<PathBuf>, ImportSource), TaskError>,
+    ) {
+        if let (Some(view), Ok((cards, source))) = (&mut self.import.view, result) {
+            view.show_cards(&source, cards);
+        }
     }
 
     pub(crate) fn show_devices(&mut self, result: Result<Vec<ImportSource>, TaskError>) {
@@ -1398,9 +1461,7 @@ impl LumenarkApp {
         };
 
         if std::mem::take(&mut view.searches) {
-            view.devices = None;
-            // Photos may have been added as well.
-            view.scanned = None;
+            view.search_again();
             self.search_devices(&ctx);
         }
         if !is_typing {
@@ -1429,6 +1490,7 @@ impl LumenarkApp {
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
         view.left_out.clear();
+        view.cards = None;
         (view.without_hash, view.looks) = (0, HashMap::new());
         let previous = view.scan.take();
         let Some(options) = source else {
@@ -1447,6 +1509,10 @@ impl LumenarkApp {
             ));
             return;
         }
+        // Asking about a drive can be slow.
+        let source = options.source.clone();
+        let find = move || Ok((cards_of(&source), source));
+        self.tasks.run(ctx, find, TaskResult::SourceCards);
         view.is_searching = true;
         let renderer = Arc::clone(&self.renderer);
         let on_change = {
@@ -1515,6 +1581,7 @@ impl LumenarkApp {
             path,
             by_date: settings.by_date,
             remove_source: settings.removes_source,
+            eject_source: view.ejects_card(&self.settings.import),
         };
         let options = ImportOptions {
             source: scanned.source,
@@ -1603,6 +1670,60 @@ import-folder-missing = Fehlender Ordner: { $path }
         });
         let registry = CatalogRegistry::new(entries).unwrap();
         Localizer::load(&registry, app_message_registry(), &["de"])
+    }
+
+    #[test]
+    fn test_only_cards_that_are_not_needed_can_be_ejected() {
+        let mut view = ImportView {
+            source: "/media/card/DCIM".into(),
+            ..Default::default()
+        };
+        let mut settings = ImportSettings {
+            destination: "/home/photos".into(),
+            ..Default::default()
+        };
+        assert!(!view.can_eject(&settings), "a folder on disk");
+        view.cards = Some(vec!["/media/card".into()]);
+        assert!(!view.can_eject(&settings), "the photos stay on the card");
+        settings.copies_files = true;
+        assert!(view.can_eject(&settings));
+        settings.copies_files = false;
+        view.is_camera = true;
+        assert!(view.can_eject(&settings), "they are always copied");
+        settings.destination = "/media/card/library".into();
+        assert!(!view.can_eject(&settings), "the library would be gone");
+    }
+
+    #[test]
+    fn test_cards_are_looked_for_again() {
+        let mut view = ImportView {
+            source: "/media/card/DCIM".into(),
+            checked_source: "/media/card/DCIM".into(),
+            is_camera: true,
+            ..Default::default()
+        };
+        let settings = ImportSettings {
+            ejects_card: true,
+            destination: "/home/photos".into(),
+            ..Default::default()
+        };
+        // An import that starts before they are found does not ignore the choice.
+        assert!(view.ejects_card(&settings));
+        view.scanned = view.chosen_source(&settings);
+        let source = ImportSource::Folder("/media/card/DCIM".into());
+        view.show_cards(
+            &ImportSource::Folder("/media/old/DCIM".into()),
+            vec!["/media/old".into()],
+        );
+        assert_eq!(view.cards, None, "the user chose another source meanwhile");
+        view.show_cards(&source, Vec::new());
+        assert!(!view.ejects_card(&settings), "it is not inserted");
+
+        view.search_again();
+        assert!(view.checked_source != view.source && view.scanned.is_none());
+        view.scanned = view.chosen_source(&settings);
+        view.show_cards(&source, vec!["/media/card".into()]);
+        assert!(view.can_eject(&settings) && view.ejects_card(&settings));
     }
 
     #[test]

@@ -23,6 +23,12 @@ pub(crate) fn is_camera_data(parent: &OsStr, name: &OsStr) -> bool {
     is(name, "THMBNL") || (is(parent, "M4ROOT") && is(name, "SUB"))
 }
 
+/// Where drives appear. On Linux, they can be one folder deeper, which is named after the user.
+#[cfg(target_os = "macos")]
+pub(crate) const DRIVE_FOLDERS: &[&str] = &["/Volumes"];
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) const DRIVE_FOLDERS: &[&str] = &["/media", "/run/media", "/mnt"];
+
 /// Memory cards, and cameras that appear as a drive, that are connected now.
 ///
 /// Can take a while if a drive reacts slowly.

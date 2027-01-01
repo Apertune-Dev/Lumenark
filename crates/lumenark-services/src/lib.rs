@@ -94,9 +94,9 @@ pub use import::{
     ImportScan, ImportSource, ImportStep, ImportedPhoto, LibraryMatch, LoadedImportJobs, MatchKind,
     NewPhotoOptions, PhotoLook, RemovingStep, ScanOptions, ScanUpdate, StartingEdits, StoredCamera,
     StoredDestination, StoredDuplicate, StoredImportFile, StoredImportJob, StoredImportOptions,
-    StoredImportSource, StoredPath, StoredProblem, StoringStep, ThumbnailResult, UsbCamera,
-    WatchOptions, WatchUpdate, WatchedFolder, find_devices, is_on_camera, parse_keywords,
-    read_missing_descriptions,
+    StoredImportSource, StoredPath, StoredProblem, StoringStep, SystemEjector, ThumbnailResult,
+    UsbCamera, VolumeEjector, WatchOptions, WatchUpdate, WatchedFolder, cards_of, find_devices,
+    is_on_camera, parse_keywords, read_missing_descriptions,
 };
 pub use library::camera_jpeg::open_camera_jpeg;
 pub use library::{
