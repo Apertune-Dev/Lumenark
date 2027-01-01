@@ -793,41 +793,8 @@ impl Scanner {
                     self.send_thumbnail(index, image);
                 }
                 Step::Compare(photo) => {
-                    let known = self.shared.lock().looks.remove(&photo.index);
-                    let look = match known {
-                        Some(look) => Some(look),
-                        None => match preview(photo.index) {
-                            Ok(image) => Some(preview_look(&image)),
-                            Err(ServiceError::CameraDisconnected) => {
-                                return Err(ServiceError::CameraDisconnected);
-                            }
-                            Err(e) => {
-                                warn!(error = %e, "Failed to compare how a photo looks");
-                                None
-                            }
-                        },
-                    };
-                    let (path, format, _) = &photos[photo.index];
-                    let hash = look.and_then(|look| look.hash);
-                    let matches = match (similar, hash) {
-                        (Some(similar), Some(hash)) => similar.find(path, &hash),
-                        _ => Vec::new(),
-                    };
-                    self.send(ScanUpdate::Compared {
-                        index: photo.index,
-                        matches,
-                        // The import does not store it, because that of the complete photo is better.
-                        look: None,
-                    });
-                    self.shared.finish_comparing(Some(NewPhoto {
-                        index: photo.index,
-                        file_hash: photo.file_hash,
-                        hash,
-                        is_raw: format.is_raw(),
-                        captured_at: photo.captured_at,
-                        // Small previews of blurred photos are sharp as well.
-                        sharpness: None,
-                    }));
+                    let (path, ..) = &photos[photo.index];
+                    self.compare_preview(path, photo, similar, preview)?;
                 }
                 Step::Group => self.group(similar, is_pair),
                 Step::Copy(index) => {
@@ -847,6 +814,53 @@ impl Scanner {
                 Step::Check => {}
             }
         }
+        Ok(())
+    }
+
+    /// Look for photos of the library that are similar to one on a camera. Fails only if the camera was
+    /// disconnected.
+    fn compare_preview(
+        &self,
+        path: &Path,
+        photo: ToCompare,
+        similar: Option<&SimilarPhotos>,
+        preview: impl Fn(usize) -> Result<RgbaImage, ServiceError>,
+    ) -> Result<(), ServiceError> {
+        let index = photo.index;
+        let known = self.shared.lock().looks.remove(&index);
+        let look = match known {
+            Some(look) => Some(look),
+            None => match preview(index) {
+                Ok(image) => Some(preview_look(&image)),
+                Err(ServiceError::CameraDisconnected) => {
+                    return Err(ServiceError::CameraDisconnected);
+                }
+                Err(e) => {
+                    warn!(error = %e, "Failed to compare how a photo looks");
+                    None
+                }
+            },
+        };
+        let hash = look.and_then(|look| look.hash);
+        let matches = match (similar, hash) {
+            (Some(similar), Some(hash)) => similar.find(path, &hash),
+            _ => Vec::new(),
+        };
+        self.send(ScanUpdate::Compared {
+            index,
+            matches,
+            // The import does not store it, because that of the complete photo is better.
+            look: None,
+        });
+        self.shared.finish_comparing(Some(NewPhoto {
+            index,
+            file_hash: photo.file_hash,
+            hash,
+            is_raw: library_format(path).is_ok_and(|format| format.is_raw()),
+            captured_at: photo.captured_at,
+            // Small previews of blurred photos are sharp as well.
+            sharpness: None,
+        }));
         Ok(())
     }
 
