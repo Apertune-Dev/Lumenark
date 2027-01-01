@@ -35,23 +35,46 @@ impl VolumeEjector for SystemEjector {
     /// card reader away.
     #[cfg(not(target_os = "macos"))]
     fn eject(&self, card: &Path) -> io::Result<()> {
-        let with_udisks = device_of(card).and_then(|device| {
-            let mut command = Command::new("udisksctl");
-            command.args(["unmount", "--no-user-interaction", "--block-device"]);
-            run(command.arg(device))
-        });
-        let Err(problem) = with_udisks else {
+        let start = Instant::now();
+        // Only known while it is mounted.
+        let device = device_of(card);
+        unmount(card, device.as_ref(), start)?;
+        let Ok(device) = device else {
             return Ok(());
         };
-        if problem.kind() == io::ErrorKind::TimedOut {
-            return Err(problem);
+        super::udisks::eject_medium(&device, remaining(start))
+    }
+}
+
+/// What is left of the time limit for everything together. The last step gets a few seconds in any case.
+#[cfg(not(target_os = "macos"))]
+fn remaining(start: Instant) -> Duration {
+    let rest = LONGEST.saturating_sub(start.elapsed());
+    rest.max(Duration::from_secs(5))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unmount(card: &Path, device: Result<&PathBuf, &io::Error>, start: Instant) -> io::Result<()> {
+    let with_udisks = match device {
+        Ok(device) => {
+            let mut command = Command::new("udisksctl");
+            command.args(["unmount", "--no-user-interaction", "--block-device"]);
+            run_for(command.arg(device), remaining(start))
         }
-        // For systems without UDisks, and drives in `/etc/fstab`.
-        match (run(Command::new("umount").arg(card)), problem.kind()) {
-            (Ok(_), _) => Ok(()),
-            (Err(other), io::ErrorKind::NotFound) => Err(other),
-            (Err(_), _) => Err(problem),
-        }
+        Err(e) => Err(io::Error::new(e.kind(), e.to_string())),
+    };
+    let Err(problem) = with_udisks else {
+        return Ok(());
+    };
+    if problem.kind() == io::ErrorKind::TimedOut {
+        return Err(problem);
+    }
+    // For systems without UDisks, and drives in `/etc/fstab`.
+    let fallback = run_for(Command::new("umount").arg(card), remaining(start));
+    match (fallback, problem.kind()) {
+        (Ok(_), _) => Ok(()),
+        (Err(other), io::ErrorKind::NotFound) => Err(other),
+        (Err(_), _) => Err(problem),
     }
 }
 
@@ -125,6 +148,7 @@ fn device_of(card: &Path) -> io::Result<PathBuf> {
 }
 
 /// Run a command. Returns its output, or fails with what it says.
+#[cfg(any(target_os = "macos", test))]
 fn run(command: &mut Command) -> io::Result<String> {
     run_for(command, LONGEST)
 }

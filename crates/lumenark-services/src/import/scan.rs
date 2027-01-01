@@ -27,12 +27,15 @@ use crate::import::photo_import::{
 use crate::import::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 use crate::library::export_folders_inside;
 use crate::library::pairs::{pair_files, stem};
+use crate::library::photo_hints::{Measured, PhotoHint, compare};
 use crate::library::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::open_photo::{capture_time, library_format};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail, create_thumbnail_and_sharpness};
 
 /// How many thumbnails are created at the same time. Each needs memory for a complete photo.
 const WORKERS: usize = 3;
+/// How many of them look for faces, which takes seconds. The others create thumbnails meanwhile.
+const MAX_MEASURING: usize = WORKERS - 1;
 /// How many similar photos of the library are offered for one new photo.
 const MAX_SIMILAR: usize = 12;
 /// Files store times with a precision of up to two seconds.
@@ -156,6 +159,13 @@ pub enum ScanUpdate {
     /// New photos that look similar to each other, or are identical. Comes once after all photos were
     /// compared, if similar photos are wanted.
     Grouped { groups: Vec<Vec<SimilarNewPhoto>> },
+    /// What may help to decide about the photos of a group, in its order. Comes some time after
+    /// [`Self::Grouped`] for each group, if faces are wanted.
+    Hints {
+        /// The position in [`Self::Grouped`].
+        group: usize,
+        hints: Vec<PhotoHint>,
+    },
     /// The thumbnail of a photo, or why there is none. A missing codec keeps its type, so that
     /// the user can be told what to install.
     Thumbnail {
@@ -219,6 +229,22 @@ struct Work {
     uncompared: Option<usize>,
     /// Photos that were compared with the library.
     compared: Vec<NewPhoto>,
+    /// Groups whose photos are searched for faces, the next one first.
+    to_measure: VecDeque<GroupToMeasure>,
+    /// How many photos are searched for faces right now.
+    measuring: usize,
+    finds_faces: bool,
+}
+
+/// A group whose photos are searched for faces, one after the other.
+struct GroupToMeasure {
+    /// Its position in [`ScanUpdate::Grouped`].
+    group: usize,
+    /// Positions in the list of candidates.
+    photos: Vec<usize>,
+    /// How many of them a worker took so far.
+    started: usize,
+    finished: Vec<Option<Measured>>,
 }
 
 /// A photo to compare with similar ones.
@@ -245,6 +271,12 @@ enum Step {
     Compare(ToCompare),
     /// Look for similar photos among the new ones.
     Group,
+    /// Look for faces in a photo of a group.
+    Measure {
+        group: usize,
+        position: usize,
+        index: usize,
+    },
 }
 
 impl ImportScan {
@@ -273,6 +305,7 @@ impl ImportScan {
             combines_pairs: options.combines_pairs,
             includes_videos: options.includes_videos,
             finds_similar: options.finds_similar,
+            has_files: !matches!(options.source, ImportSource::Camera(_)),
         };
         let thread = std::thread::spawn(move || {
             if let Some(previous) = previous {
@@ -319,6 +352,27 @@ impl ImportScan {
         if work.to_copy != wanted {
             work.to_copy = wanted;
             self.shared.has_changed.notify_all();
+        }
+    }
+
+    /// Look for faces in groups of similar photos ([`ScanUpdate::Hints`]), or stop that. Nothing is searched
+    /// before the first call, and never in photos on a camera.
+    pub fn set_finds_faces(&self, finds_faces: bool) {
+        let mut work = self.shared.lock();
+        if work.finds_faces != finds_faces {
+            work.finds_faces = finds_faces;
+            self.shared.has_changed.notify_all();
+        }
+    }
+
+    /// Look for faces in this group next, because the user looks at it. Does nothing if that is done.
+    pub fn request_hints(&self, group: usize) {
+        let mut work = self.shared.lock();
+        let position = (work.to_measure.iter()).position(|waiting| waiting.group == group);
+        if let Some(wanted) = position.filter(|position| *position > 0)
+            && let Some(wanted) = work.to_measure.remove(wanted)
+        {
+            work.to_measure.push_front(wanted);
         }
     }
 
@@ -391,9 +445,30 @@ impl Shared {
             if work.uncompared.take_if(|count| *count == 0).is_some() {
                 return Some(Step::Group);
             }
+            if let Some(step) = work.next_to_measure() {
+                return Some(step);
+            }
             let changed = self.has_changed.wait(work);
             work = changed.unwrap_or_else(PoisonError::into_inner);
         }
+    }
+}
+
+impl Work {
+    fn next_to_measure(&mut self) -> Option<Step> {
+        if !self.finds_faces || self.measuring >= MAX_MEASURING {
+            return None;
+        }
+        let mut waiting = self.to_measure.iter_mut();
+        let next = waiting.find(|group| group.started < group.photos.len())?;
+        let position = next.started;
+        next.started += 1;
+        self.measuring += 1;
+        Some(Step::Measure {
+            group: next.group,
+            position,
+            index: next.photos[position],
+        })
     }
 }
 
@@ -406,6 +481,8 @@ struct Scanner {
     combines_pairs: bool,
     includes_videos: bool,
     finds_similar: bool,
+    /// Not for photos on a camera, whose previews are too small to look for faces.
+    has_files: bool,
 }
 
 impl Scanner {
@@ -493,6 +570,7 @@ impl Scanner {
         };
         self.shared.lock().uncompared = similar.map(|_| unchecked.len());
         std::thread::scope(|scope| {
+            let candidates = &candidates;
             for _ in 1..WORKERS {
                 let worker = self.clone_for_worker();
                 scope.spawn(move || {
@@ -503,6 +581,11 @@ impl Scanner {
                                 worker.compare(&files[photo.index], photo, similar);
                             }
                             Step::Group => worker.group(similar, is_pair),
+                            Step::Measure {
+                                group,
+                                position,
+                                index,
+                            } => worker.measure(&candidates[index], group, position),
                             Step::Check | Step::Copy(_) => {}
                         }
                     }
@@ -516,6 +599,11 @@ impl Scanner {
                         self.compare(&files[photo.index], photo, similar);
                     }
                     Step::Group => self.group(similar, is_pair),
+                    Step::Measure {
+                        group,
+                        position,
+                        index,
+                    } => self.measure(&candidates[index], group, position),
                     Step::Copy(_) => {}
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
@@ -578,6 +666,7 @@ impl Scanner {
             combines_pairs: self.combines_pairs,
             includes_videos: self.includes_videos,
             finds_similar: self.finds_similar,
+            has_files: self.has_files,
         }
     }
 
@@ -662,7 +751,49 @@ impl Scanner {
         photos.sort_by_key(|photo| photo.index);
         let progress = &self.shared.progress;
         if let Some(groups) = group_new_photos(&photos, &similar.kept, is_pair, progress) {
+            let to_measure = groups.iter().enumerate().map(|(group, photos)| {
+                let photos: Vec<_> = photos.iter().map(|photo| photo.index).collect();
+                GroupToMeasure {
+                    group,
+                    started: 0,
+                    finished: photos.iter().map(|_| None).collect(),
+                    photos,
+                }
+            });
+            let to_measure: VecDeque<_> = to_measure.collect();
             self.send(ScanUpdate::Grouped { groups });
+            // Afterwards, so that the updates have this order.
+            if self.has_files {
+                self.shared.lock().to_measure = to_measure;
+                self.shared.has_changed.notify_all();
+            }
+        }
+    }
+
+    /// Look for faces in a photo of a group. The last one tells how all of them compare.
+    fn measure(&self, photo: &ImportCandidate, group: usize, position: usize) {
+        let measured = if photo.format.is_video() {
+            Measured::default()
+        } else {
+            Measured::new(&photo.path, photo.format.is_raw(), true)
+        };
+        let finished = {
+            let mut work = self.shared.lock();
+            work.measuring -= 1;
+            // Another worker can go on with the next one.
+            self.shared.has_changed.notify_all();
+            let mut groups = work.to_measure.iter();
+            let Some(index) = groups.position(|waiting| waiting.group == group) else {
+                return;
+            };
+            work.to_measure[index].finished[position] = Some(measured);
+            let is_finished = work.to_measure[index].finished.iter().all(Option::is_some);
+            is_finished.then(|| work.to_measure.remove(index)).flatten()
+        };
+        if let Some(finished) = finished {
+            let measured: Vec<_> = finished.finished.into_iter().flatten().collect();
+            let hints = compare(&measured);
+            self.send(ScanUpdate::Hints { group, hints });
         }
     }
 
@@ -811,7 +942,7 @@ impl Scanner {
                     });
                     self.shared.lock().copying = None;
                 }
-                Step::Check => {}
+                Step::Check | Step::Measure { .. } => {}
             }
         }
         Ok(())
@@ -1630,6 +1761,79 @@ mod tests {
             let found = known.named_like(Path::new(source)).count();
             assert_eq!(found == 1, is_same, "{library} {source}");
         }
+    }
+
+    #[test]
+    fn test_one_worker_is_free_for_thumbnails() {
+        let group = |group: usize| GroupToMeasure {
+            group,
+            photos: vec![0, 1, 2],
+            started: 0,
+            finished: vec![None, None, None],
+        };
+        let mut work = Work {
+            to_measure: [group(0), group(1)].into(),
+            ..Work::default()
+        };
+        assert!(work.next_to_measure().is_none(), "turned off");
+        work.finds_faces = true;
+        for _ in 0..MAX_MEASURING {
+            assert!(work.next_to_measure().is_some());
+        }
+        assert!(work.next_to_measure().is_none());
+        work.measuring -= 1;
+        assert!(work.next_to_measure().is_some());
+    }
+
+    #[test]
+    fn test_closed_eyes_in_groups_of_new_photos() {
+        use crate::library::photo_hints::tests::portrait;
+
+        let setup = Setup::new();
+        setup.finds_similar.set(true);
+        std::fs::create_dir_all(setup.path("card")).unwrap();
+        let bright = image::imageops::brighten(&picture(0), 8);
+        for (name, photo) in [
+            ("a.png", picture(0)),
+            ("b.png", bright),
+            ("c.png", portrait(true)),
+            ("d.png", portrait(false)),
+            ("e.png", picture(20)),
+        ] {
+            photo.save(setup.path("card").join(name)).unwrap();
+        }
+        let source = || ImportSource::Folder(setup.path("card"));
+        let scan = setup.scan(source(), None);
+        scan.set_finds_faces(true);
+        let mut groups = Vec::new();
+        let mut found = HashMap::new();
+        while groups.is_empty() || found.len() < groups.len() {
+            match next(&scan) {
+                ScanUpdate::Grouped { groups: new } => {
+                    groups = new;
+                    scan.request_hints(1);
+                }
+                ScanUpdate::Hints { group, hints } => {
+                    assert!(found.insert(group, hints).is_none());
+                }
+                _ => {}
+            }
+        }
+        let photos = |group: usize| groups[group].iter().map(|photo| photo.index);
+        assert_eq!(photos(0).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(photos(1).collect::<Vec<_>>(), [2, 3]);
+        assert!(found[&0].iter().all(|hint| hint.faces.is_empty()));
+        let closed = |index: usize| (found[&1][index].closed_eyes, found[&1][index].is_best);
+        assert_eq!([closed(0), closed(1)], [(1, false), (0, true)]);
+
+        // Turned off, nothing is searched.
+        let scan = setup.scan(source(), Some(scan));
+        while !matches!(next(&scan), ScanUpdate::Grouped { .. }) {}
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(scan.next_update().is_none());
+        // It goes on without another scan.
+        scan.set_finds_faces(true);
+        assert!(matches!(next(&scan), ScanUpdate::Hints { .. }));
     }
 
     #[test]

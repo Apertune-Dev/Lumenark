@@ -98,7 +98,7 @@ impl FileEncoder {
         };
         encoder.ok_or_else(|| ImageError::Profile {
             path: profile.path.clone(),
-            message: "it does not tell how to convert photos to its colors".to_string(),
+            message: "it is not an RGB or CMYK profile that photos can be converted to".to_string(),
         })
     }
 

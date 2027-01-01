@@ -83,9 +83,9 @@ directories = "6"
 # PDF writing for the Print module. MIT AND BSD-3-Clause, pure Rust.
 # Only the jpeg feature: page rasters are embedded as JPEG. No default
 # features (avoids the heavy html layout engine).
+printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
 # Adds ICC profiles to PDF files. Same version as in printpdf. MIT, pure Rust.
 lopdf = { version = "0.48", default-features = false }
-printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
 # IPP client for printing on Linux/macOS (CUPS). MIT/Apache-2.0, pure Rust.
 # Only the blocking client feature (uses ureq, not reqwest). No default
 # features (avoids the async client and its reqwest 0.13 dependency).
@@ -171,6 +171,8 @@ keyring-core = "1.1"
 apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 windows-native-keyring-store = { version = "1.1", default-features = false }
 zbus-secret-service-keyring-store = { version = "2.0", features = ["crypto-rust"] }
+# Ejects memory cards on Linux. The same version and features as in the store above.
+zbus = { version = "6.12", default-features = false, features = ["default-rt"] }
 # HTTP client for hosted AI providers, Ollama, and a Lumenark Hub. Also trusts the certificates that are
 # installed in the system, because servers in the own network often use their own (ADR-056).
 reqwest = { version = "0.12", default-features = false, features = [

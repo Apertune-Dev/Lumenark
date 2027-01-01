@@ -1,8 +1,5 @@
 # Proposal: Prefer Photos With Sharp Faces and Open Eyes
 
-**Status:** requirements only. Nothing is implemented. Work starts after users tried the simple hint about sharpness
-with their own bursts, because that shows how much is still missing.
-
 ## Why
 
 - In a series with people, the best photo is mostly the one with sharp faces and open eyes. Users zoom into each face

@@ -2,7 +2,7 @@
 //!
 //! [`Library`] is here, with ratings, flags, and descriptions. More of what it does is in [`contents`],
 //! [`folders`], [`keywords`], and [`custom_fields`], and [`changes`] is about undoing it. Other modules work with many
-//! photos at once, such as [`pairs`] of RAW and JPEG files, [`similar_photos`], and
+//! photos at once, such as [`pairs`] of RAW and JPEG files, [`similar_photos`], [`photo_hints`], and
 //! [`missing_files`]. Ratings and other metadata in files are in [`crate::metadata`], and adding
 //! photos in [`crate::import`].
 
@@ -32,9 +32,9 @@ mod missing_files;
 pub(crate) mod pairs;
 mod perceptual_hashes;
 mod photo_details;
+pub(crate) mod photo_hints;
 mod project_folders;
 mod query;
-mod sharpest_photos;
 pub(crate) mod similar_photos;
 mod steps;
 #[cfg(test)]
@@ -53,13 +53,13 @@ pub use pairs::{
 };
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
 pub use photo_details::{PhotoDetails, photo_details};
+pub use photo_hints::{FaceHint, PhotoHint, SharpPart, photo_hints};
 pub(crate) use project_folders::is_inside;
 pub use project_folders::{
     ProjectFolderCheck, ProjectPlace, check_project_folder, export_folders_inside,
     prepare_new_files,
 };
 pub use query::parse_library_query;
-pub use sharpest_photos::sharpest_photos;
 pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
 };

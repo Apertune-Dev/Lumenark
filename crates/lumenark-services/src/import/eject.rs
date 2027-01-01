@@ -3,6 +3,8 @@
 //! Only the card is ejected, and never the whole card reader, which would be gone for the next card
 //! until it is plugged in again. [`VolumeEjector`] hides the system, like `TrashMover` (ADR-036).
 
+#[cfg(all(unix, not(target_os = "macos")))]
+mod udisks;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

@@ -7,6 +7,7 @@
 //! full print resolution on another thread.
 
 use std::ops::RangeInclusive;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
 use crate::export::view::{pick_profile, ui_profile_options, with_profile};
+use crate::library::view::LibraryView;
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
@@ -70,6 +72,27 @@ fn take_unchanged(
     let is_same = |it: &LoadedPhoto| it.id == id && it.stored.as_ref() == Some(graph);
     let index = photos.iter().position(is_same)?;
     Some(photos.swap_remove(index))
+}
+
+/// The selected photos. Also those whose files are missing, so that the user reads that they are not
+/// printed.
+fn photos_to_print(library: &LibraryView) -> Vec<ImageId> {
+    library.with_originals(library.selected())
+}
+
+/// The file to write for a chosen name. Not every system adds the ending to it.
+fn pdf_path(chosen: PathBuf) -> PathBuf {
+    if chosen
+        .extension()
+        .is_some_and(|it| it.eq_ignore_ascii_case("pdf"))
+    {
+        return chosen;
+    }
+    let mut name = chosen.clone().into_os_string();
+    name.push(".pdf");
+    let path = PathBuf::from(name);
+    // Nobody was asked whether to replace that one.
+    if path.exists() { chosen } else { path }
 }
 
 /// State of the Print module.
@@ -268,6 +291,13 @@ impl PrintState {
         self.photos_current = false;
     }
 
+    /// How many of the chosen photos are not printed, because they could not be loaded.
+    fn missing_photos(&self) -> usize {
+        self.photo_ids
+            .len()
+            .saturating_sub(self.loaded_photos.len())
+    }
+
     /// Set the photos to print and mark them as needing loading. Also if they are the same as before,
     /// because their edits and texts can be new.
     pub(crate) fn set_photo_ids(&mut self, ids: Vec<ImageId>) {
@@ -288,11 +318,7 @@ impl LumenarkApp {
             return;
         }
         let ids = if self.module == Module::Library {
-            let selected = self.library.with_originals(self.library.selected());
-            selected
-                .into_iter()
-                .filter(|id| !self.library.is_missing(*id))
-                .collect()
+            photos_to_print(&self.library)
         } else if let Some(session) = &self.session {
             vec![session.image_ref().id]
         } else {
@@ -396,7 +422,7 @@ impl LumenarkApp {
     fn ui_print_filmstrip(&mut self, ui: &mut egui::Ui) {
         let loaded = &self.print_state.loaded_photos;
         let ids: Vec<_> = loaded.iter().map(|it| it.id).collect();
-        let missing = self.print_state.photo_ids.len().saturating_sub(ids.len());
+        let missing = self.print_state.missing_photos();
 
         ui.horizontal(|ui| {
             ui.strong(self.localization.text(MessageId::PrintPhotosToPrint));
@@ -1421,6 +1447,7 @@ impl LumenarkApp {
         else {
             return;
         };
+        let path = pdf_path(path);
         let shown = path.display().to_string();
         let args = MessageArgs::new().with("path", shown.as_str());
         let done = self.print_message(MessageId::StatusPrintSaved, &args);
@@ -1594,6 +1621,10 @@ fn ui_own_print_preset(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::thumbnail_textures::ThumbnailTextures;
+    use lumenark_catalog::Catalog;
+    use lumenark_core::{ImageFormat, ImageRef};
+    use lumenark_services::{Library, Thumbnails};
 
     #[test]
     fn test_messages_about_prints_are_complete() {
@@ -1755,6 +1786,43 @@ mod tests {
         // It was open in Develop, so nobody knows which of its edits were stored.
         assert!(take_unchanged(&mut stored(None), id, &graph).is_none());
         assert!(take_unchanged(&mut stored(Some(graph.clone())), id, &graph).is_some());
+    }
+
+    #[test]
+    fn test_missing_photos_are_counted() {
+        let folder = tempfile::tempdir().unwrap();
+        let catalog = Catalog::create(&folder.path().join("c.lumcat")).unwrap();
+        let image = ImageRef::new("a.jpg".into(), 60, 40, ImageFormat::Jpeg, "a".into());
+        catalog.insert_image(&image).unwrap();
+        let id = image.id;
+        let thumbnails = Thumbnails::new(folder.path().join("thumbnails"));
+        let mut library = LibraryView::new(ThumbnailTextures::new(thumbnails));
+        library.library = Library::load(&catalog).unwrap();
+        library.refresh();
+        library.select_photo(id);
+        // The Library knows this already, but the user must still read it here.
+        library.set_missing(id, true);
+        let mut state = PrintState::new();
+        state.set_photo_ids(photos_to_print(&library));
+        assert_eq!(state.missing_photos(), 1);
+
+        let text = Localizer::bootstrap().format(
+            MessageId::PrintPhotosMissing,
+            &MessageArgs::new().with("count", state.missing_photos()),
+        );
+        assert_eq!(text, "1 photo could not be loaded and will not be printed");
+    }
+
+    #[test]
+    fn test_pdf_files_have_their_ending() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        assert_eq!(pdf_path(path("a.pdf")), path("a.pdf"));
+        assert_eq!(pdf_path(path("a.PDF")), path("a.PDF"));
+        assert_eq!(pdf_path(path("a 1.5")), path("a 1.5.pdf"));
+        // Never replace a file without a question.
+        std::fs::write(path("b.pdf"), "other").unwrap();
+        assert_eq!(pdf_path(path("b")), path("b"));
     }
 
     #[test]

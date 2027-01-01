@@ -12,6 +12,11 @@ const EYES: [&[usize]; 2] = [
         263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466,
     ],
 ];
+/// Both corners of each eye, and points of the lower and the upper eyelid that are above each other.
+pub const EYELIDS: [([usize; 2], [[usize; 2]; 3]); 2] = [
+    ([33, 133], [[144, 160], [145, 159], [153, 158]]),
+    ([362, 263], [[380, 385], [374, 386], [373, 387]]),
+];
 /// The center, and four points around it.
 const IRISES: [[usize; 5]; 2] = [[468, 469, 470, 471, 472], [473, 474, 475, 476, 477]];
 const EYEBROWS: [&[usize]; 2] = [

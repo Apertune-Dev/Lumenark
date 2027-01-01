@@ -9,8 +9,8 @@ use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_core::ImageRef;
 use lumenark_services::{
-    FoundSimilar, ImportProgress, PerceptualHashReport, ServiceError, calculate_perceptual_hashes,
-    find_similar_photos, sharpest_photos,
+    FoundSimilar, ImportProgress, PerceptualHashReport, PhotoHint, ServiceError,
+    calculate_perceptual_hashes, find_similar_photos, photo_hints,
 };
 
 use crate::app::{LumenarkApp, Module};
@@ -19,8 +19,10 @@ use crate::library::similar_review::SimilarReview;
 use crate::localization::{MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 
-/// The review opens without waiting for the sharpness of larger groups.
+/// The review opens without waiting for the hints for larger groups.
 const MAX_MEASURED: usize = 24;
+/// The same if faces are compared, too. That takes one or two seconds for each photo.
+const MAX_MEASURED_WITH_FACES: usize = 8;
 
 /// State of finding similar photos.
 #[derive(Default)]
@@ -41,9 +43,11 @@ pub(crate) struct SimilarSearch {
     pub found: Option<FoundSimilar>,
     /// What happened to photos that were not compared before.
     pub hashes: PerceptualHashReport,
-    /// Whether each photo of the first group is one of its sharpest ones. The others are measured during the
+    /// What may help to decide about each photo of the first group. The others are measured during the
     /// review. `None` if that would take too long.
-    pub first_sharpest: Option<Vec<bool>>,
+    pub first_hints: Option<Vec<PhotoHint>>,
+    /// Whether these hints are about faces, too.
+    pub finds_faces: bool,
     /// How many photos were searched.
     pub count: usize,
 }
@@ -67,10 +71,21 @@ impl SimilarPhotos {
     }
 }
 
+/// Whether the review waits until a group with this many photos is measured.
+fn is_measured_first(count: usize, finds_faces: bool) -> bool {
+    let most = if finds_faces {
+        MAX_MEASURED_WITH_FACES
+    } else {
+        MAX_MEASURED
+    };
+    count <= most
+}
+
 fn search(
     catalog: PathBuf,
     photos: Vec<ImageRef>,
     shows_kept: bool,
+    finds_faces: bool,
     progress: &ImportProgress,
 ) -> Result<SimilarSearch, ServiceError> {
     let catalog = Catalog::open(&catalog)?;
@@ -82,15 +97,16 @@ fn search(
         find_similar_photos(&catalog, &photos, shows_kept, progress)?
     };
     let first = found.as_ref().and_then(|found| found.groups.first());
-    let first = first.filter(|group| group.photos.len() <= MAX_MEASURED);
-    let first_sharpest = first.and_then(|group| {
+    let first = first.filter(|group| is_measured_first(group.photos.len(), finds_faces));
+    let first_hints = first.and_then(|group| {
         let ids = group.photos.iter().map(|photo| photo.id);
         let group = ids.filter_map(|id| photos.iter().find(|photo| photo.id == id));
-        sharpest_photos(&group.cloned().collect::<Vec<_>>(), progress)
+        photo_hints(&group.cloned().collect::<Vec<_>>(), finds_faces, progress)
     });
     Ok(SimilarSearch {
         found,
-        first_sharpest,
+        first_hints,
+        finds_faces,
         hashes,
         count: photos.len(),
     })
@@ -111,7 +127,8 @@ impl LumenarkApp {
         self.similar.search = Some(Arc::clone(&progress));
         (self.similar.found, self.similar.kept) = (None, 0);
         let path = catalog.path().to_path_buf();
-        let work = move || search(path, photos, shows_kept, &progress);
+        let finds_faces = self.settings.import.finds_faces;
+        let work = move || search(path, photos, shows_kept, finds_faces, &progress);
         self.tasks.run(ctx, work, TaskResult::SimilarFound);
         self.show_message(MessageId::StatusLookingForSimilar, &MessageArgs::new());
     }
@@ -227,6 +244,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_large_groups_are_not_waited_for() {
+        assert!(is_measured_first(24, false) && !is_measured_first(25, false));
+        // Faces take longer.
+        assert!(is_measured_first(8, true) && !is_measured_first(24, true));
+    }
+
+    #[test]
     fn test_found_text() {
         let localization = crate::localization::Localizer::bootstrap();
         let text = |found: &SimilarSearch| {
@@ -236,7 +260,8 @@ mod tests {
         let mut found = SimilarSearch {
             found: Some(FoundSimilar::default()),
             hashes: PerceptualHashReport::default(),
-            first_sharpest: None,
+            first_hints: None,
+            finds_faces: true,
             count: 12,
         };
         assert_eq!(text(&found), "No similar photos among 12 photos");
