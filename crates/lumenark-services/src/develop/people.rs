@@ -62,9 +62,9 @@ impl Step {
             Self::SmoothSkin => "Smooth skin",
             Self::BrightenEyes => "Brighten eyes",
             Self::WhitenTeeth => "Whiten teeth",
-            Self::RemoveDarkCircles => "Remove dark circles",
-            Self::ContourLight => "Contour: light",
-            Self::ContourShadow => "Contour: shadow",
+            Self::RemoveDarkCircles => "Dark circles",
+            Self::ContourLight => "Light contour",
+            Self::ContourShadow => "Shadow contour",
         }
     }
 
