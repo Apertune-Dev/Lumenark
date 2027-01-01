@@ -120,6 +120,10 @@ bundle before signing the enclosing app.
 - [ ] **AI noise removal** in the Detail tab makes own photos with a high ISO value clean without losing details, for each camera and also for a JPEG. It uses the graphics card on Windows, macOS, and Linux, takes a few seconds, and the app stays usable. Exports, also of several photos that got the edits pasted, look the same
 - [ ] **Enlarge with AI** in Export makes own photos larger with sharp edges and natural skin, leaves, and letters, at 200% and 400%, also from a RAW photo and a strong crop. It uses the graphics card on Windows, macOS, and Linux and takes seconds, the app stays usable, and **Cancel** stops it. A print of the result looks better than one of the normal export
 - [ ] **Enlarge with AI** in Print makes a strong crop on A4 sharper than without it, on paper and in a PDF file. The app stays usable meanwhile, and **Cancel** stops it without a print. Turned and cropped photos keep their shape, and the page has the chosen size on Windows, macOS, and Linux
+- [ ] **Print** on a real printer, on Linux, Windows, and macOS each: the default printer is chosen, a photo on A4 has the margins of the preview on all sides, a page in landscape format fills the paper and is not squeezed, paper of 10 × 15 cm works, two copies of two pages come out as often as chosen, and with two-sided printing turned on in the printer, two copies of one page come out on two sheets
+- [ ] **Print** with the ICC profile of a real printer and paper, and the color correction of the printer turned off, looks like the soft proof
+- [ ] In Print, **Text below** shows a new title after typing one for several photos in the Library and confirming the question. Undo with Ctrl+Z changes the preview
+- [ ] **Text below** in Print is sharp and easy to read on paper, also below a photo that was turned
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why

@@ -2,20 +2,13 @@
 //!
 //! The watermark is applied once on export, on the CPU, after resizing and
 //! output sharpening and before encoding. The original file and the catalog
-//! edit are never modified. Glyphs are rasterized with `ab_glyph` using the
-//! bundled Roboto Regular font (Apache-2.0, (c) Google; see
-//! `assets/fonts/LICENSE-Roboto.txt`), so rendering is identical on every
-//! platform.
+//! edit are never modified. [`crate::text`] has the font.
 
-use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
-use half::f16;
 use lumenark_core::{WatermarkConfig, WatermarkPosition};
 
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
-
-/// Bundled font, embedded so the binary is self-contained.
-static FONT_BYTES: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
+use crate::text::TextFont;
 
 /// Gap between the watermark and the image edge, as a fraction of the width.
 const MARGIN_FRACTION: f32 = 0.02;
@@ -29,16 +22,12 @@ pub fn apply_watermark(
     if config.is_empty() {
         return Ok(());
     }
-    let font = FontArc::try_from_slice(FONT_BYTES)
-        .map_err(|e| ImageError::Watermark(format!("invalid bundled font: {e}")))?;
-
     let [img_w, img_h] = [image.width() as f32, image.height() as f32];
     // Text height in pixels, clamped to a sane range.
     let px = (img_w * config.scale)
         .clamp(6.0, img_h.min(img_w) * 0.5)
         .max(6.0);
-    let scale = PxScale::from(px);
-    let scaled = font.as_scaled(scale);
+    let font = TextFont::with_height(px)?;
 
     let margin = img_w * MARGIN_FRACTION;
     let opacity = config.opacity.clamp(0.0, 1.0);
@@ -53,19 +42,8 @@ pub fn apply_watermark(
         return Ok(());
     }
 
-    // Measure the line: advance width and line height.
-    let mut text_width = 0.0f32;
-    let mut previous = None;
-    for c in text.chars() {
-        let id = scaled.glyph_id(c);
-        if let Some(prev) = previous {
-            text_width += scaled.kern(prev, id);
-        }
-        text_width += scaled.h_advance(id);
-        previous = Some(id);
-    }
-    let line_height = scaled.height();
-    let ascent = scaled.ascent();
+    let text_width = font.width(&text);
+    let line_height = font.height();
 
     // Anchor of the line box, from the 9-grid position.
     let (column, row) = match config.position {
@@ -90,57 +68,14 @@ pub fn apply_watermark(
         _ => img_h - margin - line_height,
     };
 
-    // Render each glyph, alpha-blending the coverage onto the image.
-    let width = image.width() as usize;
-    let height = image.height() as usize;
-    let pixels = image.pixels_mut();
-    let mut caret = point(line_left, line_top + ascent);
-    let mut previous = None;
-    for c in text.chars() {
-        let id = scaled.glyph_id(c);
-        if let Some(prev) = previous {
-            caret.x += scaled.kern(prev, id);
-        }
-        caret.x += 0.0; // advance after drawing, below
-        let glyph = id.with_scale_and_position(scale, caret);
-        caret.x += scaled.h_advance(id);
-        previous = Some(id);
-
-        let Some(outlined) = scaled.outline_glyph(glyph) else {
-            continue;
-        };
-        let bounds = outlined.px_bounds();
-        outlined.draw(|x, y, coverage| {
-            let px_x = bounds.min.x as i32 + x as i32;
-            let px_y = bounds.min.y as i32 + y as i32;
-            if px_x < 0 || px_y < 0 || px_x >= width as i32 || px_y >= height as i32 {
-                return;
-            }
-            let index = px_y as usize * width + px_x as usize;
-            let a = coverage * opacity;
-            if a <= 0.0 {
-                return;
-            }
-            let pixel = &mut pixels[index];
-            let dst = pixel.map(f16::to_f32);
-            // Source-over compositing (watermark over image), non-premultiplied.
-            let out_a = a + dst[3] * (1.0 - a);
-            if out_a <= 0.0 {
-                return;
-            }
-            for channel in 0..3 {
-                let blended = (color[channel] * a + dst[channel] * dst[3] * (1.0 - a)) / out_a;
-                pixel[channel] = f16::from_f32(blended);
-            }
-            pixel[3] = f16::from_f32(out_a);
-        });
-    }
+    font.draw(image, &text, [line_left, line_top], color, opacity);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use half::f16;
     use lumenark_core::{WatermarkColor, WatermarkPosition};
 
     fn gray_image(width: u32, height: u32, value: f32) -> LinearImage {

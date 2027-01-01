@@ -2659,6 +2659,7 @@ define_messages! {
     PrintNoPhotos => "print-no-photos" [],
     PrintPhotosNotLoaded => "print-photos-not-loaded" [],
     PrintPhotosToPrint => "print-photos-to-print" [],
+    PrintPhotosMissing => "print-photos-missing" ["count"],
     /// `number` is the 1-based position of the photo in the filmstrip.
     PrintPhotoNumber => "print-photo-number" ["number"],
     PrintSaveAsPdf => "print-save-as-pdf" [],
@@ -2689,6 +2690,13 @@ define_messages! {
     PrintAlignment => "print-alignment" [],
     /// Stable keys: center, top-left.
     PrintAlignmentValue => "print-alignment-value" ["alignment"],
+    PrintCaption => "print-caption" [],
+    /// Stable keys: none, title, caption, file-name.
+    PrintCaptionValue => "print-caption-value" ["text"],
+    PrintCaptionSizePrefix => "print-caption-size-prefix" [],
+    PrintCaptionMissing => "print-caption-missing" ["count"],
+    PrintCaptionNoRoom => "print-caption-no-room" ["count"],
+    PrintCaptionUnknownCharacters => "print-caption-unknown-characters" ["count"],
     PrintRowsPrefix => "print-rows-prefix" [],
     PrintColumnsPrefix => "print-columns-prefix" [],
     PrintSpacingPrefix => "print-spacing-prefix" [],
@@ -2699,6 +2707,8 @@ define_messages! {
     PrintPage => "print-page" [],
     PrintPaper => "print-paper" [],
     PrintPaperCustom => "print-paper-custom" [],
+    PrintPaperWidthPrefix => "print-paper-width-prefix" [],
+    PrintPaperHeightPrefix => "print-paper-height-prefix" [],
     PrintOrientation => "print-orientation" [],
     /// Stable keys: portrait, landscape.
     PrintOrientationValue => "print-orientation-value" ["orientation"],
@@ -2708,6 +2718,10 @@ define_messages! {
     PrintMarginSide => "print-margin-side" ["side"],
     PrintOutput => "print-output" [],
     PrintDpiPrefix => "print-dpi-prefix" [],
+    PrintColors => "print-colors" [],
+    PrintColorsHint => "print-colors-hint" [],
+    PrintProfileHint => "print-profile-hint" [],
+    ErrorPrintCmykProfile => "error-print-cmyk-profile" [],
     PrintSharpening => "print-sharpening" [],
     /// Stable keys: none, print-glossy, print-matte, screen.
     PrintSharpeningValue => "print-sharpening-value" ["preset"],
