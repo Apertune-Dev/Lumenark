@@ -2696,7 +2696,6 @@ develop-history-part-layer-added-count = { $count } 枚のレイヤーを追加
 develop-history-part-layer-removed-one = 「{ $name }」を削除
 develop-history-part-layer-removed-count = { $count } 枚のレイヤーを削除
 develop-history-part-layers-changed = レイヤー
-develop-history-part-layer-one = レイヤー「{ $name }」
 develop-history-part-layer-order = レイヤーの順序
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

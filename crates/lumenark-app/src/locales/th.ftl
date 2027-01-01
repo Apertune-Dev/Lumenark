@@ -2440,7 +2440,6 @@ develop-history-part-layer-added-count = เพิ่ม { $count } เลเย
 develop-history-part-layer-removed-one = ลบ "{ $name }"
 develop-history-part-layer-removed-count = ลบ { $count } เลเยอร์
 develop-history-part-layers-changed = เลเยอร์
-develop-history-part-layer-one = เลเยอร์ "{ $name }"
 develop-history-part-layer-order = ลำดับเลเยอร์
 
 # Develop editor shell.

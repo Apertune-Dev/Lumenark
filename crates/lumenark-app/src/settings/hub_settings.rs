@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use eframe::egui;
 use lumenark_services::{
-    HubAddress, HubCheck, HubComputer, HubConnection, HubError, HubSetup, HubStatus, HubVersion,
-    NewConnection, PairingCode, find_own_key, split_port,
+    CertificateInfo, ConnectionProblem, HubAddress, HubCheck, HubComputer, HubConnection, HubError,
+    HubSetup, HubStatus, HubVersion, NewConnection, PairingCode, TrustedCertificate, find_own_key,
+    split_port,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -45,6 +46,9 @@ pub struct HubSettings {
     /// Whether the Hub belongs to somebody else, who invited the user. Only owners can share
     /// projects and publish galleries.
     pub is_guest: bool,
+    /// Certificates that the user trusts by fingerprint, next to those of the system (ADR-070).
+    /// Not secrets, like the address, so they live here and not in the keychain.
+    pub trusted_certificates: Vec<TrustedCertificate>,
 }
 
 impl HubSettings {
@@ -81,6 +85,20 @@ impl HubSettings {
         self.key_id = None;
         self.is_guest = false;
     }
+
+    /// Trust a certificate for its server, replacing an earlier one for the same server (ADR-070).
+    fn trust_certificate(&mut self, trusted: TrustedCertificate) {
+        self.trusted_certificates
+            .retain(|saved| saved.server != trusted.server);
+        self.trusted_certificates.push(trusted);
+    }
+}
+
+/// Whether a certificate that the Hub offered differs from the saved one for this server.
+fn certificate_changed(hub: &HubSettings, server: &str, fingerprint: &str) -> bool {
+    hub.trusted_certificates
+        .iter()
+        .any(|trusted| trusted.server == server && trusted.fingerprint != fingerprint)
 }
 
 /// How the user wants to connect this computer.
@@ -119,6 +137,17 @@ enum Question {
     Disconnect,
     ChangeServer,
     NewRecoveryCode,
+}
+
+/// The certificate that the Hub offered and that this computer does not trust yet (ADR-070).
+#[derive(Clone)]
+struct OfferedCertificate {
+    /// Shown again as a problem if the user declines.
+    error: HubError,
+    server: String,
+    info: CertificateInfo,
+    /// A different certificate than the one that is saved for this server.
+    changed: bool,
 }
 
 /// What the Hub answered.
@@ -271,6 +300,8 @@ pub(crate) struct HubPage {
     question: Option<Question>,
     /// The current problem, as a neutral descriptor that renders on demand.
     problem: Option<HubProblem>,
+    /// The certificate of the Hub that the user should see before deciding (ADR-070).
+    certificate: Option<OfferedCertificate>,
     /// The Hub could not be told that this computer disconnects.
     can_forget: bool,
 }
@@ -283,6 +314,7 @@ impl HubPage {
         self.setup = None;
         self.code = None;
         self.question = None;
+        self.certificate = None;
         self.can_forget = false;
     }
 
@@ -361,6 +393,7 @@ impl LumenarkApp {
             ui.colored_label(ui.visuals().error_fg_color, problem.render(&localization));
         }
         self.ui_hub_question(ui.ctx());
+        self.ui_hub_certificate(ui.ctx());
     }
 
     fn ui_hub_address(&mut self, ui: &mut egui::Ui) {
@@ -721,6 +754,110 @@ impl LumenarkApp {
         }
     }
 
+    /// The certificate that the Hub offered, on top of everything until the user decides (ADR-070).
+    fn ui_hub_certificate(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
+        let Some(offered) = self.hub.certificate.clone() else {
+            return;
+        };
+        let mut trust = false;
+        let mut decline = false;
+        egui::Modal::new(egui::Id::unique("hub certificate")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(localization.text(MessageId::HubCertificateTitle));
+            let args = MessageArgs::new().with("server", offered.server.as_str());
+            ui.label(localization.format(MessageId::HubCertificateDescription, &args));
+            ui.add_space(6.0);
+            egui::Grid::new("hub certificate")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    let row = |ui: &mut egui::Ui, label: String, value: String| {
+                        ui.label(label);
+                        let value = egui::RichText::new(value).monospace();
+                        ui.add(egui::Label::new(value).selectable(true));
+                        ui.end_row();
+                    };
+                    row(
+                        ui,
+                        localization.text(MessageId::HubCertificateSubject),
+                        offered.info.subject.clone(),
+                    );
+                    row(
+                        ui,
+                        localization.text(MessageId::HubCertificateIssuer),
+                        offered.info.issuer.clone(),
+                    );
+                    let args = MessageArgs::new()
+                        .with("from", offered.info.valid_from.as_str())
+                        .with("until", offered.info.valid_until.as_str());
+                    row(
+                        ui,
+                        localization.text(MessageId::HubCertificateValidity),
+                        localization.format(MessageId::HubCertificateValid, &args),
+                    );
+                });
+            ui.add_space(6.0);
+            ui.label(localization.text(MessageId::HubCertificateFingerprint));
+            ui.horizontal(|ui| {
+                let fingerprint =
+                    egui::RichText::new(grouped(&offered.info.fingerprint)).monospace();
+                ui.add(egui::Label::new(fingerprint).selectable(true));
+                if ui
+                    .button(localization.text(MessageId::ActionCopy))
+                    .clicked()
+                {
+                    ui.copy_text(grouped(&offered.info.fingerprint));
+                }
+            });
+            if offered.changed {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    localization.text(MessageId::HubCertificateChanged),
+                );
+            }
+            ui.add_space(6.0);
+            ui.label(localization.text(MessageId::HubCertificateWarning));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .button(localization.text(MessageId::HubButtonTrustCertificate))
+                    .clicked()
+                {
+                    trust = true;
+                }
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
+                    decline = true;
+                }
+            });
+        });
+        if trust {
+            // Save the fingerprint for this server, and try the connection again.
+            let trusted = TrustedCertificate {
+                server: offered.server.clone(),
+                fingerprint: offered.info.fingerprint.clone(),
+            };
+            self.settings.collaboration.hub.trust_certificate(trusted);
+            self.hub.certificate = None;
+            self.save_settings();
+            // A running watch keeps the certificates it was started with, so it
+            // starts again with the saved fingerprint (ADR-070).
+            self.library.shared.stop();
+            // Repeat what failed: the setup with the entered code, or the check.
+            if self.hub.setup.is_some() {
+                self.set_up_hub(ctx);
+            } else {
+                self.check_hub(ctx);
+            }
+        } else if decline {
+            self.hub.certificate = None;
+            self.hub.problem = Some(HubProblem::Hub(offered.error));
+        }
+    }
+
     /// Render the recovery code, on top of everything until the user has saved it.
     pub(crate) fn ui_recovery_code(&mut self, ctx: &egui::Context) {
         let localization = self.localization.clone();
@@ -776,7 +913,12 @@ impl LumenarkApp {
             }
         };
         self.hub.is_busy = true;
-        let work = work(HubConnection::new(address, Arc::clone(&self.api_keys)));
+        let trusted = self.settings.collaboration.hub.trusted_certificates.clone();
+        let work = work(HubConnection::new(
+            address,
+            Arc::clone(&self.api_keys),
+            trusted,
+        ));
         self.tasks.run_async(
             ctx,
             async move { work.await.map_err(TaskError::from) },
@@ -916,7 +1058,10 @@ impl LumenarkApp {
             | HubResult::ComputerRemoved(Err(e)) => self.show_hub_problem(e),
             HubResult::Named(Err(e)) => {
                 let e = to_hub_error(e);
-                if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
+                if let Some(offered) = self.offered_certificate(&e) {
+                    self.hub.certificate = Some(offered);
+                } else if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected
+                {
                     self.lose_hub_access();
                 } else if self.settings.collaboration.hub.is_connected {
                     self.hub.problem = Some(HubProblem::NameNotSaved(e));
@@ -940,6 +1085,10 @@ impl LumenarkApp {
                 let e = to_hub_error(e);
                 self.hub.has_lost_code |=
                     e.is_uncertain() && kind == SetupResultKind::WithRecoveryCode;
+                if let Some(offered) = self.offered_certificate(&e) {
+                    self.hub.certificate = Some(offered);
+                    return;
+                }
                 self.hub.problem = Some(if e.is_uncertain() {
                     HubProblem::UncertainSetup(e)
                 } else {
@@ -987,9 +1136,36 @@ impl LumenarkApp {
         let e = to_hub_error(e);
         if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
             self.lose_hub_access();
+        } else if let Some(offered) = self.offered_certificate(&e) {
+            // The user sees the certificate and decides (ADR-070).
+            self.hub.certificate = Some(offered);
         } else {
             self.hub.problem = Some(HubProblem::Hub(e));
         }
+    }
+
+    /// The certificate that the Hub offered and that this computer does not trust, if the error
+    /// is one (ADR-070).
+    fn offered_certificate(&self, e: &HubError) -> Option<OfferedCertificate> {
+        let HubError::Connection {
+            problem:
+                ConnectionProblem::Certificate {
+                    server,
+                    certificate: Some(info),
+                },
+            ..
+        } = e
+        else {
+            return None;
+        };
+        let changed =
+            certificate_changed(&self.settings.collaboration.hub, server, &info.fingerprint);
+        Some(OfferedCertificate {
+            error: e.clone(),
+            server: server.clone(),
+            info: info.as_ref().clone(),
+            changed,
+        })
     }
 
     /// The key was revoked. Nothing on this computer is deleted.
@@ -1081,8 +1257,53 @@ mod tests {
             "key_id",
             "port",
             "server",
+            "trusted_certificates",
         ];
         assert_eq!(names, expected);
+    }
+
+    #[test]
+    fn test_trusting_a_certificate_replaces_the_one_for_the_same_server() {
+        let mut hub = HubSettings::default();
+        let certificate = |fingerprint: &str| TrustedCertificate {
+            server: "https://hub.example.com".into(),
+            fingerprint: fingerprint.into(),
+        };
+        hub.trust_certificate(certificate("aa"));
+        hub.trust_certificate(TrustedCertificate {
+            server: "https://other.example.com".into(),
+            fingerprint: "bb".into(),
+        });
+        // A changed certificate replaces the saved one, another server keeps its own.
+        hub.trust_certificate(certificate("cc"));
+        assert_eq!(
+            hub.trusted_certificates,
+            vec![
+                TrustedCertificate {
+                    server: "https://other.example.com".into(),
+                    fingerprint: "bb".into(),
+                },
+                certificate("cc"),
+            ]
+        );
+        assert!(certificate_changed(&hub, "https://hub.example.com", "dd"));
+        assert!(!certificate_changed(&hub, "https://hub.example.com", "cc"));
+        assert!(!certificate_changed(&hub, "https://new.example.com", "dd"));
+    }
+
+    #[test]
+    fn test_trusted_certificates_survive_saving_the_settings() {
+        let mut hub = HubSettings::default();
+        hub.trust_certificate(TrustedCertificate {
+            server: "https://hub.example.com".into(),
+            fingerprint: "aa".into(),
+        });
+        let json = serde_json::to_string(&hub).unwrap();
+        let read: HubSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(read.trusted_certificates, hub.trusted_certificates);
+        // Settings without the field, from an earlier version, still load.
+        let read: HubSettings = serde_json::from_str("{}").unwrap();
+        assert!(read.trusted_certificates.is_empty());
     }
 
     #[test]
@@ -1163,6 +1384,7 @@ mod tests {
                 HubError::Connection {
                     problem: ConnectionProblem::Certificate {
                         server: "https://hub.example.com".into(),
+                        certificate: None,
                     },
                     may_have_arrived: false,
                 },
@@ -1258,6 +1480,7 @@ mod tests {
             HubError::Connection {
                 problem: ConnectionProblem::Certificate {
                     server: "https://hub.example.com".into(),
+                    certificate: None,
                 },
                 may_have_arrived: false,
             },

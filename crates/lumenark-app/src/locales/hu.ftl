@@ -2970,7 +2970,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] { $count } réteg törlése
 }
 develop-history-part-layers-changed = Rétegek
-develop-history-part-layer-one = „{ $name }” réteg
 develop-history-part-layer-order = Rétegek sorrendje
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

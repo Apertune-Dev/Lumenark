@@ -2973,7 +2973,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] { $count } परतें हटाएं
 }
 develop-history-part-layers-changed = परतें
-develop-history-part-layer-one = परत “{ $name }”
 develop-history-part-layer-order = परतों का क्रम
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

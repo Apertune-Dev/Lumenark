@@ -611,9 +611,10 @@ mod tests {
             Localizer::bootstrap().text(MessageId::ErrorNoFaces)
         );
         // A message the synthetic fixture does not contain falls back to English.
+        let args = MessageArgs::new().with("name", "Test");
         assert_eq!(
-            localization.text(MessageId::DevelopChartProfileMade),
-            Localizer::bootstrap().text(MessageId::DevelopChartProfileMade)
+            localization.format(MessageId::DevelopChartProfileMade, &args),
+            Localizer::bootstrap().format(MessageId::DevelopChartProfileMade, &args)
         );
     }
 }

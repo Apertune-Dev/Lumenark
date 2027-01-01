@@ -1696,8 +1696,13 @@ define_messages! {
     DevelopHistoryPartLayerRemovedCount => "develop-history-part-layer-removed-count" ["count"],
     /// Several layers changed, or layers were added and removed.
     DevelopHistoryPartLayersChanged => "develop-history-part-layers-changed" [],
-    /// One changed layer; `name` is the raw layer name.
-    DevelopHistoryPartLayerOne => "develop-history-part-layer-one" ["name"],
+    /// What changed about one layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerChanged => "develop-history-part-layer-changed" ["name", "change"],
+    DevelopHistoryPartLayerShown => "develop-history-part-layer-shown" [],
+    DevelopHistoryPartLayerHidden => "develop-history-part-layer-hidden" [],
+    DevelopHistoryPartLayerName => "develop-history-part-layer-name" [],
+    DevelopHistoryPartLayerColorTag => "develop-history-part-layer-color-tag" [],
+    DevelopHistoryPartLayerEffect => "develop-history-part-layer-effect" [],
     DevelopHistoryPartLayerOrder => "develop-history-part-layer-order" [],
 
     // Develop editor shell: dock titles, the variant selector, and statuses.
@@ -3460,6 +3465,19 @@ define_messages! {
     /// `problem` is the freshly rendered inner error, never a cached fragment.
     HubProblemNameNotSaved => "hub-problem-name-not-saved" ["problem"],
     HubProblemKeyRefusedAccessLost => "hub-problem-key-refused-access-lost" [],
+    // The certificate that a Hub offered and that this computer does not trust (ADR-070).
+    HubCertificateTitle => "hub-certificate-title" [],
+    /// `server` is the raw Hub origin.
+    HubCertificateDescription => "hub-certificate-description" ["server"],
+    HubCertificateSubject => "hub-certificate-subject" [],
+    HubCertificateIssuer => "hub-certificate-issuer" [],
+    HubCertificateValidity => "hub-certificate-validity" [],
+    /// `from` and `until` are the pre-formatted raw validity dates.
+    HubCertificateValid => "hub-certificate-valid" ["from", "until"],
+    HubCertificateFingerprint => "hub-certificate-fingerprint" [],
+    HubCertificateChanged => "hub-certificate-changed" [],
+    HubCertificateWarning => "hub-certificate-warning" [],
+    HubButtonTrustCertificate => "hub-button-trust-certificate" [],
 
     // Structured HubError variants mapped at the app boundary. String
     // payloads are classified by their production origin, never by matching

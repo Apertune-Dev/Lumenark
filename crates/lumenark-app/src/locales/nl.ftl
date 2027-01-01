@@ -2973,7 +2973,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] { $count } lagen verwijderen
 }
 develop-history-part-layers-changed = Lagen
-develop-history-part-layer-one = Laag “{ $name }”
 develop-history-part-layer-order = Volgorde van lagen
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

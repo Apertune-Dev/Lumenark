@@ -673,6 +673,13 @@ mod tests {
         let mut settings = Settings::default();
         settings.collaboration.user_name = "Alice".into();
         settings.collaboration.hub.server = "hub.example.com".into();
+        // Trusted certificates are personal too (ADR-070), like the server and the key.
+        settings.collaboration.hub.trusted_certificates.push(
+            lumenark_services::TrustedCertificate {
+                server: "https://hub.example.com".into(),
+                fingerprint: "aa".into(),
+            },
+        );
         let profile = SettingsProfile::new("A".into(), &settings, &WITHOUT).unwrap();
         assert!(!profile.settings.contains_key("collaboration"));
 
@@ -685,6 +692,7 @@ mod tests {
         assert!(rejected.is_empty());
         assert_eq!(applied.collaboration.user_name, "Bob");
         assert_eq!(applied.collaboration.hub.server, "");
+        assert!(applied.collaboration.hub.trusted_certificates.is_empty());
     }
 
     /// Language is local even when old or hand-edited profile data contains it.

@@ -2810,7 +2810,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Supprimer { $count } calques
 }
 develop-history-part-layers-changed = Calques
-develop-history-part-layer-one = Calque « { $name } »
 develop-history-part-layer-order = Ordre des calques
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

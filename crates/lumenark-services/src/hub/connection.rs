@@ -9,6 +9,7 @@ use std::sync::Arc;
 use lumenark_core::{ApiKey, MemberRights};
 use lumenark_hub::{
     Computer, HubAddress, HubClient, HubError, HubMember, HubProject, HubVersion, PairingCode,
+    TrustedCertificate,
 };
 use tracing::warn;
 use uuid::Uuid;
@@ -68,11 +69,21 @@ pub struct NewConnection {
 pub struct HubConnection {
     address: HubAddress,
     keys: Arc<ApiKeyStore>,
+    /// Certificates that the user trusts by fingerprint, next to those of the system (ADR-070).
+    trusted: Arc<Vec<TrustedCertificate>>,
 }
 
 impl HubConnection {
-    pub fn new(address: HubAddress, keys: Arc<ApiKeyStore>) -> Self {
-        Self { address, keys }
+    pub fn new(
+        address: HubAddress,
+        keys: Arc<ApiKeyStore>,
+        trusted: Vec<TrustedCertificate>,
+    ) -> Self {
+        Self {
+            address,
+            keys,
+            trusted: Arc::new(trusted),
+        }
     }
 
     /// Address of the Hub, to tell whose galleries are whose.
@@ -100,7 +111,8 @@ impl HubConnection {
     /// Reads the certificates of the system, which can take a moment.
     async fn open(&self) -> Result<HubClient, HubError> {
         let address = self.address.clone();
-        tokio::task::spawn_blocking(move || HubClient::new(address))
+        let trusted = Arc::clone(&self.trusted);
+        tokio::task::spawn_blocking(move || HubClient::new(address, &trusted))
             .await
             .map_err(|e| HubError::Local(e.to_string()))?
     }

@@ -2667,7 +2667,6 @@ develop-history-part-layer-added-count = 新增 { $count } 個圖層
 develop-history-part-layer-removed-one = 刪除「{ $name }」
 develop-history-part-layer-removed-count = 刪除 { $count } 個圖層
 develop-history-part-layers-changed = 圖層
-develop-history-part-layer-one = 圖層「{ $name }」
 develop-history-part-layer-order = 圖層順序
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

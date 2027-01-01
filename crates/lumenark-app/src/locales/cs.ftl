@@ -3064,7 +3064,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Odstranit { $count } vrstev
 }
 develop-history-part-layers-changed = Vrstvy
-develop-history-part-layer-one = Vrstva „{ $name }“
 develop-history-part-layer-order = Pořadí vrstev
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

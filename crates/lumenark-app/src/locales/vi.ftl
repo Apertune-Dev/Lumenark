@@ -2973,7 +2973,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Xóa { $count } lớp
 }
 develop-history-part-layers-changed = Lớp
-develop-history-part-layer-one = Lớp “{ $name }”
 develop-history-part-layer-order = Thứ tự lớp
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

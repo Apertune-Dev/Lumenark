@@ -2796,7 +2796,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Ta bort { $count } lager
 }
 develop-history-part-layers-changed = Lager
-develop-history-part-layer-one = Lager ”{ $name }”
 develop-history-part-layer-order = Lagerordning
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

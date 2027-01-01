@@ -2973,7 +2973,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] { $count } katman sil
 }
 develop-history-part-layers-changed = Katmanlar
-develop-history-part-layer-one = “{ $name }” katmanı
 develop-history-part-layer-order = Katman sırası
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

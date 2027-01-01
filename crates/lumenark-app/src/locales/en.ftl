@@ -3034,7 +3034,13 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Delete { $count } layers
 }
 develop-history-part-layers-changed = Layers
-develop-history-part-layer-one = Layer “{ $name }”
+# { $change } is what changed about the layer, such as "Color" or "3 changes". The five texts below can be there.
+develop-history-part-layer-changed = “{ $name }”: { $change }
+develop-history-part-layer-shown = Shown
+develop-history-part-layer-hidden = Hidden
+develop-history-part-layer-name = Name
+develop-history-part-layer-color-tag = Color tag
+develop-history-part-layer-effect = Effect
 develop-history-part-layer-order = Order of layers
 
 # Develop editor shell: dock titles, the variant selector, and statuses.
@@ -5670,6 +5676,17 @@ hub-question-new-recovery-code-title = Create a new recovery code?
 hub-question-new-recovery-code-text = The one that you have now stops working immediately. All computers keep their access.
 hub-button-disconnect-confirm = Disconnect
 hub-button-create-confirm = Create
+# The certificate that a Hub offered and that this computer does not trust (ADR-070).
+hub-certificate-title = The Hub offered a certificate that this computer does not trust
+hub-certificate-description = { $server } offered the certificate below. Nothing has been sent yet. Check that it is the certificate of your Hub, for example by comparing the fingerprint with the one shown on the Hub or with the person who runs it.
+hub-certificate-subject = Issued to
+hub-certificate-issuer = Issued by
+hub-certificate-validity = Validity
+hub-certificate-valid = Valid from { $from } to { $until }
+hub-certificate-fingerprint = Fingerprint (SHA-256):
+hub-certificate-changed = This certificate is different from the one you trusted before for this server.
+hub-certificate-warning = If you trust it, Lumenark saves the fingerprint for this server and accepts this certificate after a restart, until the certificate changes. Whoever swaps the certificate could otherwise read what is sent.
+hub-button-trust-certificate = Trust certificate
 hub-recovery-code-title = Save your recovery code
 hub-recovery-code-description = If you ever lose all your computers, this code is the only way back to your Hub. Earlier ones do not work any more. It is not shown again, and Lumenark does not store it.
 hub-recovery-code-saved-toggle = I saved the code in a safe place
