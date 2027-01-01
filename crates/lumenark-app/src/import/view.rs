@@ -11,7 +11,7 @@ use lumenark_core::{FolderId, ImageFormat, PerceptualHash};
 use lumenark_services::{
     Destination, DuplicateAction, FailedFile, ImportCandidate, ImportComparison, ImportJobStore,
     ImportOptions, ImportScan, ImportSource, ScanOptions, ScanUpdate, ServiceError,
-    ThumbnailResult, UsbCamera, find_devices, is_on_camera,
+    ThumbnailResult, UsbCamera, cards_of, find_devices, is_on_camera,
 };
 
 use crate::app::{LumenarkApp, service_error_message, task_error_message};
@@ -356,6 +356,8 @@ pub(crate) struct ImportView {
     /// The source that `is_camera` is about.
     checked_source: String,
     is_camera: bool,
+    /// The memory cards that the source is on, which can be ejected after the import.
+    cards: Vec<PathBuf>,
     /// Connected cameras and memory cards. `None` while searching.
     devices: Option<Vec<ImportSource>>,
     /// Whether the user wants to search again.
@@ -524,6 +526,13 @@ impl ImportView {
         self.is_camera || self.camera.is_some()
     }
 
+    /// Whether the import can eject its source. Not if the photos are copied to the same drive.
+    fn can_eject(&self, settings: &ImportSettings) -> bool {
+        let destination = self.project_files.choice(settings).destination.trim();
+        let is_needed = |card: &PathBuf| Path::new(destination).starts_with(card);
+        self.camera.is_none() && !self.cards.is_empty() && !self.cards.iter().any(is_needed)
+    }
+
     /// Returns whether the user is typing, so that the source is not complete.
     fn ui_source(
         &mut self,
@@ -607,7 +616,9 @@ impl ImportView {
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
-            self.is_camera = is_on_camera(Path::new(self.source.trim()));
+            let source = Path::new(self.source.trim());
+            self.is_camera = is_on_camera(source);
+            self.cards = cards_of(&ImportSource::Folder(source.into()));
         }
         is_typing
     }
@@ -629,18 +640,21 @@ impl ImportView {
     fn ui_files(
         &mut self,
         ui: &mut egui::Ui,
-        settings: &mut ImportSettings,
+        remembered: &mut ImportSettings,
         localization: &Localizer,
     ) {
         let is_on_camera = self.is_on_camera();
         ui.strong(localization.text(MessageId::SettingsFiles));
         self.project_files
-            .choice_mut(settings)
+            .choice_mut(remembered)
             .ui_files(ui, is_on_camera, localization);
-        let settings = self.project_files.choice(settings);
+        let settings = self.project_files.choice(remembered);
         if settings.copies_files || is_on_camera {
             let destination = &settings.destination;
             self.project_files.ui_note(ui, destination, localization);
+        }
+        if self.can_eject(remembered) {
+            remembered.ui_eject(ui, localization);
         }
     }
 
@@ -1157,6 +1171,15 @@ impl ImportSettings {
         ui.add_space(4.0);
         ui.label(localization.text(MessageId::SettingsFiles));
         self.ui_files(ui, false, localization);
+        self.ui_eject(ui, localization);
+    }
+
+    fn ui_eject(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.ejects_card,
+            localization.text(MessageId::ImportEjectCard),
+        )
+        .on_hover_text(localization.text(MessageId::ImportEjectCardHint));
     }
 
     fn ui_pairs(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
@@ -1269,11 +1292,15 @@ impl LumenarkApp {
         let is_camera = files
             .as_ref()
             .is_some_and(|files| files.iter().any(|path| is_on_camera(path)));
+        let cards = files.as_ref().map_or_else(Vec::new, |files| {
+            cards_of(&ImportSource::Files(files.clone()))
+        });
         self.import.view = Some(ImportView {
             library_folder: FolderChoice::new(folder),
             source: source.map_or_else(String::new, |path| path.display().to_string()),
             files,
             is_camera,
+            cards,
             ..Default::default()
         });
         if searches_devices {
@@ -1515,6 +1542,7 @@ impl LumenarkApp {
             path,
             by_date: settings.by_date,
             remove_source: settings.removes_source,
+            eject_source: self.settings.import.ejects_card && view.can_eject(&self.settings.import),
         };
         let options = ImportOptions {
             source: scanned.source,
@@ -1603,6 +1631,23 @@ import-folder-missing = Fehlender Ordner: { $path }
         });
         let registry = CatalogRegistry::new(entries).unwrap();
         Localizer::load(&registry, app_message_registry(), &["de"])
+    }
+
+    #[test]
+    fn test_only_cards_that_are_not_needed_can_be_ejected() {
+        let mut view = ImportView {
+            source: "/media/card/DCIM".into(),
+            ..Default::default()
+        };
+        let mut settings = ImportSettings {
+            destination: "/home/photos".into(),
+            ..Default::default()
+        };
+        assert!(!view.can_eject(&settings), "a folder on disk");
+        view.cards = vec!["/media/card".into()];
+        assert!(view.can_eject(&settings));
+        settings.destination = "/media/card/library".into();
+        assert!(!view.can_eject(&settings), "the library would be gone");
     }
 
     #[test]

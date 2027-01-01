@@ -13,7 +13,8 @@ phone-specific additions are listed here.
 ## Spec Deltas
 
 - [ ] Add "Erase on a phone deletes only imported photos" scenario to `image-import`
-- [ ] Extend "Eject not offered for USB cameras" to name phones explicitly
+- [x] "Eject not offered" names phones explicitly (done with
+  [eject-memory-card](../archive/2027-01-01-eject-memory-card/proposal.md))
 - [ ] Extend "Erase card not offered when photos were not imported" with the phone case
   (always available)
 

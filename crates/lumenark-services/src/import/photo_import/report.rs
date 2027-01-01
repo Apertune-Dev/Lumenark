@@ -79,6 +79,10 @@ pub struct ImportReport {
     pub failed: Vec<FailedFile>,
     /// Files that were imported but could not be deleted from the source.
     pub not_removed: Vec<FailedFile>,
+    /// Memory cards that were ejected after the import, and can be taken out.
+    pub ejected: Vec<PathBuf>,
+    /// Memory cards that could not be ejected.
+    pub not_ejected: Vec<FailedFile>,
     /// Photos with an XMP sidecar that was read.
     pub with_sidecar: usize,
     /// Sidecars that could not be read or copied. Their photos were imported.

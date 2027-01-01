@@ -52,6 +52,8 @@ use files::{
 };
 pub use recorded::{AddedByImport, ImportJobRun};
 pub use report::{FailedFile, ImportProgress, ImportReport, ImportedPhoto};
+#[cfg(unix)]
+pub(crate) use sources::DRIVE_FOLDERS;
 use sources::source_folders;
 pub(crate) use sources::{
     CAMERA_FOLDER, FoundFiles, VIDEO_FOLDER, find_at_source, find_files, find_photos,
@@ -139,6 +141,8 @@ pub struct Destination {
     /// The folder of a project that `path` belongs to. Files that are in it already stay where
     /// they are.
     pub project_folder: Option<PathBuf>,
+    /// Eject the memory cards of the source once the import has handled all files.
+    pub eject_source: bool,
 }
 
 /// An import that can run on another thread.

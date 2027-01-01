@@ -2399,9 +2399,18 @@ import-summary =
         [zero] { "" }
        *[nonzero] { ", " }{ $left } übrig
     }
+import-summary-with-card =
+    { $problem-kind ->
+        [none] { "" }
+       *[present] { $problem }.{ " " }
+    }{ $card ->
+        [ejected] Sie können die Speicherkarte jetzt entfernen
+       *[not-ejected] Die Speicherkarte wurde nicht ausgeworfen
+    }
 import-report-title = Importbericht
 import-report-not-imported = Nicht importiert
 import-report-not-removed = Importiert, aber noch auf der Kamera oder Karte
+import-report-not-ejected = Nicht ausgeworfen. Werfen Sie sie im Dateimanager aus, bevor Sie sie entfernen
 import-report-failed-sidecars = Ohne XMP-Begleitdatei importiert
 import-report-comment-issues = Ohne Kommentare importiert (Standardmetadaten blieben erhalten)
 import-report-foreign-edits-title = Bearbeitungen anderer Programme gefunden
@@ -2567,6 +2576,8 @@ import-move-to-folder = In einen Ordner verschieben
 import-move-hint = Jedes Foto wird nach dem Prüfen seiner Kopie aus der Quelle gelöscht
 import-destination-folder = Ordner für die Fotos
 import-by-date = Unterordner für Jahr, Monat und Tag verwenden
+import-eject-card = Speicherkarte nach dem Import auswerfen
+import-eject-card-hint = Danach können Sie die Karte entfernen, und das Lesegerät bleibt für die nächste bereit. Bei Kameras am USB-Anschluss gibt es nichts auszuwerfen
 import-back-to-library-hint = Zurück zur Bibliothek (Esc)
 import-folder-missing = Diesen Ordner gibt es nicht: { $path }
 import-project-folder = Im Ordner des Projekts auf dem Datenträger

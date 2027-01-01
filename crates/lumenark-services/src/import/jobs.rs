@@ -65,6 +65,12 @@ pub struct StoredImportJob {
     /// How often it was started.
     #[serde(default)]
     pub attempts: u32,
+    /// Memory cards that were ejected in the end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ejected: Vec<StoredPath>,
+    /// Memory cards that should have been ejected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_ejected: Vec<StoredProblem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +243,8 @@ pub struct StoredDestination {
     /// See [`Destination`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_folder: Option<StoredPath>,
+    #[serde(default)]
+    pub eject_source: bool,
 }
 
 /// What the user chose for a file that the library may have already.
@@ -525,6 +533,7 @@ impl StoredImportOptions {
                 by_date: to.by_date,
                 remove_source: to.remove_source,
                 project_folder: to.project_folder.as_deref().map(Into::into),
+                eject_source: to.eject_source,
             }),
             folder: options.folder,
             new_folder: options.new_folder.clone(),
@@ -584,6 +593,7 @@ impl StoredImportOptions {
                 by_date: to.by_date,
                 remove_source: to.remove_source,
                 project_folder: to.project_folder.as_ref().map(|path| path.0.clone()),
+                eject_source: to.eject_source,
             }),
             folder: self.folder,
             new_folder: self.new_folder.clone(),
@@ -615,6 +625,8 @@ impl StoredImportJob {
             started_at: None,
             ended_at: None,
             attempts: 0,
+            ejected: Vec::new(),
+            not_ejected: Vec::new(),
         };
         if let Some(selection) = &options.selection {
             job.set_files(selection.iter().cloned().collect());
@@ -717,6 +729,8 @@ impl StoredImportJob {
             unsupported: self.unsupported,
             failed: self.unreadable.iter().map(FailedFile::from).collect(),
             is_cancelled: self.state == ImportJobState::Cancelled,
+            ejected: self.ejected.iter().map(|card| card.0.clone()).collect(),
+            not_ejected: self.not_ejected.iter().map(FailedFile::from).collect(),
             ..Default::default()
         };
         for file in self.files.iter().flatten() {
@@ -740,6 +754,9 @@ impl StoredImportJob {
         self.problem = None;
         self.started_at = Some(Utc::now());
         self.ended_at = None;
+        // The card can be there again.
+        self.ejected.clear();
+        self.not_ejected.clear();
         self.attempts += 1;
         Ok(())
     }

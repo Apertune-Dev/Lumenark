@@ -59,6 +59,7 @@ impl Setup {
                 path: self.path("library"),
                 by_date: false,
                 remove_source,
+                eject_source: false,
                 project_folder: None,
             }),
             folder: None,
@@ -129,6 +130,118 @@ impl Setup {
         let photos = library.count(Place::AllPhotos);
         photos - library.count(Place::Unsorted)
     }
+}
+
+/// Says that everything in `card` is on a memory card, and writes down what was there when it was
+/// ejected.
+struct TestEjector<'a> {
+    setup: &'a Setup,
+    problem: Option<&'static str>,
+    left: RefCell<Vec<Vec<String>>>,
+}
+
+impl VolumeEjector for TestEjector<'_> {
+    fn card_of(&self, path: &Path) -> Option<PathBuf> {
+        let card = self.setup.path("card");
+        path.starts_with(&card).then_some(card)
+    }
+
+    fn eject(&self, card: &Path) -> std::io::Result<()> {
+        assert_eq!(card, self.setup.path("card"));
+        self.left.borrow_mut().push(self.setup.names("card"));
+        self.problem
+            .map_or(Ok(()), |text| Err(std::io::Error::other(text)))
+    }
+}
+
+impl<'a> TestEjector<'a> {
+    fn new(setup: &'a Setup, problem: Option<&'static str>) -> Self {
+        let left = RefCell::default();
+        Self {
+            setup,
+            problem,
+            left,
+        }
+    }
+
+    fn run(&self, id: ImportJobId, progress: &ImportProgress) -> StoredImportJob {
+        let run = self.setup.store.start(&self.setup.catalog, id).unwrap();
+        run.run_and_eject(progress, self).unwrap();
+        // As the history shows it later.
+        self.setup.job(id)
+    }
+}
+
+fn ejecting(mut options: ImportOptions) -> ImportOptions {
+    options.destination.as_mut().unwrap().eject_source = true;
+    options
+}
+
+#[test]
+fn test_the_card_is_ejected_after_everything_else() {
+    for remove_source in [false, true] {
+        let setup = Setup::new();
+        let card = setup.card();
+        let mut options = ejecting(setup.options(remove_source));
+        if remove_source {
+            options.source = ImportSource::Files(card.to_vec());
+        }
+        let ejector = TestEjector::new(&setup, None);
+        let job = ejector.run(setup.create(&options), &ImportProgress::default());
+        let left: &[&str] = if remove_source { &[] } else { &ALL };
+        assert_eq!(*ejector.left.borrow(), [left]);
+        let report = job.report();
+        assert_eq!((report.added, job.state), (3, ImportJobState::Completed));
+        assert_eq!(report.ejected, [setup.path("card")]);
+        assert!(report.not_ejected.is_empty());
+    }
+}
+
+#[test]
+fn test_the_card_stays_unless_the_user_wants_it_ejected() {
+    let setup = Setup::new();
+    setup.card();
+    let ejector = TestEjector::new(&setup, None);
+    let id = setup.create(&setup.options(false));
+    let report = ejector.run(id, &ImportProgress::default()).report();
+    assert!(report.ejected.is_empty() && report.not_ejected.is_empty());
+    assert!(ejector.left.borrow().is_empty());
+}
+
+#[test]
+fn test_a_card_that_cannot_be_ejected_does_not_fail_the_import() {
+    let setup = Setup::new();
+    setup.card();
+    let ejector = TestEjector::new(&setup, Some("target is busy"));
+    let id = setup.create(&ejecting(setup.options(false)));
+    let job = ejector.run(id, &ImportProgress::default());
+    assert_eq!(
+        (job.state, &job.problem),
+        (ImportJobState::Completed, &None)
+    );
+    let report = job.report();
+    assert_eq!((report.added, report.failed.len()), (3, 0));
+    assert!(report.ejected.is_empty());
+    let problem = FailedFile {
+        path: setup.path("card"),
+        reason: "target is busy".into(),
+    };
+    assert_eq!(report.not_ejected, [problem]);
+}
+
+#[test]
+fn test_a_stopped_import_keeps_the_card_until_it_is_finished() {
+    let setup = Setup::new();
+    setup.card();
+    let ejector = TestEjector::new(&setup, None);
+    let id = setup.create(&ejecting(setup.options(false)));
+    let progress = ImportProgress::default();
+    progress.interrupt();
+    let job = ejector.run(id, &progress);
+    assert_eq!(job.state, ImportJobState::Interrupted);
+    assert!(ejector.left.borrow().is_empty());
+    let job = ejector.run(id, &ImportProgress::default());
+    assert_eq!(job.report().ejected, [setup.path("card")]);
 }
 
 const ALL: [&str; 3] = ["a.png", "b.png", "c.png"];
@@ -753,6 +866,7 @@ fn files_options(setup: &Setup, paths: &[PathBuf]) -> ImportOptions {
             path: setup.path("library"),
             by_date: false,
             remove_source: false,
+            eject_source: false,
             project_folder: None,
         }),
         new_folder: None,

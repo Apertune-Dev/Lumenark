@@ -52,6 +52,8 @@ pub struct ImportSettings {
     pub destination: String,
     pub by_date: bool,
     pub removes_source: bool,
+    /// Eject memory cards after importing from them.
+    pub ejects_card: bool,
     /// Hide photos that the library has already.
     pub only_new: bool,
     /// Make JPEG files a part of the RAW photo with the same name.
@@ -84,6 +86,7 @@ impl Default for ImportSettings {
             destination: String::new(),
             by_date: false,
             removes_source: false,
+            ejects_card: false,
             only_new: false,
             combines_pairs: true,
             includes_videos: true,
@@ -271,16 +274,12 @@ impl LumenarkApp {
     fn show_import_result(&mut self, summary: OwnedMessageArgs, report: ImportReport) {
         let is_complete = report.failed.is_empty()
             && report.not_removed.is_empty()
+            && report.not_ejected.is_empty()
             && report.failed_sidecars.is_empty()
             && report.comment_issues.is_empty()
             && report.foreign_edits.is_empty()
             && report.develop.iter().all(|result| result.issues.is_empty());
-        let status = StatusMessage::localized(
-            &self.localization,
-            MessageId::ImportSummary,
-            &summary.as_args(),
-            false,
-        );
+        let status = summary_status(&self.localization, &summary, &report);
         self.import.report = (!is_complete).then(|| (status.clone(), report));
         self.show_status_message(status);
     }
@@ -319,6 +318,8 @@ impl LumenarkApp {
                         ui_files(ui, &title, &report.failed, localization);
                         let title = localization.text(MessageId::ImportReportNotRemoved);
                         ui_files(ui, &title, &report.not_removed, localization);
+                        let title = localization.text(MessageId::ImportReportNotEjected);
+                        ui_files(ui, &title, &report.not_ejected, localization);
                         let title = localization.text(MessageId::ImportReportFailedSidecars);
                         ui_files(ui, &title, &report.failed_sidecars, localization);
                         let title = localization.text(MessageId::ImportReportCommentIssues);
@@ -501,6 +502,24 @@ fn summary_args(
         .with("left-kind", presence(left))
 }
 
+/// The summary of an import, and whether the user can take out the memory card.
+pub(crate) fn summary_status(
+    localization: &Localizer,
+    summary: &OwnedMessageArgs,
+    report: &ImportReport,
+) -> StatusMessage {
+    let id = MessageId::ImportSummary;
+    let status = StatusMessage::localized(localization, id, &summary.as_args(), false);
+    let card = match (report.ejected.is_empty(), report.not_ejected.is_empty()) {
+        (_, false) => "not-ejected",
+        (false, true) => "ejected",
+        (true, true) => return status,
+    };
+    let args = MessageArgs::new().with("card", card);
+    let id = MessageId::ImportSummaryWithCard;
+    StatusMessage::localized_with_problem(localization, id, &args, Some(status), false)
+}
+
 /// What a recorded import did, in all attempts together, retained for re-rendering.
 pub(crate) fn job_summary(job: &StoredImportJob) -> OwnedMessageArgs {
     let (done, total) = job.progress();
@@ -605,6 +624,34 @@ mod tests {
         assert_eq!(
             render(ImportJobState::Completed, 3, 5, &report),
             "Import finished: 1 added, 2 JPEG combined with RAW, 3 already in the library, 4 found again, 5 replaced, 6 with an XMP sidecar, 7 in other formats skipped, 1 failed, 1 not removed from the source, 1 with foreign develop mappings, 2 left"
+        );
+    }
+
+    #[test]
+    fn summary_says_whether_the_card_can_be_taken_out() {
+        let localization = Localizer::bootstrap();
+        let text = |report: &ImportReport| {
+            let summary = summary_args(ImportJobState::Completed, 3, 3, report).to_owned();
+            let status = summary_status(&localization, &summary, report);
+            status.text().to_string()
+        };
+        let mut report = ImportReport {
+            added: 3,
+            ..Default::default()
+        };
+        assert_eq!(text(&report), "Import finished: 3 added");
+        report.ejected.push("/media/a".into());
+        assert_eq!(
+            text(&report),
+            "Import finished: 3 added. You can remove the memory card now"
+        );
+        report.not_ejected.push(FailedFile {
+            path: "/media/b".into(),
+            reason: "busy".into(),
+        });
+        assert_eq!(
+            text(&report),
+            "Import finished: 3 added. The memory card was not ejected"
         );
     }
 

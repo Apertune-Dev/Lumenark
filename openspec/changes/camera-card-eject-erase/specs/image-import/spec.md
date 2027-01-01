@@ -36,15 +36,26 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
 #### Scenario: Eject memory card after import
 - **WHEN** the source is a memory card or camera that appears as a drive, and the user
   has chosen to eject it after the import
-- **THEN** the system SHALL eject every volume of the source after the import job
-  finishes, including any removal or erasure of source files
-- **THEN** a failure to eject SHALL be reported in the import report, and SHALL NOT
-  mark the import as failed
+- **THEN** the system SHALL eject every memory card of the source once the import has
+  handled all files, including any removal or erasure of source files
+- **THEN** the card reader SHALL stay usable for the next card
+- **THEN** the summary of the import SHALL say that the card can be removed
 
-#### Scenario: Eject not offered for USB cameras
-- **WHEN** the source is a camera or phone connected via USB (MTP/PTP)
-- **THEN** the option to eject SHALL NOT be offered, because the camera does not
-  appear as a drive
+#### Scenario: Memory card cannot be ejected
+- **WHEN** ejecting fails, for example because another program uses the card
+- **THEN** the import report SHALL list the card with the reason
+- **THEN** the import SHALL NOT count as failed
+
+#### Scenario: Import stopped before ejecting
+- **WHEN** an import with this choice is stopped or interrupted
+- **THEN** the card SHALL NOT be ejected, so that the import can be continued
+- **WHEN** it is continued and finishes
+- **THEN** the card SHALL be ejected
+
+#### Scenario: Eject not offered
+- **WHEN** the source is a camera or phone connected via USB (MTP/PTP), a folder on a
+  fixed disk, or a drive that the photos are copied to as well
+- **THEN** the option to eject SHALL NOT be offered
 
 #### Scenario: Erase card after import
 - **WHEN** the source is a camera or memory card, every photo on it was imported, and

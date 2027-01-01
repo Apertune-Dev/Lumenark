@@ -1,4 +1,4 @@
-# Design: Eject and Erase Memory Card After Import
+# Design: Erase Memory Card After Import
 
 See ADR-017 for USB camera import with `mtp-rs`, ADR-036 for the rules about moving files after
 import, and the "Import from Camera" requirement in `openspec/specs/image-import/spec.md` for the
@@ -6,33 +6,13 @@ existing behavior.
 
 ## Two Source Kinds
 
-The import distinguishes two kinds of sources, and the new options apply differently to each:
+The import distinguishes two kinds of sources, and the new option applies differently to each:
 
-| Source | Appears as | Eject | Erase all data |
-|---|---|---|---|
-| Memory card / camera as drive | A volume with a `DCIM` folder | Yes | Yes |
-| Camera / phone via USB (MTP/PTP) | No drive; files are listed with `mtp-rs` | No | Yes |
-| Folder on disk | A folder | No | No |
-
-## Eject Memory Card After Import
-
-- Offered only when the source is a memory card or camera that appears as a drive (recognized by
-  its `DCIM` folder). Not offered for USB cameras (MTP/PTP) or folders on disk.
-- A checkbox in the import dialog, near the destination choices. Off by default. The choice is
-  remembered like the other import settings.
-- The eject runs after the import job finishes, including any removal of source files. It runs
-  on all storages of the source (a card reader can hold more than one card).
-- The eject uses a platform backend behind a `VolumeEjector` trait in `lumenark-services`, like
-  `TrashMover` (ADR-036):
-  - **Linux:** `udisks2` (`udisksctl unmount` and `udisksctl power-off`) when available, falling
-    back to `umount`. No new dependency; calls the system tool.
-  - **macOS:** `diskutil eject` via `std::process::Command`. No new dependency.
-  - **Windows:** `FMIFS` / `SetupAPI` through a small `unsafe` wrapper, or the
-    `eject`-style crate if one fits the license rules (ADR-007).
-- If the eject fails (for example because another program has a file open on the card), the
-import report says so. The import itself is not marked as failed; the photos are safe in the
-  library.
-- If the user chose to erase the card (below), ejecting happens after the erase.
+| Source | Appears as | Erase all data |
+|---|---|---|
+| Memory card / camera as drive | A volume with a `DCIM` folder | Yes |
+| Camera / phone via USB (MTP/PTP) | No drive; files are listed with `mtp-rs` | Yes |
+| Folder on disk | A folder | No |
 
 ## Erase Card After Import
 
@@ -64,7 +44,8 @@ card.
   store videos there). For a USB camera, it deletes every object on every storage.
 - The erase is all-or-nothing per file: each file is deleted independently, and failures are
   listed in the import report. There is no trash and no undo; erased files are gone.
-- After erasing, the card is ejected if the user chose that too.
+- After erasing, the card is ejected if the user chose that too
+  ([design](../archive/2027-01-01-eject-memory-card/design.md)).
 
 ### Safety
 
@@ -79,8 +60,7 @@ card.
 
 ## Not in This Change
 
-- Ejecting USB cameras (MTP/PTP). They have no volume to eject.
 - Formatting the card (writing a new filesystem). Erasing deletes the files; formatting is a
   function of the camera.
 - Erasing folders on disk.
-- MCP commands for erasing or ejecting.
+- MCP commands for erasing.

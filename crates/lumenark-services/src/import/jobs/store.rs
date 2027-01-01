@@ -16,7 +16,7 @@ use tracing::warn;
 
 use super::{
     CURRENT_VERSION, CameraFileIdentity, ImportFileState, ImportJobState, ImportStep,
-    StoredImportFile, StoredImportJob,
+    StoredImportFile, StoredImportJob, StoredPath,
 };
 use crate::error::ServiceError;
 use crate::import::photo_import::{FailedFile, ImportOptions, ImportSource, check_options};
@@ -480,6 +480,12 @@ impl ActiveJob {
     #[cfg(test)]
     pub fn replace_journal(&mut self, journal: File) {
         self.journal = journal;
+    }
+
+    /// Record which memory cards were ejected, and which not. [`Self::stop`] stores it.
+    pub fn set_ejected(&mut self, ejected: Vec<PathBuf>, failed: Vec<FailedFile>) {
+        self.job.ejected = ejected.into_iter().map(StoredPath).collect();
+        self.job.not_ejected = failed.into_iter().map(Into::into).collect();
     }
 
     /// Record how the import ended.

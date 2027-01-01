@@ -698,6 +698,7 @@ mod tests {
                 path: destination.clone(),
                 by_date: false,
                 remove_source: true,
+                eject_source: false,
                 project_folder: None,
             }),
             ..setup.options()
