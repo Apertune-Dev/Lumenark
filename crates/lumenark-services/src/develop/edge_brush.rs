@@ -419,9 +419,7 @@ pub fn start_edge_stroke(
         .ok_or(ServiceError::LayerNotFound(layer))?;
     let components = current.mask.as_ref().map_or(&[][..], |m| &m.components);
     let last = components.len().saturating_sub(1);
-    let place = place_for(components, edited, stroke.erase, &|component| {
-        is_edge_brush(&component.shape)
-    });
+    let place = place_for(components, edited, stroke.erase);
     let index = match place {
         Place::Existing(index) => index,
         Place::Removing(index) => {
@@ -454,20 +452,18 @@ pub(crate) enum Place {
     New(MaskCombine),
 }
 
-/// `fits` says whether a component can have the stroke, apart from how it is combined.
-pub(crate) fn place_for(
-    components: &[MaskComponent],
-    edited: usize,
-    erase: bool,
-    fits: &impl Fn(&MaskComponent) -> bool,
-) -> Place {
-    let fits = |index: usize| components.get(index).is_some_and(fits);
+fn place_for(components: &[MaskComponent], edited: usize, erase: bool) -> Place {
+    let is_edge = |index: usize| {
+        components
+            .get(index)
+            .is_some_and(|c| is_edge_brush(&c.shape))
+    };
     let Some(last) = components.len().checked_sub(1) else {
         // Nothing is selected, so there is nothing to remove either.
         return Place::New(MaskCombine::Add);
     };
     let combine = |index: usize| components[index].combine;
-    if fits(edited) && combine(edited) == MaskCombine::Intersect {
+    if is_edge(edited) && combine(edited) == MaskCombine::Intersect {
         return Place::Existing(edited);
     }
     if erase {
@@ -475,9 +471,9 @@ pub(crate) fn place_for(
             .shape
             .strokes()
             .is_some_and(<[_]>::is_empty);
-        if last == 0 && fits(0) && combine(0) == MaskCombine::Add {
+        if last == 0 && is_edge(0) && combine(0) == MaskCombine::Add {
             Place::Existing(0)
-        } else if fits(last) && (combine(last) == MaskCombine::Subtract || is_unused) {
+        } else if is_edge(last) && (combine(last) == MaskCombine::Subtract || is_unused) {
             Place::Removing(last)
         } else {
             Place::New(MaskCombine::Subtract)
@@ -485,7 +481,7 @@ pub(crate) fn place_for(
     } else {
         let adds = |index: &usize| {
             let mut after = components[*index..].iter();
-            fits(*index) && after.all(|c| c.combine == MaskCombine::Add)
+            is_edge(*index) && after.all(|c| c.combine == MaskCombine::Add)
         };
         let existing = [edited, last].into_iter().find(adds);
         existing.map_or(Place::New(MaskCombine::Add), Place::Existing)

@@ -55,8 +55,20 @@ fn colors(session: &ImageSession, layer: LayerId, index: usize) -> usize {
     }
 }
 
-/// Paint a straight line.
+/// Paint a straight line after selecting the last component, as it is after most strokes.
 fn paint(session: &mut ImageSession, layer: LayerId, path: [[f32; 2]; 2], erase: bool) -> usize {
+    let mask = session.graph().layer(layer).unwrap().mask.as_ref();
+    let edited = mask.map_or(0, |mask| mask.components.len().saturating_sub(1));
+    paint_in(session, layer, edited, path, erase)
+}
+
+fn paint_in(
+    session: &mut ImageSession,
+    layer: LayerId,
+    edited: usize,
+    path: [[f32; 2]; 2],
+    erase: bool,
+) -> usize {
     let stroke = BrushStroke {
         points: vec![path[0]],
         radius: 0.06,
@@ -68,7 +80,7 @@ fn paint(session: &mut ImageSession, layer: LayerId, path: [[f32; 2]; 2], erase:
         strengths: Vec::new(),
     };
     let settings = SimilaritySettings::default();
-    let index = start_color_stroke(session, layer, 0, stroke, settings).unwrap();
+    let index = start_color_stroke(session, layer, edited, stroke, settings).unwrap();
     extend_brush_stroke(session, layer, index, path[1], PenFactors::default()).unwrap();
     session.finish_step();
     index
@@ -240,4 +252,133 @@ fn test_strokes_can_start_beside_the_photo() {
         selected(&session, layer, [BRIGHT_JACKET, WALL]),
         [true, false]
     );
+}
+
+#[test]
+fn test_going_back_to_earlier_colors_adds_no_components() {
+    let mut session = session();
+    let layer = layer(&mut session);
+    let mut edited = 0;
+    for (start, expected) in [
+        (BRIGHT_JACKET, 0),
+        (WALL, 1),
+        (SKY, 2),
+        (CAR, 0),
+        (WALL, 1),
+        (SKY, 2),
+    ] {
+        edited = paint_in(&mut session, layer, edited, [start; 2], false);
+        assert_eq!(edited, expected);
+    }
+    // The same for erasing.
+    for (start, expected) in [(CAR, 3), (WALL, 4), (CAR, 3)] {
+        edited = paint_in(&mut session, layer, edited, [start; 2], true);
+        assert_eq!(edited, expected);
+    }
+    assert_eq!(
+        selected(&session, layer, [BRIGHT_JACKET, CAR, WALL, SKY]),
+        [true, false, false, true]
+    );
+}
+
+#[test]
+fn test_erasing_after_a_high_tolerance_keeps_other_colors() {
+    let mut session = session();
+    let layer = layer(&mut session);
+    paint(&mut session, layer, [BRIGHT_JACKET, WALL], false);
+    let shape = &mut mask(&mut session, layer).components[0].shape;
+    let MaskShape::ColorBrush { tolerance, .. } = shape else {
+        panic!("{shape:?}");
+    };
+    *tolerance = 1.0;
+    let stroke = BrushStroke {
+        points: vec![WALL, BRIGHT_JACKET],
+        radius: 0.06,
+        hardness: 1.0,
+        strength: 1.0,
+        erase: true,
+        builds_up: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
+    };
+    // The app uses the settings of the edited component for new ones.
+    let settings = SimilaritySettings {
+        tolerance: 1.0,
+        smoothness: 0.2,
+    };
+    start_color_stroke(&mut session, layer, 0, stroke, settings).unwrap();
+    assert_eq!(
+        selected(&session, layer, [BRIGHT_JACKET, WALL]),
+        [true, false]
+    );
+}
+
+#[test]
+fn test_barely_similar_colors_do_not_change_earlier_strokes() {
+    let of = |color| {
+        let component = MaskComponent {
+            combine: MaskCombine::Add,
+            shape: MaskShape::ColorBrush {
+                strokes: vec![BrushStroke {
+                    points: vec![WALL],
+                    radius: 0.1,
+                    hardness: 1.0,
+                    strength: 1.0,
+                    erase: false,
+                    builds_up: false,
+                    sizes: Vec::new(),
+                    strengths: Vec::new(),
+                }],
+                colors: vec![[0.8, 0.1, 0.1]],
+                tolerance: 0.2,
+                smoothness: 0.2,
+            },
+        };
+        let similar = color_similarity(&[[0.8, 0.1, 0.1]], 0.2, 0.2, color);
+        (similar, place_for(&[component], 0, color, false))
+    };
+    // From red to orange.
+    let mut is_checked = [false; 2];
+    for green in 10..70_u8 {
+        let (similar, place) = of([0.8, f32::from(green) / 100.0, 0.1]);
+        if similar >= 0.5 {
+            assert_eq!(place, Place::Existing(0));
+        } else {
+            assert_eq!(place, Place::New(MaskCombine::Add));
+        }
+        is_checked[0] |= (0.01..0.5).contains(&similar);
+        is_checked[1] |= (0.5..1.0).contains(&similar);
+    }
+    assert_eq!(is_checked, [true; 2]);
+}
+
+#[test]
+fn test_strokes_in_a_component_that_intersects() {
+    let mut session = session();
+    let layer = layer(&mut session);
+    paint(&mut session, layer, [BRIGHT_JACKET, WALL], false);
+    let whole = MaskShape::RadialGradient {
+        center: [0.5; 2],
+        radius: [5.0; 2],
+        rotation_degrees: 0.0,
+    };
+    let components = &mut mask(&mut session, layer).components;
+    components[0].combine = MaskCombine::Intersect;
+    components.insert(
+        0,
+        MaskComponent {
+            combine: MaskCombine::Add,
+            shape: whole,
+        },
+    );
+    let places = [BRIGHT_JACKET, WALL, SKY];
+    assert_eq!(selected(&session, layer, places), [true, false, false]);
+    // Another component could not select more, so its color counts for all of this one.
+    assert_eq!(paint(&mut session, layer, [SKY; 2], false), 1);
+    assert_eq!(selected(&session, layer, places), [true, false, true]);
+    // Erasing still goes by color.
+    assert_eq!(paint(&mut session, layer, [WALL, BRIGHT_JACKET], true), 2);
+    assert_eq!(selected(&session, layer, places), [true, false, true]);
+    assert_eq!(paint(&mut session, layer, [SKY; 2], true), 3);
+    assert_eq!(selected(&session, layer, places), [true, false, false]);
 }

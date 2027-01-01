@@ -14,9 +14,12 @@ ranges already decide for each pixel how similar its color is, and round strokes
    wall would select the wall, too
 3. **Strokes on similar colors share a component. A stroke on another color gets its own.** A component selects all of its
    colors below all of its strokes, so a later stroke on the wall would select the wall beside the jacket as well
-4. **A color that is selected only partly is added to the component.** So the shades of a sky can be collected with a few strokes
+4. **A color that is selected by at least half, but not completely, is added to the component.** So the shades of a sky can be
+   collected with a few strokes
 5. **Strokes erase the color where they start from the whole mask,** with a component that is subtracted, like those of the
-   edge-aware brush
+   edge-aware brush. If the mask has only one component, and only that color, the stroke erases inside of it
+6. **A component that intersects with others keeps its strokes,** also on another color, because a further component could
+   not select more. That color then counts below all of its strokes
 
 ## Rationale
 - Tolerance, smoothness, and colors change at once, without searching for anything again

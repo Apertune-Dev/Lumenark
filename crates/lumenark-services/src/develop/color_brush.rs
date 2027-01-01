@@ -7,7 +7,7 @@
 use lumenark_core::{BrushStroke, LayerId, MaskCombine, MaskComponent, MaskShape};
 use lumenark_image::color_similarity;
 
-use crate::develop::edge_brush::{Place, place_for};
+use crate::develop::edge_brush::Place;
 use crate::develop::layers::{add_brush_stroke, add_mask_component, set_mask_component_combine};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
@@ -59,7 +59,8 @@ impl SimilaritySettings {
 /// that it belongs to, where [`extend_brush_stroke`](crate::extend_brush_stroke) continues it.
 ///
 /// As with the edge-aware brush, strokes add to what the whole mask selects, or remove from it, and
-/// `edited` is preferred if that works there.
+/// `edited` is preferred if that works there. Strokes in a component that intersects with others stay
+/// there, because no other one could select more.
 pub fn start_color_stroke(
     session: &mut ImageSession,
     layer: LayerId,
@@ -76,9 +77,7 @@ pub fn start_color_stroke(
         .ok_or(ServiceError::LayerNotFound(layer))?;
     let components = current.mask.as_ref().map_or(&[][..], |m| &m.components);
     let count = components.len();
-    let place = place_for(components, edited, stroke.erase, &|component| {
-        fits(component, color, stroke.erase)
-    });
+    let place = place_for(components, edited, color, stroke.erase);
     let index = match place {
         Place::Existing(index) => index,
         Place::Removing(index) => {
@@ -89,8 +88,13 @@ pub fn start_color_stroke(
             index
         }
         Place::New(combine) => {
+            let mut settings = settings;
             if combine == MaskCombine::Subtract {
                 stroke.erase = false;
+                // A high tolerance to select more must not remove all of that again.
+                let most = SimilaritySettings::default();
+                settings.tolerance = settings.tolerance.min(most.tolerance);
+                settings.smoothness = settings.smoothness.min(most.smoothness);
             }
             add_mask_component(session, layer, combine, settings.shape())?;
             count
@@ -103,27 +107,76 @@ pub fn start_color_stroke(
     Ok(index)
 }
 
-/// Whether a stroke that starts on `color` can belong to this component.
-fn fits(component: &MaskComponent, color: [f32; 3], erase: bool) -> bool {
-    let MaskShape::ColorBrush {
-        strokes,
-        colors,
-        tolerance,
-        smoothness,
-    } = &component.shape
-    else {
+fn place_for(components: &[MaskComponent], edited: usize, color: [f32; 3], erase: bool) -> Place {
+    let Some(last) = components.len().checked_sub(1) else {
+        // Nothing is selected, so there is nothing to remove either.
+        return Place::New(MaskCombine::Add);
+    };
+    let is_intersecting = components.get(edited).is_some_and(|c| {
+        c.combine == MaskCombine::Intersect && SimilaritySettings::of(&c.shape).is_some()
+    });
+    if is_intersecting && (!erase || has_only(&components[edited], color)) {
+        return Place::Existing(edited);
+    }
+    if erase {
+        if last == 0 && components[0].combine == MaskCombine::Add && has_only(&components[0], color)
+        {
+            return Place::Existing(0);
+        }
+        let is_empty = |c: &MaskComponent| c.shape.strokes().is_some_and(<[_]>::is_empty);
+        if SimilaritySettings::of(&components[last].shape).is_some() && is_empty(&components[last])
+        {
+            // It was added when the user chose the brush.
+            return Place::Removing(last);
+        }
+    }
+    // The order of components at the end that are combined in the same way does not matter.
+    let combine = if erase {
+        MaskCombine::Subtract
+    } else {
+        MaskCombine::Add
+    };
+    let others = components.iter().rposition(|c| c.combine != combine);
+    let usable = others.map_or(0, |index| index + 1)..components.len();
+    let edited = Some(edited).filter(|index| usable.contains(index));
+    let mut candidates = edited.into_iter().chain(usable.rev());
+    match candidates.find(|index| fits(&components[*index], color)) {
+        Some(index) if erase => Place::Removing(index),
+        Some(index) => Place::Existing(index),
+        None => Place::New(combine),
+    }
+}
+
+/// Whether a component can take a stroke that starts on `color`, and hardly change what its other
+/// strokes select.
+fn fits(component: &MaskComponent, color: [f32; 3]) -> bool {
+    /// Less similar colors get a component of their own.
+    const LEAST: f32 = 0.5;
+
+    match &component.shape {
+        MaskShape::ColorBrush {
+            strokes,
+            colors,
+            tolerance,
+            smoothness,
+        } => {
+            is_unused(strokes) || color_similarity(colors, *tolerance, *smoothness, color) >= LEAST
+        }
+        _ => false,
+    }
+}
+
+/// Whether erasing everything that a component selects below a stroke only removes what is like
+/// `color`.
+fn has_only(component: &MaskComponent, color: [f32; 3]) -> bool {
+    let MaskShape::ColorBrush { colors, .. } = &component.shape else {
         return false;
     };
-    let is_similar =
-        |known: &[[f32; 3]]| color_similarity(known, *tolerance, *smoothness, color) > 0.0;
-    if component.combine == MaskCombine::Intersect || strokes.is_empty() {
-        true
-    } else if erase && component.combine == MaskCombine::Add {
-        // This erases all colors of the component.
-        colors.iter().all(|known| is_similar(&[*known]))
-    } else {
-        is_unused(strokes) || is_similar(colors)
-    }
+    // Not with its own settings, for which even red and grey can be similar.
+    let usual = SimilaritySettings::default();
+    colors
+        .iter()
+        .all(|known| color_similarity(&[*known], usual.tolerance, usual.smoothness, color) >= 1.0)
 }
 
 /// Whether the strokes select nothing.

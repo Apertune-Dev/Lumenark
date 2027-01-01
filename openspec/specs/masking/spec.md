@@ -76,7 +76,7 @@ within the painted area whose color is similar; pixels outside the painted area 
 NOT be selected, however similar they are. Hue and saturation SHALL count more than
 brightness, as in the color range mask. Strokes on similar colors SHALL share one
 component of the mask, and a stroke on another color SHALL NOT change what earlier
-strokes select. Tolerance and smoothness SHALL stay adjustable after painting, and
+strokes select, except in a component that intersects with others. Tolerance and smoothness SHALL stay adjustable after painting, and
 the sampled colors SHALL be editable like the colors of a color range mask.
 
 #### Scenario: Two colors in one stroke
@@ -86,6 +86,10 @@ the sampled colors SHALL be editable like the colors of a color range mask.
 #### Scenario: Another color later
 - **WHEN** the user then starts a stroke on the grey background elsewhere
 - **THEN** the background within the first stroke SHALL stay unselected
+
+#### Scenario: Back to an earlier color
+- **WHEN** a user starts a stroke on a color that has a component already, after painting on others
+- **THEN** the stroke SHALL belong to that component
 
 #### Scenario: Light and shadow
 - **WHEN** a user paints over the bright and the shaded side of the same colored object
