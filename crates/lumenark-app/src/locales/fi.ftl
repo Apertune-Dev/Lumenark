@@ -2970,7 +2970,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Poista { $count } tasoa
 }
 develop-history-part-layers-changed = Tasot
-develop-history-part-layer-one = Taso “{ $name }”
 develop-history-part-layer-order = Tasojen järjestys
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

@@ -2977,7 +2977,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] { $count }টি লেয়ার মুছুন
 }
 develop-history-part-layers-changed = লেয়ার
-develop-history-part-layer-one = লেয়ার “{ $name }”
 develop-history-part-layer-order = লেয়ারের ক্রম
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

@@ -130,10 +130,10 @@ pub enum LayerChangeDescriptor {
     One {
         /// The raw name of the layer.
         name: String,
-        /// What changed about it. Empty for a group that only got other layers or another order.
+        /// What changed about it.
         parts: Vec<HistoryPartDescriptor>,
     },
-    /// Only the order of the layers changed.
+    /// Only the order of the layers changed, or which groups they are in.
     Order,
 }
 
@@ -160,74 +160,67 @@ fn step_change(
     if entry.graph.is_unedited() {
         return HistoryChangeDescriptor::Unedited;
     }
-    let mut closest: Option<((bool, usize), Vec<HistoryPartDescriptor>)> = None;
+    let mut closest: Option<Changes> = None;
     for earlier in log[..index].iter().rev() {
-        let parts = changed_parts(&earlier.graph, &entry.graph);
-        // A state with other layers cannot tell what changed in those that it does not have.
-        let has_other_layers = !has_same_layers(&earlier.graph, &entry.graph);
-        let difference = (has_other_layers, change_count(&parts));
-        if closest
-            .as_ref()
-            .is_none_or(|(least, _)| difference < *least)
-        {
-            closest = Some((difference, parts));
+        let changes = Changes::between(&earlier.graph, &entry.graph, &log[..index]);
+        let count = changes.count;
+        if closest.as_ref().is_none_or(|c| count < c.count) {
+            closest = Some(changes);
         }
-        if difference <= (false, 1) {
+        if count <= 1 {
             break;
         }
     }
     match closest {
-        Some((_, parts)) => HistoryChangeDescriptor::Parts(parts),
+        Some(changes) => HistoryChangeDescriptor::Parts(changes.parts),
         None => HistoryChangeDescriptor::FirstEdits,
     }
 }
 
-/// How many things the user would have done for these changes.
-fn change_count(parts: &[HistoryPartDescriptor]) -> usize {
-    let counts = parts.iter().map(|part| match part {
-        HistoryPartDescriptor::LayerChange(LayerChangeDescriptor::One { parts, .. }) => {
-            parts.len().max(1)
+/// More than any number of changes. A new layer has an ID of its own, so one that was there before
+/// cannot be added. It came back with undo, and another state says what was done then.
+const ADDED_AGAIN: usize = 1000;
+
+/// What a user would have to do to get from one state to another.
+struct Changes {
+    parts: Vec<HistoryPartDescriptor>,
+    /// How many things that are.
+    count: usize,
+}
+
+impl Changes {
+    /// `log` has all states before `after`.
+    fn between(before: &EditGraph, after: &EditGraph, log: &[HistoryEntry]) -> Self {
+        let mut parts = Vec::new();
+        if before.profile != after.profile {
+            parts.push(HistoryPartDescriptor::CameraProfile);
         }
-        HistoryPartDescriptor::LayerChange(LayerChangeDescriptor::Changed) => 2,
-        _ => 1,
-    });
-    counts.sum()
-}
-
-fn has_same_layers(before: &EditGraph, after: &EditGraph) -> bool {
-    let (old, new) = (by_id(&before.layers), by_id(&after.layers));
-    old.len() == new.len() && old.keys().all(|id| new.contains_key(id))
-}
-
-fn changed_parts(before: &EditGraph, after: &EditGraph) -> Vec<HistoryPartDescriptor> {
-    let mut parts = Vec::new();
-    if before.profile != after.profile {
-        parts.push(HistoryPartDescriptor::CameraProfile);
+        if before.ai_denoise != after.ai_denoise {
+            parts.push(HistoryPartDescriptor::AiNoiseRemoval);
+        }
+        if before.repairs != after.repairs {
+            parts.push(HistoryPartDescriptor::Repair);
+        }
+        if before.lens != after.lens {
+            parts.push(HistoryPartDescriptor::LensCorrection);
+        }
+        if before.geometry != after.geometry {
+            parts.push(HistoryPartDescriptor::Crop);
+        }
+        parts.extend(changed_adjustments(&before.base, &after.base));
+        let mut layer_count = 0;
+        if before.layers != after.layers && !only_followed_lens(before, after) {
+            let (change, count) = layer_change(&before.layers, &after.layers, log);
+            parts.push(HistoryPartDescriptor::LayerChange(change));
+            layer_count = count - 1;
+        }
+        if before.look != after.look {
+            let name = after.look.as_ref().map(|look| look.name.clone());
+            parts.push(HistoryPartDescriptor::Look(name));
+        }
+        let count = parts.len() + layer_count;
+        Self { parts, count }
     }
-    if before.ai_denoise != after.ai_denoise {
-        parts.push(HistoryPartDescriptor::AiNoiseRemoval);
-    }
-    if before.repairs != after.repairs {
-        parts.push(HistoryPartDescriptor::Repair);
-    }
-    if before.lens != after.lens {
-        parts.push(HistoryPartDescriptor::LensCorrection);
-    }
-    if before.geometry != after.geometry {
-        parts.push(HistoryPartDescriptor::Crop);
-    }
-    parts.extend(changed_adjustments(&before.base, &after.base));
-    if before.layers != after.layers && !only_followed_lens(before, after) {
-        parts.push(HistoryPartDescriptor::LayerChange(layer_change(
-            &before.layers,
-            &after.layers,
-        )));
-    }
-    if before.look != after.look {
-        let name = after.look.as_ref().map(|look| look.name.clone());
-        parts.push(HistoryPartDescriptor::Look(name));
-    }
-    parts
 }
 
 fn changed_adjustments(before: &Adjustments, after: &Adjustments) -> Vec<HistoryPartDescriptor> {
@@ -285,7 +278,13 @@ fn only_followed_lens(before: &EditGraph, after: &EditGraph) -> bool {
     before.lens != after.lens && without_masks(&before.layers) == without_masks(&after.layers)
 }
 
-fn layer_change(before: &[Layer], after: &[Layer]) -> LayerChangeDescriptor {
+/// What changed about the layers, and how many things the user would have to do for that. At
+/// least one thing must be different.
+fn layer_change(
+    before: &[Layer],
+    after: &[Layer],
+    log: &[HistoryEntry],
+) -> (LayerChangeDescriptor, usize) {
     let (old, new) = (by_id(before), by_id(after));
     let missing_in = |all: &HashMap<LayerId, &Layer>, other: &HashMap<LayerId, &Layer>| {
         let missing = all.iter().filter(|(id, _)| !other.contains_key(id));
@@ -298,33 +297,53 @@ fn layer_change(before: &[Layer], after: &[Layer]) -> LayerChangeDescriptor {
     };
     let added = missing_in(&new, &old);
     let removed = missing_in(&old, &new);
-    match (added.is_empty(), removed.is_empty()) {
-        (false, true) => return LayerChangeDescriptor::Added(added),
-        (true, false) => return LayerChangeDescriptor::Removed(removed),
-        (false, false) => return LayerChangeDescriptor::Changed,
-        (true, true) => {}
+    let mut changed: Vec<(&Layer, Vec<HistoryPartDescriptor>)> = new
+        .values()
+        .filter_map(|layer| Some((*layer, changed_layer_parts(old.get(&layer.id)?, layer))))
+        .filter(|(_, parts)| !parts.is_empty())
+        .collect();
+    let mut count: usize = changed.iter().map(|(_, parts)| parts.len()).sum();
+
+    if !added.is_empty() || !removed.is_empty() {
+        // Adding or deleting several layers at once is one thing. Groups can also move others.
+        count += usize::from(!added.is_empty()) + usize::from(!removed.is_empty());
+        let mut new_ids = new.keys().filter(|id| !old.contains_key(id));
+        if new_ids.any(|id| log.iter().any(|e| has_layer(&e.graph.layers, *id))) {
+            count += ADDED_AGAIN;
+        }
+        let change = match (added.is_empty(), removed.is_empty()) {
+            (false, true) => LayerChangeDescriptor::Added(added),
+            (true, _) => LayerChangeDescriptor::Removed(removed),
+            (false, false) => LayerChangeDescriptor::Changed,
+        };
+        return (change, count);
     }
-    // Groups also differ if a layer inside does. They only count if they changed themselves, or if
-    // nothing else says what changed.
-    let is_different = |layer: &&Layer| old.get(&layer.id).is_some_and(|other| other != layer);
-    let has_own_changes = |layer: &Layer| {
-        let before = old.get(&layer.id);
-        before.is_some_and(|before| !changed_layer_parts(before, layer).is_empty())
-    };
-    let mut changed = new.values().filter(|layer| {
-        is_different(layer)
-            && (has_own_changes(layer) || !layer.children().iter().any(|c| is_different(&c)))
-    });
-    match (changed.next(), changed.next()) {
-        (Some(layer), None) => LayerChangeDescriptor::One {
+    let is_moved = places(before) != places(after);
+    count += usize::from(is_moved);
+    let change = match (changed.pop(), changed.is_empty(), is_moved) {
+        (None, _, true) => LayerChangeDescriptor::Order,
+        (Some((layer, parts)), true, false) => LayerChangeDescriptor::One {
             name: layer.name.clone(),
-            parts: old
-                .get(&layer.id)
-                .map_or_else(Vec::new, |before| changed_layer_parts(before, layer)),
+            parts,
         },
-        (Some(_), Some(_)) => LayerChangeDescriptor::Changed,
-        (None, _) => LayerChangeDescriptor::Order,
+        _ => LayerChangeDescriptor::Changed,
+    };
+    (change, count.max(1))
+}
+
+fn has_layer(layers: &[Layer], id: LayerId) -> bool {
+    let is_in = |layer: &Layer| layer.id == id || has_layer(layer.children(), id);
+    layers.iter().any(is_in)
+}
+
+/// All layers from the bottom to the top, each with the number of layers directly in it.
+fn places(layers: &[Layer]) -> Vec<(LayerId, usize)> {
+    let mut all = Vec::new();
+    for layer in layers {
+        all.push((layer.id, layer.children().len()));
+        all.extend(places(layer.children()));
     }
+    all
 }
 
 /// What changed about one layer, except the layers in it.
@@ -407,7 +426,7 @@ mod tests {
         let changed = |from: &EditGraph, change: &dyn Fn(&mut EditGraph)| {
             let mut graph = from.clone();
             change(&mut graph);
-            parts(changed_parts(from, &graph))
+            parts(Changes::between(from, &graph, &[]).parts)
         };
         assert_eq!(
             changed(&start, &|g| g.base.light.exposure = 1.0),
@@ -549,6 +568,10 @@ mod tests {
         )])
     }
 
+    fn layers(change: LayerChangeDescriptor) -> HistoryChangeDescriptor {
+        parts(vec![HistoryPartDescriptor::LayerChange(change)])
+    }
+
     /// What the last of these states is called.
     fn last_change(states: Vec<EditGraph>) -> HistoryChangeDescriptor {
         let entry = |(index, graph)| HistoryEntry::new(index as i64, None, graph);
@@ -648,14 +671,17 @@ mod tests {
     }
 
     #[test]
-    fn test_a_group_with_another_order_has_no_parts() {
+    fn test_another_order_in_a_group() {
         let mut before = EditGraph::new(ImageId::new());
         before.layers = vec![Layer::group("Group", vec![layer("Sky"), layer("Face")])];
         let mut after = before.clone();
         if let LayerType::Group { layers } = &mut after.layers[0].layer_type {
             layers.reverse();
         }
-        assert_eq!(last_change(vec![before, after]), one_layer("Group", vec![]));
+        assert_eq!(
+            last_change(vec![before, after]),
+            layers(LayerChangeDescriptor::Order)
+        );
     }
 
     #[test]
@@ -725,6 +751,89 @@ mod tests {
         let states = vec![start.clone(), added.clone(), color(5.0), start, color(9.0)];
         let expected = HistoryPartDescriptor::Adjustment(AdjustmentKind::Color);
         assert_eq!(last_change(states), one_layer("Sky", vec![expected]));
+    }
+
+    #[test]
+    fn test_deleting_a_layer_is_called_so() {
+        let mut start = EditGraph::new(ImageId::new());
+        start.base.light.exposure = 1.0;
+        let mut added = start.clone();
+        added.layers = masked_layers()[0].layers.clone();
+        let mut colored = added.clone();
+        colored.base.color.saturation = 5.0;
+        let mut deleted = colored.clone();
+        deleted.layers.clear();
+        let removed = layers(LayerChangeDescriptor::Removed(vec!["Sky".to_string()]));
+        let states = vec![start.clone(), added.clone(), colored, deleted];
+        assert_eq!(last_change(states), removed);
+        // This is the same state as at the start.
+        assert_eq!(last_change(vec![start.clone(), added, start]), removed);
+    }
+
+    #[test]
+    fn test_grouping_and_ungrouping() {
+        let mut single = EditGraph::new(ImageId::new());
+        single.layers = vec![layer("Sky"), layer("Face")];
+        let mut grouped = single.clone();
+        grouped.layers = vec![Layer::group("Group", grouped.layers)];
+        let name = || vec!["Group".to_string()];
+        assert_eq!(
+            last_change(vec![single.clone(), grouped.clone()]),
+            layers(LayerChangeDescriptor::Added(name()))
+        );
+        assert_eq!(
+            last_change(vec![single.clone(), grouped, single]),
+            layers(LayerChangeDescriptor::Removed(name()))
+        );
+    }
+
+    #[test]
+    fn test_many_changes_of_one_layer_are_not_called_layers() {
+        let mut start = EditGraph::new(ImageId::new());
+        start.layers = vec![layer("Sky"), layer("Face")];
+        let mut face = start.clone();
+        adjustments(&mut face.layers[1]).light.exposure = 1.0;
+        let mut preset = face.clone();
+        let sky = adjustments(&mut preset.layers[0]);
+        sky.light.exposure = 1.0;
+        sky.color.saturation = 5.0;
+        sky.grain.amount = 5.0;
+        let expected = vec![
+            HistoryPartDescriptor::LightSlider(LightSliderKind::Exposure),
+            HistoryPartDescriptor::Adjustment(AdjustmentKind::Color),
+            HistoryPartDescriptor::Adjustment(AdjustmentKind::Grain),
+        ];
+        assert_eq!(
+            last_change(vec![start, face, preset]),
+            one_layer("Sky", expected)
+        );
+    }
+
+    #[test]
+    fn test_order_after_undoing_a_color() {
+        let mut flat = EditGraph::new(ImageId::new());
+        flat.layers = vec![layer("Sky"), layer("Face")];
+        let mut grouped = flat.clone();
+        grouped.layers = vec![Layer::group("Group", grouped.layers)];
+        fn inner(graph: &mut EditGraph) -> &mut Vec<Layer> {
+            if graph.layers.len() == 2 {
+                return &mut graph.layers;
+            }
+            match &mut graph.layers[0].layer_type {
+                LayerType::Group { layers } => layers,
+                _ => panic!("expected a group"),
+            }
+        }
+        for start in [flat, grouped] {
+            let mut colored = start.clone();
+            adjustments(&mut inner(&mut colored)[0]).color.saturation = 5.0;
+            let mut moved = start.clone();
+            inner(&mut moved).reverse();
+            assert_eq!(
+                last_change(vec![start, colored, moved]),
+                layers(LayerChangeDescriptor::Order)
+            );
+        }
     }
 
     #[test]

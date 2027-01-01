@@ -2977,7 +2977,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Magtanggal ng { $count } layer
 }
 develop-history-part-layers-changed = Mga Layer
-develop-history-part-layer-one = Layer na “{ $name }”
 develop-history-part-layer-order = Pagkakasunod-sunod ng mga layer
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

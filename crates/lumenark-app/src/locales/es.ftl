@@ -2970,7 +2970,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Eliminar { $count } capas
 }
 develop-history-part-layers-changed = Capas
-develop-history-part-layer-one = Capa «{ $name }»
 develop-history-part-layer-order = Orden de las capas
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

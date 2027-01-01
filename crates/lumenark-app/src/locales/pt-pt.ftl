@@ -3063,7 +3063,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Eliminar { $count } camadas
 }
 develop-history-part-layers-changed = Camadas
-develop-history-part-layer-one = Camada “{ $name }”
 develop-history-part-layer-order = Ordem das camadas
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

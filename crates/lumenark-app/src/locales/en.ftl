@@ -3009,7 +3009,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Delete { $count } layers
 }
 develop-history-part-layers-changed = Layers
-develop-history-part-layer-one = Layer “{ $name }”
 # { $change } is what changed about the layer, such as "Color" or "3 changes". The five texts below can be there.
 develop-history-part-layer-changed = “{ $name }”: { $change }
 develop-history-part-layer-shown = Shown

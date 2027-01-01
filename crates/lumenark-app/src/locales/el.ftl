@@ -2977,7 +2977,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Διαγραφή { $count } επιπέδων
 }
 develop-history-part-layers-changed = Επίπεδα
-develop-history-part-layer-one = Επίπεδο «{ $name }»
 develop-history-part-layer-order = Σειρά επιπέδων
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

@@ -1674,8 +1674,6 @@ define_messages! {
     DevelopHistoryPartLayerRemovedCount => "develop-history-part-layer-removed-count" ["count"],
     /// Several layers changed, or layers were added and removed.
     DevelopHistoryPartLayersChanged => "develop-history-part-layers-changed" [],
-    /// One changed layer, without more about it; `name` is the raw layer name.
-    DevelopHistoryPartLayerOne => "develop-history-part-layer-one" ["name"],
     /// What changed about one layer; `name` is the raw layer name.
     DevelopHistoryPartLayerChanged => "develop-history-part-layer-changed" ["name", "change"],
     DevelopHistoryPartLayerShown => "develop-history-part-layer-shown" [],

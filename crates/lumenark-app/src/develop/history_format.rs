@@ -147,10 +147,6 @@ fn format_layer_change(localization: &Localizer, change: &LayerChangeDescriptor)
         LayerChangeDescriptor::Changed => {
             localization.text(MessageId::DevelopHistoryPartLayersChanged)
         }
-        LayerChangeDescriptor::One { name, parts } if parts.is_empty() => {
-            let args = MessageArgs::new().with("name", name.as_str());
-            localization.format(MessageId::DevelopHistoryPartLayerOne, &args)
-        }
         LayerChangeDescriptor::One { name, parts } => {
             let change = format_parts(localization, parts);
             let args = MessageArgs::new()
@@ -295,15 +291,6 @@ mod tests {
                 LayerChangeDescriptor::Changed
             )),
             "Layers"
-        );
-        assert_eq!(
-            one(HistoryPartDescriptor::LayerChange(
-                LayerChangeDescriptor::One {
-                    name: "Face".to_string(),
-                    parts: vec![],
-                }
-            )),
-            "Layer “Face”"
         );
         assert_eq!(
             one(HistoryPartDescriptor::LayerChange(

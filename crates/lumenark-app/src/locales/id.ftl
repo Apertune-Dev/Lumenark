@@ -2977,7 +2977,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Hapus { $count } lapisan
 }
 develop-history-part-layers-changed = Lapisan
-develop-history-part-layer-one = Lapisan “{ $name }”
 develop-history-part-layer-order = Urutan lapisan
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

@@ -797,6 +797,15 @@ tag, or effect. More than two changes SHALL be counted instead of listed.
 - **WHEN** a user changes the color of a layer, undoes that, and changes its exposure
 - **THEN** the new step SHALL only name the exposure
 
+#### Scenario: Change a layer that came back
+- **WHEN** a user deletes a layer, undoes that, and changes its color
+- **THEN** the new step SHALL name the color of the layer, and SHALL NOT say that the layer was added
+
+#### Scenario: Delete a layer
+- **WHEN** a user adds a layer, and deletes it again
+- **THEN** the new step SHALL say that the layer was deleted, although the photo was the same before, unless it has no edits
+  then
+
 ### Requirement: Controls for the Quality of RAW Photos
 
 The Lens tab SHALL have sliders for purple and green fringes, with a button that resets both. The

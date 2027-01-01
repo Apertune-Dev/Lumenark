@@ -3150,7 +3150,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Видалити { $count } шару
 }
 develop-history-part-layers-changed = Шари
-develop-history-part-layer-one = Шар «{ $name }»
 develop-history-part-layer-order = Порядок шарів
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

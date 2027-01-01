@@ -3151,7 +3151,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Usuń { $count } warstwy
 }
 develop-history-part-layers-changed = Warstwy
-develop-history-part-layer-one = Warstwa „{ $name }”
 develop-history-part-layer-order = Kolejność warstw
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

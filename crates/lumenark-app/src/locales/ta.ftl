@@ -2977,7 +2977,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] { $count } அடுக்குகளை நீக்கு
 }
 develop-history-part-layers-changed = அடுக்குகள்
-develop-history-part-layer-one = அடுக்கு “{ $name }”
 develop-history-part-layer-order = அடுக்குகளின் வரிசை
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

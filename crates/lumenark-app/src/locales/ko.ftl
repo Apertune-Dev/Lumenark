@@ -2706,7 +2706,6 @@ develop-history-part-layer-added-count = 레이어 { $count }개 추가
 develop-history-part-layer-removed-one = "{ $name }" 삭제
 develop-history-part-layer-removed-count = 레이어 { $count }개 삭제
 develop-history-part-layers-changed = 레이어
-develop-history-part-layer-one = 레이어 "{ $name }"
 develop-history-part-layer-order = 레이어 순서
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

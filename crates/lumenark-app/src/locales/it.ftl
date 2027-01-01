@@ -2977,7 +2977,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Elimina { $count } livelli
 }
 develop-history-part-layers-changed = Livelli
-develop-history-part-layer-one = Livello «{ $name }»
 develop-history-part-layer-order = Ordine dei livelli
 
 # Develop editor shell: dock titles, the variant selector, and statuses.
