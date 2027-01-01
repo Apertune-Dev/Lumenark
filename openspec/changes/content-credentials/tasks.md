@@ -70,6 +70,16 @@
     update
 - [ ] The states of `design.md`, also for credentials of earlier versions
 - [ ] Info panel and window with the details, in the background
+  - Implemented in `develop/credentials.rs`: the mark in the info of the Develop module (History
+    tab), read in the background when the info is shown, and a window with the details (state,
+    signer, issuer, time, device or program, edits, AI use, earlier versions with their states,
+    date of the trust list). Texts in `en.ftl` and `de.ftl`; all names from the file stay raw
+    values shown as plain text. All automated checks pass (643 app tests, 21 credentials tests,
+    clippy, fmt, check_docs)
+  - **Still owed:** the try in the running app (try-app skill). Blocked on the missing Fedora
+    packages `xorg-x11-server-Xvfb`, `xdotool`, `mutter-devkit` (sudo needed). A signed test
+    photo was made and reads back correctly through the service (`UnknownSigner`, signer
+    "Try App Signer"); the photos are in `target/try-app/photos/`
 - [ ] Damaged, very large, and misleading credentials as tests
 - [ ] Export tab and report: number of photos whose credentials are not kept
 - [ ] Try files of real cameras and other programs, and note which ones

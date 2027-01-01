@@ -113,6 +113,11 @@ pub enum TaskResult {
     /// The trust lists of Content Credentials were updated, with the issue
     /// date of the new list, or not.
     TrustListsUpdated(Result<String, TaskError>),
+    /// The Content Credentials of a photo were read, for the info panel.
+    CredentialsRead {
+        image: ImageId,
+        result: Result<lumenark_services::CredentialsState, TaskError>,
+    },
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
     /// The memory cards that the source of an import is on.

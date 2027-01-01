@@ -1751,6 +1751,8 @@ pub struct LumenarkApp {
     pub(crate) lens_panel: LensPanel,
     /// The map in the photo info.
     pub(crate) map_panel: crate::develop::map_panel::MapPanel,
+    /// The Content Credentials shown in the photo info.
+    pub(crate) credentials: crate::develop::credentials::CredentialsView,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
     /// State of the Print module.
@@ -1897,6 +1899,7 @@ impl LumenarkApp {
             denoise_tool: DenoiseTool::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
             map_panel: crate::develop::map_panel::MapPanel::new(),
+            credentials: crate::develop::credentials::CredentialsView::default(),
             export_state: crate::export::run::ExportState::default(),
             print_state: crate::print::PrintState::new(),
             copied_adjustments: None,
@@ -2087,6 +2090,9 @@ impl LumenarkApp {
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
                 TaskResult::TrustListsUpdated(result) => self.finish_trust_list_update(result),
+                TaskResult::CredentialsRead { image, result } => {
+                    self.finish_credentials_read(image, result);
+                }
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::SourceCards(result) => self.show_source_cards(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
@@ -2783,6 +2789,7 @@ impl eframe::App for LumenarkApp {
         self.ui_shared_projects(ctx);
         self.ui_publish_dialog(ctx);
         self.ui_about(ctx);
+        self.ui_credentials_window(ctx);
         self.ui_problem_reports(ctx);
         self.ui_second_window(ctx);
 

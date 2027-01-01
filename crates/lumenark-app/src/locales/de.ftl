@@ -191,6 +191,34 @@ content-credentials-update-failed = Das Update ist fehlgeschlagen: { $error }. D
 # { $date } is the issue date of the new list, as YYYY-MM-DD.
 content-credentials-updated = Die Liste der Signierer wurde auf { $date } aktualisiert
 
+# Content Credentials of a photo. Names, times, and edit labels come from the
+# file and stay raw values, shown as plain text. The app never says that
+# content is "real" or "authentic": a signature says who signed, not whether
+# the content is true.
+# { $signer } is the name the signer gave, from the file.
+credentials-mark-signed = Signiert von { $signer }
+credentials-mark-signed-no-name = Signiert
+credentials-mark-unknown-signer = Von einem unbekannten Signierer signiert
+credentials-mark-changed = Nach dem Signieren geändert
+credentials-mark-unreadable = Die Inhaltsnachweise können nicht gelesen werden
+credentials-mark-stored-elsewhere = Die Inhaltsnachweise sind woanders gespeichert
+credentials-details-title = Inhaltsnachweise
+credentials-details-state-trusted = Die Signatur passt, und der Signierer steht auf der Vertrauensliste
+credentials-details-state-unknown = Die Signatur passt, aber der Signierer steht nicht auf der Vertrauensliste. Der angegebene Name ist nicht bestätigt
+credentials-details-state-changed = Das Foto oder seine Inhaltsnachweise wurden nach dem Signieren geändert
+credentials-signer = Signierer
+credentials-signer-issuer = Ausgestellt von
+credentials-signing-time = Signiert am
+credentials-generator = Gerät oder Programm
+credentials-actions = Bearbeitungen
+credentials-ai-used = KI wurde verwendet
+credentials-ingredients = Frühere Versionen
+credentials-ingredient-valid = Signatur passt
+credentials-ingredient-changed = nach dem Signieren geändert
+credentials-ingredient-unknown = konnte nicht geprüft werden
+# { $date } is the issue date of the trust list that was used, as YYYY-MM-DD.
+credentials-trust-list-date = Vertrauensliste vom { $date }
+
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.
 codec-availability =

@@ -181,6 +181,34 @@ content-credentials-update-failed = The update failed: { $error }. The list from
 # { $date } is the issue date of the new list, as YYYY-MM-DD.
 content-credentials-updated = The list of signers was updated to { $date }
 
+# Content Credentials of a photo. Names, times, and edit labels come from the
+# file and stay raw values, shown as plain text. The app never says that
+# content is "real" or "authentic": a signature says who signed, not whether
+# the content is true.
+# { $signer } is the name the signer gave, from the file.
+credentials-mark-signed = Signed by { $signer }
+credentials-mark-signed-no-name = Signed
+credentials-mark-unknown-signer = Signed by an unknown signer
+credentials-mark-changed = Changed after it was signed
+credentials-mark-unreadable = The credentials cannot be read
+credentials-mark-stored-elsewhere = The credentials are stored elsewhere
+credentials-details-title = Content Credentials
+credentials-details-state-trusted = The signature fits, and the signer is on the trust list
+credentials-details-state-unknown = The signature fits, but the signer is not on the trust list. The name it gives is not confirmed
+credentials-details-state-changed = The photo or its credentials were changed after they were signed
+credentials-signer = Signer
+credentials-signer-issuer = Issued by
+credentials-signing-time = Signed at
+credentials-generator = Device or program
+credentials-actions = Edits
+credentials-ai-used = AI was used
+credentials-ingredients = Earlier versions
+credentials-ingredient-valid = signature fits
+credentials-ingredient-changed = changed after it was signed
+credentials-ingredient-unknown = could not be checked
+# { $date } is the issue date of the trust list that was used, as YYYY-MM-DD.
+credentials-trust-list-date = Trust list from { $date }
+
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.
 codec-availability = { $status ->

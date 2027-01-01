@@ -178,6 +178,51 @@ define_messages! {
     ContentCredentialsUpdateFailed => "content-credentials-update-failed" ["error"],
     /// Status message after a successful update.
     ContentCredentialsUpdated => "content-credentials-updated" ["date"],
+    // Content Credentials of a photo: the mark in the info panel and the
+    // window with the details. All names and texts come from the file and
+    // stay raw values, shown as plain text.
+    /// The mark when the signature fits and the signer is trusted.
+    CredentialsMarkSigned => "credentials-mark-signed" ["signer"],
+    /// The mark when the signature fits but the signer gave no name.
+    CredentialsMarkSignedNoName => "credentials-mark-signed-no-name" [],
+    /// The mark when the signer is not on the trust list.
+    CredentialsMarkUnknownSigner => "credentials-mark-unknown-signer" [],
+    /// The mark when the photo was changed after it was signed.
+    CredentialsMarkChanged => "credentials-mark-changed" [],
+    /// The mark when the credentials cannot be read.
+    CredentialsMarkUnreadable => "credentials-mark-unreadable" [],
+    /// The mark when the photo names an address for its credentials.
+    CredentialsMarkStoredElsewhere => "credentials-mark-stored-elsewhere" [],
+    /// The title of the window with the details.
+    CredentialsDetailsTitle => "credentials-details-title" [],
+    /// The state line when the signer is trusted.
+    CredentialsDetailsStateTrusted => "credentials-details-state-trusted" [],
+    /// The state line when the signer is not on the trust list.
+    CredentialsDetailsStateUnknown => "credentials-details-state-unknown" [],
+    /// The state line when the photo was changed after signing.
+    CredentialsDetailsStateChanged => "credentials-details-state-changed" [],
+    /// Row label for the name of the signer.
+    CredentialsSigner => "credentials-signer" [],
+    /// Row label for the issuer of the certificate.
+    CredentialsSignerIssuer => "credentials-signer-issuer" [],
+    /// Row label for the time of the signature.
+    CredentialsSigningTime => "credentials-signing-time" [],
+    /// Row label for the device or program that made the credentials.
+    CredentialsGenerator => "credentials-generator" [],
+    /// Row label for the kinds of edits in the credentials.
+    CredentialsActions => "credentials-actions" [],
+    /// Shown when the credentials say that AI was used.
+    CredentialsAiUsed => "credentials-ai-used" [],
+    /// Heading for the earlier versions in the credentials.
+    CredentialsIngredients => "credentials-ingredients" [],
+    /// State of an earlier version whose signature fits.
+    CredentialsIngredientValid => "credentials-ingredient-valid" [],
+    /// State of an earlier version that was changed after signing.
+    CredentialsIngredientChanged => "credentials-ingredient-changed" [],
+    /// State of an earlier version that could not be checked.
+    CredentialsIngredientUnknown => "credentials-ingredient-unknown" [],
+    /// The issue date of the trust list that was used.
+    CredentialsTrustListDate => "credentials-trust-list-date" ["date"],
     // Codec settings and neutral capability/guidance descriptors.
     /// Stable keys: built-in, installed, fallback, not-offered, missing.
     CodecAvailability => "codec-availability" ["status"],

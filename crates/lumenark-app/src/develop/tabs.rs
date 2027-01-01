@@ -356,6 +356,7 @@ impl LumenarkApp {
             ),
         ];
         ui_info_rows(ui, "info", &localization, rows);
+        self.ui_credentials_mark(ui);
         if let Some(position) = position.filter(|_| self.settings.shows_map) {
             ui.add_space(8.0);
             let ctx = ui.ctx().clone();
