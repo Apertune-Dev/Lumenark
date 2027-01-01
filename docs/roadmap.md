@@ -26,7 +26,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   Catalog-only removal stays undoable; a separate warning-confirmed action moves
   originals, XMP sidecars, and RAW+JPEG companions to the OS trash, protects shared
   files, and reports partial failures
-- **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
+- **Adjustments:** white balance, light, curves with points and sliders, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
 - **Black and white:** brightness of each color, with presets like colored filters
 - **Looks:** 29 styles like film, cinema, and black and white, with previews of the own photo and an amount.
