@@ -1,7 +1,7 @@
 //! Database schema definitions and migrations.
 
 use lumenark_core::EditGraph;
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, MAIN_DB, Transaction, TransactionBehavior};
 use tracing::warn;
 
 use crate::error::CatalogError;
@@ -847,8 +847,12 @@ pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
 const EDIT_FORMAT: &str = "user_version";
 
 /// Whether edits are saved in a newer format from now on, which the version of the app that used
-/// the catalog last cannot read.
+/// the catalog last cannot read. Never if the file is read-only: no edits can be saved in it, and the
+/// version could not be stored, so each start would create a backup and delete an older one.
 pub fn has_older_edit_format(conn: &Connection) -> Result<bool, CatalogError> {
+    if conn.is_readonly(MAIN_DB)? {
+        return Ok(false);
+    }
     let version: u32 = conn.pragma_query_value(None, EDIT_FORMAT, |row| row.get(0))?;
     Ok(version < EditGraph::CURRENT_VERSION)
 }

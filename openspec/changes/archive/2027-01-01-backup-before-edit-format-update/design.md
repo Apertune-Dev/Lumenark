@@ -8,9 +8,11 @@
   Catalogs from before have 0, which is older than any format, so they are backed up once
 - **The number only grows.** If an older version opens the catalog, it does not know the number. If a later one with an older
   format does, it leaves it, because newer edits can already be there
-- **It is written when the catalog is opened,** after the migrations, and only if it changes. If that fails, for example because the
-  file is read-only, the catalog opens anyway, and the next start creates a backup again. One backup too many is better than
-  a library that does not open
+- **It is written when the catalog is opened,** after the migrations, and only if it changes. If that fails, for example because
+  something else writes for a long time, the catalog opens anyway, and the next start creates a backup again. One backup too
+  many is better than a library that does not open
+- **A read-only catalog needs no backup for the edit format,** because no edits can be saved in it. Otherwise, each start would
+  create one, and delete the ones from before earlier updates
 - **The search for damage still looks only at the version of the schema,** because the tables are the same and can be checked
 - **The texts stay.** If the backup fails, the app says that older versions cannot open the library afterwards. After an update of
   only the edit format they can, but not the photos that were imported or edited since. The advice is the same

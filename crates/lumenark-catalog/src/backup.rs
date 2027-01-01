@@ -359,6 +359,18 @@ mod tests {
     }
 
     #[test]
+    fn test_read_only_catalog_is_not_updated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.lumcat");
+        drop(Catalog::create(&path).unwrap());
+        set_edit_format(&path, 0);
+        // As SQLite opens a file without permission to change it.
+        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert!(!schema::has_older_edit_format(&conn).unwrap());
+        assert!(needs_update(&path).unwrap());
+    }
+
+    #[test]
     fn test_catalog_opens_if_the_format_of_edits_cannot_be_stored() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.lumcat");
