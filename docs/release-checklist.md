@@ -91,6 +91,7 @@ bundle before signing the enclosing app.
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
 - [ ] The **History** tab shows the camera data below the steps, and for a photo with a location a map with pictures of the area. Focus area and distance are there for a photo of a Nikon or another camera that stores them. For a locked photo of a shared project, the steps cannot be clicked, but the data can be read
+- [ ] The map in the **History** tab shows an area that was seen before also without a network, after a restart. With **Show a map for photos with a location** turned off in the settings, only the coordinates and the name of the place are there
 - [ ] A photo with Content Credentials shows a mark below the camera data in the **History** tab of Develop, and clicking the mark opens the window with the details. A photo without credentials shows no mark
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there
 - [ ] A profile made from a photo of a Calibrite ColorChecker Passport Photo 2: the chart is found, its colors look right, other photos in the same light too, and another app can open the file

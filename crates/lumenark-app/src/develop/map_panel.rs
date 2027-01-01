@@ -5,6 +5,8 @@
 //! not saved between runs. Nothing is requested before the map is shown, so it
 //! stays offline if the user turned it off in the settings.
 
+use std::path::PathBuf;
+
 use eframe::egui::{self, Color32, Context, Pos2, Rect, Response, Stroke, Ui, Vec2};
 use lumenark_core::Position;
 use walkers::{
@@ -58,11 +60,7 @@ impl MapPanel {
             return;
         }
         if self.tiles.is_none() {
-            let options = HttpOptions {
-                cache: Some(crate::app::paths::map_tile_cache_path()),
-                user_agent: HeaderValue::from_str(USER_AGENT).ok(),
-                ..HttpOptions::default()
-            };
+            let options = http_options(crate::app::paths::map_tile_cache_path());
             self.tiles = Some(HttpTiles::with_options(OpenStreetMap, options, ctx.clone()));
         }
 
@@ -109,6 +107,16 @@ impl MapPanel {
     }
 }
 
+/// How to ask for tiles, which are kept in the folder `cache`. If the server cannot be reached,
+/// tiles from there are also shown after they expired.
+fn http_options(cache: PathBuf) -> HttpOptions {
+    HttpOptions {
+        cache: Some(cache),
+        user_agent: HeaderValue::from_str(USER_AGENT).ok(),
+        ..HttpOptions::default()
+    }
+}
+
 /// Whether to show the map, which asks the server for the area. It is below the history, so users
 /// who only look at that, and see just its edge, do not ask. Once shown for a photo, it stays.
 fn may_show(place: Rect, visible: Rect, is_known: bool) -> bool {
@@ -140,7 +148,78 @@ impl Plugin for MarkerPlugin {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    use walkers::sources::{Attribution, TileUrls};
+    use walkers::{HttpSource, TileData, TileId, TiledSource};
+
     use super::*;
+
+    /// A tile server on this computer.
+    struct LocalTiles(u16);
+
+    impl TileUrls for LocalTiles {
+        fn tile_url(&self, tile: TileId) -> String {
+            let port = self.0;
+            format!(
+                "http://127.0.0.1:{port}/{}/{}/{}.png",
+                tile.zoom, tile.x, tile.y
+            )
+        }
+
+        fn attribution(&self) -> Attribution {
+            OpenStreetMap.attribution()
+        }
+    }
+
+    /// Whether the tile `x` arrives, as after a start of the app with the folder `cache`.
+    fn gets_tile(port: u16, cache: &std::path::Path, x: u32) -> bool {
+        let options = http_options(cache.to_path_buf());
+        let mut source = HttpSource::new(LocalTiles(port), options, Context::default());
+        let tile = TileId { x, y: 1, zoom: 2 };
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            match source.data(tile) {
+                TileData::Ready(_) => return true,
+                TileData::Missing => return false,
+                _ => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+        panic!("no answer about the tile");
+    }
+
+    #[test]
+    fn tiles_that_were_seen_stay_without_a_network() {
+        let folder = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Answers once, with a tile that expires at once, and is gone then.
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut part = [0; 1024];
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                let length = stream.read(&mut part).unwrap();
+                assert!(length > 0, "the request ended early");
+                request.extend_from_slice(&part[..length]);
+            }
+            let answer = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 4\r\n\
+                 Cache-Control: max-age=0\r\nETag: \"1\"\r\nConnection: close\r\n\r\ntile";
+            stream.write_all(answer.as_bytes()).unwrap();
+            String::from_utf8(request).unwrap()
+        });
+
+        assert!(gets_tile(port, folder.path(), 1));
+        let request = server.join().unwrap().to_lowercase();
+        // The rules of OpenStreetMap want to know who asks.
+        assert!(request.contains("user-agent: lumenark/"), "{request}");
+
+        assert!(gets_tile(port, folder.path(), 1));
+        // Another area was never seen, so this proves that the server is gone.
+        assert!(!gets_tile(port, folder.path(), 2));
+    }
 
     #[test]
     fn an_edge_of_the_map_is_not_enough_to_ask_for_it() {

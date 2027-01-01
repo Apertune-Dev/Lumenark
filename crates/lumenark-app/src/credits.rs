@@ -41,6 +41,13 @@ pub(crate) fn credits() -> Vec<Credit> {
             license_url: "https://creativecommons.org/licenses/by/4.0/",
             url: Some("https://www.geonames.org/"),
         },
+        Credit {
+            name: "OpenStreetMap map data",
+            version: String::new(),
+            license: "ODbL 1.0",
+            license_url: "https://opendatacommons.org/licenses/odbl/1-0/",
+            url: Some("https://www.openstreetmap.org/copyright"),
+        },
     ]
 }
 
@@ -51,7 +58,7 @@ mod tests {
     #[test]
     fn credits_contain_the_app_and_the_data_sources() {
         let credits = credits();
-        assert_eq!(credits.len(), 3);
+        assert_eq!(credits.len(), 4);
 
         let app = &credits[0];
         assert_eq!(app.name, "Lumenark");
@@ -70,5 +77,11 @@ mod tests {
         assert_eq!(geonames.license, "CC BY 4.0");
         assert!(geonames.license_url.contains("creativecommons.org"));
         assert_eq!(geonames.url, Some("https://www.geonames.org/"));
+
+        let map = &credits[3];
+        assert_eq!(map.name, "OpenStreetMap map data");
+        assert_eq!(map.license, "ODbL 1.0");
+        assert!(map.license_url.contains("opendatacommons.org"));
+        assert_eq!(map.url, Some("https://www.openstreetmap.org/copyright"));
     }
 }
