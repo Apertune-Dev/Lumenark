@@ -262,7 +262,7 @@ impl LumenarkApp {
 
         for &id in &self.print_state.photo_ids {
             // Use the open session if it matches, to avoid reloading.
-            if let Some(session) = &self.session
+            if let Some(session) = &mut self.session
                 && session.image_ref().id == id
             {
                 self.print_state.loaded_photos.push(session.print_photo());
@@ -278,7 +278,7 @@ impl LumenarkApp {
             match load_photo(&self.renderer, &image.path)
                 .and_then(|loaded| open_loaded(Some(catalog), loaded, Some(id)))
             {
-                Ok(session) => {
+                Ok(mut session) => {
                     self.print_state.loaded_photos.push(session.print_photo());
                 }
                 Err(error) => {

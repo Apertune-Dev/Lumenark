@@ -1161,6 +1161,7 @@ fn test_geometry_and_pictures() {
     let values = (0..35).map(|i| (i * 37 % 256) as u8).collect();
     let picture = MaskImage::new(7, 5, values).unwrap();
     let sky = MaskImage::new(2, 3, vec![255, 200, 90, 0, 0, 0]).unwrap();
+    let edges = MaskImage::new(3, 3, vec![0, 0, 0, 0, 255, 160, 0, 30, 0]).unwrap();
     let mut graph = complex_graph();
     let mut layer = Layer::exposure(1.2);
     let mut mask = Mask::new(vec![
@@ -1178,6 +1179,15 @@ fn test_geometry_and_pictures() {
         MaskComponent {
             combine: MaskCombine::Subtract,
             shape: MaskShape::Sky { image: sky.into() },
+        },
+        MaskComponent {
+            combine: MaskCombine::Add,
+            shape: MaskShape::EdgeBrush {
+                strokes: Vec::new(),
+                edge_strength: 0.5,
+                softness: 0.0,
+                image: edges.into(),
+            },
         },
         MaskComponent {
             combine: MaskCombine::Add,

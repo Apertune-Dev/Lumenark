@@ -371,6 +371,7 @@ pub fn add_brush_stroke(
     stroke: BrushStroke,
 ) -> Result<(), ServiceError> {
     find_strokes_mut(session, layer_id, index)?.push(stroke);
+    session.edge_strokes_changed(layer_id, index);
     Ok(())
 }
 
@@ -440,6 +441,7 @@ pub fn extend_brush_stroke(
     stroke.points.push(point);
     stroke.sizes.extend(size.map(|(_, new)| new));
     stroke.strengths.extend(strength.map(|(_, new)| new));
+    session.edge_strokes_changed(layer_id, index);
     Ok(true)
 }
 
@@ -450,6 +452,7 @@ pub fn clear_brush_strokes(
     index: usize,
 ) -> Result<(), ServiceError> {
     find_strokes_mut(session, layer_id, index)?.clear();
+    session.edge_strokes_changed(layer_id, index);
     Ok(())
 }
 
@@ -491,7 +494,7 @@ fn find_strokes_mut(
     index: usize,
 ) -> Result<&mut Vec<BrushStroke>, ServiceError> {
     match &mut find_component_mut(session, layer_id, index)?.shape {
-        MaskShape::Brush { strokes } => Ok(strokes),
+        MaskShape::Brush { strokes } | MaskShape::EdgeBrush { strokes, .. } => Ok(strokes),
         _ => Err(ServiceError::NotABrush(index)),
     }
 }

@@ -129,7 +129,8 @@ pub fn prepare(mask: &Mask) -> Vec<Prepared> {
             MaskShape::Brush { strokes } => {
                 Prepared::Brush(strokes.iter().flat_map(split).collect())
             }
-            MaskShape::Subject { image, .. }
+            MaskShape::EdgeBrush { image, .. }
+            | MaskShape::Subject { image, .. }
             | MaskShape::People { image, .. }
             | MaskShape::Sky { image } => Prepared::Picture(Picture::new(image, mask.feather)),
             MaskShape::ColorRange { colors, .. } => {
@@ -141,7 +142,8 @@ pub fn prepare(mask: &Mask) -> Vec<Prepared> {
         .collect()
 }
 
-fn split(stroke: &BrushStroke) -> Vec<Piece> {
+/// Nothing for strokes without points.
+pub fn split(stroke: &BrushStroke) -> Vec<Piece> {
     let last = stroke.points.len().saturating_sub(1);
     let has_factors = !stroke.sizes.is_empty() || !stroke.strengths.is_empty();
     let factors_at = |i: usize| {

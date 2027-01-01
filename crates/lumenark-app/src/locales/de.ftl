@@ -3724,7 +3724,7 @@ develop-template-only-selected = Nur die ausgewählten ({ $count })
 
 # { $count } is the raw numeric number of all layers.
 develop-template-whole-stack = Alle Ebenen ({ $count })
-develop-template-masks-note = Masken werden mitgespeichert. Motive, Personen und der Himmel werden in jedem Foto neu gesucht.
+develop-template-masks-note = Masken werden mitgespeichert. Motive, Personen, der Himmel und die Kanten für den kantenbewussten Pinsel werden in jedem Foto neu gesucht.
 develop-template-replace-warning = Das ersetzt die Vorlage mit demselben Namen
 
 # The lens panel. Lens names, camera names, and diagnostics are raw values and
@@ -3963,6 +3963,14 @@ develop-layers-density = Dichte
 develop-layers-invert = Umkehren
 develop-layers-linear-gradient-note = Ziehen Sie die Griffe auf dem Foto. Die volle Wirkung beginnt bei Grün.
 develop-layers-radial-gradient-note = Ziehen Sie die Griffe auf dem Foto: Grün verschiebt, Rot ändert die Größe, Blau dreht.
+develop-layers-brush-round = Rund
+develop-layers-brush-round-hint = Alles unter dem Pinsel malen
+develop-layers-brush-edge-aware = Kantenbewusst
+develop-layers-brush-edge-aware-hint = An Kanten anhalten, etwa bei einem Dach vor dem Himmel. Beginnen Sie einen Strich mit dem Kreuz auf dem, was Sie auswählen möchten.
+develop-layers-brush-edge-strength = Kantenstärke
+develop-layers-brush-edge-strength-hint = Wie stark eine Kante sein muss, um den Pinsel anzuhalten. Verringern Sie den Wert, wenn der Pinsel über eine Kante malt, und erhöhen Sie ihn, wenn er zu früh anhält.
+develop-layers-brush-edge-softness = Kantenweichheit
+develop-layers-brush-edge-softness-hint = Wie allmählich die Maske an Kanten endet
 develop-layers-brush-paint = Malen
 develop-layers-brush-paint-hint = Zur Maske hinzufügen
 develop-layers-brush-erase = Radieren
@@ -4005,6 +4013,7 @@ develop-canvas-note =
         [brush-dodge] Malen Sie, um aufzuhellen. Alt nimmt es zurück
         [brush-burn] Malen Sie, um abzudunkeln. Alt nimmt es zurück
         [brush] Malen. Alt radiert
+        [edge-brush] Beginnen Sie auf dem, was Sie auswählen möchten. Alt radiert
         [linear] Ziehen Sie von der vollen Wirkung bis dorthin, wo sie endet
         [radial] Ziehen Sie von der Mitte zum Rand
         [luminance] Klicken Sie auf die gewünschte Helligkeit
@@ -4154,6 +4163,7 @@ develop-mask-shape-name =
         [color-range] Farbbereich
         [color-wheel] Farbrad
         [brush] Pinsel
+        [edge-brush] Kantenbewusster Pinsel
         [subject] Motiv
         [people] { $parts }
         [sky] Himmel

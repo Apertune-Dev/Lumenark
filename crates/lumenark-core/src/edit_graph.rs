@@ -246,7 +246,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 23;
+    pub const CURRENT_VERSION: u32 = 24;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -460,7 +460,8 @@ impl EditGraph {
                 // Version 15 had no pressure in brush strokes, which is optional, version 16 no
                 // masks of people, version 17 none of the sky, version 18 none of the color wheel,
                 // version 19 no smoothing of skin, which has a default, version 20 no red
-                // eyes, and version 21 no removal of noise by a network, which is optional.
+                // eyes, version 21 no removal of noise by a network, which is optional, and
+                // version 23 no brush that stops at edges, and no compressed masks.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -637,6 +638,49 @@ mod tests {
         ]));
         graph.add_layer(Layer::group("Sky", vec![sky, Layer::exposure(0.1)]));
 
+        let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
+        assert_eq!(restored, graph);
+    }
+
+    #[test]
+    fn test_masks_before_the_edge_brush_stay_as_they_are() {
+        let stroke = crate::BrushStroke {
+            points: vec![[0.1, 0.2], [0.3, 0.4]],
+            radius: 0.05,
+            hardness: 0.5,
+            strength: 0.8,
+            erase: false,
+            builds_up: false,
+            sizes: vec![0.5, 1.0],
+            strengths: Vec::new(),
+        };
+        let image = std::sync::Arc::new(crate::MaskImage::new(2, 1, vec![0, 255]).unwrap());
+        let component = |shape| MaskComponent {
+            combine: MaskCombine::Add,
+            shape,
+        };
+        let mut graph = EditGraph::new(ImageId::new());
+        let mut layer = Layer::exposure(1.0);
+        layer.mask = Some(Mask::new(vec![
+            component(MaskShape::Brush {
+                strokes: vec![stroke.clone()],
+            }),
+            component(MaskShape::Sky {
+                image: std::sync::Arc::clone(&image),
+            }),
+        ]));
+        graph.add_layer(layer);
+        let mut saved = serde_json::to_value(&graph).unwrap();
+        saved["version"] = 23.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), graph);
+
+        let mask = graph.layers[0].mask.as_mut().unwrap();
+        mask.components.push(component(MaskShape::EdgeBrush {
+            strokes: vec![stroke],
+            edge_strength: 0.3,
+            softness: 0.1,
+            image,
+        }));
         let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
         assert_eq!(restored, graph);
     }

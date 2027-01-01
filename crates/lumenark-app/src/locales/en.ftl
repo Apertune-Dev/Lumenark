@@ -3599,7 +3599,7 @@ develop-template-name-hint = Name, like Portrait
 develop-template-only-selected = Only the selected ones ({ $count })
 # { $count } is the raw numeric number of all layers.
 develop-template-whole-stack = The whole stack ({ $count })
-develop-template-masks-note = Masks are saved as well. Subjects, people, and the sky are searched for again in every photo.
+develop-template-masks-note = Masks are saved as well. Subjects, people, the sky, and the edges for the edge-aware brush are searched for again in every photo.
 develop-template-replace-warning = This replaces the template with the same name
 
 # The lens panel. Lens names, camera names, and diagnostics are raw values and
@@ -3802,6 +3802,14 @@ develop-layers-density = Density
 develop-layers-invert = Invert
 develop-layers-linear-gradient-note = Drag the handles on the photo. Full effect starts at green.
 develop-layers-radial-gradient-note = Drag the handles on the photo: green moves, red resizes, blue rotates.
+develop-layers-brush-round = Round
+develop-layers-brush-round-hint = Paint everything below the brush
+develop-layers-brush-edge-aware = Edge-aware
+develop-layers-brush-edge-aware-hint = Stop at edges, such as a roof against the sky. Start a stroke with the cross on what you want to select.
+develop-layers-brush-edge-strength = Edge strength
+develop-layers-brush-edge-strength-hint = How strong an edge must be to stop the brush. Lower it if the brush paints across an edge, and raise it if the brush stops too early.
+develop-layers-brush-edge-softness = Edge softness
+develop-layers-brush-edge-softness-hint = How gradually the mask ends at edges
 develop-layers-brush-paint = Paint
 develop-layers-brush-paint-hint = Add to the mask
 develop-layers-brush-erase = Erase
@@ -3838,6 +3846,7 @@ develop-canvas-note = { $note ->
     [brush-dodge] Paint to make it lighter. Alt takes it back
     [brush-burn] Paint to make it darker. Alt takes it back
     [brush] Paint. Alt erases
+    [edge-brush] Start on what you want to select. Alt erases
     [linear] Drag from the full effect to where it ends
     [radial] Drag from the center to the edge
     [luminance] Click on the brightness to select
@@ -3969,6 +3978,7 @@ develop-mask-shape-name = { $shape ->
     [color-range] Color range
     [color-wheel] Color wheel
     [brush] Brush
+    [edge-brush] Edge-aware brush
     [subject] Subject
     [people] { $parts }
     [sky] Sky
