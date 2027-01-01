@@ -587,6 +587,11 @@ Perspective correction is specified in "Geometry — Crop, Straighten, Perspecti
 - **WHEN** a user chooses 3 : 2 and drags a corner
 - **THEN** the crop SHALL keep this ratio
 
+#### Scenario: Keep the ratio with Shift
+- **WHEN** a user holds Shift while dragging a corner or side of the crop, and no ratio is chosen
+- **THEN** the crop SHALL keep the ratio that it had before the drag
+- **THEN** pressing or releasing Shift during the drag SHALL change the crop at once
+
 #### Scenario: Export
 - **WHEN** a user exports a cropped photo
 - **THEN** the file SHALL contain only the crop, at full resolution
