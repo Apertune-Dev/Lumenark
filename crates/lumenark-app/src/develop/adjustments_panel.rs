@@ -1017,6 +1017,36 @@ mod tests {
     }
 
     #[test]
+    fn the_first_drag_goes_on_when_the_reset_button_appears() {
+        let localization = Localizer::bootstrap();
+        let ctx = egui::Context::default();
+        let mut adjustments = Adjustments::default();
+        let mut tools = AdjustmentTools::default();
+        let mut edit = |events| {
+            let rect = show(&ctx, events, |ui| {
+                tools.ui_localized(
+                    ui,
+                    &localization,
+                    None,
+                    &[AdjustmentKind::Curves],
+                    (&mut adjustments, &Adjustments::default()),
+                    &mut CanvasTool::None,
+                );
+            });
+            (rect, adjustments.curves.rgb.regions.shadows)
+        };
+        let (rect, _) = edit(Vec::new());
+        // Without the space below the content of a section.
+        let at = |x: f32| pos2(rect.left() + LABEL_WIDTH + x, rect.bottom() - 18.0);
+        edit(vec![egui::Event::PointerMoved(at(100.0))]);
+        edit(vec![press(at(100.0), true)]);
+        let (_, first) = edit(vec![egui::Event::PointerMoved(at(60.0))]);
+        let (_, second) = edit(vec![egui::Event::PointerMoved(at(20.0))]);
+        edit(vec![press(at(20.0), false)]);
+        assert!(second < first && first < 0.0, "{first}, then {second}");
+    }
+
+    #[test]
     fn region_names_are_in_their_order() {
         let localization = Localizer::bootstrap();
         for (region, expected) in [

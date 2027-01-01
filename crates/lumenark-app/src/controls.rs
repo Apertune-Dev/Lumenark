@@ -198,6 +198,16 @@ fn section_reset_presentation(localization: Option<&Localizer>, name: &str) -> (
     }
 }
 
+/// As wide as its text, which is long in some languages.
+fn reset_button(ui: &mut egui::Ui, text: String, height: f32) -> egui::Response {
+    let button = egui::Button::new(text)
+        .small()
+        .wrap_mode(TextWrapMode::Extend)
+        .frame_when_inactive(false)
+        .min_size(vec2(50.0, height));
+    ui.add(button)
+}
+
 fn section_impl<R>(
     ui: &mut egui::Ui,
     localization: Option<&Localizer>,
@@ -250,19 +260,18 @@ fn section_impl<R>(
 
     let mut end = rect.right() - 2.0;
     let mut is_reset = false;
+    // On top of the title, so that nothing below moves when the button appears. It exists without
+    // the button as well, because it counts for the automatic IDs of everything below: a slider
+    // with a new ID loses the pointer, and a text field the keyboard.
+    let builder = egui::UiBuilder::new()
+        .max_rect(rect.with_max_x(end))
+        .layout(egui::Layout::right_to_left(egui::Align::Center));
+    let mut child = ui.new_child(builder);
     if can_reset {
         let (reset_text, hint) = section_reset_presentation(localization, &name);
-        let button = egui::Button::new(reset_text)
-            .small()
-            .wrap_mode(TextWrapMode::Extend)
-            .frame_when_inactive(false);
-        let size = vec2(50.0, height - 8.0);
-        let place = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), size);
-        // On top of the title, so that nothing below moves when it appears.
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
-        let button = child.add_sized(size, button);
+        let button = reset_button(&mut child, reset_text, height - 8.0);
+        end = button.rect.left() - 6.0;
         is_reset = button.on_hover_text(hint).clicked();
-        end = place.left() - 6.0;
     }
     let start = rect.left() + 21.0;
     let space = (end - start - 12.0).max(0.0);
@@ -574,6 +583,52 @@ mod tests {
             ]);
         }
         assert!(show(Vec::new()).1);
+    }
+
+    #[test]
+    fn test_ids_stay_when_a_section_can_be_reset() {
+        let ids = |can_reset| {
+            let mut ids = Vec::new();
+            egui::__run_test_ui(|ui| {
+                let inside = section(ui, "a", "Title", true, can_reset, |ui| {
+                    ui.button("Inside").id
+                });
+                ids = vec![inside.body, Some(ui.button("Below").id)];
+            });
+            ids
+        };
+        assert!(ids(false)[0].is_some());
+        assert_eq!(ids(false), ids(true));
+    }
+
+    #[test]
+    fn test_long_reset_texts_are_not_cut_off() {
+        // Only this language, because reading all of them takes long.
+        let folder = tempfile::tempdir().unwrap();
+        let german = include_str!("locales/de.ftl");
+        std::fs::write(folder.path().join("de.ftl"), german).unwrap();
+        let localization =
+            Localizer::with_preferences(&["de".into()], &[folder.path().to_path_buf()]);
+        let expected = localization.text(MessageId::ActionReset);
+        assert_ne!(expected, "Reset");
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(280.0, 300.0))),
+            ..Default::default()
+        };
+        let mut title = Rect::NOTHING;
+        let mut output = egui::Context::default().run_ui(input, |ui| {
+            title = ui.available_rect_before_wrap();
+            section_localized(ui, &localization, "a", "Title", false, true, |_| ());
+        });
+        output.textures_delta.clear();
+        let text = output.shapes.iter().find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text() == expected => {
+                Some((text.visual_bounding_rect(), shape.clip_rect))
+            }
+            _ => None,
+        });
+        let (text, clip) = text.unwrap();
+        assert!(text.right() <= title.right().min(clip.right()), "{text:?}");
     }
 
     #[test]
