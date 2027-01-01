@@ -12,7 +12,7 @@ use lumenark_core::{
     CodecDetail, ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, Place,
     PrinterProfile, RenderingIntent, ResizeTarget, SharpenPreset,
 };
-use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
+use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy, has_credentials};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::choice_row;
@@ -24,6 +24,7 @@ use crate::library::view::{
 };
 use crate::localization::{Localizer, MessageArgs, MessageId, codec_detail_text};
 use crate::settings::ui_black_point;
+use crate::tasks::TaskResult;
 use crate::thumbnail_textures::ThumbnailFailure;
 use crate::toggle::ToggleUi;
 
@@ -378,6 +379,7 @@ impl LumenarkApp {
             let has_destination =
                 export_to == ExportTo::Gallery || self.export_files().is_complete();
             let ready = !self.export_state.queue().is_empty() && has_destination;
+            self.ui_export_credentials_warning(ui, export_to);
             if export_to != ExportTo::Files {
                 let text = match export_to {
                     ExportTo::Gallery => self.localization.text(MessageId::ExportActionPublish),
@@ -411,6 +413,73 @@ impl LumenarkApp {
             }
             self.ui_export_problems(ui, self.export_files().is_complete());
         });
+    }
+
+    /// Warns before an export that it would not keep the Content Credentials
+    /// of the queued photos. DNG exports are unchanged copies and keep them,
+    /// so they get no warning. The check runs in the background and is shown
+    /// once it matches the queue and the format.
+    fn ui_export_credentials_warning(&mut self, ui: &mut egui::Ui, export_to: ExportTo) {
+        // Publishing to a gallery has its own choices; the warning here is
+        // about the files of an export.
+        if export_to == ExportTo::Gallery {
+            return;
+        }
+        let format = self.settings.export_format;
+        if format == ImageFormat::Dng {
+            return;
+        }
+        let ids: Vec<ImageId> = self
+            .export_state
+            .queue()
+            .iter()
+            .map(|photo| photo.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let matches = self.export_state.credentials_check.as_ref().is_some_and(
+            |(checked, checked_format, _)| *checked == ids && *checked_format == format,
+        );
+        let loading =
+            self.export_state.credentials_loading.as_ref().is_some_and(
+                |(loading, loading_format)| *loading == ids && *loading_format == format,
+            );
+        if !matches && !loading {
+            // The paths are looked up here; the reading runs on another thread.
+            let paths: Vec<PathBuf> = ids
+                .iter()
+                .filter_map(|id| {
+                    self.library
+                        .library
+                        .image(*id)
+                        .map(|image| image.path.clone())
+                })
+                .collect();
+            self.export_state.credentials_loading = Some((ids.clone(), format));
+            let check_ids = ids.clone();
+            self.tasks.run(
+                ui.ctx(),
+                move || Ok(paths.iter().filter(|path| has_credentials(path)).count()),
+                move |result| TaskResult::ExportCredentialsChecked {
+                    ids: check_ids,
+                    format,
+                    with: result.unwrap_or(0),
+                },
+            );
+        }
+        if let Some((checked, checked_format, with)) = &self.export_state.credentials_check
+            && *checked == ids
+            && *checked_format == format
+            && *with > 0
+        {
+            let args = MessageArgs::new().with("count", *with);
+            let text = self
+                .localization
+                .format(MessageId::ExportCredentialsLost, &args);
+            ui.add_space(4.0);
+            ui.colored_label(ui.visuals().warn_fg_color, text);
+        }
     }
 
     /// Render how photos are exported. The settings have the same choices.

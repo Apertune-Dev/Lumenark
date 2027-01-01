@@ -82,6 +82,17 @@
     "Try App Signer"); the photos are in `target/try-app/photos/`
 - [ ] Damaged, very large, and misleading credentials as tests
 - [ ] Export tab and report: number of photos whose credentials are not kept
+  - The Export tab warning is implemented: `has_credentials` in `lumenark-services` reads the
+    manifest without verifying it (cheap enough for every queued photo), and the export settings
+    panel warns above the export button when queued photos have credentials that the export does
+    not keep. DNG exports are unchanged copies and get no warning; publishing to a gallery alone
+    gets none either. The check runs in the background and is keyed to the queue and the format.
+    Texts in `en.ftl` and `de.ftl` (plural on the count). All automated checks pass.
+  - **Still owed:** the try in the running app (same blocker as the info panel: missing Fedora
+    packages, sudo needed), and the repetition in the export report. The report is a status
+    message with fixed variants (`summary` in `export/run.rs`); repeating the count there needs
+    new message variants — noted here so the owner can decide, since the delta spec only requires
+    the Export tab.
 - [ ] Try files of real cameras and other programs, and note which ones
 
 ## 2. Certificate

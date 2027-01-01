@@ -2093,6 +2093,9 @@ impl LumenarkApp {
                 TaskResult::CredentialsRead { image, result } => {
                     self.finish_credentials_read(image, result);
                 }
+                TaskResult::ExportCredentialsChecked { ids, format, with } => {
+                    self.finish_export_credentials_check(ids, format, with);
+                }
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::SourceCards(result) => self.show_source_cards(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),

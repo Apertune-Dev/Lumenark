@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Color32};
 use lumenark_catalog::Catalog;
-use lumenark_core::{FolderId, ImageId, ImageRef};
+use lumenark_core::{FolderId, ImageFormat, ImageId, ImageRef};
 use lumenark_services::{
     BatchExportReport, ExportBatch, ExportDestination, ExportFiles, ExportItem, ExportProgress,
     ExportQueueFile, ExportRun, ExportTargets, PhotoExport, StoredPhoto, StoredQueue,
@@ -163,6 +163,11 @@ pub(crate) struct ExportState {
     is_left_over: bool,
     /// Whether an export ended, and the user did not see its result in the module yet.
     has_new_result: bool,
+    /// The check of the queued photos for Content Credentials: the photos and
+    /// format it ran for, and how many of them have credentials.
+    pub credentials_check: Option<(Vec<ImageId>, ImageFormat, usize)>,
+    /// A check is running for these photos and this format.
+    pub credentials_loading: Option<(Vec<ImageId>, ImageFormat)>,
 }
 
 impl ExportState {
@@ -482,6 +487,21 @@ pub(crate) fn progress_bar(
 }
 
 impl LumenarkApp {
+    /// Stores the result of the check of the queued photos for Content
+    /// Credentials. A result for a queue that changed meanwhile is kept, but
+    /// the module only shows it when it still matches.
+    pub(crate) fn finish_export_credentials_check(
+        &mut self,
+        ids: Vec<ImageId>,
+        format: ImageFormat,
+        with: usize,
+    ) {
+        if self.export_state.credentials_loading.as_ref() == Some(&(ids.clone(), format)) {
+            self.export_state.credentials_loading = None;
+        }
+        self.export_state.credentials_check = Some((ids, format, with));
+    }
+
     /// Export the queued photos on another thread. With `is_retry` only those that failed or
     /// were not started.
     pub(crate) fn run_export(&mut self, ctx: &egui::Context, is_retry: bool) {

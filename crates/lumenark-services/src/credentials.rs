@@ -132,6 +132,42 @@ pub enum IngredientState {
     Unknown,
 }
 
+/// Whether a photo has Content Credentials at all, without checking them.
+///
+/// This is cheap enough to run for every photo before an export: the
+/// manifest is read, but its signature is not verified, so the file is not
+/// hashed. Formats that cannot contain readable credentials count as none.
+/// A file that cannot be read at all counts as having credentials, so that
+/// the warning before an export errs toward saying too much rather than
+/// losing credentials silently.
+pub fn has_credentials(path: &Path) -> bool {
+    let Some(format) = c2pa::format_from_path(path) else {
+        return false;
+    };
+    if !Reader::supported_mime_types()
+        .iter()
+        .any(|mime| mime == &format)
+    {
+        return false;
+    }
+    let Ok(settings) = Settings::new().with_value("verify.verify_after_reading", false) else {
+        return true;
+    };
+    let Ok(context) = Context::new().with_settings(settings) else {
+        return true;
+    };
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    match Reader::from_context(context).with_stream(&format, file) {
+        Ok(reader) => reader.active_manifest().is_some() || reader.remote_url().is_some(),
+        // No manifest in the file: the photo simply has no credentials.
+        Err(Error::JumbfNotFound) => false,
+        // Uncertain: warn rather than lose credentials silently.
+        Err(_) => true,
+    }
+}
+
 /// Reads the Content Credentials of the photo at `path` against the given
 /// trust lists.
 ///
@@ -421,6 +457,22 @@ pub(crate) mod tests {
             read_credentials(&path, &bundled_trust_lists()),
             CredentialsState::None
         );
+    }
+
+    #[test]
+    fn has_credentials_finds_signed_photos_only() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let plain = write_temp(&dir, "plain.jpg", &test_jpeg());
+        assert!(!has_credentials(&plain));
+
+        let (cert, key) = self_signed_cert("Signer");
+        let signed = sign_jpeg(&test_jpeg(), &cert, &key, "lumenark-test", Vec::new());
+        let signed_path = write_temp(&dir, "signed.jpg", &signed);
+        assert!(has_credentials(&signed_path));
+
+        // A format that cannot contain readable credentials counts as none.
+        let other = write_temp(&dir, "photo.xyz", b"not a photo");
+        assert!(!has_credentials(&other));
     }
 
     #[test]

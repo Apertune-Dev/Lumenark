@@ -4572,6 +4572,12 @@ export-action-publish-hint = Asks for the gallery and what visitors may do first
 export-action-not-ready-hint = Queue photos and choose where to save them first
 export-action-export = Export
 export-action-export-hint = Export the queued photos
+# { $count } is how many queued photos have Content Credentials.
+# DNG exports are copies and keep them, so they get no warning.
+export-credentials-lost = { $count ->
+    [one] This export does not keep the Content Credentials of one photo
+   *[other] This export does not keep the Content Credentials of { $count } photos
+}
 export-camera-jpeg = Camera JPEG of RAW+JPEG pairs
 export-camera-jpeg-publish-hint = Publishes the JPEG that the camera made, without your edits
 export-camera-jpeg-hint = Exports the JPEG that the camera made, without your edits, but with all settings below. Other photos are exported as usual.

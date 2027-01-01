@@ -2747,6 +2747,9 @@ define_messages! {
     ExportActionNotReadyHint => "export-action-not-ready-hint" [],
     ExportActionExport => "export-action-export" [],
     ExportActionExportHint => "export-action-export-hint" [],
+    /// Warning before an export that does not keep the Content Credentials
+    /// of queued photos. { $count } is how many photos have credentials.
+    ExportCredentialsLost => "export-credentials-lost" ["count"],
     ExportCameraJpeg => "export-camera-jpeg" [],
     ExportCameraJpegPublishHint => "export-camera-jpeg-publish-hint" [],
     ExportCameraJpegHint => "export-camera-jpeg-hint" [],
