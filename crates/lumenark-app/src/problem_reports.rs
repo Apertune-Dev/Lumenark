@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
 use lumenark_services::{
-    CrashedSession, ImageSession, ProblemFacts, ProblemLog, ReportedSession, problem_report,
+    CrashedSession, ImageSession, ProblemFacts, ProblemLog, ReportedSession, log_graphics_card,
+    problem_report,
 };
 
 use crate::app::LumenarkApp;
@@ -67,7 +68,7 @@ impl ProblemReports {
             self.graphics = graphics_text(&state.adapter.get_info());
         }
         // Reports about a crash of this session have only the log.
-        tracing::info!("Graphics card: {}", self.graphics);
+        log_graphics_card(&self.graphics);
     }
 
     /// The session ends normally, so the next one does not ask about it.
@@ -87,6 +88,13 @@ impl ProblemReports {
             tracing::warn!(error = %e, "The next start asks about the crash again");
         }
         self.asks
+    }
+
+    /// Show the report about the current session, unless one is open, which the user can have changed.
+    fn open(&mut self, facts: ProblemFacts) {
+        if self.window.is_none() {
+            self.show(facts, false);
+        }
     }
 
     fn show(&mut self, facts: ProblemFacts, is_about_crash: bool) {
@@ -253,16 +261,9 @@ fn ui_report(
 }
 
 impl LumenarkApp {
-    /// Open the report about the current session. An open one stays, with the changes of the user.
     pub(crate) fn open_problem_report(&mut self) {
-        if self.problem_reports.window.is_none() {
-            self.show_problem_report(false);
-        }
-    }
-
-    fn show_problem_report(&mut self, is_about_crash: bool) {
         let facts = self.problem_facts();
-        self.problem_reports.show(facts, is_about_crash);
+        self.problem_reports.open(facts);
     }
 
     fn problem_facts(&self) -> ProblemFacts {
@@ -283,7 +284,8 @@ impl LumenarkApp {
         {
             self.problem_reports.asks = false;
             if wants_report {
-                self.show_problem_report(true);
+                let facts = self.problem_facts();
+                self.problem_reports.show(facts, true);
             }
         }
 
@@ -381,6 +383,38 @@ mod tests {
         reports.show(ProblemFacts::default(), false);
         let window = reports.window.as_ref().unwrap();
         assert!(window.text.contains("A new problem"));
+    }
+
+    #[test]
+    fn opening_the_report_again_keeps_what_the_user_changed() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut reports = ProblemReports::new(log(folder.path()));
+        reports.open(ProblemFacts::default());
+        reports.window.as_mut().unwrap().text = "Without a name".into();
+        reports.open(ProblemFacts::default());
+        assert_eq!(reports.window.unwrap().text, "Without a name");
+    }
+
+    #[test]
+    fn opening_a_photo_does_not_log_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let photo = folder.path().join("Smith.dng");
+        let original = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../lumenark-services/tests/fixtures/lens.dng"
+        );
+        std::fs::copy(original, &photo).unwrap();
+        let problems = log(folder.path()).unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(problems.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            lumenark_services::read_photo(&photo).unwrap();
+        });
+        let text = problems.text().unwrap();
+        assert!(text.contains("Reading a photo"));
+        assert!(!text.contains("Smith"), "{text}");
     }
 
     #[test]

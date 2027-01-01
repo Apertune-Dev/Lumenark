@@ -118,6 +118,9 @@ fn main() -> ExitCode {
     );
     if let Err(e) = &result {
         tracing::error!(error = %e, "Failed to start");
+        if let Some(log) = &log {
+            log.add_after_end(&format!("The window failed: {e}"));
+        }
         show_start_error(&localization, &e.to_string(), log.as_deref());
     }
     match result {

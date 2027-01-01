@@ -63,6 +63,8 @@ bundle before signing the enclosing app.
 - [ ] The app still works after the computer was asleep
 - [ ] End Lumenark in the task manager (Windows) or with **Force Quit** (macOS). The next start asks about it, and the report
       names the right system and graphics card, and not the user. **Copy and open the form** opens the browser
+- [ ] On Windows, if the window cannot open, for example in a virtual machine without a graphics driver, the message names the
+      log, and that file exists
 - [ ] On Windows and macOS, the start after a normal end does not ask about a crash, also after Cmd+Q and **Quit** in the Dock
 
 ## Library

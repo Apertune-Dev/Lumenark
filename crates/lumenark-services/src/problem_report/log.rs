@@ -111,6 +111,16 @@ impl ProblemLog {
         *self.lock() = None;
     }
 
+    /// Add an error that was noticed after the end. The next session does not ask about it, because
+    /// this also happens when the user logs out of the system while the app is open.
+    pub fn add_after_end(&self, error: &str) {
+        if self.lock().is_none()
+            && let Ok(mut file) = OpenOptions::new().append(true).open(&self.path)
+        {
+            let _ = file.write_all(format!("{error}\n{ENDED}").as_bytes());
+        }
+    }
+
     /// The latest session before this one that did not end normally.
     pub fn last_crash(&self) -> Option<CrashedSession> {
         let logs = logs(self.path.parent()?).ok()?;
@@ -311,6 +321,20 @@ mod tests {
         writeln!(&first, "Too late").unwrap();
         assert!(first.text().unwrap().ends_with(ENDED));
 
+        let second = ProblemLog::start_at(folder.path(), time(1)).unwrap();
+        assert_eq!(second.last_crash(), None);
+    }
+
+    #[test]
+    fn an_error_after_the_end_is_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = ProblemLog::start_at(folder.path(), time(0)).unwrap();
+        // Logged like everything else, so it is not added a second time.
+        first.add_after_end("Too early");
+        assert!(!first.text().unwrap().contains("Too early"));
+        first.end();
+        first.add_after_end("No window");
+        assert!(first.text().unwrap().contains("\nNo window\n"));
         let second = ProblemLog::start_at(folder.path(), time(1)).unwrap();
         assert_eq!(second.last_crash(), None);
     }

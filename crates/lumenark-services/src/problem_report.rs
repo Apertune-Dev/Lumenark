@@ -22,6 +22,8 @@ const LEFT_OUT: &str = "[… some lines were left out …]\n";
 const REPORT_START: usize = 4_000;
 const REPORT_END: usize = 40_000;
 
+/// The name of the graphics card in a log and in a report.
+const GRAPHICS: &str = "Graphics card";
 /// Starts what a log says about the photo that is open, which reports about a crash need.
 const PHOTO: &str = "Photo from now on: ";
 
@@ -70,6 +72,17 @@ fn desktop() -> Option<String> {
     (!values.is_empty()).then(|| values.join(", "))
 }
 
+/// Logs the graphics card at the start of a session.
+pub fn log_graphics_card(name: &str) {
+    tracing::info!("{GRAPHICS}: {name}");
+}
+
+/// What the start of a log says about the session.
+fn first_value<'a>(log: &'a str, name: &str) -> Option<&'a str> {
+    let (_, rest) = log.split_once(&format!("{name}: "))?;
+    rest.lines().next()
+}
+
 /// Logs that a photo with this format is read now. If that crashes, the format is the best clue.
 pub fn log_photo_to_open(format: &str) {
     tracing::info!("{PHOTO}{format}, which was not read completely");
@@ -90,7 +103,15 @@ fn last_photo(log: &str) -> Option<&str> {
 pub fn problem_report(facts: &ProblemFacts, session: ReportedSession, log: Option<&str>) -> String {
     let mut rows = version_and_system().to_vec();
     rows.extend(desktop().map(|desktop| ("Desktop", desktop)));
-    rows.push(("Graphics card", facts.graphics.clone()));
+    rows.push((GRAPHICS, facts.graphics.clone()));
+    if let (ReportedSession::Crashed(_), Some(log)) = (session, log) {
+        // Lumenark or the driver can be another version since then.
+        for (name, value) in &mut rows {
+            if let Some(logged) = first_value(log, name) {
+                *value = logged.to_string();
+            }
+        }
+    }
     rows.push(("Language", facts.language.clone()));
     rows.extend(match session {
         ReportedSession::Current => facts.photo.clone().map(|photo| ("Open photo", photo)),
@@ -223,6 +244,27 @@ mod tests {
         let report = problem_report(&facts, session, Some(&log));
         assert!(report.contains("- **Last photo:** cr3, Canon EOS R5, 8192 × 5464\n"));
         assert!(!report.contains("10 × 10"));
+    }
+
+    #[test]
+    fn a_report_about_a_crash_has_the_version_and_graphics_card_of_then() {
+        let facts = ProblemFacts {
+            graphics: "New card".into(),
+            ..Default::default()
+        };
+        let log = "Version: 0.9.0\nSystem: Fedora 44\nINFO app: Graphics card: Old card\n";
+        let session = ReportedSession::Crashed(Utc::now());
+        let report = problem_report(&facts, session, Some(log));
+        for row in [
+            "Version:** 0.9.0",
+            "System:** Fedora 44",
+            "card:** Old card",
+        ] {
+            assert!(report.contains(row), "{row:?} is missing in {report}");
+        }
+        // The session can end before it knows them.
+        let report = problem_report(&facts, session, Some("PANIC\n"));
+        assert!(report.contains("card:** New card"));
     }
 
     #[test]

@@ -9,6 +9,11 @@ which are the most likely ones on computers that nobody tried.
 This cannot tell a crash from a shutdown of the computer while the app is open, so the question says when to ignore it. The
 app writes the last line when `eframe` says that it ends, and not after that, because `run_native` does not return on macOS.
 
+If the system closes the connection to the window, for example when the user logs out on Linux, `eframe` ends normally and then
+returns an error. It is added to the log, but the next start does not ask.
+
+Other photos are read in the background as well. Then the log names the format of each, but the report only the open one.
+
 If the graphics card stops responding, the app closes with a message. That counts as a crash, so that it is reported.
 
 ## The Report

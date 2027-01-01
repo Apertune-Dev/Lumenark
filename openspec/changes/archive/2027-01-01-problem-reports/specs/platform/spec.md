@@ -33,6 +33,7 @@ the cause was a driver or a library of the system. It SHALL ask once for each su
 #### Scenario: Start after a crash
 - **WHEN** the application starts after a crash
 - **THEN** it SHALL ask whether to show a report, and say when that is not needed
+- **THEN** the report SHALL have the version and the graphics card of the session that crashed
 
 #### Scenario: The user does not want to report it
 - **WHEN** the user declines
@@ -62,7 +63,7 @@ the address of the form that it opens.
 #### Scenario: Photo before a crash
 - **WHEN** a photo was open at the crash, also if the log was shortened
 - **THEN** the report about it SHALL have the format, camera, and size of that photo
-- **WHEN** the crash happened while a photo was read
+- **WHEN** the crash happened while the photo that the user opens was read
 - **THEN** the report SHALL have its format instead
 
 #### Scenario: Report about the other session

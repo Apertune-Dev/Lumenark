@@ -174,6 +174,9 @@ impl LumenarkApp {
         result: Result<Box<LoadedPhoto>, TaskError>,
     ) {
         self.is_loading = false;
+        // The other photo was read, and may not be shown after all.
+        let open = self.session.as_ref().map(photo_text);
+        log_opened_photo(open.as_deref().unwrap_or("none"));
         if let Some(OpenRequest { path, variant }) = self.waiting.take() {
             self.load(ctx, path, variant);
             return;
