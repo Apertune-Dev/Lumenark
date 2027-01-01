@@ -57,6 +57,8 @@ define_messages! {
     StartupErrorTitle => "startup-error-title" [],
     /// The message wrapper of the app-owned startup error dialog.
     StartupErrorDescription => "startup-error-description" [TECHNICAL_DETAILS],
+    /// Where the log is, because the app has no window to show it.
+    StartupErrorLog => "startup-error-log" ["path"],
 
     // Application shell and status foundation.
     StatusReady => "status-ready" [],
@@ -74,6 +76,7 @@ define_messages! {
     MenuImportHistory => "menu-import-history" [],
     MenuAssistantChanges => "menu-assistant-changes" [],
     MenuCatalogBackup => "menu-catalog-backup" [],
+    MenuReportProblem => "menu-report-problem" [],
     MenuAbout => "menu-about" [],
     MenuExit => "menu-exit" [],
     MenuTooltip => "menu-tooltip" [],
@@ -87,6 +90,17 @@ define_messages! {
     AboutCredits => "about-credits" [],
     AboutLicense => "about-license" [],
     AboutHomePage => "about-home-page" [],
+    CrashTitle => "crash-title" [],
+    CrashText => "crash-text" [],
+    CrashShowReport => "crash-show-report" [],
+    CrashNotNow => "crash-not-now" [],
+    ReportTitle => "report-title" [],
+    ReportIntroduction => "report-introduction" [],
+    ReportCurrentSession => "report-current-session" [],
+    ReportCrashedSession => "report-crashed-session" ["time"],
+    ReportFormHint => "report-form-hint" [],
+    ReportCopyAndOpenForm => "report-copy-and-open-form" [],
+    ReportCopied => "report-copied" [],
     DeviceLostSaved => "device-lost-saved" [],
     DeviceLostUnsaved => "device-lost-unsaved" [],
     ExitSaveError => "exit-save-error" [TECHNICAL_DETAILS],

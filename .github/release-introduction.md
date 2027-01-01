@@ -25,4 +25,4 @@ Windows and macOS can warn because the downloads are not signed by a developer t
 - Lumenark Hub was only tried on one computer, not over the internet
 - All languages except English were translated by an AI and have not been read by somebody who speaks them well
 
-All known gaps are in the [roadmap](https://github.com/Apertune-Dev/Lumenark/blob/main/docs/roadmap.md#known-gaps). Please [report problems](https://github.com/Apertune-Dev/Lumenark/issues) with your system, your graphics card, and, for photos, the camera model.
+All known gaps are in the [roadmap](https://github.com/Apertune-Dev/Lumenark/blob/main/docs/roadmap.md#known-gaps). To report a problem, choose **Report a problem…** in the menu of Lumenark. It collects your version, system, graphics card, and the log, and sends nothing by itself. If Lumenark does not start, use the [form](https://github.com/Apertune-Dev/Lumenark/issues/new?template=bug_report.md).

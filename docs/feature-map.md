@@ -76,4 +76,5 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Get keywords from an AI | **Suggest keywords** | Fitting keywords on the photos, and nothing sent to another computer without permission | `ai-integration`: Auto-Tagging UI, Remote Operation Warning |
 | Let an assistant work | The settings from **Assistants**, in an MCP client | The changes in the open app, and in **Changes by assistants…** | `mcp-server`: Simultaneous Use, Changes by Assistants in the Application |
 | Install a plugin | **Plugins…** | A new effect for layers, and a plugin with an error does not stop the app | `plugins`: Managing Plugins, Isolation |
+| Report a problem | **Report a problem…** in the menu, and the start after a crash | A report to read and change, without the name of the user. It is in the clipboard, and the form opens in the browser | `platform`: Question After a Crash, Problem Report |
 | Install Lumenark | A download for the own system | It starts, with its icon, and keeps the library of the version before | `platform`: Complete Releases, Cross-Platform Support |

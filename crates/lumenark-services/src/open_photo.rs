@@ -13,7 +13,7 @@ use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
     validate_lens_correction,
 };
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::add_ons::look_library::starting_profile;
 use crate::develop::history::History;
@@ -141,9 +141,11 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
 
 /// Read and decode a photo, but do not [prepare](LoadedPhoto::prepare) it yet.
 pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
-    info!(path = %path.display(), "Opening image");
+    debug!(path = %path.display(), "Opening image");
 
     let format = supported_format(path)?;
+    // Without its name, because the log can be a part of a report.
+    info!(?format, "Reading a photo");
     // Before reading it, in case it changes meanwhile.
     let state = file_state(path);
     let DecodedImage {

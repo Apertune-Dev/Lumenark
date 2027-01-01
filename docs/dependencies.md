@@ -156,7 +156,7 @@ OS language detection adds no packages. Linux reads the process locale directly.
 | Logging | `tracing` + `tracing-subscriber` | MIT | Structured, async-aware logging |
 | Error handling (lib) | `thiserror` 1.0.69 and 2.0.21, with matching `thiserror-impl` versions | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror. Typed errors in libraries, and version 2.0.21 as a direct app dependency and through `fluent-syntax`; packaged license texts are in `NOTICE` |
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
-| OS account display name | `whoami` 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | std-only default for the local Collaboration name, trying username then real name. Source: https://github.com/ardaku/whoami. Permissive software redistribution terms; no restriction on commercial use of user output |
+| OS account display name | `whoami` 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | std-only default for the local Collaboration name, trying username then real name. Also the name of the system in problem reports. Source: https://github.com/ardaku/whoami. Permissive software redistribution terms; no restriction on commercial use of user output |
 | Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the photo info, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |

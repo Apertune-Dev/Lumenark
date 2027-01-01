@@ -16,8 +16,8 @@ use lumenark_ai::{
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    ImageSession, Place, Renderer, ServiceError, TemplateFileKind, Thumbnails, TrashProblem,
-    read_edits, use_starting_detail, use_starting_lens,
+    ImageSession, Place, ProblemLog, Renderer, ServiceError, TemplateFileKind, Thumbnails,
+    TrashProblem, read_edits, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -66,6 +66,7 @@ use crate::localization::{
 };
 use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
+use crate::problem_reports::ProblemReports;
 use crate::screens::colors::WindowScreen;
 use crate::screens::hdr::WindowHdr;
 use crate::screens::second_screen::SecondScreens;
@@ -125,12 +126,13 @@ pub(crate) struct Startup {
     settings: Settings,
     settings_profiles: SettingsProfiles,
     pub(crate) localization: Arc<Localizer>,
+    problem_reports: ProblemReports,
 }
 
 impl Startup {
     /// Load settings and apply a default profile once, then resolve the UI
     /// language from the preserved local preference.
-    pub fn load() -> Self {
+    pub fn load(log: Option<Arc<ProblemLog>>) -> Self {
         let (settings_file, settings) = SettingsFile::load(settings_path());
         let settings_profiles = SettingsProfiles::load(settings_profiles_path());
         let settings = settings_profiles.at_start(settings);
@@ -140,6 +142,7 @@ impl Startup {
             settings,
             settings_profiles,
             localization,
+            problem_reports: ProblemReports::new(log),
         }
     }
 }
@@ -1703,6 +1706,7 @@ pub struct LumenarkApp {
     pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
     /// Whether the About dialog is open.
     about_open: bool,
+    pub(crate) problem_reports: ProblemReports,
     /// The hamburger icon of the app menu, loaded on first use.
     menu_icon: Option<egui::TextureHandle>,
     /// Loads and exports photos in the background (ADR-006).
@@ -1807,7 +1811,9 @@ impl LumenarkApp {
             settings,
             settings_profiles,
             localization,
+            mut problem_reports,
         } = startup;
+        problem_reports.find_graphics_card(cc.wgpu_render_state.as_ref());
         theme::apply(&cc.egui_ctx, &settings.theme);
         use_fonts(&cc.egui_ctx, &settings.language, &localization);
 
@@ -1866,6 +1872,7 @@ impl LumenarkApp {
             galleries: Galleries::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             about_open: false,
+            problem_reports,
             menu_icon: None,
             tasks: Tasks::new()?,
             is_loading: false,
@@ -2391,6 +2398,12 @@ impl LumenarkApp {
                         self.open_backups();
                     }
                     if ui
+                        .button(self.localization.text(MessageId::MenuReportProblem))
+                        .clicked()
+                    {
+                        self.open_problem_report();
+                    }
+                    if ui
                         .button(self.localization.text(MessageId::MenuAbout))
                         .clicked()
                     {
@@ -2776,6 +2789,7 @@ impl eframe::App for LumenarkApp {
         self.ui_shared_projects(ctx);
         self.ui_publish_dialog(ctx);
         self.ui_about(ctx);
+        self.ui_problem_reports(ctx);
         self.ui_second_window(ctx);
 
         if self.renderer.is_device_lost() {
@@ -2845,6 +2859,8 @@ impl eframe::App for LumenarkApp {
         self.library.shared.stop();
         self.tether.end();
         self.watch.end();
+        // Not after `run_native`, which does not return on macOS.
+        self.problem_reports.end_session();
     }
 }
 

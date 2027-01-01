@@ -22,6 +22,8 @@ startup-error-title = Lumenark
 # system or a library. It is identified as technical details and is never
 # claimed as translated.
 startup-error-description = Lumenark musste beendet werden: { $technical-details }
+# { $path } is a file with technical details, in English.
+startup-error-log = Wenn Sie dieses Problem melden, fügen Sie die Datei { $path } hinzu. Löschen Sie vorher, was andere darin nicht sehen sollen, zum Beispiel Ihren Namen.
 
 # Application shell and status foundation. Product names, credit names,
 # license identifiers, URLs, paths, and raw diagnostics are not translated.
@@ -42,6 +44,7 @@ menu-shared-projects = Geteilte Projekte…
 menu-import-history = Importverlauf…
 menu-assistant-changes = Änderungen durch Assistenten…
 menu-catalog-backup = Katalogsicherung…
+menu-report-problem = Problem melden…
 menu-about = Über…
 menu-exit = Beenden
 menu-tooltip = Menü
@@ -55,6 +58,20 @@ about-title = Über Lumenark
 about-credits = Mitwirkende und Quellen
 about-license = Lizenz:
 about-home-page = Webseite
+# After Lumenark crashed, at its next start.
+crash-title = Lumenark wurde nicht normal beendet
+crash-text = Falls es abgestürzt ist, hilft uns ein Bericht, das zu beheben. Sie sehen ihn, bevor Sie ihn senden. Wenn Sie den Computer heruntergefahren oder Lumenark selbst beendet haben, können Sie das ignorieren.
+crash-show-report = Bericht anzeigen
+crash-not-now = Nicht jetzt
+report-title = Problem melden
+report-introduction = Lumenark sendet nichts von selbst. Lesen Sie den Bericht, der für die Entwickler auf Englisch ist, und löschen Sie, was andere nicht sehen sollen, zum Beispiel Namen von Fotos und Ordnern.
+# What the report is about.
+report-current-session = Diese Sitzung
+# { $time } is when Lumenark was started.
+report-crashed-session = Vor dem unerwarteten Ende (gestartet { $time })
+report-form-hint = Das Formular ist auf GitHub, wo es alle lesen können, und braucht ein Konto. Beschreiben Sie dort, was Sie getan haben, und fügen Sie den Bericht ein.
+report-copy-and-open-form = Kopieren und Formular öffnen
+report-copied = Kopiert
 device-lost-saved = Die Grafikkarte reagiert nicht mehr, und Lumenark muss beendet werden. Ihre Bearbeitungen sind gespeichert. Bitte starten Sie Lumenark neu.
 device-lost-unsaved = Die Grafikkarte reagiert nicht mehr, und Lumenark muss beendet werden. Ihre letzten Bearbeitungen konnten nicht gespeichert werden. Bitte starten Sie Lumenark neu.
 exit-save-error = Ihre letzten Bearbeitungen konnten nicht gespeichert werden: { $technical-details }
