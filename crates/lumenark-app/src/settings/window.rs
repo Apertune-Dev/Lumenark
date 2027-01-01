@@ -33,6 +33,7 @@ pub(crate) enum SettingsPage {
     Pen,
     Export,
     Codecs,
+    ContentCredentials,
     Backup,
     Ai,
     Plugins,
@@ -40,7 +41,7 @@ pub(crate) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::General,
         Self::Appearance,
         Self::Import,
@@ -50,6 +51,7 @@ impl SettingsPage {
         Self::Pen,
         Self::Export,
         Self::Codecs,
+        Self::ContentCredentials,
         Self::Backup,
         Self::Ai,
         Self::Plugins,
@@ -67,6 +69,7 @@ impl SettingsPage {
             Self::Pen => MessageId::SettingsPagePen,
             Self::Export => MessageId::SettingsPageExport,
             Self::Codecs => MessageId::SettingsPageCodecs,
+            Self::ContentCredentials => MessageId::SettingsPageContentCredentials,
             Self::Backup => MessageId::SettingsPageBackup,
             Self::Ai => MessageId::SettingsPageAi,
             Self::Plugins => MessageId::SettingsPagePlugins,
@@ -86,6 +89,7 @@ impl SettingsPage {
             Self::Pen => "pen",
             Self::Export => "export",
             Self::Codecs => "codecs",
+            Self::ContentCredentials => "content-credentials",
             Self::Backup => "backup",
             Self::Ai => "ai",
             Self::Plugins => "plugins",
@@ -383,6 +387,7 @@ impl LumenarkApp {
             }
             SettingsPage::Backup => self.ui_backup_page(ui),
             SettingsPage::Codecs => self.ui_codecs_page(ui),
+            SettingsPage::ContentCredentials => self.ui_content_credentials_page(ui),
             SettingsPage::Ai => {
                 self.ui_ai_settings(ui);
                 ui.separator();

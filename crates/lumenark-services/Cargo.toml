@@ -20,6 +20,7 @@ lumenark-plugin = { version = "1.0.0-alpha5", path = "../lumenark-plugin" }
 async-trait = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
+c2pa = { workspace = true }
 flate2 = { workspace = true }
 getrandom = { workspace = true }
 directories = { workspace = true }
@@ -70,6 +71,8 @@ zbus = { workspace = true, features = ["p2p", "service"] }
 [dev-dependencies]
 # Simulates a camera with a folder.
 mtp-rs = { workspace = true, features = ["virtual-device"] }
+# Makes certificates for the tests of Content Credentials.
+rcgen = "0.14"
 prost = "0.14"
 rusqlite = { workspace = true }
 wat = "1"

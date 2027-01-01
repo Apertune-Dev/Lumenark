@@ -11,7 +11,7 @@ use eframe::egui;
 use image::RgbaImage;
 use lumenark_ai::{AiKeychainError, HostedKind, ProviderConfig, ProviderHealthDisplay};
 use lumenark_catalog::CatalogError;
-use lumenark_core::{CreativeLook, FolderId, Geometry, ImageId, MaskShape};
+use lumenark_core::{CreativeLook, FolderId, Geometry, ImageFormat, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
     AddedByImport, BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
@@ -60,7 +60,9 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
-    Exported(Result<BatchExportReport, TaskError>),
+    /// An export finished: the report, and how many of the exported photos
+    /// had Content Credentials that the files do not keep.
+    Exported(Result<(BatchExportReport, usize), TaskError>),
     /// A print was sent or written, or not.
     Printed(Result<(), TaskError>),
     /// Nothing waits for the Hub any more, or publishing was stopped.
@@ -110,6 +112,21 @@ pub enum TaskResult {
     SidecarsWritten(Result<SidecarReport, TaskError>),
     /// Sidecars that the user asked for.
     SidecarsSaved(Result<SavedSidecars, TaskError>),
+    /// The trust lists of Content Credentials were updated, or the list in
+    /// use was already the newest.
+    TrustListsUpdated(Result<lumenark_services::TrustListUpdate, TaskError>),
+    /// The Content Credentials of a photo were read, for the info panel.
+    CredentialsRead {
+        image: ImageId,
+        result: Result<lumenark_services::CredentialsState, TaskError>,
+    },
+    /// The queued photos were checked for Content Credentials before an
+    /// export: for these photos and this format, how many have credentials.
+    ExportCredentialsChecked {
+        ids: Vec<ImageId>,
+        format: ImageFormat,
+        with: usize,
+    },
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
     /// The memory cards that the source of an import is on.
@@ -285,8 +302,8 @@ mod tests {
     use super::*;
 
     fn result_of(
-        work: impl FnOnce() -> Result<BatchExportReport, ServiceError> + Send + 'static,
-    ) -> Result<BatchExportReport, TaskError> {
+        work: impl FnOnce() -> Result<(BatchExportReport, usize), ServiceError> + Send + 'static,
+    ) -> Result<(BatchExportReport, usize), TaskError> {
         let mut tasks = Tasks::new().unwrap();
         tasks.run(&egui::Context::default(), work, TaskResult::Exported);
         assert!(tasks.is_busy());
@@ -303,7 +320,7 @@ mod tests {
             remaining: 3,
             ..Default::default()
         };
-        assert_eq!(result_of(|| Ok(report)).unwrap().remaining, 3);
+        assert_eq!(result_of(|| Ok((report, 0))).unwrap().0.remaining, 3);
         let error = result_of(|| Err(ServiceError::NothingToGroup)).unwrap_err();
         assert_eq!(error.to_string(), "No layers to group");
     }
@@ -345,7 +362,7 @@ mod tests {
             started.send(()).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(100));
             sender.send(()).unwrap();
-            Ok(BatchExportReport::default())
+            Ok((BatchExportReport::default(), 0))
         };
         tasks.run(&egui::Context::default(), work, TaskResult::Exported);
         has_started.recv().unwrap();

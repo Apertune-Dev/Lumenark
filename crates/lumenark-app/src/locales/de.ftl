@@ -177,6 +177,51 @@ settings-page-color = Bildschirm und Druck
 settings-page-pen = Stift und Tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+settings-page-content-credentials = Inhaltsnachweise
+
+# Content Credentials: updating the trust lists (ADR-065). Updates are off by
+# default; the request contains nothing about photos, the user, or the library.
+content-credentials-updates-description = Inhaltsnachweise sagen, wer ein Foto signiert hat und was geändert wurde. Das Prüfen geschieht auf diesem Computer, ohne Verbindung. Die Liste der vertrauenswürdigen Signierer kommt mit dem Programm; Updates laden eine neuere Liste von der Adresse, an der C2PA sie veröffentlicht, über eine verschlüsselte Verbindung. Nichts über Fotos, Sie oder Ihre Bibliothek wird gesendet.
+content-credentials-updates = Liste der Signierer aktualisieren
+content-credentials-update-now = Jetzt aktualisieren
+# { $date } is the issue date of the trust list that is used, as YYYY-MM-DD.
+content-credentials-list-date = Verwendete Liste, vom { $date }
+# { $error } is the raw, untranslated reason why an update failed.
+content-credentials-update-failed = Das Update ist fehlgeschlagen: { $error }. Die bisherige Liste wird weiter verwendet.
+# { $date } is the issue date of the new list, as YYYY-MM-DD.
+content-credentials-updated = Die Liste der Signierer wurde auf { $date } aktualisiert
+# { $date } is the issue date of the list in use, as YYYY-MM-DD.
+content-credentials-already-newest = Die verwendete Liste ist bereits die neueste (vom { $date }); es wurde nichts geändert
+# { $error } is the problem that kept the downloaded lists from being removed.
+content-credentials-remove-failed = Die heruntergeladenen Listen konnten nicht entfernt werden: { $error }. Sie werden weiter verwendet.
+
+# Content Credentials of a photo. Names, times, and edit labels come from the
+# file and stay raw values, shown as plain text. The app never says that
+# content is "real" or "authentic": a signature says who signed, not whether
+# the content is true.
+# { $signer } is the name the signer gave, from the file.
+credentials-mark-signed = Signiert von { $signer }
+credentials-mark-signed-no-name = Signiert
+credentials-mark-unknown-signer = Von einem unbekannten Signierer signiert
+credentials-mark-changed = Nach dem Signieren geändert
+credentials-mark-unreadable = Die Inhaltsnachweise können nicht gelesen werden
+credentials-mark-stored-elsewhere = Die Inhaltsnachweise sind woanders gespeichert
+credentials-details-title = Inhaltsnachweise
+credentials-details-state-trusted = Die Signatur passt, und der Signierer steht auf der Vertrauensliste
+credentials-details-state-unknown = Die Signatur passt, aber der Signierer steht nicht auf der Vertrauensliste. Der angegebene Name ist nicht bestätigt
+credentials-details-state-changed = Das Foto oder seine Inhaltsnachweise wurden nach dem Signieren geändert
+credentials-signer = Signierer
+credentials-signer-issuer = Ausgestellt von
+credentials-signing-time = Signiert am
+credentials-generator = Gerät oder Programm
+credentials-actions = Bearbeitungen
+credentials-ai-used = KI wurde verwendet
+credentials-ingredients = Frühere Versionen
+credentials-ingredient-valid = Signatur passt
+credentials-ingredient-changed = nach dem Signieren geändert
+credentials-ingredient-unknown = konnte nicht geprüft werden
+# { $date } is the issue date of the trust list that was used, as YYYY-MM-DD.
+credentials-trust-list-date = Vertrauensliste vom { $date }
 
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.
@@ -4798,6 +4843,12 @@ export-action-publish-hint = Fragt zuerst nach der Galerie und danach, was Besuc
 export-action-not-ready-hint = Fügen Sie zuerst Fotos hinzu, und wählen Sie, wo sie gespeichert werden
 export-action-export = Exportieren
 export-action-export-hint = Die Fotos in der Liste exportieren
+# { $count } is how many queued photos have Content Credentials.
+# DNG exports are copies and keep them, so they get no warning.
+export-credentials-lost = { $count ->
+    [one] Dieser Export behält die Inhaltsnachweise eines Fotos nicht
+   *[other] Dieser Export behält die Inhaltsnachweise von { $count } Fotos nicht
+}
 export-camera-jpeg = Kamera-JPEG von RAW+JPEG-Paaren
 export-camera-jpeg-publish-hint = Veröffentlicht das JPEG der Kamera, ohne Ihre Bearbeitungen
 export-camera-jpeg-hint = Exportiert das JPEG der Kamera, ohne Ihre Bearbeitungen, aber mit allen Einstellungen unten. Andere Fotos werden wie üblich exportiert.
@@ -4924,6 +4975,27 @@ export-status-summary =
     }{ $remaining-kind ->
         [zero] { "" }
        *[nonzero] { ", " }{ $remaining } nicht exportiert
+    }
+# Like export-status-summary, repeated with the Content Credentials that the
+# export did not keep. { $credentials } is how many photos had them; the
+# parenthetical count needs no plural.
+# { $credentials-kind } is zero or nonzero and gates the clause.
+export-status-summary-credentials-lost =
+    { $start ->
+        [stopped] Export gestoppt
+       *[finished] Export beendet
+    }: { $written } exportiert{ $skipped-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }{ $skipped } übersprungen
+    }{ $failed-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }{ $failed } fehlgeschlagen
+    }{ $remaining-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }{ $remaining } nicht exportiert
+    }{ $credentials-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }Inhaltsnachweise nicht behalten ({ $credentials })
     }
 export-progress-photos = { $done } von { $total }
 export-progress-enlarging = { $done } von { $total }, Vergrößern { $percent } %

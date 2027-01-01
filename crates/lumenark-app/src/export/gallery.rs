@@ -266,6 +266,7 @@ impl PublishDialog {
         ui: &mut egui::Ui,
         watermark: Option<&WatermarkConfig>,
         localization: &Localizer,
+        publish_enabled: bool,
     ) -> Option<Answer> {
         let mut answer = None;
         ui.set_width(420.0);
@@ -313,7 +314,7 @@ impl PublishDialog {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let button = egui::Button::new(localization.text(MessageId::GalleryPublish));
-            let button = ui.add_enabled(self.is_complete(), button);
+            let button = ui.add_enabled(self.is_complete() && publish_enabled, button);
             if button
                 .on_disabled_hover_text(localization.text(MessageId::GalleryPublishDisabledHint))
                 .clicked()
@@ -536,8 +537,17 @@ impl LumenarkApp {
             return;
         };
         let watermark = self.export_watermark().filter(|config| !config.is_empty());
+        // When files are exported as well, the export starts only once the
+        // check for the current queue and format is final, so that the
+        // warning was shown. The check runs while the dialog is open; the
+        // settings can change the format meanwhile.
+        let files_too = self.export_to() == ExportTo::Both;
+        if files_too {
+            self.ensure_credentials_check(ctx);
+        }
+        let publish_enabled = !files_too || self.credentials_check_final();
         let modal = egui::Modal::new(egui::Id::unique("publish")).show(ctx, |ui| {
-            dialog.ui(ui, watermark.as_ref(), &self.localization)
+            dialog.ui(ui, watermark.as_ref(), &self.localization, publish_enabled)
         });
         match modal.inner {
             Some(Answer::Publish) => self.publish(ctx, dialog, watermark.as_ref()),

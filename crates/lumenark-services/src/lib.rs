@@ -10,6 +10,7 @@ mod api_keys;
 mod app_folders;
 mod assistants;
 mod backup;
+mod credentials;
 mod develop;
 mod error;
 mod export;
@@ -48,6 +49,12 @@ pub use assistants::{AssistantChange, AssistantImport, AssistantSettings, Assist
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RepairOutcome,
     RestoreReport, RestoredSettings, UsableBackup, back_up_before_update,
+};
+pub use credentials::{
+    BUNDLED_TRUST_LIST_DATE, ContentCredentialsSettings, Credentials, CredentialsState,
+    IngredientCredentials, IngredientState, SignatureState, TRUST_LIST_BASE_URL, TrustListUpdate,
+    TrustListUpdateError, TrustLists, bundled_trust_lists, has_credentials, read_credentials,
+    remove_stored_trust_lists, trust_lists, update_trust_lists,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DenoiseJob,
