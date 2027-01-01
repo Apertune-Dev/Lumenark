@@ -25,7 +25,7 @@ const BUSY: &str = "org.freedesktop.UDisks2.Error.DeviceBusy";
 /// Fails only if the medium must stay: something else on it is mounted, or its drive does not react within
 /// `longest`. Otherwise everything is written, and it can be taken out even if its drive cannot eject it.
 pub(super) fn eject_medium(device: &Path, longest: Duration) -> io::Result<()> {
-    eject_within(longest, device, || Builder::system())
+    eject_within(longest, device, Builder::system)
 }
 
 fn eject_within(
