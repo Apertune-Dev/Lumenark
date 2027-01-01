@@ -52,8 +52,8 @@ pub struct ThumbnailTextures {
     entries: HashMap<ImageId, Entry>,
     running: usize,
     frame: u64,
-    /// How often photos were changed or removed.
-    changes: u64,
+    /// The photo for [`take_change`](Self::take_change), and whether it changed.
+    watched: Option<(ImageId, bool)>,
 }
 
 impl ThumbnailTextures {
@@ -63,13 +63,21 @@ impl ThumbnailTextures {
             entries: HashMap::new(),
             running: 0,
             frame: 0,
-            changes: 0,
+            watched: None,
         }
     }
 
-    /// Another number means that the edits of a photo can be others, or that it is gone.
-    pub fn changes(&self) -> u64 {
-        self.changes
+    /// Whether the edits or the file of a photo can be others, or it is gone, since the last call
+    /// for the same photo. Only one photo can be watched like this.
+    pub fn take_change(&mut self, id: ImageId) -> bool {
+        let before = self.watched.replace((id, false));
+        before.is_some_and(|(watched, has_changed)| watched == id && has_changed)
+    }
+
+    fn note_change(&mut self, is_changed: impl Fn(ImageId) -> bool) {
+        if let Some((id, has_changed)) = &mut self.watched {
+            *has_changed |= is_changed(*id);
+        }
     }
 
     pub fn get(&self, id: ImageId) -> Option<&egui::TextureHandle> {
@@ -93,7 +101,7 @@ impl ThumbnailTextures {
 
     /// Forget photos that are not in the library any more.
     pub fn remove(&mut self, ids: &[ImageId]) {
-        self.changes += 1;
+        self.note_change(|watched| ids.contains(&watched));
         self.storage.remove(ids);
         for id in ids {
             self.entries.remove(id);
@@ -102,7 +110,7 @@ impl ThumbnailTextures {
 
     /// Load the thumbnail again. The old one is shown until then.
     pub fn invalidate(&mut self, id: ImageId) {
-        self.changes += 1;
+        self.note_change(|watched| watched == id);
         if let Some(entry) = self.entries.get_mut(&id) {
             entry.is_current = false;
         }
@@ -110,7 +118,7 @@ impl ThumbnailTextures {
 
     /// Load all thumbnails again, for example because files were found again.
     pub fn invalidate_all(&mut self) {
-        self.changes += 1;
+        self.note_change(|_| true);
         for entry in self.entries.values_mut() {
             entry.is_current = false;
         }
@@ -268,16 +276,26 @@ mod tests {
     }
 
     #[test]
-    fn changes_are_counted_without_a_thumbnail() {
+    fn only_changes_of_the_watched_photo_are_told_and_only_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut textures = textures(&dir);
-        let id = ImageId::new();
+        let [id, other] = [ImageId::new(), ImageId::new()];
+        assert!(!textures.take_change(id));
+        textures.invalidate(other);
+        textures.remove(&[other]);
+        assert!(!textures.take_change(id));
+        let changes: [fn(&mut ThumbnailTextures, ImageId); 3] = [
+            |textures, id| textures.invalidate(id),
+            |textures, _| textures.invalidate_all(),
+            |textures, id| textures.remove(&[id]),
+        ];
+        for change in changes {
+            change(&mut textures, id);
+            assert!(textures.take_change(id));
+            assert!(!textures.take_change(id));
+        }
         textures.invalidate(id);
-        assert_eq!(textures.changes(), 1);
-        textures.invalidate_all();
-        assert_eq!(textures.changes(), 2);
-        textures.remove(&[id]);
-        assert_eq!(textures.changes(), 3);
+        assert!(!textures.take_change(other), "another photo is watched now");
     }
 
     #[test]

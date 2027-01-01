@@ -24,6 +24,14 @@ pub(crate) enum Shown<'a> {
     Failed(&'a str),
 }
 
+/// Why the photo cannot be shown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    /// The main window can have it nevertheless.
+    Load,
+    Render,
+}
+
 #[derive(Default)]
 pub(crate) struct LatestCapture {
     /// The newest photo, which is also known while the window does not show it.
@@ -34,9 +42,9 @@ pub(crate) struct LatestCapture {
     loading: Option<ImageId>,
     /// The photo before stays here until the newest one is ready.
     session: Option<ImageSession>,
-    has_failed: bool,
-    /// How often photos had changed when their edits were read last.
-    known_changes: u64,
+    failure: Option<Failure>,
+    /// Whether the main window shows the photo.
+    is_in_main: bool,
     /// The photo that was drawn last. Another one starts without the zoom of this one.
     drawn: Option<ImageId>,
 }
@@ -46,7 +54,8 @@ impl LatestCapture {
     pub fn arrive(&mut self, id: ImageId) {
         self.photo = Some(id);
         self.needs_load = true;
-        self.has_failed = false;
+        self.failure = None;
+        self.is_in_main = false;
     }
 
     /// The files of these photos were replaced.
@@ -59,7 +68,7 @@ impl LatestCapture {
         self.session = None;
         self.loading = None;
         self.drawn = None;
-        self.has_failed = false;
+        self.failure = None;
         self.needs_load = self.photo.is_some();
     }
 
@@ -75,7 +84,7 @@ impl LatestCapture {
     /// What to show if `main` is open in the main window. Edits are visible there first, so the
     /// same photo comes from there.
     pub fn shown<'a>(&'a self, main: Option<&'a ImageSession>) -> Shown<'a> {
-        if self.has_failed {
+        if self.failure == Some(Failure::Render) {
             return Shown::Failed(&self.filename);
         }
         let Some(photo) = self.photo else {
@@ -84,6 +93,9 @@ impl LatestCapture {
         let main_if = |id| main.filter(|session| session.image_ref().id == id);
         if let Some(main) = main_if(photo) {
             return Shown::Photo(main);
+        }
+        if self.failure.is_some() {
+            return Shown::Failed(&self.filename);
         }
         match &self.session {
             Some(own) => Shown::Photo(main_if(own.image_ref().id).unwrap_or(own)),
@@ -116,10 +128,19 @@ impl LatestCapture {
         self.drawn.replace(id) != Some(id)
     }
 
-    /// The photo cannot be loaded or rendered.
-    pub fn fail(&mut self) {
-        self.has_failed = true;
+    /// The photo cannot be rendered.
+    pub fn fail_to_render(&mut self) {
+        self.failure = Some(Failure::Render);
         self.session = None;
+    }
+
+    /// Notice whether the main window shows the photo. If it could load it, this can work here as
+    /// well, and is tried once.
+    fn follow_main(&mut self, main: Option<ImageId>) {
+        let is_in_main = self.photo.is_some() && self.photo == main;
+        let is_new = is_in_main && !self.is_in_main;
+        self.is_in_main = is_in_main;
+        self.needs_load |= is_new && self.failure == Some(Failure::Load);
     }
 
     /// The photo to load now, if there is one.
@@ -137,7 +158,7 @@ impl LatestCapture {
             }
             Err(e) => {
                 tracing::debug!(error = %e, "The latest capture is not in the library any more");
-                self.forget();
+                self.clear();
                 None
             }
         }
@@ -159,32 +180,30 @@ impl LatestCapture {
         match opened {
             Ok(session) => {
                 self.session = Some(session);
-                self.has_failed = false;
+                self.failure = None;
                 Ok(())
             }
             Err(_) if self.photo != Some(id) => Ok(()),
             Err(e) => {
-                self.fail();
+                self.failure = Some(Failure::Load);
+                self.session = None;
                 Err(e)
             }
         }
     }
 
-    /// Notice edits and removed photos, if anything changed since the last time. Returns whether
-    /// to render again.
-    fn follow_changes(&mut self, catalog: &Catalog, changes: u64) -> bool {
-        if std::mem::replace(&mut self.known_changes, changes) == changes {
-            return false;
-        }
+    /// Read the edits again after the photo was changed or removed. Returns whether to render it
+    /// again.
+    fn read_changes(&mut self, catalog: &Catalog) -> bool {
         let Some(photo) = self.photo else {
             return false;
         };
         if let Err(CatalogError::ImageNotFound(_)) = catalog.get_image(photo) {
-            self.forget();
+            self.clear();
             return true;
         }
         // Its file can be back, or its edits can be others.
-        self.needs_load |= self.has_failed;
+        self.needs_load |= self.failure.is_some();
         let Some(session) = &mut self.session else {
             return false;
         };
@@ -198,12 +217,6 @@ impl LatestCapture {
             }
         }
     }
-
-    fn forget(&mut self) {
-        let known_changes = self.known_changes;
-        self.clear();
-        self.known_changes = known_changes;
-    }
 }
 
 impl LumenarkApp {
@@ -214,11 +227,15 @@ impl LumenarkApp {
     /// Load the newest photo if the second window does not show it yet.
     pub(crate) fn follow_latest_capture(&mut self, ctx: &egui::Context) {
         let Some(catalog) = &self.catalog else { return };
-        let changes = self.library.thumbnails.changes();
         let window = &mut self.second_window;
-        if window.latest.follow_changes(catalog, changes) {
+        let Some(photo) = window.latest.photo else {
+            return;
+        };
+        if self.library.thumbnails.take_change(photo) && window.latest.read_changes(catalog) {
             window.preview.invalidate();
         }
+        let main = self.session.as_ref().map(|session| session.image_ref().id);
+        window.latest.follow_main(main);
         // The main window loads the same photo, which is ready for both then.
         if self.is_loading && self.opening.is_some() && self.opening == window.latest.photo {
             return;
@@ -370,9 +387,9 @@ mod tests {
         main.save(&setup.catalog).unwrap();
 
         // The main window goes on to another photo.
-        assert!(latest.follow_changes(&setup.catalog, 1));
+        assert!(latest.read_changes(&setup.catalog));
         assert_eq!(exposure(&latest, None), 1.0);
-        assert!(!latest.follow_changes(&setup.catalog, 1), "nothing new");
+        assert!(!latest.read_changes(&setup.catalog), "nothing new");
         assert!(latest.own_session(None).is_some());
     }
 
@@ -391,14 +408,42 @@ mod tests {
 
         // The file is back.
         std::fs::write(&path, content).unwrap();
-        latest.follow_changes(&setup.catalog, 1);
+        latest.read_changes(&setup.catalog);
         setup.load(&mut latest).unwrap();
         assert_eq!(shown_id(&latest, None), Some(a));
 
-        latest.fail();
+        latest.fail_to_render();
+        let main = setup.open(&path);
+        assert!(matches!(latest.shown(Some(&main)), Shown::Failed("a.png")));
         latest.arrive(b);
         setup.load(&mut latest).unwrap();
         assert_eq!(shown_id(&latest, None), Some(b));
+    }
+
+    #[test]
+    fn test_the_main_window_can_have_a_photo_that_failed_here() {
+        let setup = Setup::new();
+        let (id, path) = setup.photo("a.png");
+        let main = setup.open(&path);
+        let content = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let mut latest = LatestCapture::default();
+        latest.arrive(id);
+        setup.load(&mut latest).unwrap_err();
+        latest.follow_main(None);
+        assert!(latest.start(&setup.catalog).is_none());
+
+        assert_eq!(shown_id(&latest, Some(&main)), Some(id));
+        latest.follow_main(Some(id));
+        setup.load(&mut latest).unwrap_err();
+        latest.follow_main(Some(id));
+        assert!(latest.start(&setup.catalog).is_none(), "only once");
+
+        std::fs::write(&path, content).unwrap();
+        latest.follow_main(None);
+        latest.follow_main(Some(id));
+        setup.load(&mut latest).unwrap();
+        assert_eq!(shown_id(&latest, None), Some(id));
     }
 
     #[test]
@@ -411,7 +456,7 @@ mod tests {
         setup.load(&mut latest).unwrap();
         latest.arrive(raw);
         setup.catalog.remove_images(&[jpeg]).unwrap();
-        latest.follow_changes(&setup.catalog, 1);
+        latest.read_changes(&setup.catalog);
         assert_eq!(shown_id(&latest, None), Some(jpeg));
         setup.load(&mut latest).unwrap();
         assert_eq!(shown_id(&latest, None), Some(raw));
@@ -425,7 +470,7 @@ mod tests {
         latest.arrive(id);
         setup.load(&mut latest).unwrap();
         setup.catalog.remove_images(&[id]).unwrap();
-        assert!(latest.follow_changes(&setup.catalog, 1));
+        assert!(latest.read_changes(&setup.catalog));
         assert!(matches!(latest.shown(None), Shown::Nothing));
         assert!(latest.start(&setup.catalog).is_none());
     }

@@ -106,9 +106,9 @@ impl LumenarkApp {
 
     /// Unfinished strokes stay as they are.
     pub(crate) fn close_second_window(&mut self) {
+        self.stop_following_selection();
         let window = &mut self.second_window;
         window.is_open = false;
-        window.stop_following();
         window.latest.release();
         window.pointer = None;
         window.is_pressed = false;
@@ -151,9 +151,9 @@ impl LumenarkApp {
     /// Load what the window shows, unless the main window has it.
     fn follow_source(&mut self, ctx: &egui::Context) {
         let source = self.settings.second_screen.source;
-        let window = &mut self.second_window;
-        if std::mem::replace(&mut window.source, source) != source {
-            window.stop_following();
+        if std::mem::replace(&mut self.second_window.source, source) != source {
+            self.stop_following_selection();
+            let window = &mut self.second_window;
             window.latest.release();
             window.canvas.reset_view();
         }
@@ -161,6 +161,21 @@ impl LumenarkApp {
             SecondWindowSource::Selection => self.follow_selection(ctx),
             SecondWindowSource::LatestCapture => self.follow_latest_capture(ctx),
         }
+    }
+
+    /// Forget the selected photo. If it is still loading, nobody needs it any more, and the main
+    /// window would leave the grid to show it.
+    fn stop_following_selection(&mut self) {
+        if self.is_loading && self.second_window.is_only_here(self.opening) {
+            self.cancel_opening();
+        }
+        self.second_window.stop_following();
+    }
+
+    /// Whether edits of the open photo are visible in the window.
+    pub(crate) fn second_window_shows_main(&self) -> bool {
+        let id = |session: &ImageSession| session.image_ref().id;
+        self.second_session().map(id) == self.session.as_ref().map(id)
     }
 
     /// The photo in the window.
@@ -361,7 +376,7 @@ impl LumenarkApp {
         if let Err(e) = result {
             self.show_message_error(MessageId::ErrorSecondWindowUpdate, &*e);
             if follows_latest {
-                self.second_window.latest.fail();
+                self.second_window.latest.fail_to_render();
             }
         }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
