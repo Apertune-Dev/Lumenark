@@ -276,6 +276,10 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
     let mut best = with(Some(true));
     if best.is_empty() {
         best = with(None);
+        // The less sharp ones can be left out already.
+        if best.iter().any(|index| hints[*index].sharper.is_some()) {
+            best.retain(|index| hints[*index].sharper.is_some());
+        }
     }
     // Files that cannot be read are no start either.
     if best.len() < photos.len() {
