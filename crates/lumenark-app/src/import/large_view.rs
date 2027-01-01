@@ -99,6 +99,23 @@ impl ImportView {
         }
     }
 
+    /// The size of the complete file, once it is there.
+    pub fn large_size(&self, index: usize) -> Option<u64> {
+        match self.large_file(index) {
+            LargeFile::Ready(path) => file_size(&path),
+            _ => None,
+        }
+    }
+
+    /// Go back one step. Returns whether there was one, or whether only the grid is left.
+    pub fn go_back(&mut self) -> bool {
+        // A comparison can come from the large view.
+        self.review.take().is_some()
+            || self.new_review.take().is_some()
+            || self.large.take().is_some()
+            || self.photos.close_stack()
+    }
+
     /// What to say about a photo that is not shown large.
     pub fn large_note(&self, index: usize, localization: &Localizer) -> String {
         let id = match self.large_file(index) {
@@ -216,12 +233,12 @@ impl LumenarkApp {
         if let Some(mut large) = view.large.take() {
             let (stays, comparison) = self.ui_large_photo(ui, &mut view, &mut large);
             compares = comparison;
-            if stays && compares.is_none() {
-                view.large = Some(large);
-            } else {
+            if !stays || compares.is_some() {
                 self.compare_preview.invalidate();
                 self.next_photos.clear();
             }
+            // A comparison goes back to it.
+            view.large = stays.then_some(large);
         }
         self.import.view = Some(view);
         compares

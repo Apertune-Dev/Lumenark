@@ -2,6 +2,7 @@ use lumenark_core::ImageFormat;
 use lumenark_services::{ImportCandidate, LibraryMatch, MatchKind, SimilarNewPhoto, UsbCamera};
 
 use super::*;
+use crate::import::group_review::NewReview;
 
 /// Photos 1 and 3 are similar. The library has photo 4, and uses the very file of photo 5.
 fn list(only_new: bool) -> PhotoList {
@@ -134,4 +135,20 @@ fn test_photos_of_a_folder_need_no_copy() {
     // Videos can be huge, and the app cannot show them.
     view.photos.items[1].candidate.format = ImageFormat::Video;
     assert_eq!(view.large_file(1), LargeFile::Missing);
+}
+
+#[test]
+fn test_going_back_one_step_after_the_other() {
+    let mut view = ImportView::default();
+    view.photos = list(false);
+    view.photos.toggle_stack(0);
+    view.large = Some(LargeView::new(1));
+    view.new_review = NewReview::new(&mut view.photos, 1);
+    assert!(view.new_review.is_some());
+    assert!(view.go_back() && view.new_review.is_none());
+    // The user came from the large photo.
+    assert!(view.large.is_some());
+    assert!(view.go_back() && view.large.is_none());
+    assert!(view.go_back() && view.photos.stacks.open.is_none());
+    assert!(!view.go_back(), "only the grid is left");
 }

@@ -842,11 +842,9 @@ impl ImportView {
             }
             if self.without_hash > 0 {
                 let args = MessageArgs::new().with("count", self.without_hash);
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    localization.format(MessageId::ImportLibraryNotCompared, &args),
-                )
-                .on_hover_text(localization.text(MessageId::ImportSimilarLibraryHint));
+                // Not a warning, because nobody asked for this comparison.
+                ui.weak(localization.format(MessageId::ImportLibraryNotCompared, &args))
+                    .on_hover_text(localization.text(MessageId::ImportSimilarLibraryHint));
             }
             if self.unsupported > 0 {
                 let args = MessageArgs::new().with("count", self.unsupported);

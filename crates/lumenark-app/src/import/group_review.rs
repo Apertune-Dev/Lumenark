@@ -147,6 +147,8 @@ impl LumenarkApp {
             self.preview_before.invalidate();
             self.compare_preview.invalidate();
             self.next_photos.clear();
+            // The button goes to all photos, also if the user came from a large one.
+            view.large = None;
         }
         self.import.view = Some(view);
     }

@@ -56,6 +56,8 @@ source contains photos in multiple formats.
 - **WHEN** the user goes back with Esc or the button for it
 - **THEN** the grid SHALL be shown, and the import view SHALL stay open
 - **THEN** opening a photo SHALL NOT change whether it is imported
+- **WHEN** the user compares the large photo with others and goes back
+- **THEN** the large photo SHALL be shown again
 
 #### Scenario: Decide about a large photo
 - **WHEN** the user chooses to import or to skip the photo, with a button or a key
