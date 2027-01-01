@@ -1,3 +1,6 @@
+use lumenark_core::{ImageFormat, ImageRef};
+use lumenark_services::Thumbnails;
+
 use super::removing::{remove_from_grid, trash_args, trash_failure_text};
 use super::*;
 use crate::localization::TECHNICAL_DETAILS;
@@ -36,6 +39,70 @@ fn test_selecting_photos() {
     assert_eq!(selected(&selection), [1]);
     selection.click(&visible, visible[2], none);
     assert_eq!(selected(&selection), [2]);
+}
+
+/// The order is used for everything that shows one photo after another, and the next photo is the one
+/// that is next on the screen.
+#[test]
+fn test_showing_photos_in_another_order() {
+    let catalog = Catalog::in_memory().unwrap();
+    let ids = [(1, "b.jpg"), (5, "c.jpg"), (3, "a.jpg")].map(|(rating, name)| {
+        let mut image = ImageRef::new(name.into(), 60, 40, ImageFormat::Jpeg, name.into());
+        image.rating = rating;
+        catalog.insert_image(&image).unwrap();
+        image.id
+    });
+    let [b, c, a] = ids;
+    let dir = tempfile::tempdir().unwrap();
+    let thumbnails = Thumbnails::new(dir.path().to_path_buf());
+    let mut view = LibraryView::new(ThumbnailTextures::new(thumbnails));
+    view.reload(&catalog).unwrap();
+    let order = |key| PhotoOrder {
+        key,
+        is_reversed: false,
+    };
+
+    view.show_in_order(order(SortKey::FileName));
+    assert_eq!(view.visible, [a, b, c]);
+    assert_eq!(view.photos, view.visible);
+    assert!(!view.scroll_to_current);
+
+    view.select_photo(b);
+    view.scroll_to_current = false;
+    view.show_in_order(order(SortKey::Rating));
+    assert_eq!(view.visible, [c, a, b]);
+    assert_eq!(view.selected(), [b]);
+    assert!(view.scroll_to_current);
+    assert_eq!(view.neighbor(Some(b), -1), Some(a));
+
+    // Rating one photo after another: each stays where it is, and the next one is beside it.
+    view.select_photo(a);
+    view.library.set_rating(&catalog, &[a], 0).unwrap();
+    view.refresh();
+    assert_eq!(view.visible, [c, a, b]);
+    assert_eq!(view.neighbor(Some(a), 1), Some(b));
+    // The same order again sorts them.
+    view.show_in_order(order(SortKey::Rating));
+    assert_eq!(view.visible, [c, b, a]);
+    assert_eq!(view.selected(), [a]);
+
+    // So does another filter, and undo brings a photo back to its place.
+    view.filter.min_rating = 1;
+    view.refresh();
+    assert_eq!(view.visible, [c, b]);
+    view.library.set_rating(&catalog, &[c], 0).unwrap();
+    view.refresh();
+    assert_eq!(view.visible, [b]);
+    view.library.undo(&catalog).unwrap();
+    view.refresh();
+    assert_eq!(view.visible, [c, b]);
+
+    // New photos are where they belong.
+    let mut new = ImageRef::new("d.jpg".into(), 60, 40, ImageFormat::Jpeg, "d".into());
+    new.rating = 3;
+    catalog.insert_image(&new).unwrap();
+    view.reload(&catalog).unwrap();
+    assert_eq!(view.visible, [c, new.id, b]);
 }
 
 #[test]

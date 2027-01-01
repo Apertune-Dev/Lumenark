@@ -29,6 +29,7 @@ mod custom_fields;
 mod folders;
 mod keywords;
 mod missing_files;
+mod order;
 pub(crate) mod pairs;
 mod perceptual_hashes;
 mod photo_details;
@@ -107,13 +108,8 @@ impl Library {
     /// Put the latest photos first. `Catalog::files_to_ask_for` has the same order.
     pub(crate) fn sort(&mut self) {
         self.images.sort_by(|a, b| {
-            let time = |image: &ImageRef| {
-                image
-                    .captured_at
-                    .unwrap_or_else(|| image.imported_at.naive_utc())
-            };
-            time(b)
-                .cmp(&time(a))
+            order::time_of(b)
+                .cmp(&order::time_of(a))
                 .then_with(|| a.path.cmp(&b.path))
                 .then_with(|| a.variant.cmp(&b.variant))
         });

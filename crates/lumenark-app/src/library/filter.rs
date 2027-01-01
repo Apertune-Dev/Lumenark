@@ -1,8 +1,11 @@
-//! The filter bar of the Library module. It also edits the rules of smart folders.
+//! The filter bar of the Library module, with the order of the photos. It also edits the rules of
+//! smart folders.
 
 use chrono::NaiveDate;
 use eframe::egui::{self, RichText, Sense, Vec2};
-use lumenark_core::{ColorLabel, Flag, FolderId, MAX_RATING, PhotoFilter, Place, SmartRule};
+use lumenark_core::{
+    ColorLabel, Flag, FolderId, MAX_RATING, PhotoFilter, PhotoOrder, Place, SmartRule, SortKey,
+};
 
 use crate::app::LumenarkApp;
 use crate::develop::tool_bar::{Icon, tool_button};
@@ -16,6 +19,9 @@ const VIEW_BUTTONS_WIDTH: f32 = 300.0;
 
 /// Width of the menus for cameras and lenses.
 const NAMES_WIDTH: f32 = 110.0;
+
+/// Width of the menu for the order. With it, the first row fits into the window at its first size.
+const ORDER_WIDTH: f32 = 190.0;
 
 /// Something to do with the rule of a smart folder.
 enum RuleAction {
@@ -58,6 +64,8 @@ impl LumenarkApp {
         let mut is_saving = false;
         let mut travel = None;
         let mut filter = view.filter.clone();
+        let order = self.settings.library_order;
+        let mut chosen_order = None;
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut filter.text)
@@ -82,17 +90,8 @@ impl LumenarkApp {
                 }
             }
             ui.separator();
-            let [from, to] = &mut view.dates;
-            // Keep the dates in one line.
-            if ui.available_size_before_wrap().x < 260.0 {
-                ui.end_row();
-            }
-            ui.horizontal(|ui| {
-                ui.label(localization.text(MessageId::LibraryDateFrom));
-                filter.from = ui_date(ui, from, &localization);
-                ui.label(localization.text(MessageId::LibraryDateTo));
-                filter.to = ui_date(ui, to, &localization);
-            });
+            chosen_order = ui_order(ui, order, &localization);
+            ui_dates(ui, &mut filter, &mut view.dates, &localization);
             ui_last_days(ui, &mut filter.last_days, &localization);
             ui_names(
                 ui,
@@ -167,8 +166,15 @@ impl LumenarkApp {
             view.filter = filter;
             view.refresh();
         }
+        if let Some(order) = chosen_order {
+            view.show_in_order(order);
+        }
         view.ui_elsewhere_filter(ui, &localization);
         view.ui_feedback_filter(ui, &localization);
+        if let Some(order) = chosen_order.filter(|chosen| *chosen != order) {
+            self.settings.library_order = order;
+            self.save_settings();
+        }
         if searches_files {
             self.search_folder(ui.ctx());
         }
@@ -315,6 +321,73 @@ fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>, localization: &Locali
                 ui.selectable_value(days, choice, name(choice));
             }
         });
+}
+
+/// Render the choice of the order of the photos. Returns what the user clicked, which can be the
+/// same order again.
+fn ui_order(ui: &mut egui::Ui, order: PhotoOrder, localization: &Localizer) -> Option<PhotoOrder> {
+    let mut chosen = None;
+    let key_name = |key| {
+        localization.text(match key {
+            SortKey::CaptureTime => MessageId::LibrarySortCaptureTime,
+            SortKey::ImportTime => MessageId::LibrarySortImportTime,
+            SortKey::FileName => MessageId::LibrarySortFileName,
+            SortKey::Rating => MessageId::LibrarySortRating,
+            SortKey::ColorLabel => MessageId::LibrarySortColorLabel,
+        })
+    };
+    let direction_name = |PhotoOrder { key, is_reversed }| {
+        localization.text(match (key, is_reversed) {
+            (SortKey::CaptureTime | SortKey::ImportTime, false) => MessageId::LibrarySortLatest,
+            (SortKey::CaptureTime | SortKey::ImportTime, true) => MessageId::LibrarySortOldest,
+            (SortKey::FileName, false) => MessageId::LibrarySortAToZ,
+            (SortKey::FileName, true) => MessageId::LibrarySortZToA,
+            (SortKey::Rating, false) => MessageId::LibrarySortHighest,
+            (SortKey::Rating, true) => MessageId::LibrarySortLowest,
+            (SortKey::ColorLabel, false) => MessageId::LibrarySortRed,
+            (SortKey::ColorLabel, true) => MessageId::LibrarySortMagenta,
+        })
+    };
+    let (key, direction) = (key_name(order.key), direction_name(order));
+    let args = MessageArgs::new()
+        .with("key", key.as_str())
+        .with("direction", direction.as_str());
+    let text = localization.format(MessageId::LibrarySortChosen, &args);
+    // Another order must not move the other controls and the grid.
+    let size = Vec2::new(ORDER_WIDTH, ui.spacing().interact_size.y);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let menu = ui.allocate_ui_with_layout(size, layout, |ui| {
+        let menu = egui::ComboBox::from_id_salt("library_order")
+            .selected_text(text.clone())
+            .width(ORDER_WIDTH)
+            .truncate();
+        menu.show_ui(ui, |ui| {
+            for key in SortKey::ALL {
+                let is_on = order.key == key;
+                if ui.selectable_label(is_on, key_name(key)).clicked() {
+                    // The opposite of something else would surprise.
+                    let is_reversed = is_on && order.is_reversed;
+                    chosen = Some(PhotoOrder { key, is_reversed });
+                }
+            }
+            ui.separator();
+            for is_reversed in [false, true] {
+                let other = PhotoOrder {
+                    is_reversed,
+                    ..order
+                };
+                if ui
+                    .selectable_label(other == order, direction_name(other))
+                    .clicked()
+                {
+                    chosen = Some(other);
+                }
+            }
+        })
+    });
+    let hint = localization.text(MessageId::LibrarySortHint);
+    menu.inner.response.on_hover_text(format!("{text}\n{hint}"));
+    chosen
 }
 
 /// Render the choice of cameras or lenses. `salt` keeps the combo box identity
@@ -541,6 +614,26 @@ fn ui_label_button_with_name(
     response.on_hover_text(name).clicked()
 }
 
+/// Render the fields for the first and the last day, always in one line.
+fn ui_dates(
+    ui: &mut egui::Ui,
+    filter: &mut PhotoFilter,
+    [from, to]: &mut [String; 2],
+    localization: &Localizer,
+) {
+    if ui.available_size_before_wrap().x < 260.0 {
+        ui.end_row();
+    } else {
+        ui.separator();
+    }
+    ui.horizontal(|ui| {
+        ui.label(localization.text(MessageId::LibraryDateFrom));
+        filter.from = ui_date(ui, from, localization);
+        ui.label(localization.text(MessageId::LibraryDateTo));
+        filter.to = ui_date(ui, to, localization);
+    });
+}
+
 /// Render a field for a date. Returns `None` while there is no valid one.
 fn ui_date(ui: &mut egui::Ui, text: &mut String, localization: &Localizer) -> Option<NaiveDate> {
     let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok();
@@ -553,4 +646,32 @@ fn ui_date(ui: &mut egui::Ui, text: &mut String, localization: &Localizer) -> Op
     ui.add(field)
         .on_hover_text(localization.text(MessageId::LibraryDateHint));
     date
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Otherwise, choosing an order moves the controls behind it, and the grid if they need
+    /// another row.
+    #[test]
+    fn test_the_menu_for_the_order_always_has_the_same_width() {
+        let ctx = egui::Context::default();
+        let localization = Localizer::bootstrap();
+        for key in SortKey::ALL {
+            for is_reversed in [false, true] {
+                let order = PhotoOrder { key, is_reversed };
+                let mut width = 0.0;
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.horizontal(|ui| {
+                        let start = ui.cursor().left();
+                        ui_order(ui, order, &localization);
+                        width = ui.cursor().left() - ui.spacing().item_spacing.x - start;
+                    });
+                });
+                output.textures_delta.clear();
+                assert!((width - ORDER_WIDTH).abs() < 1.0, "{order:?}: {width}");
+            }
+        }
+    }
 }
