@@ -70,6 +70,36 @@ fn test_photos_that_the_library_has() {
 }
 
 #[test]
+fn test_replacing_a_photo_stays() {
+    let mut list = list(false);
+    list.choose(4, Choice::Replace, None);
+    LargeView::new(4).decide(&mut list, true);
+    assert_eq!(list.items[4].choice(), Choice::Replace);
+}
+
+#[test]
+fn test_identical_new_files() {
+    let mut list = list(false);
+    let group = [1, 3].map(|index| SimilarNewPhoto {
+        index,
+        content: 1,
+        has_same_content: true,
+        captured_at: None,
+        is_sharpest: false,
+    });
+    list.set_groups(vec![group.to_vec()]);
+    // The import adds only one of them, unless the user wants both.
+    assert!(list.is_added(1) && !list.is_added(3));
+    let mut large = LargeView::new(3);
+    large.decide(&mut list, true);
+    assert!(list.is_added(1) && list.is_added(3));
+    assert_eq!(list.kept_identical().count(), 2);
+    large.show(&list, 1);
+    large.decide(&mut list, false);
+    assert!(!list.is_added(1) && list.is_added(3));
+}
+
+#[test]
 fn test_a_decision_can_hide_the_photo() {
     let mut list = list(true);
     assert_eq!(list.in_order(), [0, 1, 3, 2]);
