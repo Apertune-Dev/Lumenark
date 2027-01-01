@@ -16,8 +16,8 @@ use lumenark_ai::{
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    ImageSession, Place, ProblemLog, Renderer, ServiceError, TemplateFileKind, Thumbnails,
-    TrashProblem, read_edits, use_starting_detail, use_starting_lens,
+    ImageSession, ProblemLog, Renderer, ServiceError, TemplateFileKind, Thumbnails, TrashProblem,
+    read_edits, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -1671,8 +1671,6 @@ pub struct LumenarkApp {
     save_retry_at: Option<f64>,
     /// The open photo and its virtual copies. Empty without a catalog.
     pub(crate) variants: Vec<ImageRef>,
-    /// Number of images in the catalog.
-    image_count: usize,
     /// The active module.
     pub(crate) module: Module,
     /// Renders previews and exports.
@@ -1848,7 +1846,6 @@ impl LumenarkApp {
             unsaved_edits: false,
             save_retry_at: None,
             variants: Vec::new(),
-            image_count: 0,
             module: match settings.start_module {
                 // There is nothing to export yet.
                 Module::Export => Module::Library,
@@ -2224,13 +2221,9 @@ impl LumenarkApp {
         let Some(catalog) = &self.catalog else { return };
         let path = self.session.as_ref().map(|s| s.image_ref().path.clone());
         let variants = path.map_or(Ok(Vec::new()), |path| catalog.list_variants(&path));
-        let result = variants.and_then(|variants| {
-            self.variants = variants;
-            self.image_count = catalog.count()?;
-            Ok(())
-        });
-        if let Err(e) = result {
-            self.show_message_error(MessageId::ErrorCatalogRead, &e);
+        match variants {
+            Ok(variants) => self.variants = variants,
+            Err(e) => self.show_message_error(MessageId::ErrorCatalogRead, &e),
         }
     }
 
@@ -2654,7 +2647,8 @@ impl LumenarkApp {
         self.show_message(MessageId::StatusSharedPhotoReadOnly, &MessageArgs::new());
     }
 
-    /// Render the status bar.
+    /// Render the status bar. It does not show the size of the library, because beside the spinner that
+    /// looks like the number of photos that are being changed.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let color = if self.status.is_error() {
@@ -2678,13 +2672,6 @@ impl LumenarkApp {
                 self.ui_export_status(ui);
                 self.ui_print_status(ui);
                 self.ui_publish_status(ui);
-                if self.catalog.is_some() {
-                    let count = self
-                        .image_count
-                        .max(self.library.library.count(Place::AllPhotos));
-                    let args = MessageArgs::new().with("count", count);
-                    ui.label(self.localization.format(MessageId::StatusPhotoCount, &args));
-                }
             });
         });
     }

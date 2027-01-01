@@ -126,8 +126,22 @@ pub(crate) struct PhotoList {
     formats: Vec<ImageFormat>,
     /// Where a range of photos starts.
     last_click: Option<usize>,
+    before_click: Option<BeforeClick>,
     frame: u64,
 }
+
+/// What a click changed, because it can be the first one of a double click.
+struct BeforeClick {
+    /// The photo that was clicked, or the one on top of a stack.
+    photo: usize,
+    selected: Vec<bool>,
+    open_stack: Option<usize>,
+    /// In seconds.
+    time: f64,
+}
+
+/// More than the time between both clicks of a double click.
+const DOUBLE_CLICK_SECONDS: f64 = 1.0;
 
 impl PhotoList {
     pub fn new(candidates: Vec<ImportCandidate>, only_new: bool) -> Self {
@@ -203,6 +217,37 @@ impl PhotoList {
         let item = &mut self.items[index];
         item.is_selected = !item.is_selected;
         self.last_click = Some(index);
+    }
+
+    /// Follow a click on a photo or a stack. Returns the photo to open large after a double click.
+    ///
+    /// The first click can move the grid, so the second one can be on another photo.
+    pub fn follow_click(&mut self, click: GridClick, is_range: bool, time: f64) -> Option<usize> {
+        let before = self.before_click.take();
+        if click.is_double
+            && let Some(before) = before.filter(|click| time - click.time < DOUBLE_CLICK_SECONDS)
+        {
+            for (item, is_selected) in self.items.iter_mut().zip(before.selected) {
+                item.is_selected = is_selected;
+            }
+            if self.stacks.open != before.open_stack
+                && let Some(changed) = before.open_stack.or(self.stacks.open)
+            {
+                self.toggle_stack(changed);
+            }
+            return Some(before.photo);
+        }
+        self.before_click = Some(BeforeClick {
+            photo: click.photo,
+            selected: self.items.iter().map(|item| item.is_selected).collect(),
+            open_stack: self.stacks.open,
+            time,
+        });
+        match click.stack {
+            Some(group) => self.toggle_stack(group),
+            None => self.click(click.photo, is_range),
+        }
+        None
     }
 
     /// Photos to import. Hidden ones are not, so that the user knows what happens.
@@ -881,8 +926,11 @@ impl ImportView {
         }
         let photos = &mut self.photos;
         let (actions, shown) = ui_stacks(ui, photos, cell_width, localization);
-        if let Some(index) = actions.clicked {
-            photos.click(index, ui.input(|i| i.modifiers.shift));
+        let mut compared = actions.compared;
+        if let Some(click) = actions.clicked {
+            let (is_range, time) = ui.input(|i| (i.modifiers.shift, i.time));
+            let opened = photos.follow_click(click, is_range, time);
+            compared = opened.map(Comparison::Large).or(compared);
         }
         if let Some((index, choice)) = actions.chosen {
             photos.choose(index, choice, None);
@@ -899,14 +947,22 @@ impl ImportView {
             photos.toggle_stack(group);
         }
         self.request_thumbnails(&shown);
-        actions.compared
+        compared
     }
+}
+
+/// A click on a photo or on a stack.
+pub(crate) struct GridClick {
+    /// The one on top of a stack.
+    pub photo: usize,
+    pub stack: Option<usize>,
+    pub is_double: bool,
 }
 
 /// What the user did in the grid.
 #[derive(Default)]
 pub(crate) struct GridActions {
-    clicked: Option<usize>,
+    pub clicked: Option<GridClick>,
     pub compared: Option<Comparison>,
     chosen: Option<(usize, Choice)>,
     /// Photos to import, or not.
@@ -943,13 +999,14 @@ pub(crate) fn ui_item(
     {
         response = response.on_hover_text_at_pointer(hint.help);
     }
-    // The second click of a double click takes the change of the first one back.
     if response.clicked() {
-        actions.clicked = Some(index);
+        actions.clicked = Some(GridClick {
+            photo: index,
+            stack: None,
+            is_double: response.double_clicked(),
+        });
     }
-    if ui_large_button(ui, rect, ui.scope_id().with(index), localization)
-        || response.double_clicked()
-    {
+    if ui_large_button(ui, rect, ui.scope_id().with(index), localization) {
         actions.compared = Some(Comparison::Large(index));
     }
     let has_similar = photos.group_of(index).is_some();
@@ -1515,6 +1572,8 @@ impl LumenarkApp {
             let compared = self.ui_import_large(ui);
             self.open_comparison(compared);
         } else {
+            // Nothing large is shown, so the camera can send previews again.
+            view.request_large(Vec::new());
             let cell_width = &mut self.library.cell_width;
             let mut compared = None;
             egui::Panel::top("import_filter").show(ui, |ui| {

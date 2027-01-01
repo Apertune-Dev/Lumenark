@@ -8,7 +8,8 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2}
 use crate::import::duplicates::Choice;
 use crate::import::similar::NewGroup;
 use crate::import::view::{
-    Comparison, GridActions, Mark, PhotoList, mark_area, paint_item, ui_item, ui_large_button,
+    Comparison, GridActions, GridClick, Mark, PhotoList, mark_area, paint_item, ui_item,
+    ui_large_button,
 };
 use crate::library::view::{FOOTER, GridLayout, paint_badge};
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -480,15 +481,16 @@ fn ui_stack(
         ui.label(&title);
         ui.weak(&hint);
     });
-    let opens_large = ui_large_button(ui, rect, id, localization);
-    if opens_large || response.double_clicked() {
+    if ui_large_button(ui, rect, id, localization) {
         actions.compared = Some(Comparison::Large(cover));
-    }
-    // The second click of a double click closes what the first one opened.
-    if mark_response.clicked() {
+    } else if mark_response.clicked() {
         actions.selected = Some((members.clone(), mark != Mark::All));
     } else if response.clicked() {
-        actions.toggled_stack = Some(group);
+        actions.clicked = Some(GridClick {
+            photo: cover,
+            stack: Some(group),
+            is_double: response.double_clicked(),
+        });
     }
     response.context_menu(|ui| {
         if ui

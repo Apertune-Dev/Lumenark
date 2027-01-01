@@ -199,6 +199,53 @@ impl PhotoList {
         self.items[index].is_selected = choice != Choice::Skip;
     }
 
+    /// Import a new photo or not. Of identical new files, the import only adds those that the user wants.
+    pub fn choose_single(&mut self, index: usize, is_wanted: bool) {
+        self.items[index].is_selected = is_wanted;
+        let Some(group) = self.items[index].group else {
+            return;
+        };
+        let is_identical = self.is_identical_to_other(group, index);
+        let group = &mut self.groups[group];
+        if !is_wanted {
+            group.chosen.remove(&index);
+        } else if is_identical && index != group.kept {
+            group.chosen.insert(index);
+        }
+    }
+
+    fn is_identical_to_other(&self, group: usize, index: usize) -> bool {
+        let mut photos = self.groups[group].photos.iter();
+        photos.any(|photo| photo.index == index && photo.has_same_content)
+    }
+
+    /// Whether the import adds this photo, or replaces one of the library with it.
+    pub fn is_added(&self, index: usize) -> bool {
+        if self.items[index].is_skipped() {
+            return false;
+        }
+        let Some(group) = self.group_of(index) else {
+            return true;
+        };
+        if !self.is_identical_to_other(group, index) {
+            return true;
+        }
+        let photos = &self.groups[group].photos;
+        let content = |index| {
+            let photo = photos.iter().find(|photo| photo.index == index);
+            photo.map(|photo| photo.content)
+        };
+        let is_same = |other: &usize| content(*other) == content(index);
+        let kept = self.kept_of(group).into_iter().map(|photo| photo.index);
+        let kept: Vec<_> = kept.filter(is_same).collect();
+        if !kept.is_empty() {
+            return kept.contains(&index);
+        }
+        // Without a decision, the import adds the first of them.
+        let members = self.members(group).into_iter().filter(is_same);
+        members.filter(|other| self.items[*other].is_selected).min() == Some(index)
+    }
+
     /// Photos of the group without a decision.
     pub fn undecided(&self, group: usize) -> Vec<Position> {
         let mut photos = self.to_compare();

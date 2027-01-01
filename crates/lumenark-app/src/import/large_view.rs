@@ -133,17 +133,17 @@ impl PhotoList {
 
     /// Import a photo or not, like the user wants it.
     fn choose_import(&mut self, index: usize, is_wanted: bool) {
-        let item = &mut self.items[index];
-        if item.is_same_content() {
-            // Otherwise, the import would skip it.
-            let choice = if is_wanted {
-                Choice::KeepBoth
-            } else {
-                Choice::Skip
-            };
-            self.choose(index, choice, None);
-        } else if item.can_choose() {
-            item.is_selected = is_wanted;
+        let item = &self.items[index];
+        if !item.can_choose() {
+            return;
+        }
+        if !item.is_same_content() {
+            self.choose_single(index, is_wanted);
+        } else if !is_wanted {
+            self.choose(index, Choice::Skip, None);
+        } else if item.is_skipped() {
+            // Otherwise, the import would skip it. An earlier choice to replace a photo stays.
+            self.choose(index, Choice::KeepBoth, None);
         }
     }
 }
@@ -248,10 +248,9 @@ impl LumenarkApp {
         });
         egui::Panel::bottom("import_large_bottom").show(ui, |ui| {
             ui.add_space(6.0);
-            let item = &view.photos.items[large.shown];
-            ui_decisions(ui, item, localization, &mut actions);
+            ui_decisions(ui, &view.photos, large.shown, localization, &mut actions);
             ui.add_space(6.0);
-            let badge = |index: usize| cell(&view.photos.items[index], localization);
+            let badge = |index: usize| cell(view.photos.is_added(index), localization);
             let scrolls = std::mem::take(&mut large.scrolls);
             let id = "import_large_photos";
             let (clicked, shown) =
@@ -332,13 +331,13 @@ impl LumenarkApp {
 }
 
 /// What the strip says about a photo.
-fn cell(item: &Item, localization: &Localizer) -> StripCell {
-    let (id, color) = if item.is_skipped() {
-        (MessageId::ImportGroupSkip, Color32::WHITE)
-    } else {
+fn cell(is_added: bool, localization: &Localizer) -> StripCell {
+    let (id, color) = if is_added {
         (MessageId::ImportLargeImport, Choice::KeepBoth.color())
+    } else {
+        (MessageId::ImportGroupSkip, Color32::WHITE)
     };
-    StripCell::new(localization.text(id), color, !item.is_skipped())
+    StripCell::new(localization.text(id), color, is_added)
 }
 
 /// Render which photo it is, and buttons to go to others.
@@ -407,7 +406,14 @@ fn ui_top(
 }
 
 /// Render what the user can decide.
-fn ui_decisions(ui: &mut egui::Ui, item: &Item, localization: &Localizer, actions: &mut Actions) {
+fn ui_decisions(
+    ui: &mut egui::Ui,
+    photos: &PhotoList,
+    index: usize,
+    localization: &Localizer,
+    actions: &mut Actions,
+) {
+    let (item, is_added) = (&photos.items[index], photos.is_added(index));
     let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     ui.horizontal(|ui| {
         for (is_wanted, name, text, key) in [
@@ -428,7 +434,7 @@ fn ui_decisions(ui: &mut egui::Ui, item: &Item, localization: &Localizer, action
                 with_key(&localization.text(name), key, localization),
                 localization.text(text),
             ];
-            let is_chosen = item.is_skipped() != is_wanted;
+            let is_chosen = is_added == is_wanted;
             let response = ui_choice(ui, width, texts, is_chosen, item.can_choose());
             let response = response
                 .on_disabled_hover_text(localization.text(MessageId::ImportLargeInLibraryHint));

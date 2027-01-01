@@ -224,6 +224,31 @@ fn test_double_clicks_open_photos_large() {
         assert!(matches!(opened, Some(Comparison::Large(index)) if index == photo));
         assert_eq!((selected(&view), view.photos.stacks.open), (8, None));
     }
+    // The first click closes the stack above, so the second one is on another photo.
+    view.photos.toggle_stack(0);
+    let click = |photo, stack, is_double| GridClick {
+        photo,
+        stack,
+        is_double,
+    };
+    let photos = &mut view.photos;
+    assert_eq!(
+        photos.follow_click(click(5, Some(1), false), false, 1.0),
+        None
+    );
+    assert_eq!(
+        photos.follow_click(click(7, None, true), false, 1.2),
+        Some(5)
+    );
+    assert_eq!(
+        (photos.selected().count(), photos.stacks.open),
+        (8, Some(0))
+    );
+    // The first click was on something else, and the grid moved.
+    assert_eq!(photos.follow_click(click(7, None, true), false, 9.0), None);
+    assert_eq!(photos.selected().count(), 7);
+    photos.toggle_stack(0);
+
     // An open stack shows its first photo twice.
     let ctx = egui::Context::default();
     show(&ctx, &mut view, cells[1].center(), false);
