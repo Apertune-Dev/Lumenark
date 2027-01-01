@@ -2477,11 +2477,7 @@ import-include-videos-hint = Video nhận xếp hạng, từ khóa và thư mụ
 
 import-look-for-similar = Tìm ảnh tương tự
 
-import-look-for-similar-hint = So sánh giao diện ảnh mới với các ảnh của thư viện, ví dụ để tìm bản sao nhỏ hơn. Thao tác đọc hoàn toàn mỗi ảnh nên mất lâu hơn. Ảnh tương tự được nhập trừ khi bạn quyết định khác
-
 import-similar-library-hint = Ảnh tương tự chỉ được tìm thấy nếu thư viện đã được so sánh trước. Dùng “Tìm ảnh tương tự…” trong Thư viện cho việc đó
-
-import-similar-disabled-camera = Không dùng cho máy ảnh vì bản xem trước của chúng quá nhỏ
 
 import-leave-files = Để chúng ở nguyên vị trí
 

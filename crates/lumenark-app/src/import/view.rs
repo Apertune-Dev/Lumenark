@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, pos2, vec2};
 use lumenark_core::{FolderId, ImageFormat, PerceptualHash};
 use lumenark_services::{
     Destination, DuplicateAction, FailedFile, ImportCandidate, ImportComparison, ImportJobStore,
@@ -17,6 +17,7 @@ use lumenark_services::{
 use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
 use crate::import::group_review::NewReview;
+use crate::import::large_view::{Copies, FileSizes, LargeView, Shown};
 use crate::import::presets::NewPhotoChoice;
 use crate::import::project_files::{self, ProjectFiles};
 use crate::import::similar::NewGroup;
@@ -124,8 +125,32 @@ pub(crate) struct PhotoList {
     formats: Vec<ImageFormat>,
     /// Where a range of photos starts.
     last_click: Option<usize>,
+    before_click: Option<BeforeClick>,
     frame: u64,
 }
+
+/// What a click changed, because it can be the first one of a double click.
+struct BeforeClick {
+    /// The photo that was clicked, or the one on top of a stack.
+    photo: usize,
+    selected: Vec<bool>,
+    open_stack: Option<usize>,
+    at: Click,
+}
+
+/// When and where the user clicked.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Click {
+    /// In seconds.
+    pub time: f64,
+    pub position: Pos2,
+}
+
+/// The longest time between both clicks of a double click, as on Windows and macOS. egui only waits 0.3
+/// seconds, but a slower second click would change the photo that moved there.
+const DOUBLE_CLICK_SECONDS: f64 = 0.5;
+/// How far the pointer can move between both clicks.
+const DOUBLE_CLICK_DISTANCE: f32 = 8.0;
 
 impl PhotoList {
     pub fn new(candidates: Vec<ImportCandidate>, only_new: bool) -> Self {
@@ -201,6 +226,40 @@ impl PhotoList {
         let item = &mut self.items[index];
         item.is_selected = !item.is_selected;
         self.last_click = Some(index);
+    }
+
+    /// Follow a click that can be the second one of a double click. Returns the photo to open large, if
+    /// the first click was on one, and takes back what that click changed.
+    ///
+    /// The first click can move the grid, so the second one can be on another photo, or on a button.
+    pub fn follow_double_click(&mut self, at: Click) -> Option<usize> {
+        let before = self.before_click.take().filter(|before| {
+            at.time - before.at.time < DOUBLE_CLICK_SECONDS
+                && at.position.distance(before.at.position) < DOUBLE_CLICK_DISTANCE
+        })?;
+        for (item, is_selected) in self.items.iter_mut().zip(before.selected) {
+            item.is_selected = is_selected;
+        }
+        if self.stacks.open != before.open_stack
+            && let Some(changed) = before.open_stack.or(self.stacks.open)
+        {
+            self.toggle_stack(changed);
+        }
+        Some(before.photo)
+    }
+
+    /// Follow a click on a photo or a stack.
+    pub fn follow_click(&mut self, click: GridClick, is_range: bool, at: Click) {
+        self.before_click = Some(BeforeClick {
+            photo: click.photo,
+            selected: self.items.iter().map(|item| item.is_selected).collect(),
+            open_stack: self.stacks.open,
+            at,
+        });
+        match click.stack {
+            Some(group) => self.toggle_stack(group),
+            None => self.click(click.photo, is_range),
+        }
     }
 
     /// Photos to import. Hidden ones are not, so that the user knows what happens.
@@ -372,7 +431,7 @@ pub(crate) struct ImportView {
     error: Option<StatusMessage>,
     /// What the list shows.
     scanned: Option<ScanOptions>,
-    scan: Option<ImportScan>,
+    pub scan: Option<ImportScan>,
     /// Whether the list is not complete.
     is_searching: bool,
     pub photos: PhotoList,
@@ -380,6 +439,11 @@ pub(crate) struct ImportView {
     pub review: Option<Review>,
     /// Open while the user compares new photos with each other.
     pub new_review: Option<NewReview>,
+    /// Open while the user looks at one photo.
+    pub large: Option<LargeView>,
+    /// Photos of the camera that were copied to show them large.
+    pub copies: Copies,
+    pub file_sizes: FileSizes,
     unsupported: usize,
     failed: Vec<FailedFile>,
     /// Folders with exports, whose photos are not shown.
@@ -441,6 +505,7 @@ impl ImportView {
                     item.candidate.matches = matches;
                     item.is_comparing = false;
                 }
+                ScanUpdate::Copied { index, copy } => self.copies.add(index, copy),
                 ScanUpdate::Grouped { groups } => self.photos.set_groups(groups),
                 ScanUpdate::Thumbnail { index, result } => {
                     let item = &mut self.photos.items[index];
@@ -471,6 +536,7 @@ impl ImportView {
                         &e,
                     ));
                     self.is_searching = false;
+                    self.copies.end();
                 }
             }
         }
@@ -504,7 +570,7 @@ impl ImportView {
             include_subfolders,
             combines_pairs: settings.combines_pairs,
             includes_videos: settings.includes_videos,
-            finds_similar: settings.finds_similar && self.camera.is_none(),
+            finds_similar: settings.finds_similar,
         })
     }
 
@@ -581,9 +647,7 @@ impl ImportView {
             ui.label(localization.format(MessageId::ImportDroppedFiles, &args));
             settings.ui_pairs(ui, localization);
             settings.ui_videos(ui, localization);
-            ui.add_enabled_ui(self.camera.is_none(), |ui| {
-                settings.ui_similar(ui, localization)
-            });
+            settings.ui_similar(ui, localization);
             return false;
         }
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
@@ -641,9 +705,7 @@ impl ImportView {
         });
         settings.ui_pairs(ui, localization);
         settings.ui_videos(ui, localization);
-        ui.add_enabled_ui(self.camera.is_none(), |ui| {
-            settings.ui_similar(ui, localization)
-        });
+        settings.ui_similar(ui, localization);
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
@@ -779,6 +841,9 @@ impl ImportView {
                     .with("selected", selected);
                 ui.weak(localization.format(MessageId::ImportFilterShown, &args));
             }
+            if shown > 0 {
+                ui.weak(localization.text(MessageId::ImportOpenLargeTip));
+            }
             let unchecked = photos.unchecked();
             if unchecked > 0 {
                 let checked = all - unchecked;
@@ -792,11 +857,9 @@ impl ImportView {
             }
             if self.without_hash > 0 {
                 let args = MessageArgs::new().with("count", self.without_hash);
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    localization.format(MessageId::ImportLibraryNotCompared, &args),
-                )
-                .on_hover_text(localization.text(MessageId::ImportSimilarLibraryHint));
+                // Not a warning, because nobody asked for this comparison.
+                ui.weak(localization.format(MessageId::ImportLibraryNotCompared, &args))
+                    .on_hover_text(localization.text(MessageId::ImportSimilarLibraryHint));
             }
             if self.unsupported > 0 {
                 let args = MessageArgs::new().with("count", self.unsupported);
@@ -825,7 +888,7 @@ impl ImportView {
     }
 
     /// Render the photos. Returns the one to compare if the user wants that.
-    fn ui_grid(
+    pub fn ui_grid(
         &mut self,
         ui: &mut egui::Ui,
         cell_width: f32,
@@ -854,8 +917,21 @@ impl ImportView {
         }
         let photos = &mut self.photos;
         let (actions, shown) = ui_stacks(ui, photos, cell_width, localization);
-        if let Some(index) = actions.clicked {
-            photos.click(index, ui.input(|i| i.modifiers.shift));
+        let compared = actions.compared;
+        let (at, is_click, is_range) = ui.input(|i| {
+            let at = Click {
+                time: i.time,
+                position: i.pointer.interact_pos().unwrap_or_default(),
+            };
+            (at, i.pointer.primary_clicked(), i.modifiers.shift)
+        });
+        // Instead of what is under the pointer now.
+        if is_click && let Some(photo) = photos.follow_double_click(at) {
+            self.request_thumbnails(&shown);
+            return Some(Comparison::Large(photo));
+        }
+        if let Some(click) = actions.clicked {
+            photos.follow_click(click, is_range, at);
         }
         if let Some((index, choice)) = actions.chosen {
             photos.choose(index, choice, None);
@@ -872,15 +948,22 @@ impl ImportView {
             photos.toggle_stack(group);
         }
         self.request_thumbnails(&shown);
-        actions.compared
+        compared
     }
+}
+
+/// A click on a photo or on a stack.
+pub(crate) struct GridClick {
+    /// The one on top of a stack.
+    pub photo: usize,
+    pub stack: Option<usize>,
 }
 
 /// What the user did in the grid.
 #[derive(Default)]
 pub(crate) struct GridActions {
-    clicked: Option<usize>,
-    compared: Option<Comparison>,
+    pub clicked: Option<GridClick>,
+    pub compared: Option<Comparison>,
     chosen: Option<(usize, Choice)>,
     /// Photos to import, or not.
     pub selected: Option<(Vec<usize>, bool)>,
@@ -915,12 +998,15 @@ pub(crate) fn ui_item(
             response.on_hover_text_at_pointer(localization.text(MessageId::ImportSharpestHint));
     }
     if response.clicked() {
-        actions.clicked = Some(index);
+        actions.clicked = Some(GridClick {
+            photo: index,
+            stack: None,
+        });
+    }
+    if ui_large_button(ui, rect, ui.scope_id().with(index), localization) {
+        actions.compared = Some(Comparison::Large(index));
     }
     let has_similar = photos.group_of(index).is_some();
-    if !item.is_duplicate() && !has_similar {
-        return;
-    }
     let (comparison, hint) = if item.is_duplicate() {
         (
             Comparison::Library(index),
@@ -936,6 +1022,12 @@ pub(crate) fn ui_item(
         actions.compared = Some(comparison);
     }
     response.context_menu(|ui| {
+        if ui
+            .button(localization.text(MessageId::ImportOpenLarge))
+            .clicked()
+        {
+            actions.compared = Some(Comparison::Large(index));
+        }
         let button =
             egui::Button::new(localization.text(MessageId::ImportCompareWithSimilarNewEllipsis));
         if has_similar && ui.add(button).clicked() {
@@ -963,12 +1055,46 @@ pub(crate) fn ui_item(
     });
 }
 
-/// What the user wants to compare a photo with.
+/// What the user wants to see instead of the grid: one photo large, or what to compare it with.
 #[derive(Clone, Copy)]
 pub(crate) enum Comparison {
     Library(usize),
     /// Similar new photos.
     New(usize),
+    Large(usize),
+}
+
+/// Render a button on top of a photo to open it large, while the pointer is over the `cell`. Returns
+/// whether it was clicked. `of` is the cell, because an open stack shows a photo twice.
+pub(crate) fn ui_large_button(
+    ui: &egui::Ui,
+    cell: Rect,
+    of: egui::Id,
+    localization: &Localizer,
+) -> bool {
+    // Next to the mark, because the hint with the name of the file covers what is below the pointer.
+    let rect = Rect::from_min_size(
+        mark_area(cell).right_top() + vec2(5.0, 0.0),
+        vec2(26.0, 26.0),
+    );
+    let id = of.with("large");
+    let response = ui.interact(rect, id, Sense::click());
+    let hint = localization.text(MessageId::ImportOpenLargeHint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
+    if ui.rect_contains_pointer(cell) || response.has_focus() {
+        let painter = ui.painter_at(cell);
+        let strength = if response.hovered() { 230 } else { 160 };
+        painter.rect_filled(rect, 4.0, Color32::from_black_alpha(strength));
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "🔍",
+            FontId::proportional(16.0),
+            Color32::WHITE,
+        );
+    }
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.on_hover_text(hint).clicked()
 }
 
 /// Let the user click the badge of a photo to compare, which is on top of the photo.
@@ -1232,8 +1358,7 @@ impl ImportSettings {
             &mut self.finds_similar,
             localization.text(MessageId::ImportLookForSimilar),
         )
-        .on_hover_text(localization.text(MessageId::ImportLookForSimilarHint))
-        .on_disabled_hover_text(localization.text(MessageId::ImportSimilarDisabledCamera));
+        .on_hover_text(localization.text(MessageId::ImportFindSimilarHint));
     }
 
     fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool, localization: &Localizer) {
@@ -1431,29 +1556,23 @@ impl LumenarkApp {
                         }
                     });
             });
-        if view.review.is_some() {
-            self.ui_import_review(ui);
-        } else if view.new_review.is_some() {
-            self.ui_new_review(ui);
-        } else {
-            let cell_width = &mut self.library.cell_width;
-            let mut compared = None;
-            egui::Panel::top("import_filter").show(ui, |ui| {
-                ui.add_space(4.0);
-                compared = view.ui_filter(ui, settings, cell_width, localization);
-                ui.add_space(4.0);
-            });
-            let central = egui::CentralPanel::default();
-            let clicked = central.show(ui, |ui| view.ui_grid(ui, *cell_width, localization));
-            match compared.or(clicked.inner) {
-                Some(Comparison::Library(index)) => {
-                    let catalog = self.catalog.as_ref();
-                    view.review = catalog.map(|catalog| Review::new(catalog, &view.photos, index));
+        match view.shown() {
+            Shown::Library => self.ui_import_review(ui),
+            Shown::New => self.ui_new_review(ui),
+            Shown::Large => self.ui_import_large(ui),
+            Shown::Grid => {
+                let cell_width = &mut self.library.cell_width;
+                let mut compared = None;
+                egui::Panel::top("import_filter").show(ui, |ui| {
+                    ui.add_space(4.0);
+                    compared = view.ui_filter(ui, settings, cell_width, localization);
+                    ui.add_space(4.0);
+                });
+                let central = egui::CentralPanel::default();
+                let clicked = central.show(ui, |ui| view.ui_grid(ui, *cell_width, localization));
+                if let Some(comparison) = compared.or(clicked.inner) {
+                    view.open(comparison, self.catalog.as_ref());
                 }
-                Some(Comparison::New(index)) => {
-                    view.new_review = NewReview::new(&mut view.photos, index);
-                }
-                None => {}
             }
         }
         let Some(view) = &mut self.import.view else {
@@ -1487,6 +1606,8 @@ impl LumenarkApp {
         view.scanned.clone_from(&source);
         view.photos = PhotoList::default();
         (view.review, view.new_review) = (None, None);
+        (view.large, view.copies) = (None, Copies::default());
+        view.file_sizes = FileSizes::default();
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
         view.left_out.clear();

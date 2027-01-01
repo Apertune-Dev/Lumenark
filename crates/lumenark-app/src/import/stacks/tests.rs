@@ -3,6 +3,7 @@ use lumenark_core::ImageFormat;
 use lumenark_services::{ImportCandidate, SimilarNewPhoto};
 
 use super::*;
+use crate::import::view::{Click, ImportView};
 
 fn time(second: u32) -> Option<NaiveDateTime> {
     NaiveDate::from_ymd_opt(2026, 5, 1)?.and_hms_opt(12, 0, second)
@@ -155,4 +156,160 @@ fn test_open_stack_is_below_its_row() {
     assert_eq!(open.shown(view(area.bottom(), open.height())), [4]);
     let inside = view(area.top() + 1.0, area.bottom() - 9.0);
     assert!(open.shown(inside).is_empty());
+}
+
+/// Render the grid as the import view does, with the pointer at `at`, and with a click there. Returns what
+/// the user wants to see instead.
+fn show(
+    ctx: &egui::Context,
+    view: &mut ImportView,
+    at: egui::Pos2,
+    clicks: bool,
+) -> Option<Comparison> {
+    show_after(ctx, view, at, clicks, 0.02)
+}
+
+/// The same after a pause in seconds.
+fn show_after(
+    ctx: &egui::Context,
+    view: &mut ImportView,
+    at: egui::Pos2,
+    clicks: bool,
+    pause: f64,
+) -> Option<Comparison> {
+    let mut time = ctx.input(|i| i.time) + pause;
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut frames = vec![vec![egui::Event::PointerMoved(at)]];
+    if clicks {
+        frames.extend([vec![button(true)], vec![button(false)]]);
+    }
+    let mut compared = None;
+    for events in frames {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(850.0, 900.0))),
+            events,
+            time: Some(time),
+            ..Default::default()
+        };
+        time += 0.02;
+        let mut output = ctx.run_ui(input, |ui| {
+            compared = view
+                .ui_grid(ui, 200.0, &Localizer::bootstrap())
+                .or(compared);
+        });
+        output.textures_delta.clear();
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                let text = text.galley.text();
+                assert!(!text.contains("widget ID"), "{text}");
+            }
+        }
+    }
+    compared
+}
+
+#[test]
+fn test_double_clicks_open_photos_large() {
+    let mut view = ImportView::default();
+    view.photos = list();
+    // The cells are photo 0, the burst, photo 3, and the identical files.
+    let layout = StackLayout::new(&view.photos, 850.0, 200.0);
+    let cells = [0, 1].map(|position| layout.rect(egui::Pos2::ZERO, position));
+    let selected = |view: &ImportView| view.photos.selected().count();
+    for (cell, photo) in cells.into_iter().zip([0, 1]) {
+        // Each one has no earlier clicks.
+        let ctx = egui::Context::default();
+        show(&ctx, &mut view, cell.center(), false);
+        assert!(show(&ctx, &mut view, cell.center(), true).is_none());
+        let opened = show(&ctx, &mut view, cell.center(), true);
+        assert!(matches!(opened, Some(Comparison::Large(index)) if index == photo));
+        // Nothing else changed.
+        assert_eq!((selected(&view), view.photos.stacks.open), (8, None));
+
+        let ctx = egui::Context::default();
+        let glass = mark_area(cell).right_center() + vec2(15.0, 7.0);
+        show(&ctx, &mut view, glass, false);
+        let opened = show(&ctx, &mut view, glass, true);
+        assert!(matches!(opened, Some(Comparison::Large(index)) if index == photo));
+        assert_eq!((selected(&view), view.photos.stacks.open), (8, None));
+    }
+    // The first click closes the stack above, so the second one is on another photo.
+    view.photos.toggle_stack(0);
+    let click = |photo, stack| GridClick { photo, stack };
+    let at = |time, x| Click {
+        time,
+        position: egui::pos2(x, 0.0),
+    };
+    let photos = &mut view.photos;
+    photos.follow_click(click(5, Some(1)), false, at(1.0, 0.0));
+    assert_eq!(photos.follow_double_click(at(1.2, 1.0)), Some(5));
+    assert_eq!(
+        (photos.selected().count(), photos.stacks.open),
+        (8, Some(0))
+    );
+    // Too late, or somewhere else.
+    for second in [at(9.0, 0.0), at(1.2, 50.0)] {
+        photos.follow_click(click(7, None), false, at(1.0, 0.0));
+        assert_eq!(photos.follow_double_click(second), None);
+    }
+    photos.toggle_stack(0);
+
+    // An open stack shows its first photo twice.
+    let ctx = egui::Context::default();
+    show(&ctx, &mut view, cells[1].center(), false);
+    show(&ctx, &mut view, cells[1].center(), true);
+    assert_eq!(view.photos.stacks.open, Some(0));
+    show(&ctx, &mut view, cells[1].center(), false);
+}
+
+#[test]
+fn test_second_click_on_a_button_opens_the_photo_large() {
+    let mut view = ImportView::default();
+    view.photos = list();
+    let layout = StackLayout::new(&view.photos, 850.0, 200.0);
+    let mark = mark_area(layout.rect(egui::Pos2::ZERO, 1));
+    // The stack is a bit below its cell, and its mark is a button.
+    let mark = mark.center() + vec2(0.0, EDGES);
+    let ctx = egui::Context::default();
+    show(&ctx, &mut view, mark, false);
+    // Photo 7 was there at the first click, before the grid moved.
+    let click = GridClick {
+        photo: 7,
+        stack: None,
+    };
+    let at = Click {
+        time: 0.0,
+        position: mark,
+    };
+    show(&ctx, &mut view, mark, true);
+    let is_selected = view.photos.items[1].is_selected;
+    view.photos.follow_click(click, false, at);
+    let opened = show(&ctx, &mut view, mark, true);
+    assert!(matches!(opened, Some(Comparison::Large(7))));
+    assert!(view.photos.items[7].is_selected);
+    assert_eq!(view.photos.items[1].is_selected, is_selected);
+}
+
+#[test]
+fn test_slow_double_clicks() {
+    let mut view = ImportView::default();
+    view.photos = list();
+    let layout = StackLayout::new(&view.photos, 850.0, 200.0);
+    let stack = layout.rect(egui::Pos2::ZERO, 1).center();
+    let ctx = egui::Context::default();
+    // Slower than egui waits, but not slower than many people click.
+    show(&ctx, &mut view, stack, true);
+    let opened = show_after(&ctx, &mut view, stack, true, 0.35);
+    assert!(matches!(opened, Some(Comparison::Large(1))));
+    assert_eq!(view.photos.stacks.open, None);
+    // Two clicks open the stack and close it again.
+    show_after(&ctx, &mut view, stack, true, 1.0);
+    assert_eq!(view.photos.stacks.open, Some(0));
+    assert!(show_after(&ctx, &mut view, stack, true, 1.0).is_none());
+    assert_eq!(view.photos.stacks.open, None);
 }

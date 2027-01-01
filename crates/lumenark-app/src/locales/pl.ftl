@@ -2628,11 +2628,7 @@ import-include-videos-hint = Filmy otrzymują oceny, słowa kluczowe i foldery j
 
 import-look-for-similar = Szukaj podobnych zdjęć
 
-import-look-for-similar-hint = Porównuje jak nowe zdjęcia wyglądają z tymi z biblioteki, na przykład aby znaleźć mniejsze kopie. Czyta każde zdjęcie całkowicie, więc trwa dłużej. Podobne zdjęcia są importowane chyba że zdecydujesz inaczej
-
 import-similar-library-hint = Podobne zdjęcia są znajdowane tylko jeśli biblioteka była wcześniej porównana. Użyj „Znajdź podobne zdjęcia…” w Bibliotece do tego
-
-import-similar-disabled-camera = Nie dla aparatów, ponieważ ich podglądy są za małe
 
 import-leave-files = Zostaw je gdzie są
 

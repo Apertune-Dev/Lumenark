@@ -7,7 +7,10 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2}
 
 use crate::import::duplicates::Choice;
 use crate::import::similar::NewGroup;
-use crate::import::view::{GridActions, Mark, PhotoList, mark_area, paint_item, ui_item};
+use crate::import::view::{
+    Comparison, GridActions, GridClick, Mark, PhotoList, mark_area, paint_item, ui_item,
+    ui_large_button,
+};
 use crate::library::view::{FOOTER, GridLayout, paint_badge};
 use crate::localization::{Localizer, MessageArgs, MessageId};
 
@@ -478,12 +481,25 @@ fn ui_stack(
         ui.label(&title);
         ui.weak(&hint);
     });
-    if mark_response.clicked() {
+    if ui_large_button(ui, rect, id, localization) {
+        actions.compared = Some(Comparison::Large(cover));
+    } else if mark_response.clicked() {
         actions.selected = Some((members.clone(), mark != Mark::All));
     } else if response.clicked() {
-        actions.toggled_stack = Some(group);
+        actions.clicked = Some(GridClick {
+            photo: cover,
+            stack: Some(group),
+        });
     }
-    response.context_menu(|ui| ui_choices(ui, photos, group, localization, actions));
+    response.context_menu(|ui| {
+        if ui
+            .button(localization.text(MessageId::ImportOpenLarge))
+            .clicked()
+        {
+            actions.compared = Some(Comparison::Large(cover));
+        }
+        ui_choices(ui, photos, group, localization, actions);
+    });
     cover
 }
 

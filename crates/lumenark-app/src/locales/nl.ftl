@@ -2477,11 +2477,7 @@ import-include-videos-hint = Video's krijgen beoordelingen, trefwoorden en mappe
 
 import-look-for-similar = Vergelijkbare foto's zoeken
 
-import-look-for-similar-hint = Vergelijkt hoe nieuwe foto's eruitzien met die van de bibliotheek, bijvoorbeeld om kleinere kopieën te vinden. Dit leest elke foto volledig, dus het duurt langer. Vergelijkbare foto's worden geïmporteerd, tenzij u anders beslist
-
 import-similar-library-hint = Vergelijkbare foto's worden alleen gevonden als de bibliotheek eerder is vergeleken. Gebruik daarvoor “Vergelijkbare foto's zoeken…” in de Bibliotheek
-
-import-similar-disabled-camera = Niet voor camera's, omdat hun voorbeelden te klein zijn
 
 import-leave-files = Laat ze waar ze zijn
 

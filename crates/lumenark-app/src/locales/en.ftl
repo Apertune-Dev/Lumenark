@@ -2505,11 +2505,9 @@ import-include-videos-hint = Videos get ratings, keywords, and folders like phot
 
 import-look-for-similar = Look for similar photos
 
-import-look-for-similar-hint = Compares how new photos look with those of the library, for example to find smaller copies. This reads each photo completely, so it takes longer. Similar photos are imported unless you decide otherwise
+import-find-similar-hint = Shows new photos that look similar as one stack, and marks those that look like photos of the library. This reads each photo, so it takes longer. Similar photos are imported unless you decide otherwise
 
 import-similar-library-hint = Similar photos are only found if the library was compared before. Use “Find similar photos…” in the Library for that
-
-import-similar-disabled-camera = Not for cameras, because their previews are too small
 
 import-leave-files = Leave them where they are
 
@@ -2870,6 +2868,16 @@ import-stack-keep-all = Keep all
 import-stack-keep-all-hint = Import all of them, also identical files, and do not find them together again
 import-stack-collapse = Collapse
 import-stack-collapse-hint = Show them as one stack again (Esc)
+
+import-open-large = Open large
+import-open-large-hint = See this photo large (double-click)
+import-open-large-tip = Double-click a photo to see it large
+import-large-import = Import
+import-large-import-text = Import this photo
+import-large-skip-text = Do not import this photo
+import-large-in-library-hint = The library uses this file already
+import-large-copying = Copying from the camera to show it large…
+import-large-video = Videos can be played after the import
 
 # Comparing the photos of a group with the best one so far. The best photo is on
 # the left, and the photo to decide about is on the right.

@@ -157,6 +157,74 @@ impl PhotoList {
         self.items[index].is_selected = choice != Choice::Skip;
     }
 
+    /// Import a new photo or not. Of identical new files, the import only adds those that the user wants.
+    pub fn choose_single(&mut self, index: usize, is_wanted: bool) {
+        let Some(group) = self.items[index].group else {
+            self.items[index].is_selected = is_wanted;
+            return;
+        };
+        let mut added = self.same_content(group, index);
+        added.retain(|other| self.is_added(*other));
+        self.items[index].is_selected = is_wanted;
+        if !is_wanted {
+            self.groups[group].chosen.remove(&index);
+        } else if self.is_identical_to_other(group, index) {
+            self.settle_identical(group, index, &added);
+        }
+    }
+
+    /// Import a file next to those that are identical to it and already added. The others stay skipped,
+    /// also if the user changes their mind about one of these later.
+    fn settle_identical(&mut self, group: usize, index: usize, added: &[usize]) {
+        for other in self.same_content(group, index) {
+            let is_wanted = other == index || added.contains(&other);
+            self.items[other].is_selected = is_wanted;
+            if is_wanted && other != self.groups[group].kept {
+                self.groups[group].chosen.insert(other);
+            }
+        }
+    }
+
+    /// The photos of a group with the same content as this one, which is one of them.
+    fn same_content(&self, group: usize, index: usize) -> Vec<usize> {
+        let photos = &self.groups[group].photos;
+        let content = photos.iter().find(|photo| photo.index == index);
+        let content = content.map(|photo| photo.content);
+        let same = photos.iter().filter(|photo| Some(photo.content) == content);
+        same.map(|photo| photo.index)
+            .filter(|index| self.is_visible(&self.items[*index]))
+            .collect()
+    }
+
+    fn is_identical_to_other(&self, group: usize, index: usize) -> bool {
+        let mut photos = self.groups[group].photos.iter();
+        photos.any(|photo| photo.index == index && photo.has_same_content)
+    }
+
+    /// Whether the import adds this photo, or replaces one of the library with it.
+    pub fn is_added(&self, index: usize) -> bool {
+        if self.items[index].is_skipped() {
+            return false;
+        }
+        let Some(group) = self.group_of(index) else {
+            return true;
+        };
+        if !self.is_identical_to_other(group, index) {
+            return true;
+        }
+        let same = self.same_content(group, index);
+        let kept = self.kept_of(group).into_iter().map(|photo| photo.index);
+        let kept: Vec<_> = kept.filter(|other| same.contains(other)).collect();
+        if !kept.is_empty() {
+            return kept.contains(&index);
+        }
+        // Without a decision, the import adds the first of them.
+        let selected = same
+            .into_iter()
+            .filter(|other| self.items[*other].is_selected);
+        selected.min() == Some(index)
+    }
+
     /// Photos of the group without a decision.
     pub fn undecided(&self, group: usize) -> Vec<Position> {
         let mut photos = self.to_compare();

@@ -10,9 +10,10 @@ use lumenark_services::Candidate;
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::import::duplicates::{
-    Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, Side, StripCell, facts_row, file_size,
-    ui_choice, ui_compared_side_localized, ui_strip,
+    Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, Side, StripCell, facts_row, ui_choice,
+    ui_compared_side_localized, ui_strip,
 };
+use crate::import::large_view::LargeFile;
 use crate::import::similar::{Decisions, Position};
 use crate::import::view::{ImportView, Item, PhotoList};
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -146,6 +147,8 @@ impl LumenarkApp {
             self.preview_before.invalidate();
             self.compare_preview.invalidate();
             self.next_photos.clear();
+            // The button goes to all photos, also if the user came from a large one.
+            view.large = None;
         }
         self.import.view = Some(view);
     }
@@ -200,16 +203,35 @@ impl LumenarkApp {
     }
 
     /// Render the best photo so far next to another one of the group.
-    fn ui_new_sides(&mut self, ui: &mut egui::Ui, view: &ImportView, review: &mut NewReview) {
+    fn ui_new_sides(&mut self, ui: &mut egui::Ui, view: &mut ImportView, review: &mut NewReview) {
         let localization = Arc::clone(&self.localization);
         let localization = localization.as_ref();
         let (group, other) = review.shown;
         let best = view.photos.groups[group].kept;
+        let next = view.photos.next_undecided(review.shown);
+        let next = next.map(|(_, index)| index).filter(|next| *next != other);
+        view.request_large(
+            [Some(best), Some(other), next]
+                .into_iter()
+                .flatten()
+                .collect(),
+        );
+        let files = [best, other].map(|index| view.large_file(index));
+        let sizes = [best, other].map(|index| view.large_size(ui.ctx(), index));
+        let notes = [best, other].map(|index| view.large_note(index, localization));
         let are_sharpest = [best, other].map(|index| view.photos.is_sharpest(index));
         let best = &view.photos.items[best];
         let other = &view.photos.items[other];
-        for (side, item) in [(&mut review.best, best), (&mut review.other, other)] {
-            let source = (item.candidate.path.clone(), None);
+        for (side, file) in [&mut review.best, &mut review.other]
+            .into_iter()
+            .zip(&files)
+        {
+            // A photo on a camera has to be copied first.
+            let LargeFile::Ready(path) = file else {
+                side.forget_all();
+                continue;
+            };
+            let source = (path.clone(), None);
             // Reading it twice would take longer.
             if self.next_photos.is_reading(&source.0) {
                 side.forget_others(&source);
@@ -227,8 +249,8 @@ impl LumenarkApp {
         let facts_height = 6.0 * (facts_row(ui) + FACTS_SPACING) + GAP;
         let height = (area.height() - facts_height).max(80.0);
         let facts = [
-            facts(best, &review.best, localization),
-            facts(other, &review.other, localization),
+            facts(best, &files[0], sizes[0], &review.best, localization),
+            facts(other, &files[1], sizes[1], &review.other, localization),
         ];
         // Permanent legacy scope salts, independent of the localized titles.
         let sides = [
@@ -260,7 +282,7 @@ impl LumenarkApp {
                 id,
                 title,
                 texture: item.texture.as_ref(),
-                note: String::new(),
+                note: notes[index].clone(),
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
             ui_compared_side_localized(
@@ -297,26 +319,35 @@ impl LumenarkApp {
         let candidates = [next, after]
             .into_iter()
             .flatten()
-            .map(|(_, index)| Candidate {
-                path: view.photos.items[index].candidate.path.clone(),
-                size,
+            .filter_map(|(_, index)| match view.large_file(index) {
+                LargeFile::Ready(path) => Some(Candidate { path, size }),
+                _ => None,
             });
         let candidates: Vec<_> = candidates.collect();
         self.read_ahead_of(ctx, &image.path, &candidates);
     }
 }
 
-fn facts(item: &Item, side: &Side, localization: &Localizer) -> Facts {
-    let path = &item.candidate.path;
+fn facts(
+    item: &Item,
+    file: &LargeFile,
+    size: Option<u64>,
+    side: &Side,
+    localization: &Localizer,
+) -> Facts {
+    let file = match file {
+        LargeFile::Ready(path) => Some(path),
+        _ => None,
+    };
     let session = side
         .session()
         .map(lumenark_services::ImageSession::image_ref);
     // The previous photo is still there while the next one loads.
-    let image = session.filter(|image| image.path == *path);
+    let image = session.filter(|image| Some(&image.path) == file);
     Facts::new(
         image,
-        path,
-        file_size(path),
+        &item.candidate.path,
+        size,
         localization.text(MessageId::ImportEditsAsImported),
     )
 }

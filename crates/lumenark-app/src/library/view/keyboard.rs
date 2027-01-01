@@ -19,11 +19,8 @@ impl LumenarkApp {
             if !egui::Popup::is_any_open(ctx) && pressed(none, egui::Key::Escape) {
                 // The comparison closes first, which goes back to all photos.
                 self.next_photos.clear();
-                // The next press closes an open stack.
-                if view.review.take().is_none()
-                    && view.new_review.take().is_none()
-                    && !view.photos.close_stack()
-                {
+                // The next press closes the large view, and then an open stack.
+                if !view.go_back() {
                     self.import.view = None;
                 }
             } else if shortcuts.consume(ShortcutAction::SelectAll, ctx) {

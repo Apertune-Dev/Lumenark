@@ -724,6 +724,27 @@ source contains photos in multiple formats.
 - **WHEN** the user clicks Select all
 - **THEN** all listed photos SHALL be selected
 
+#### Scenario: See a photo large
+- **WHEN** the user double-clicks a photo of the grid, clicks the magnifying glass on it, or chooses **Open large** in
+  its menu
+- **THEN** the photo SHALL be shown as large as possible instead of the grid, with its name, size, and capture time
+- **THEN** the user SHALL be able to zoom in, and to go to the photos before and after it
+- **WHEN** the user goes back with Esc or the button for it
+- **THEN** the grid SHALL be shown, and the import view SHALL stay open
+- **THEN** opening a photo SHALL NOT change whether it is imported
+- **WHEN** the user compares the large photo with others and goes back
+- **THEN** the large photo SHALL be shown again
+
+#### Scenario: Decide about a large photo
+- **WHEN** the user chooses to import or to skip the photo, with a button or a key
+- **THEN** the next photo SHALL be shown
+- **THEN** the grid SHALL show the same choice
+
+#### Scenario: See a photo of a camera large
+- **WHEN** the photo is on a camera that is connected by USB
+- **THEN** its small preview SHALL be shown until the photo was copied from the camera
+- **THEN** the copy SHALL be deleted when it is not needed any more, and at the latest when the view closes
+
 #### Scenario: Show only new photos
 - **WHEN** the user enables the only-new filter
 - **THEN** photos already imported into the catalog SHALL be hidden from the grid

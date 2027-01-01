@@ -9,6 +9,7 @@ mod ai_denoise;
 mod black_point;
 mod brightness;
 mod brush;
+mod camera_preview;
 mod camera_profile;
 mod codecs;
 mod color;
@@ -74,6 +75,7 @@ mod webp;
 
 pub use ai_denoise::NoiseChange;
 pub use brush::color_similarity;
+pub use camera_preview::without_bars;
 pub use codecs::{codec_registry, rescan_codecs};
 pub use color::{
     Matrix as ColorMatrix, Rgb as ColorRgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode as decode_srgb,

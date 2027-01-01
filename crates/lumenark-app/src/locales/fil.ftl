@@ -2477,11 +2477,7 @@ import-include-videos-hint = Nakakakuha ang mga video ng mga rating, keyword, at
 
 import-look-for-similar = Maghanap ng mga magkatulad na larawan
 
-import-look-for-similar-hint = Inihahambing kung ano ang itsura ng mga bagong larawan sa mga nasa aklatan, halimbawa upang makahanap ng mas maliliit na kopya. Binabasa nito nang buo ang bawat larawan, kaya mas tumatagal. Ina-import ang mga magkatulad na larawan maliban kung magpasya ka ng iba
-
 import-similar-library-hint = Nakikita lamang ang mga magkatulad na larawan kung naihambing na ang aklatan noon. Gamitin ang “Maghanap ng mga magkatulad na larawan…” sa Aklatan para doon
-
-import-similar-disabled-camera = Hindi para sa mga camera, dahil masyadong maliiit ang kanilang mga preview
 
 import-leave-files = Iwanan kung nasaan sila
 
