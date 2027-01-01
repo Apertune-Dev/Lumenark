@@ -26,6 +26,9 @@ const FARTHEST: f32 = 0.5;
 /// How close to the hair it has to start.
 const START: f32 = 0.05;
 const SHORTEST: f32 = 0.05;
+/// How far it has to get away from the hair. The edge of the mask is not exact, so closer lines can
+/// belong to the hairstyle.
+const LEAST_AWAY: f32 = 0.03;
 /// More would take long, and is a hairstyle.
 const MOST: usize = 80;
 
@@ -315,18 +318,18 @@ fn needed(head: &Head, contrast: &Plane, least: f32) -> Plane {
     /// this, bricks and leaves would be hairs.
     const FAR: f32 = 6.0;
 
-    let near = usual(contrast, &head.free, 0.08 * head.size);
+    // A third of the pixels in both directions is enough for averages, and a lot faster.
     let [columns, rows] = [contrast.width, contrast.height].map(|side| side.div_ceil(STEP));
-    let background = Plane::new(columns, rows, |x, y| {
-        let [x, y] = [x * STEP, y * STEP];
-        let is_far = head.away.at(x, y) > 0.25 * head.size;
-        head.free.at(x, y) * f32::from(u8::from(is_far))
+    let sampled = |plane: &Plane| Plane::new(columns, rows, |x, y| plane.at(x * STEP, y * STEP));
+    let [samples, free, away] = [contrast, &head.free, &head.away].map(sampled);
+    let background = free.with(&away, |free, away| {
+        free * f32::from(u8::from(away > 0.25 * head.size))
     });
-    let samples = Plane::new(columns, rows, |x, y| contrast.at(x * STEP, y * STEP));
-    let far = usual(&samples, &background, 0.2 * head.size / STEP as f32);
+    let around = |part: &Plane, share: f32| usual(&samples, part, share * head.size / STEP as f32);
+    let (near, far) = (around(&free, 0.08), around(&background, 0.2));
     Plane::new(contrast.width, contrast.height, |x, y| {
-        let far = FAR * far.at(x / STEP, y / STEP);
-        (NEAR * near.at(x, y)).max(far).max(least)
+        let [near, far] = [&near, &far].map(|plane| plane.at(x / STEP, y / STEP));
+        (NEAR * near).max(FAR * far).max(least)
     })
 }
 
@@ -459,12 +462,14 @@ fn hair(head: &Head, lines: &Lines, path: &[[usize; 2]]) -> Option<Found> {
         .sum();
     let away = ends.map(|[x, y]| head.away.at(x, y));
     let starts_at_hair = away[0].min(away[1]) < START * head.size;
+    let reached = path.iter().map(|[x, y]| head.away.at(*x, *y));
+    let sticks_out = reached.fold(0.0, f32::max) > LEAST_AWAY * head.size;
     let goes_on = away[0].max(away[1]) > 0.97 * FARTHEST * head.size;
     let [from, to] = ends.map(|end| end.map(|value| value as f32));
     let bends = points.iter().map(|point| aside(*point, from, to));
     let bend = bends.fold(0.0, f32::max);
     let is_straight = length > LONG * head.size && bend < STRAIGHT * length;
-    if length < SHORTEST * head.size || !starts_at_hair || goes_on || is_straight {
+    if length < SHORTEST * head.size || !starts_at_hair || !sticks_out || goes_on || is_straight {
         return None;
     }
     let values = |change: &dyn Fn(usize) -> f32| {

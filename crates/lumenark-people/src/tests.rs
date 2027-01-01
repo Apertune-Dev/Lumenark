@@ -327,7 +327,7 @@ fn test_finds_hairs_that_stick_out() {
 
 #[test]
 fn test_other_lines_are_no_hairs() {
-    // Each test has only one reason why its lines are no hairs: structure everywhere, or straightness.
+    // Each drawing has only one reason why its lines are no hairs.
     let leaves = |[x, y]: [f32; 2]| {
         let bent = y + 7.0 * (x / 12.0).sin();
         let is_line = bent.rem_euclid(16.0) < 1.5 && x.rem_euclid(60.0) < 50.0;
@@ -341,12 +341,19 @@ fn test_other_lines_are_no_hairs() {
         let line = (y - 60.0 - (x - 60.0).powi(2) / 150.0).abs() < 0.7;
         (line && x < 100.0).then_some([70, 45, 30])
     };
+    // The mask of the hair can end a bit before the hair.
+    let outline = |at: [f32; 2]| {
+        let is_within = |more: f32| is_in_ellipse(at, [300.0, 215.0], [112.0 + more, 130.0 + more]);
+        let is_part = (205.0..270.0).contains(&at[0]) && at[1] < 215.0;
+        (is_part && is_within(4.7) && !is_within(3.3)).then_some([70, 45, 30])
+    };
     let empty = |_: [f32; 2]| None;
-    let backgrounds: [(&str, &Background); 4] = [
+    let backgrounds: [(&str, &Background); 5] = [
         ("nothing", &empty),
         ("leaves", &leaves),
         ("a short edge", &edge),
         ("a line that is not at the head", &away),
+        ("a strand along the hair", &outline),
     ];
     let people = find_drawn();
     for (name, background) in backgrounds {
