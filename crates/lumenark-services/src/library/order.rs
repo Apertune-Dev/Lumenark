@@ -165,6 +165,25 @@ mod tests {
     }
 
     #[test]
+    fn test_the_same_name_in_several_folders_has_the_latest_first() {
+        let library = library(&[
+            ("x/a.jpg", Some(1), 9, 0, None),
+            ("y/a.jpg", Some(3), 9, 0, None),
+            ("z/A.jpg", Some(2), 9, 0, None),
+        ]);
+        for is_reversed in [false, true] {
+            let order = PhotoOrder {
+                key: SortKey::FileName,
+                is_reversed,
+            };
+            let ids = library.photos_in_order(Place::AllPhotos, &PhotoFilter::default(), order);
+            let images = ids.iter().map(|id| library.image(*id).unwrap());
+            let days: Vec<_> = images.map(|image| image.captured_at.unwrap()).collect();
+            assert!(days.is_sorted_by(|a, b| a > b));
+        }
+    }
+
+    #[test]
     fn test_photos_taken_at_the_same_time_stay_in_the_order_of_their_files() {
         let library = library(&[
             ("2.jpg", Some(1), 9, 0, None),

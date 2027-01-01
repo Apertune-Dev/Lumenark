@@ -91,19 +91,7 @@ impl LumenarkApp {
             }
             ui.separator();
             chosen_order = ui_order(ui, order, &localization);
-            let [from, to] = &mut view.dates;
-            // Keep the dates in one line.
-            if ui.available_size_before_wrap().x < 260.0 {
-                ui.end_row();
-            } else {
-                ui.separator();
-            }
-            ui.horizontal(|ui| {
-                ui.label(localization.text(MessageId::LibraryDateFrom));
-                filter.from = ui_date(ui, from, &localization);
-                ui.label(localization.text(MessageId::LibraryDateTo));
-                filter.to = ui_date(ui, to, &localization);
-            });
+            ui_dates(ui, &mut filter, &mut view.dates, &localization);
             ui_last_days(ui, &mut filter.last_days, &localization);
             ui_names(
                 ui,
@@ -626,6 +614,26 @@ fn ui_label_button_with_name(
     response.on_hover_text(name).clicked()
 }
 
+/// Render the fields for the first and the last day, always in one line.
+fn ui_dates(
+    ui: &mut egui::Ui,
+    filter: &mut PhotoFilter,
+    [from, to]: &mut [String; 2],
+    localization: &Localizer,
+) {
+    if ui.available_size_before_wrap().x < 260.0 {
+        ui.end_row();
+    } else {
+        ui.separator();
+    }
+    ui.horizontal(|ui| {
+        ui.label(localization.text(MessageId::LibraryDateFrom));
+        filter.from = ui_date(ui, from, localization);
+        ui.label(localization.text(MessageId::LibraryDateTo));
+        filter.to = ui_date(ui, to, localization);
+    });
+}
+
 /// Render a field for a date. Returns `None` while there is no valid one.
 fn ui_date(ui: &mut egui::Ui, text: &mut String, localization: &Localizer) -> Option<NaiveDate> {
     let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok();
@@ -638,4 +646,32 @@ fn ui_date(ui: &mut egui::Ui, text: &mut String, localization: &Localizer) -> Op
     ui.add(field)
         .on_hover_text(localization.text(MessageId::LibraryDateHint));
     date
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Otherwise, choosing an order moves the controls behind it, and the grid if they need
+    /// another row.
+    #[test]
+    fn test_the_menu_for_the_order_always_has_the_same_width() {
+        let ctx = egui::Context::default();
+        let localization = Localizer::bootstrap();
+        for key in SortKey::ALL {
+            for is_reversed in [false, true] {
+                let order = PhotoOrder { key, is_reversed };
+                let mut width = 0.0;
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.horizontal(|ui| {
+                        let start = ui.cursor().left();
+                        ui_order(ui, order, &localization);
+                        width = ui.cursor().left() - ui.spacing().item_spacing.x - start;
+                    });
+                });
+                output.textures_delta.clear();
+                assert!((width - ORDER_WIDTH).abs() < 1.0, "{order:?}: {width}");
+            }
+        }
+    }
 }
