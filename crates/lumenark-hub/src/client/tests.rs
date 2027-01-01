@@ -751,7 +751,7 @@ fn test_invitations_and_members() {
     assert_eq!(block_on(client.is_hub_owner()), Ok(true));
 }
 
-/// A Hub over HTTPS with a self-signed certificate, which no system trusts (ADR-069). Answers
+/// A Hub over HTTPS with a self-signed certificate, which no system trusts (ADR-070). Answers
 /// every request with the version, so that a trusted client can connect.
 fn serve_tls(certificate: &rcgen::Certificate, key: &rcgen::KeyPair) -> HubAddress {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -773,7 +773,7 @@ fn serve_tls(certificate: &rcgen::Certificate, key: &rcgen::KeyPair) -> HubAddre
             let Ok(mut connection) = rustls::ServerConnection::new(Arc::new(config.clone())) else {
                 continue;
             };
-            let mut tls = rustls::Stream::new(&mut connection, &mut stream);
+            let tls = rustls::Stream::new(&mut connection, &mut stream);
             // Read the request, up to the empty line that ends the headers.
             let mut reader = BufReader::new(tls);
             let mut line = String::new();

@@ -1,5 +1,5 @@
 //! Certificates of a Hub: the ones that the operating system trusts, and the ones that the user
-//! trusts by fingerprint (ADR-069).
+//! trusts by fingerprint (ADR-070).
 //!
 //! The client of a Hub is built with a configuration of its own, so that a certificate that the
 //! system does not trust can be shown to the user before anything is sent, and can be accepted
@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::HubError;
 
-/// What the user should see before trusting the certificate of a Hub (ADR-069).
+/// What the user should see before trusting the certificate of a Hub (ADR-070).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CertificateInfo {
     /// The common name of the subject, or the whole subject without one.
@@ -33,7 +33,7 @@ pub struct CertificateInfo {
     pub fingerprint: String,
 }
 
-/// A certificate that the user trusts for one server (ADR-069). Not a secret, so it lives in the
+/// A certificate that the user trusts for one server (ADR-070). Not a secret, so it lives in the
 /// settings, next to the address of the server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrustedCertificate {
@@ -122,7 +122,7 @@ impl ServerCertVerifier for HubVerifier {
         match verified {
             Ok(verified) => Ok(verified),
             Err(error) => {
-                // The user trusts this exact certificate for this server (ADR-069).
+                // The user trusts this exact certificate for this server (ADR-070).
                 if self
                     .trusted
                     .iter()

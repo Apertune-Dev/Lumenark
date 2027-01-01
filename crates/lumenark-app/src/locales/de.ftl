@@ -6023,7 +6023,7 @@ hub-question-new-recovery-code-title = Einen neuen Wiederherstellungscode erstel
 hub-question-new-recovery-code-text = Der bisherige gilt sofort nicht mehr. Alle Computer behalten den Zugriff.
 hub-button-disconnect-confirm = Trennen
 hub-button-create-confirm = Erstellen
-# Das Zertifikat, das ein Hub angeboten hat und dem dieser Computer nicht vertraut (ADR-069).
+# Das Zertifikat, das ein Hub angeboten hat und dem dieser Computer nicht vertraut (ADR-070).
 hub-certificate-title = Der Hub hat ein Zertifikat angeboten, dem dieser Computer nicht vertraut
 hub-certificate-description = { $server } hat das unten stehende Zertifikat angeboten. Es wurde noch nichts gesendet. Prüfen Sie, ob es das Zertifikat Ihres Hubs ist, zum Beispiel indem Sie den Fingerabdruck mit dem auf dem Hub angezeigten oder mit dem der Person vergleichen, die ihn betreibt.
 hub-certificate-subject = Ausgestellt für

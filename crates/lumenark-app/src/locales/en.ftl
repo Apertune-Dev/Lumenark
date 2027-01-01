@@ -5645,7 +5645,7 @@ hub-question-new-recovery-code-title = Create a new recovery code?
 hub-question-new-recovery-code-text = The one that you have now stops working immediately. All computers keep their access.
 hub-button-disconnect-confirm = Disconnect
 hub-button-create-confirm = Create
-# The certificate that a Hub offered and that this computer does not trust (ADR-069).
+# The certificate that a Hub offered and that this computer does not trust (ADR-070).
 hub-certificate-title = The Hub offered a certificate that this computer does not trust
 hub-certificate-description = { $server } offered the certificate below. Nothing has been sent yet. Check that it is the certificate of your Hub, for example by comparing the fingerprint with the one shown on the Hub or with the person who runs it.
 hub-certificate-subject = Issued to

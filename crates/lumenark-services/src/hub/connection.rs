@@ -69,7 +69,7 @@ pub struct NewConnection {
 pub struct HubConnection {
     address: HubAddress,
     keys: Arc<ApiKeyStore>,
-    /// Certificates that the user trusts by fingerprint, next to those of the system (ADR-069).
+    /// Certificates that the user trusts by fingerprint, next to those of the system (ADR-070).
     trusted: Arc<Vec<TrustedCertificate>>,
 }
 

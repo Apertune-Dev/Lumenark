@@ -88,7 +88,7 @@ pub enum ConnectionProblem {
     Disconnected { server: String },
     /// This computer does not trust the certificate of the server. Carries the
     /// raw server origin, and the offered certificate if one was seen, so that
-    /// the user can look at it before deciding (ADR-069). Boxed, so that the
+    /// the user can look at it before deciding (ADR-070). Boxed, so that the
     /// error stays small.
     Certificate {
         server: String,

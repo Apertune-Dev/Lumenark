@@ -91,7 +91,7 @@ pub struct HubClient {
     /// For connections that stay open.
     streaming: reqwest::Client,
     /// The certificate that the server offered and that was rejected, so that the user can see
-    /// it before deciding (ADR-069).
+    /// it before deciding (ADR-070).
     offered: Arc<Mutex<Option<CertificateInfo>>>,
 }
 

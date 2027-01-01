@@ -673,7 +673,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.collaboration.user_name = "Alice".into();
         settings.collaboration.hub.server = "hub.example.com".into();
-        // Trusted certificates are personal too (ADR-069), like the server and the key.
+        // Trusted certificates are personal too (ADR-070), like the server and the key.
         settings.collaboration.hub.trusted_certificates.push(
             lumenark_services::TrustedCertificate {
                 server: "https://hub.example.com".into(),

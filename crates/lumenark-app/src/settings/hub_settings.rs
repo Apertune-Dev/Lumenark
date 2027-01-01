@@ -46,7 +46,7 @@ pub struct HubSettings {
     /// Whether the Hub belongs to somebody else, who invited the user. Only owners can share
     /// projects and publish galleries.
     pub is_guest: bool,
-    /// Certificates that the user trusts by fingerprint, next to those of the system (ADR-069).
+    /// Certificates that the user trusts by fingerprint, next to those of the system (ADR-070).
     /// Not secrets, like the address, so they live here and not in the keychain.
     pub trusted_certificates: Vec<TrustedCertificate>,
 }
@@ -86,7 +86,7 @@ impl HubSettings {
         self.is_guest = false;
     }
 
-    /// Trust a certificate for its server, replacing an earlier one for the same server (ADR-069).
+    /// Trust a certificate for its server, replacing an earlier one for the same server (ADR-070).
     fn trust_certificate(&mut self, trusted: TrustedCertificate) {
         self.trusted_certificates
             .retain(|saved| saved.server != trusted.server);
@@ -139,7 +139,7 @@ enum Question {
     NewRecoveryCode,
 }
 
-/// The certificate that the Hub offered and that this computer does not trust yet (ADR-069).
+/// The certificate that the Hub offered and that this computer does not trust yet (ADR-070).
 #[derive(Clone)]
 struct OfferedCertificate {
     /// Shown again as a problem if the user declines.
@@ -300,7 +300,7 @@ pub(crate) struct HubPage {
     question: Option<Question>,
     /// The current problem, as a neutral descriptor that renders on demand.
     problem: Option<HubProblem>,
-    /// The certificate of the Hub that the user should see before deciding (ADR-069).
+    /// The certificate of the Hub that the user should see before deciding (ADR-070).
     certificate: Option<OfferedCertificate>,
     /// The Hub could not be told that this computer disconnects.
     can_forget: bool,
@@ -754,7 +754,7 @@ impl LumenarkApp {
         }
     }
 
-    /// The certificate that the Hub offered, on top of everything until the user decides (ADR-069).
+    /// The certificate that the Hub offered, on top of everything until the user decides (ADR-070).
     fn ui_hub_certificate(&mut self, ctx: &egui::Context) {
         let localization = self.localization.clone();
         let Some(offered) = self.hub.certificate.clone() else {
@@ -843,7 +843,15 @@ impl LumenarkApp {
             self.settings.collaboration.hub.trust_certificate(trusted);
             self.hub.certificate = None;
             self.save_settings();
-            self.check_hub(ctx);
+            // A running watch keeps the certificates it was started with, so it
+            // starts again with the saved fingerprint (ADR-070).
+            self.library.shared.stop();
+            // Repeat what failed: the setup with the entered code, or the check.
+            if self.hub.setup.is_some() {
+                self.set_up_hub(ctx);
+            } else {
+                self.check_hub(ctx);
+            }
         } else if decline {
             self.hub.certificate = None;
             self.hub.problem = Some(HubProblem::Hub(offered.error));
@@ -1129,7 +1137,7 @@ impl LumenarkApp {
         if e == HubError::KeyRefused && self.settings.collaboration.hub.is_connected {
             self.lose_hub_access();
         } else if let Some(offered) = self.offered_certificate(&e) {
-            // The user sees the certificate and decides (ADR-069).
+            // The user sees the certificate and decides (ADR-070).
             self.hub.certificate = Some(offered);
         } else {
             self.hub.problem = Some(HubProblem::Hub(e));
@@ -1137,7 +1145,7 @@ impl LumenarkApp {
     }
 
     /// The certificate that the Hub offered and that this computer does not trust, if the error
-    /// is one (ADR-069).
+    /// is one (ADR-070).
     fn offered_certificate(&self, e: &HubError) -> Option<OfferedCertificate> {
         let HubError::Connection {
             problem:
