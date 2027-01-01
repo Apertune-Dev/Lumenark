@@ -355,13 +355,16 @@ fn validate_component(
             tolerance,
             smoothness,
         } => {
-            for color in colors {
-                for channel in color {
-                    validate_unit(&format!("component {index} color channel"), *channel)?;
-                }
-            }
-            validate_unit(&format!("component {index} color tolerance"), *tolerance)?;
-            validate_unit(&format!("component {index} color smoothness"), *smoothness)?;
+            validate_colors(colors, *tolerance, *smoothness, index)?;
+        }
+        MaskShape::ColorBrush {
+            strokes,
+            colors,
+            tolerance,
+            smoothness,
+        } => {
+            validate_strokes(strokes, index, &places, &sizes)?;
+            validate_colors(colors, *tolerance, *smoothness, index)?;
         }
         MaskShape::HueRange {
             hue,
@@ -425,6 +428,19 @@ fn validate_component(
         }
     }
     Ok(())
+}
+
+fn validate_colors(
+    colors: &[[f32; 3]],
+    tolerance: f32,
+    smoothness: f32,
+    index: usize,
+) -> Result<(), ServiceError> {
+    for channel in colors.iter().flatten() {
+        validate_unit(&format!("component {index} color channel"), *channel)?;
+    }
+    validate_unit(&format!("component {index} color tolerance"), tolerance)?;
+    validate_unit(&format!("component {index} color smoothness"), smoothness)
 }
 
 fn validate_strokes(
@@ -569,6 +585,35 @@ mod tests {
             },
         }]);
         assert!(validate_mask(&mask, false).is_ok());
+    }
+
+    #[test]
+    fn similarity_brushes_are_validated() {
+        let is_valid = |radius, color, tolerance| {
+            let mask = Mask::new(vec![MaskComponent {
+                combine: MaskCombine::Add,
+                shape: MaskShape::ColorBrush {
+                    strokes: vec![BrushStroke {
+                        points: vec![[0.25, 0.25]],
+                        radius,
+                        hardness: 0.5,
+                        strength: 1.0,
+                        erase: false,
+                        builds_up: false,
+                        sizes: Vec::new(),
+                        strengths: Vec::new(),
+                    }],
+                    colors: vec![[0.5, color, 0.5]],
+                    tolerance,
+                    smoothness: 0.2,
+                },
+            }]);
+            validate_mask(&mask, true).is_ok()
+        };
+        assert!(is_valid(0.1, 0.5, 0.2));
+        assert!(!is_valid(f32::NAN, 0.5, 0.2));
+        assert!(!is_valid(0.1, 1.5, 0.2));
+        assert!(!is_valid(0.1, 0.5, -0.1));
     }
 
     #[test]

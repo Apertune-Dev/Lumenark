@@ -73,6 +73,7 @@ mod watermark;
 mod webp;
 
 pub use ai_denoise::NoiseChange;
+pub use brush::color_similarity;
 pub use codecs::{codec_registry, rescan_codecs};
 pub use color::{
     Matrix as ColorMatrix, Rgb as ColorRgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode as decode_srgb,

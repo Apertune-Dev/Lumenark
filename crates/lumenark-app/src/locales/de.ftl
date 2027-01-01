@@ -3984,6 +3984,8 @@ develop-layers-brush-round = Rund
 develop-layers-brush-round-hint = Alles unter dem Pinsel malen
 develop-layers-brush-edge-aware = Kantenbewusst
 develop-layers-brush-edge-aware-hint = An Kanten anhalten, etwa bei einem Dach vor dem Himmel. Beginnen Sie einen Strich mit dem Kreuz auf dem, was Sie auswählen möchten.
+develop-layers-brush-similarity = Ähnlichkeit
+develop-layers-brush-similarity-hint = Unter dem Pinsel nur ähnliche Farben auswählen, etwa eine rote Jacke. Beginnen Sie einen Strich mit dem Kreuz auf der Farbe, die Sie auswählen möchten.
 develop-layers-brush-edge-strength = Kantenstärke
 develop-layers-brush-edge-strength-hint = Wie stark eine Kante sein muss, um den Pinsel anzuhalten. Verringern Sie den Wert, wenn der Pinsel über eine Kante malt, und erhöhen Sie ihn, wenn er zu früh anhält.
 develop-layers-brush-edge-softness = Kantenweichheit
@@ -4030,7 +4032,6 @@ develop-canvas-note =
         [brush-dodge] Malen Sie, um aufzuhellen. Alt nimmt es zurück
         [brush-burn] Malen Sie, um abzudunkeln. Alt nimmt es zurück
         [brush] Malen. Alt radiert
-        [edge-brush] Beginnen Sie auf dem, was Sie auswählen möchten. Alt radiert
         [linear] Ziehen Sie von der vollen Wirkung bis dorthin, wo sie endet
         [radial] Ziehen Sie von der Mitte zum Rand
         [luminance] Klicken Sie auf die gewünschte Helligkeit
@@ -4041,6 +4042,8 @@ develop-canvas-note =
         [grey] Klicken Sie auf etwas, das grau sein soll
        *[color-chart] Ziehen Sie die Ecken auf die der 24 Farbfelder
     }
+develop-canvas-note-edge-brush = Beginnen Sie auf dem, was Sie auswählen möchten. Alt radiert
+develop-canvas-note-color-brush = Beginnen Sie auf der Farbe, die Sie auswählen möchten. Alt radiert
 
 # The people tool and the retouch menu. The part and retouch names that are
 # stored as layer names stay raw through parts_name and Retouch::name; these
@@ -4180,13 +4183,14 @@ develop-mask-shape-name =
         [color-range] Farbbereich
         [color-wheel] Farbrad
         [brush] Pinsel
-        [edge-brush] Kantenbewusster Pinsel
         [subject] Motiv
         [people] { $parts }
         [sky] Himmel
         [ai-subject] KI-Motiv
        *[ai-sky] KI-Himmel
     }
+develop-mask-shape-edge-brush = Kantenbewusster Pinsel
+develop-mask-shape-color-brush = Ähnlichkeitspinsel
 
 # Statuses of the layers, areas, people, and nodes. Counts are numeric
 # arguments with plurals or stable select keys; names are raw values.
