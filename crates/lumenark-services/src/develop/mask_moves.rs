@@ -284,6 +284,33 @@ mod tests {
         }
     }
 
+    /// The sky goes on outside of the photo, but what is painted does not.
+    #[test]
+    fn test_painted_areas_do_not_grow_from_the_border() {
+        let image = Arc::new(MaskImage::new(60, 40, vec![255; 60 * 40]).unwrap());
+        let sky = MaskShape::Sky {
+            image: Arc::clone(&image),
+        };
+        let painted = MaskShape::EdgeBrush {
+            strokes: Vec::new(),
+            edge_strength: 0.5,
+            softness: 0.0,
+            image,
+        };
+        let corners = [(100.0, -100.0), (-100.0, 100.0)].map(|(from, to)| {
+            let mut layers = vec![layer(sky.clone()), layer(painted.clone())];
+            MasksBefore::default()
+                .follow(&mut layers, &lens(from), &lens(to), PHOTO)
+                .unwrap();
+            let corner = |layer: &Layer| match &layer.mask.as_ref().unwrap().components[0].shape {
+                MaskShape::Sky { image } | MaskShape::EdgeBrush { image, .. } => image.values()[0],
+                _ => panic!("another shape"),
+            };
+            [corner(&layers[0]), corner(&layers[1])]
+        });
+        assert!(corners.contains(&[255, 0]), "{corners:?}");
+    }
+
     #[test]
     fn test_many_changes_are_like_one() {
         let mut values = vec![0; 60 * 40];
@@ -328,27 +355,6 @@ mod tests {
         assert_ne!(at_once[2], start[2]);
         assert_ne!(at_once[3], start[3]);
         assert_ne!(at_once[4], start[4]);
-
-        // The sky goes on outside of the photo, but what is painted does not.
-        let corner = |layer: &Layer| {
-            let mask = layer.mask.as_ref().unwrap();
-            match &mask.components[0].shape {
-                MaskShape::Sky { image } | MaskShape::EdgeBrush { image, .. } => image.values()[0],
-                _ => panic!("another shape"),
-            }
-        };
-        let mut wider = start.clone();
-        MasksBefore::default()
-            .follow(&mut wider, &lens(60.0), &lens(-60.0), PHOTO)
-            .unwrap();
-        let mut narrower = start.clone();
-        MasksBefore::default()
-            .follow(&mut narrower, &lens(-60.0), &lens(60.0), PHOTO)
-            .unwrap();
-        println!(
-            "{:?}",
-            [&wider, &narrower].map(|l| (corner(&l[3]), corner(&l[4])))
-        );
 
         let mut layers = start.clone();
         let mut before = MasksBefore::default();
