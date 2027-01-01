@@ -183,6 +183,17 @@ but not yet assigned to a milestone. See the v1.0 criteria in
 
 The archived task list of M3 was never ticked off. The result is what this file says.
 
+## What a beta version needs
+
+The current versions are alpha versions. The first beta version comes when all of this is true:
+
+1. No known bug loses photos or edits.
+2. Importing, editing, and exporting were tried by hand on Linux, Windows, and macOS.
+3. Common RAW formats were tested with real files of each major brand.
+4. Updating keeps the library, and makes a backup first.
+
+High dynamic range, tethering, and the Lumenark Hub can stay marked as experimental.
+
 ## Known gaps
 
 Fixed gaps are removed from this list. The linked changes describe them.
