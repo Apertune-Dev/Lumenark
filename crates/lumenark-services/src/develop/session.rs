@@ -170,8 +170,9 @@ impl ImageSession {
         &self.shot
     }
 
-    /// This photo ready for the print pipeline.
-    pub fn print_photo(&self) -> crate::print::PrintPhoto {
+    /// This photo ready for the print pipeline, with all strokes.
+    pub fn print_photo(&mut self) -> crate::print::PrintPhoto {
+        self.finish_edge_search();
         crate::print::PrintPhoto {
             photo: Arc::clone(&self.photo),
             graph: self.graph.clone(),

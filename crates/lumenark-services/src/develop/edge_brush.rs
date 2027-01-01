@@ -357,6 +357,9 @@ impl ImageSession {
             found.put_into(graph, &mut self.edge_brushes, found.is_shown);
         }
         let is_changed = found.put_into(&mut self.graph, &mut self.edge_brushes, found.is_shown);
+        // Every result replaces some while the user goes on painting.
+        let outdated = &mut self.edge_brushes.outdated;
+        outdated.retain(|image| Arc::strong_count(image) > 1);
         if !self.needs_edge_search() {
             self.edge_brushes.outdated.clear();
         }

@@ -371,3 +371,29 @@ fn test_edges_are_known_before_the_first_stroke() {
     assert!(session.edge_brushes.known.0.lock().unwrap().edges.is_some());
     assert!(!session.use_edge_area(found), "there is no stroke yet");
 }
+
+/// A long stroke gets many areas that are outdated at once, and each is as large as the photo.
+#[test]
+fn test_long_strokes_keep_few_areas() {
+    let mut session = session(0.5);
+    let layer = layer(&mut session);
+    paint(&mut session, layer, 0, stroke([0.1, 0.4], false));
+    for step in 1..20 {
+        let search = session.edge_search().unwrap();
+        let place = [0.1 + step as f32 * 0.03, 0.4];
+        let pen = PenFactors::default();
+        extend_brush_stroke(&mut session, layer, 0, place, pen).unwrap();
+        assert!(session.use_edge_area(search.run().unwrap()));
+        assert!(session.edge_brushes.outdated.len() <= 2, "{step}");
+    }
+    assert!(session.needs_edge_search());
+}
+
+#[test]
+fn test_prints_have_finished_areas() {
+    let mut session = session(0.5);
+    let layer = layer(&mut session);
+    paint(&mut session, layer, 0, stroke([0.3, 0.4], false));
+    assert_eq!(session.print_photo().graph, *session.graph());
+    assert!(!session.needs_edge_search());
+}

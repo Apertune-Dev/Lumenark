@@ -5,6 +5,8 @@
 //! over the top of an edge, as water that does not get over a mountain ridge. So it ends where
 //! the change is strongest, also if the edge is blurred.
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::ops::Range;
 
 use lumenark_core::{BrushStroke, LensCorrection, MaskImage, Repair};
@@ -308,7 +310,7 @@ fn reach(
     // The user can start on an edge, which belongs to neither side.
     let mut front = vec![start];
     if is_edge[start] {
-        front.extend(beside_edge(window, covered, is_edge, start));
+        front.extend(beside_edge(window, covered, changes, is_edge, start));
     }
     for index in &front {
         reached[*index] = true;
@@ -410,25 +412,36 @@ fn edges(window: &Window, changes: &[f32], limit: f32, continued: f32) -> Vec<bo
     is_edge
 }
 
-/// The closest pixel that is no edge.
-fn beside_edge(window: &Window, covered: &[f32], is_edge: &[bool], start: usize) -> Option<usize> {
+/// The pixel without an edge on the same side as `start`: the one with the lowest edges on the way,
+/// and of those the closest. `None` if each way goes over an edge that is clearly higher than
+/// `start`.
+fn beside_edge(
+    window: &Window,
+    covered: &[f32],
+    changes: &[f32],
+    is_edge: &[bool],
+    start: usize,
+) -> Option<usize> {
+    /// How much higher an edge can be that the user started on, and not beside.
+    const SAME_EDGE: f32 = 1.5;
+
+    // The highest edge so far, the number of steps, and the pixel. `total_cmp` orders like these bits,
+    // because no change is negative.
+    let mut front = BinaryHeap::from([Reverse((changes[start].to_bits(), 0_u32, start))]);
     let mut seen = vec![false; covered.len()];
     seen[start] = true;
-    let mut front = vec![start];
-    while !front.is_empty() {
-        if let Some(found) = front.iter().find(|index| !is_edge[**index]) {
-            return Some(*found);
+    let highest = changes[start] * SAME_EDGE;
+    while let Some(Reverse((height, steps, index))) = front.pop() {
+        if !is_edge[index] {
+            return Some(index);
         }
-        let mut next_front = Vec::new();
-        for index in front {
-            for next in window.neighbors(index) {
-                if covered[next] > 0.0 && !seen[next] {
-                    seen[next] = true;
-                    next_front.push(next);
-                }
+        for next in window.neighbors(index) {
+            if covered[next] > 0.0 && !seen[next] && changes[next] <= highest {
+                seen[next] = true;
+                let height = height.max(changes[next].to_bits());
+                front.push(Reverse((height, steps + 1, next)));
             }
         }
-        front = next_front;
     }
     None
 }
@@ -632,7 +645,7 @@ mod tests {
         let map = map_of(|x, y| match (x, y) {
             (_, ..50) => 200,
             (98..102, _) => 176,
-            _ => 120,
+            _ => 130,
         });
         let painted = painted(&map, &stroke(vec![[0.5, 0.4]]), LIMITS);
         assert_eq!(painted[56 * 200 + 90], 0.0);
@@ -748,5 +761,24 @@ mod tests {
             assert!(at(&on_beam, 190) < 0.1 && at(&on_beam, 210) < 0.1);
             assert!(at(&beside_it, 188) > 0.9 && at(&beside_it, 200) < 0.1);
         }
+    }
+
+    /// With a low setting, a place on the roof can be an edge itself. The sky can be closer than the
+    /// next plain part of the roof, but it is behind a higher edge.
+    #[test]
+    fn test_starts_on_weak_edges_stay_on_their_side() {
+        let changes = [0.0, 0.4, 0.1, 0.1, 0.12, 0.1, 0.0];
+        let is_edge = changes.map(|change| change > 0.05);
+        let window = Window {
+            columns: 0..changes.len(),
+            rows: 0..1,
+        };
+        let beside =
+            |covered: &[f32], start| beside_edge(&window, covered, &changes, &is_edge, start);
+        assert_eq!(beside(&[1.0; 7], 2), Some(6));
+        // The brush does not reach the plain part.
+        assert_eq!(beside(&[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0], 2), None);
+        // On the edge itself, both sides are possible.
+        assert_eq!(beside(&[1.0; 7], 1), Some(0));
     }
 }

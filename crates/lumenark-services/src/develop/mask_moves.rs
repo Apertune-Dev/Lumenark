@@ -101,7 +101,7 @@ fn move_shape(shape: &mut MaskShape, lens: &LensMove, photo: [u32; 2]) {
             for stroke in strokes {
                 move_stroke(stroke, lens, photo);
             }
-            if let Some(moved) = lens.picture(image) {
+            if let Some(moved) = lens.painted_picture(image) {
                 *image = Arc::new(moved);
             }
         }
