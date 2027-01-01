@@ -11,3 +11,6 @@
 
 - "Importing from camera" can be a memory card or a cable, so both were changed
 - "Opening photos to bigger" is one photo as large as possible. Comparing several exists already
+- "Import" in the large view is about this one photo. It does not say that similar photos belong together, so
+  the library can still suggest them. Only "Keep both" and "Keep all" in the comparison and in stacks say that
+- Of identical new files, "Import" adds this one next to those that are added already. Others stay skipped

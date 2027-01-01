@@ -690,6 +690,7 @@ impl LumenarkApp {
         let ids: Vec<_> = review.versions.iter().map(|v| v.image.id).collect();
         self.request_thumbnails(ui.ctx(), &ids);
 
+        let size = view.large_size(ui.ctx(), review.index);
         let item = &view.photos.items[review.index];
         let replaces = item.choice() == Choice::Replace;
         let new_edits = localization.text(if replaces {
@@ -698,12 +699,7 @@ impl LumenarkApp {
             MessageId::ImportEditsAsImported
         });
         let new_image = review.new.session().map(ImageSession::image_ref);
-        let new_facts = Facts::new(
-            new_image,
-            &item.candidate.path,
-            view.large_size(review.index),
-            new_edits,
-        );
+        let new_facts = Facts::new(new_image, &item.candidate.path, size, new_edits);
         let library_facts = review.chosen_version().map(|version| {
             let (image, edits) = (
                 &version.image,

@@ -3,7 +3,7 @@ use lumenark_core::ImageFormat;
 use lumenark_services::{ImportCandidate, SimilarNewPhoto};
 
 use super::*;
-use crate::import::view::ImportView;
+use crate::import::view::{Click, ImportView};
 
 fn time(second: u32) -> Option<NaiveDateTime> {
     NaiveDate::from_ymd_opt(2026, 5, 1)?.and_hms_opt(12, 0, second)
@@ -226,27 +226,23 @@ fn test_double_clicks_open_photos_large() {
     }
     // The first click closes the stack above, so the second one is on another photo.
     view.photos.toggle_stack(0);
-    let click = |photo, stack, is_double| GridClick {
-        photo,
-        stack,
-        is_double,
+    let click = |photo, stack| GridClick { photo, stack };
+    let at = |time, x| Click {
+        time,
+        position: egui::pos2(x, 0.0),
     };
     let photos = &mut view.photos;
-    assert_eq!(
-        photos.follow_click(click(5, Some(1), false), false, 1.0),
-        None
-    );
-    assert_eq!(
-        photos.follow_click(click(7, None, true), false, 1.2),
-        Some(5)
-    );
+    photos.follow_click(click(5, Some(1)), false, at(1.0, 0.0));
+    assert_eq!(photos.follow_double_click(at(1.2, 1.0)), Some(5));
     assert_eq!(
         (photos.selected().count(), photos.stacks.open),
         (8, Some(0))
     );
-    // The first click was on something else, and the grid moved.
-    assert_eq!(photos.follow_click(click(7, None, true), false, 9.0), None);
-    assert_eq!(photos.selected().count(), 7);
+    // Too late, or somewhere else.
+    for second in [at(9.0, 0.0), at(1.2, 50.0)] {
+        photos.follow_click(click(7, None), false, at(1.0, 0.0));
+        assert_eq!(photos.follow_double_click(second), None);
+    }
     photos.toggle_stack(0);
 
     // An open stack shows its first photo twice.
@@ -255,4 +251,32 @@ fn test_double_clicks_open_photos_large() {
     show(&ctx, &mut view, cells[1].center(), true);
     assert_eq!(view.photos.stacks.open, Some(0));
     show(&ctx, &mut view, cells[1].center(), false);
+}
+
+#[test]
+fn test_second_click_on_a_button_opens_the_photo_large() {
+    let mut view = ImportView::default();
+    view.photos = list();
+    let layout = StackLayout::new(&view.photos, 850.0, 200.0);
+    let mark = mark_area(layout.rect(egui::Pos2::ZERO, 1));
+    // The stack is a bit below its cell, and its mark is a button.
+    let mark = mark.center() + vec2(0.0, EDGES);
+    let ctx = egui::Context::default();
+    show(&ctx, &mut view, mark, false);
+    // Photo 7 was there at the first click, before the grid moved.
+    let click = GridClick {
+        photo: 7,
+        stack: None,
+    };
+    let at = Click {
+        time: 0.0,
+        position: mark,
+    };
+    show(&ctx, &mut view, mark, true);
+    let is_selected = view.photos.items[1].is_selected;
+    view.photos.follow_click(click, false, at);
+    let opened = show(&ctx, &mut view, mark, true);
+    assert!(matches!(opened, Some(Comparison::Large(7))));
+    assert!(view.photos.items[7].is_selected);
+    assert_eq!(view.photos.items[1].is_selected, is_selected);
 }

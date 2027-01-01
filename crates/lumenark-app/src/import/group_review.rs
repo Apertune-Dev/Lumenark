@@ -10,8 +10,8 @@ use lumenark_services::Candidate;
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::import::duplicates::{
-    Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, Side, StripCell, facts_row, file_size,
-    ui_choice, ui_compared_side_localized, ui_strip,
+    Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, Side, StripCell, facts_row, ui_choice,
+    ui_compared_side_localized, ui_strip,
 };
 use crate::import::large_view::LargeFile;
 use crate::import::similar::{Decisions, Position};
@@ -217,6 +217,7 @@ impl LumenarkApp {
                 .collect(),
         );
         let files = [best, other].map(|index| view.large_file(index));
+        let sizes = [best, other].map(|index| view.large_size(ui.ctx(), index));
         let notes = [best, other].map(|index| view.large_note(index, localization));
         let are_sharpest = [best, other].map(|index| view.photos.is_sharpest(index));
         let best = &view.photos.items[best];
@@ -248,8 +249,8 @@ impl LumenarkApp {
         let facts_height = 6.0 * (facts_row(ui) + FACTS_SPACING) + GAP;
         let height = (area.height() - facts_height).max(80.0);
         let facts = [
-            facts(best, &files[0], &review.best, localization),
-            facts(other, &files[1], &review.other, localization),
+            facts(best, &files[0], sizes[0], &review.best, localization),
+            facts(other, &files[1], sizes[1], &review.other, localization),
         ];
         // Permanent legacy scope salts, independent of the localized titles.
         let sides = [
@@ -327,7 +328,13 @@ impl LumenarkApp {
     }
 }
 
-fn facts(item: &Item, file: &LargeFile, side: &Side, localization: &Localizer) -> Facts {
+fn facts(
+    item: &Item,
+    file: &LargeFile,
+    size: Option<u64>,
+    side: &Side,
+    localization: &Localizer,
+) -> Facts {
     let file = match file {
         LargeFile::Ready(path) => Some(path),
         _ => None,
@@ -340,7 +347,7 @@ fn facts(item: &Item, file: &LargeFile, side: &Side, localization: &Localizer) -
     Facts::new(
         image,
         &item.candidate.path,
-        file.and_then(|path| file_size(path)),
+        size,
         localization.text(MessageId::ImportEditsAsImported),
     )
 }

@@ -1735,6 +1735,29 @@ mod tests {
     }
 
     #[test]
+    fn test_previews_come_after_copies_are_not_needed_any_more() {
+        let setup = Setup::new();
+        for name in ["a", "b", "c"] {
+            setup.photo(&format!("camera/DCIM/{name}.png"), 1);
+        }
+        let camera = crate::import::usb_camera::simulate_camera(setup.path("camera"));
+        let scan = setup.scan(ImportSource::Camera(camera), None);
+        candidates(&scan);
+        {
+            // The camera cannot start while this is locked.
+            let mut work = scan.shared.lock();
+            work.to_copy = vec![0, 1, 2];
+            work.wanted = vec![0];
+        }
+        scan.request_copies(Vec::new());
+        let mut copies = 0;
+        while let ScanUpdate::Copied { .. } = next(&scan) {
+            copies += 1;
+        }
+        assert!(copies <= 1, "only one that had already started");
+    }
+
+    #[test]
     fn test_raw_and_jpeg_are_shown_as_one() {
         let setup = Setup::new();
         for folder in ["card", "camera/DCIM"] {
