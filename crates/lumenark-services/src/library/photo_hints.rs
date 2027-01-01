@@ -23,6 +23,9 @@ use crate::library::similar_photos::{sharpest, sharpest_by};
 const MAX_WORKERS: usize = 2;
 /// Faces that are this much smaller than the largest one belong to people in the background.
 const LEAST_SHARE: f32 = 0.4;
+/// Eyes are not judged in a face that is this much less sharp than in another photo, because blurred ones
+/// often look closed.
+const BLURRED: f32 = 0.6;
 /// More people are a crowd, in which somebody always blinks.
 const CROWD: usize = 25;
 
@@ -193,10 +196,23 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
             openness.fold(0.0, f32::max)
         })
         .collect();
+    let is_blurred = |index: usize, person: usize| {
+        let sharpness = |index: usize| people[index][person]?.sharpness.as_ref();
+        let Some(own) = sharpness(index) else {
+            return false;
+        };
+        // Cameras sharpen their JPEG files.
+        let others =
+            (0..photos.len()).filter(|other| photos[*other].is_raw == photos[index].is_raw);
+        let mut differences =
+            others.filter_map(|other| sharpness(other).and_then(|other| other.compared_to(own)));
+        differences.any(|difference| difference > BLURRED)
+    };
     let is_crowd = (photos.iter()).any(|photo| photo.important().count() > CROWD);
     let mut hints: Vec<_> = people
         .iter()
-        .map(|faces| {
+        .enumerate()
+        .map(|(index, faces)| {
             let faces = faces.iter().zip(&most_open).enumerate();
             let faces = faces.filter_map(|(person, (face, most))| {
                 let look = (*face)?.look;
@@ -205,7 +221,8 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
                     person,
                     center: look.center,
                     size: look.size,
-                    has_closed_eyes: look.openness.is_some_and(is_closed),
+                    has_closed_eyes: look.openness.is_some_and(is_closed)
+                        && !is_blurred(index, person),
                 })
             });
             let faces: Vec<_> = faces.collect();
@@ -230,11 +247,11 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
         .collect();
     // Somebody who was not found can be blurred or behind somebody else.
     let problems = |index: &usize| {
-        let faces = people[*index].iter().zip(&is_usual);
-        let missing = faces
-            .filter(|(face, is_usual)| face.is_none() && **is_usual)
-            .count();
-        hints[*index].closed_eyes + missing
+        let faces = people[*index].iter().zip(&is_usual).enumerate();
+        let unclear = faces.filter(|(person, (face, is_usual))| {
+            face.is_none() && **is_usual || is_blurred(*index, *person)
+        });
+        hints[*index].closed_eyes + unclear.count()
     };
     let least = all.iter().map(problems).min();
     let good: Vec<_> = (all.iter().copied())

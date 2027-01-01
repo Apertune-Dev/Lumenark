@@ -49,7 +49,11 @@ pub(crate) fn portrait(has_closed_eyes: bool) -> RgbImage {
         ];
         let mut shapes = shapes.iter();
         let shape = shapes.find(|(center, radius, _)| is_in(at, *center, *radius));
-        let wall = 120 + 60 * ((x / 9 + y / 7) % 2) as u8;
+        // A part without a pattern shows how much noise there is, like in most photos.
+        let wall = match x {
+            0..100 => 150,
+            _ => 120 + 60 * ((x / 9 + y / 7) % 2) as u8,
+        };
         Rgb(shape.map_or([wall, wall, wall + 20], |(.., color)| *color))
     })
 }
@@ -137,6 +141,23 @@ fn test_files_with_closed_eyes_and_blurred_faces() {
     );
     progress.cancel();
     assert_eq!(photo_hints(&photos, true, &progress), None);
+}
+
+#[test]
+fn test_eyes_of_blurred_faces_are_not_judged() {
+    let closed = portrait(true);
+    let photos = [blurred(&closed, true), closed.clone(), portrait(false)].map(|photo| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        photo.save(&path).unwrap();
+        Measured::new(&path, false, true)
+    });
+    let openness = |photo: &Measured| photo.faces[0].look.openness.unwrap();
+    assert!(are_eyes_closed(openness(&photos[0]), openness(&photos[2])));
+    assert_eq!(closed_eyes(&compare(&photos)), [0, 1, 0]);
+    // Nobody knows about the blurred one, so it is no better start.
+    assert_eq!(best(&compare(&photos)), [false, false, true]);
+    assert_eq!(best(&compare(&photos[..2])), [false, true]);
 }
 
 #[test]
