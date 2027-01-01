@@ -83,6 +83,45 @@ fn test_finds_a_face() {
 }
 
 #[test]
+fn test_tells_how_far_eyes_are_open() {
+    let open = drawing(|x, y| [x as f32, y as f32]);
+    // The upper eyelid reaches down to the lashes.
+    let closed = drawing_of(
+        |[x, y]| {
+            for [across, down] in EYES {
+                let lid = [across, down + 2.0];
+                if is_in_ellipse([x, y], lid, [19.0, 7.0]) {
+                    return [205, 150, 120];
+                } else if y > down && is_in_ellipse([x, y], lid, [20.0, 10.0]) {
+                    return [50, 30, 20];
+                } else if is_in_ellipse([x, y], [across, down], [20.0, 11.0]) {
+                    return [224, 172, 140];
+                }
+            }
+            color([x, y])
+        },
+        |x, y| [x as f32, y as f32],
+    );
+    let [open, closed] = [open, closed].map(|image| {
+        let faces = find_faces(&image).unwrap();
+        assert_eq!(faces.len(), 1);
+        faces[0]
+    });
+    assert!((open.center[0] - 0.5).abs() < 0.03 && (0.25..0.5).contains(&open.size));
+    let [open, closed] = [open, closed].map(|face| face.openness.unwrap());
+    assert!(are_eyes_closed(closed, open), "{closed} {open}");
+    assert!(!are_eyes_closed(open, open), "{open}");
+
+    // The same face is small in a wide photo.
+    let small = LinearImage::from(RgbaImage::from_fn(SIZE * 12, SIZE, |x, y| {
+        let [red, green, blue] = color([x as f32, y as f32]);
+        Rgba([red, green, blue, 255])
+    }));
+    let faces = find_faces(&small).unwrap();
+    assert!(faces.iter().all(|face| face.openness.is_none()));
+}
+
+#[test]
 fn test_finds_a_face_in_a_photo_that_has_to_be_turned() {
     // Its left side has to be at the top.
     let last = SIZE - 1;

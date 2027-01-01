@@ -61,6 +61,7 @@ impl LumenarkApp {
                 current.is_some_and(|id| !self.library.with_originals(vec![id]).is_empty())
                     && !self.compare_active
                     && !self.import.is_choosing()
+                    && self.similar.review.is_none()
                     && !self.tether.is_live()
             }
             Module::Develop => self.session.is_some(),
@@ -152,6 +153,10 @@ impl LumenarkApp {
 
     /// Returns whether the other shortcuts must not be used.
     pub(crate) fn handle_focus_mode_shortcuts(&mut self, ctx: &egui::Context) -> bool {
+        // The same key shows faces large in comparisons of similar photos.
+        if !self.is_focused() && !self.can_focus() {
+            return false;
+        }
         let shortcuts = self.settings.shortcuts.clone();
         let toggles = shortcuts.consume(ShortcutAction::ToggleFocusMode, ctx);
         if !self.is_focused() {

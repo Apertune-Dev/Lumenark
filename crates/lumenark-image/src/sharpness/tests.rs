@@ -89,13 +89,72 @@ fn test_photos_that_cannot_be_compared() {
     let empty = RgbaImage::from_pixel(width, height, Rgba([90, 90, 90, 255]));
     assert_eq!(sharpness(photo).compared_to(&sharpness(&empty)), None);
     assert_eq!(sharpness(&empty).compared_to(&sharpness(&empty)), None);
-    assert_eq!(Sharpness::new(&RgbaImage::new(1000, 100).into()), None);
+    for [width, height] in [[1000, 100], [10, 10], [5000, 30]] {
+        let narrow = RgbaImage::new(width, height).into();
+        assert_eq!(Sharpness::new(&narrow), None);
+        assert_eq!(Sharpness::of_areas(&narrow, &[([5.0; 2], 8.0)]), [None]);
+    }
 }
 
 #[test]
 fn test_large_photos_are_reduced() {
-    let light = Plane::of(&RgbaImage::new(6000, 4000).into());
+    let light = Plane::of(&RgbaImage::new(6000, 4000).into(), MAX_SIDE);
     assert_eq!([light.width, light.height], [2000, 1333]);
-    let light = Plane::of(&RgbaImage::new(2048, 300).into());
+    let light = Plane::of(&RgbaImage::new(2048, 300).into(), MAX_SIDE);
     assert_eq!([light.width, light.height], [2048, 300]);
+}
+
+#[test]
+fn test_areas_are_compared_without_the_rest() {
+    let of_area = |photo: &RgbaImage, center: [f32; 2], side: f32| {
+        let mut areas = Sharpness::of_areas(&photo.clone().into(), &[(center, side)]);
+        areas.pop().unwrap()
+    };
+    for mut scene in scenes() {
+        // Like most photos, it has places without details, which show how much noise there is.
+        for (x, _, pixel) in scene.enumerate_pixels_mut().filter(|(_, y, _)| *y >= 270) {
+            let grey = (30 + x / 16 * 6) as u8;
+            *pixel = Rgba([grey, grey, grey, 255]);
+        }
+        let (center, side) = ([200.0, 150.0], 160.0);
+        let area = of_area(&scene, center, side).unwrap();
+        // Only the surroundings are blurred, or only the area.
+        let blurred = imageops::blur(&scene, 2.5);
+        let [x, y, size] = [110, 60, 180];
+        let paste = |to: &RgbaImage, from: &RgbaImage| {
+            let mut photo = to.clone();
+            let part = imageops::crop_imm(from, x, y, size, size).to_image();
+            imageops::replace(&mut photo, &part, i64::from(x), i64::from(y));
+            photo
+        };
+        let surroundings = of_area(&paste(&blurred, &scene), center, side).unwrap();
+        let difference = area.compared_to(&surroundings).unwrap();
+        assert!(
+            difference.abs() < Sharpness::CLEAR_DIFFERENCE,
+            "{difference}"
+        );
+        let less = of_area(&paste(&scene, &blurred), center, side).unwrap();
+        let difference = area.compared_to(&less).unwrap();
+        assert!(difference > Sharpness::CLEAR_DIFFERENCE, "{difference}");
+        assert_eq!(less.compared_to(&area), Some(-difference));
+
+        // Nothing is left to compare after strong blur.
+        let empty = of_area(&imageops::blur(&scene, 20.0), center, side).unwrap();
+        assert!(area.compared_to(&empty).unwrap() > Sharpness::CLEAR_DIFFERENCE);
+        assert!(empty.compared_to(&area).unwrap() < -Sharpness::CLEAR_DIFFERENCE);
+
+        // The face is a little larger in the other photo, or much.
+        assert!(
+            area.compared_to(&of_area(&scene, center, 170.0).unwrap())
+                .is_some()
+        );
+        assert!(
+            area.compared_to(&of_area(&scene, center, 240.0).unwrap())
+                .is_none()
+        );
+        assert_eq!(of_area(&scene, center, 40.0), None, "too small");
+        assert_eq!(of_area(&scene, [60.0, 150.0], side), None, "not inside");
+        assert_eq!(of_area(&scene, [460.0, 150.0], side), None, "not inside");
+    }
+    assert!(Sharpness::of_areas(&scene(1).into(), &[]).is_empty());
 }

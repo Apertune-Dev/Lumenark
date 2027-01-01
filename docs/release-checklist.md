@@ -79,6 +79,7 @@ bundle before signing the enclosing app.
 - [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does. Each choice goes on to the next photo, Ctrl+Z takes it back, and Enter after the last one only opens the question. If some photos of a burst are blurred, the others are marked as **Sharper**, and one of them stays
 - [ ] A camera connected by USB: a burst becomes one stack in the import view, and a double click shows a photo large after a moment. The camera works with other programs again after the view was closed
 - [ ] The import view finds a burst and a renamed copy on the same memory card and shows each as one stack that opens below its row. If some photos of a burst are blurred, the others are marked as **Sharper**, and the comparison starts with one of them. **Review groups…** compares them: X, P, and B go on to the next photo, Enter skips the rest, and Ctrl+Z takes it back. Skipped photos are not imported, and the Library does not find those again that were kept together
+- [ ] Own bursts of people, with somebody who blinks, and one that is focused on the background: **Closed eyes** and **Sharper faces** are on the right photos, before the import and with **Find similar photos…**. Also with glasses, sunglasses, narrow eyes, children, and laughing people, and with a group of ten. **F** shows the faces large without waiting noticeably. The import view stays usable during the search, and no photo is marked with **Compare faces in similar photos** turned off. In German and in a window with half the width of the screen, all buttons of both comparisons and the marks on the small photos are readable, and the mark of a photo in an open stack explains itself when the pointer is on it
 
 ## Develop
 
@@ -136,13 +137,13 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 **Library and import**
 
-- [ ] Import from a real camera and memory card, also with RAW and JPEG pairs, presets, duplicates, and videos
+- [ ] Import from a real camera by USB and from a memory card, on Linux, Windows, and macOS, also with RAW and JPEG pairs, presets, duplicates, and videos. Only an ordinary import from a memory card on Fedora is done
 - [ ] Files and a single folder dragged from the file browser of the system onto the Library open the import view with exactly them, and dropping them while an import runs asks to wait
 - [ ] The same on Wayland (GNOME and KDE), X11, Windows, and macOS: the folder under the pointer is highlighted on Wayland, and suggested in the import view. Copying and pasting text still works afterwards, also with the second window open
 - [ ] Show the camera JPEG of RAW and JPEG pairs (J) in the Library and in Develop, also HEIC and photos in portrait
       format, and export it
 - [ ] While more than 10,000 photos are imported, with the catalog on a hard disk if possible, the window stays responsive in Library and Develop, and no error about the catalog appears
-- [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a card reader and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser, the next card in the same reader is recognized, and with a file of the card open in another program, the report says why it was not ejected
+- [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a USB card reader, a card slot built into a computer, and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser (on Linux, not with a built-in slot or a USB reader that cannot eject), the next card in the same reader is recognized, and with a file of the card open in another program, or the card open in the file browser, either it is ejected or the report says why not
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
 - [ ] RAW photos of real cameras, one of each that is at hand, and HEIC photos appear a few seconds after copying them into a watched
@@ -241,4 +242,5 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       backup. Without backups, it offers an empty library. A `damaged` file is next to the catalog each time
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 
-Report what fails with the system, the graphics card, and the steps.
+Report what fails with the system, the graphics card, and the steps. What was tried goes into the table
+[Checked by hand](roadmap.md#checked-by-hand).

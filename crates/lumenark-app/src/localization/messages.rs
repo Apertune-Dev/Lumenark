@@ -1594,6 +1594,19 @@ define_messages! {
     ImportGroupWithKey => "import-group-with-key" ["action", "key"],
     ImportGroupSharpest => "import-group-sharpest" ["title"],
     ImportSharpestHint => "import-sharpest-hint" [],
+    FacesSharper => "faces-sharper" [],
+    FacesSharperHint => "faces-sharper-hint" [],
+    FacesClosedEyes => "faces-closed-eyes" ["count"],
+    FacesClosedEyesHint => "faces-closed-eyes-hint" ["count"],
+    /// The title of a photo, with one thing that is known about it.
+    FacesTitle => "faces-title" ["title", "hint"],
+    /// On the face of somebody who seems to have closed eyes.
+    FacesClosed => "faces-closed" [],
+    FacesLarge => "faces-large" [],
+    FacesLargeHint => "faces-large-hint" [],
+    FacesMeasuring => "faces-measuring" [],
+    ImportFindFaces => "import-find-faces" [],
+    ImportFindFacesHint => "import-find-faces-hint" [],
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
 

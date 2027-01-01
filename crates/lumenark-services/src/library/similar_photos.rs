@@ -158,6 +158,7 @@ pub struct SimilarNewPhoto {
     pub captured_at: Option<NaiveDateTime>,
     /// Whether it is one of the sharpest photos of the group, and at least one other photo is clearly
     /// less sharp. This is only a hint: a photo with a sharp background can have a blurred subject.
+    /// [`crate::ScanUpdate::Hints`] knows more, and comes later.
     pub is_sharpest: bool,
 }
 
@@ -222,34 +223,53 @@ pub(crate) fn group_new_photos(
 ///
 /// Only photos of the same kind as the first one count, because cameras sharpen their JPEG files.
 pub(crate) fn sharpest(photos: &[(bool, Option<&Sharpness>)]) -> Vec<bool> {
-    let compared_to = |other: usize| {
-        let (_, other) = photos[other];
-        let differences = photos.iter().map(|(is_raw, sharpness)| {
-            let is_same_kind = *is_raw == photos[0].0;
-            sharpness.filter(|_| is_same_kind)?.compared_to(other?)
-        });
-        differences.collect::<Vec<_>>()
-    };
-    let nothing = vec![false; photos.len()];
-    // Comparing all pairs would take too long for large groups.
-    let differences = compared_to(0);
-    let best =
-        (differences.iter().enumerate()).filter_map(|(index, value)| Some((index, (*value)?)));
-    let Some((best, _)) = best.max_by(|a, b| a.1.total_cmp(&b.1)) else {
-        return nothing;
-    };
-    let is_less_sharp = |difference: f32| difference <= -Sharpness::CLEAR_DIFFERENCE;
-    let differences = compared_to(best);
-    if !differences
-        .iter()
-        .flatten()
-        .any(|difference| is_less_sharp(*difference))
-    {
-        return nothing;
+    sharpest_by(photos.len(), |a, b| {
+        let is_same_kind = photos[a].0 == photos[0].0;
+        photos[a]
+            .1
+            .filter(|_| is_same_kind)?
+            .compared_to(photos[b].1?)
+    })
+    .into_iter()
+    .map(|is_sharpest| is_sharpest == Some(true))
+    .collect()
+}
+
+/// The same for anything that can be compared: whether each one is among the sharpest or clearly less
+/// sharp. `None` for those that could not be compared, or if all are about as sharp. `compare` says how much
+/// sharper one is than another one.
+pub(crate) fn sharpest_by(
+    count: usize,
+    compare: impl Fn(usize, usize) -> Option<f32>,
+) -> Vec<Option<bool>> {
+    let mut found = vec![None; count];
+    let mut is_compared = vec![false; count];
+    // Photos of another size are only compared with each other. Comparing all pairs would take too long for
+    // large groups.
+    for first in 0..count {
+        // One that shows nothing to compare with itself does not help.
+        if is_compared[first] || compare(first, first).is_none() {
+            continue;
+        }
+        let differences_to = |other: usize, is_compared: &[bool]| {
+            let others = (0..count).filter(|index| !is_compared[*index]);
+            let differences = others.filter_map(|index| Some((index, compare(index, other)?)));
+            differences.collect::<Vec<_>>()
+        };
+        let differences = differences_to(first, &is_compared);
+        let best = differences.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        let compared = differences_to(best.map_or(first, |best| best.0), &is_compared);
+        let is_sharpest = |difference: f32| difference > -Sharpness::CLEAR_DIFFERENCE;
+        let has_less_sharp = compared.iter().any(|(_, value)| !is_sharpest(*value));
+        for (index, _) in differences {
+            is_compared[index] = true;
+        }
+        for (index, value) in compared {
+            is_compared[index] = true;
+            found[index] = has_less_sharp.then(|| is_sharpest(value));
+        }
     }
-    let is_sharpest =
-        |difference: Option<f32>| difference.is_some_and(|value| !is_less_sharp(value));
-    differences.into_iter().map(is_sharpest).collect()
+    found
 }
 
 /// Whether one decision is about both contents. Both lists are sorted.
