@@ -19,6 +19,7 @@ use lumenark_image::{Photo, Renderer, decode_image};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::develop::edge_brush::{EdgeSearch, KnownEdges};
 use crate::develop::history::read_edits;
 use crate::develop::mask_moves::for_each_mask;
 use crate::develop::people::{FoundPeople, PeopleSearch};
@@ -472,7 +473,8 @@ impl LayerTemplate {
         for_each_mask(&mut layers, &mut |mask| {
             for component in &mut mask.components {
                 map.apply(&mut component.shape);
-                if let MaskShape::Subject { image, .. }
+                if let MaskShape::EdgeBrush { image, .. }
+                | MaskShape::Subject { image, .. }
                 | MaskShape::People { image, .. }
                 | MaskShape::Sky { image } = &mut component.shape
                     && let Some(nothing) = no_subject()
@@ -796,7 +798,7 @@ fn validate_mask_images(
     match value {
         serde_json::Value::Object(object) => {
             let kind = object.get("type").and_then(serde_json::Value::as_str);
-            if matches!(kind, Some("subject" | "people")) {
+            if matches!(kind, Some("edge_brush" | "subject" | "people" | "sky")) {
                 let image = object.get("image").ok_or(MaskImageProblem::NoImage)?;
                 validate_mask_image(image, expanded_mask_bytes)?;
             }
@@ -875,7 +877,10 @@ fn mask_u64(
 fn is_found(shape: &MaskShape) -> bool {
     matches!(
         shape,
-        MaskShape::Subject { .. } | MaskShape::People { .. } | MaskShape::Sky { .. }
+        MaskShape::EdgeBrush { .. }
+            | MaskShape::Subject { .. }
+            | MaskShape::People { .. }
+            | MaskShape::Sky { .. }
     )
 }
 
@@ -982,7 +987,7 @@ impl MaskMap {
                 *radius = [0, 1].map(|axis| self.length(radius[axis], axis));
                 *rotation_degrees = self.rotation(*rotation_degrees);
             }
-            MaskShape::Brush { strokes } => {
+            MaskShape::Brush { strokes } | MaskShape::EdgeBrush { strokes, .. } => {
                 for stroke in strokes {
                     for point in &mut stroke.points {
                         *point = self.point(*point);
@@ -1039,7 +1044,7 @@ pub struct TemplateSearch {
 }
 
 impl TemplateSearch {
-    /// This is slow if the template has subjects, people, or the sky.
+    /// This is slow if the template has subjects, people, the sky, or strokes that stop at edges.
     pub fn run(self) -> Result<PlacedLayers, ServiceError> {
         find_masks(self.layers, Some(&self.photo), &self.graph)
     }
@@ -1071,6 +1076,7 @@ fn find_masks(
         found: Vec::new(),
         people: None,
         sky: None,
+        edges: KnownEdges::default(),
         doubts: Vec::new(),
     };
     finder.visit(&mut layers)?;
@@ -1086,6 +1092,7 @@ struct SubjectFinder<'a> {
     people: Option<FoundPeople>,
     /// The inner one is `None` if the photo has no sky.
     sky: Option<Option<MaskShape>>,
+    edges: KnownEdges,
     doubts: Vec<(LayerId, MaskDoubt)>,
 }
 
@@ -1099,6 +1106,16 @@ impl SubjectFinder<'_> {
                     let found = match &component.shape {
                         MaskShape::Brush { .. } => {
                             doubt.get_or_insert(MaskDoubt::Painted);
+                            return true;
+                        }
+                        MaskShape::EdgeBrush { .. } => {
+                            match self.edge_area(&component.shape) {
+                                Ok(shape) => {
+                                    component.shape = shape;
+                                    doubt.get_or_insert(MaskDoubt::Painted);
+                                }
+                                Err(e) => failure = Some(e),
+                            }
                             return true;
                         }
                         MaskShape::Subject { area, .. } => self.subject(*area),
@@ -1158,6 +1175,17 @@ impl SubjectFinder<'_> {
             Ok(shape) => Ok(Some(shape)),
             Err(ServiceError::NoPeople) => Ok(None),
             Err(e) => Err(e),
+        }
+    }
+
+    /// Strokes at the same place, up to the edges of this photo.
+    fn edge_area(&self, shape: &MaskShape) -> Result<MaskShape, ServiceError> {
+        let search = self.photo.and_then(|photo| {
+            EdgeSearch::new(Arc::clone(photo), shape, self.graph, self.edges.clone())
+        });
+        match search {
+            Some(search) => Ok(search.run()?.into_shape()),
+            None => Ok(shape.clone()),
         }
     }
 

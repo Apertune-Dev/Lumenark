@@ -25,6 +25,16 @@ pub struct Mask {
     pub density: f32,
 }
 
+impl MaskShape {
+    /// The strokes of both kinds of brushes.
+    pub fn strokes(&self) -> Option<&[BrushStroke]> {
+        match self {
+            Self::Brush { strokes } | Self::EdgeBrush { strokes, .. } => Some(strokes),
+            _ => None,
+        }
+    }
+}
+
 impl Mask {
     /// Whether the mask depends on the colors of the photo itself.
     pub fn has_ranges(&self) -> bool {
@@ -102,6 +112,17 @@ pub enum MaskShape {
     },
     /// Freehand brush strokes, painted in order.
     Brush { strokes: Vec<BrushStroke> },
+    /// Brush strokes that stop at edges in the photo (ADR-068).
+    EdgeBrush {
+        /// What the user painted, to find the area again.
+        strokes: Vec<BrushStroke>,
+        /// How strong a change of brightness or color must be to stop them (0.0 to 1.0).
+        edge_strength: f32,
+        /// How gradually the area ends at an edge (0.0 to 1.0).
+        softness: f32,
+        /// How strongly each part of the photo is selected. Renderers only need this.
+        image: Arc<MaskImage>,
+    },
     /// A subject that the app found inside an area that the user marked.
     Subject {
         /// The corners at the top left and bottom right of the marked area.

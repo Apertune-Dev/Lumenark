@@ -1735,6 +1735,8 @@ pub struct LumenarkApp {
     pub(crate) people: PeopleTool,
     /// Where the sky is searched at the moment.
     pub(crate) sky_search: Option<SubjectTarget>,
+    /// Where strokes of the edge-aware brush end.
+    pub(crate) edge_search: Option<crate::develop::edge_brush_tool::RunningSearch>,
     pub(crate) chart_tool: ChartTool,
     pub(crate) pen_trial: crate::pen::settings::PenTrial,
     /// Crop and rotation of the photo.
@@ -1879,6 +1881,7 @@ impl LumenarkApp {
             mask_tools: MaskTools::default(),
             people: PeopleTool::default(),
             sky_search: None,
+            edge_search: None,
             chart_tool: ChartTool::default(),
             pen_trial: Default::default(),
             crop_tool: CropTool::default(),
@@ -2767,7 +2770,10 @@ impl eframe::App for LumenarkApp {
 
         // Save when the user lets go, not on every step of a drag. That is also
         // what one undo step contains.
-        if !self.is_any_pointer_down(ctx) {
+        // The step also waits for the edges that end a stroke. Otherwise, it would search for
+        // them here.
+        let has_edges = self.update_edge_brush(ctx);
+        if has_edges && !self.is_any_pointer_down(ctx) {
             if let Some(session) = &mut self.session {
                 session.finish_step();
             }

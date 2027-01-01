@@ -45,6 +45,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Take edits back | Undo, and **History** | Each step backward and forward | `develop`: Undo and Redo, History Stack and Snapshots |
 | Crop and straighten | **Crop** | The new crop in Develop, the Library, and an export | `develop`: Crop and Straighten |
 | Edit a part of a photo | **Mask**, with a gradient and the brush on the photo | Only that part changes, also zoomed in, and the mask follows the pointer | `masking`: Drawing Gradients, Brush Mask, Mask Editing on the Photo |
+| Select along an edge | **Mask**, the brush, and **Edge-aware**. Start on the sky and paint over a roof, then hold Alt to erase | Only the sky is selected, while painting too, and the same after a restart | `masking`: Edge-Aware Brush |
 | Work with layers | The layers in Develop | Order, opacity, blend mode, and visibility change the photo | `layers`: Layer Stack, Layer Opacity and Blend Modes, Layer Visibility Toggle |
 | Remove dust and spots | The repair tool, and **Find dust** | The spots are gone, and nothing else changed | `develop`: Spot Removal, Dust Detection |
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |

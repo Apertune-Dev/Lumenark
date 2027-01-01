@@ -7,11 +7,12 @@ use lumenark_core::{
     Adjustments, BlendMode, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine, MaskShape,
 };
 use lumenark_services::{
-    ImageSession, ServiceError, clear_brush_strokes, duplicate_layer, group_layers, move_layer_to,
-    remove_layer, remove_mask_component, rename_layer, reorder_layer, set_layer_adjustments,
-    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
-    set_mask_component_combine, set_mask_component_shape, set_mask_density,
-    set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
+    EdgeSettings, ImageSession, ServiceError, clear_brush_strokes, duplicate_layer, group_layers,
+    move_layer_to, remove_layer, remove_mask_component, rename_layer, reorder_layer,
+    set_edge_settings, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
+    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
+    set_mask_density, set_mask_edge_smoothness, set_mask_feather, set_mask_inverted,
+    ungroup_layers,
 };
 
 use crate::app::LumenarkApp;
@@ -204,6 +205,7 @@ fn shape_key(shape: &MaskShape) -> &'static str {
         MaskShape::ColorRange { .. } => "color-range",
         MaskShape::HueRange { .. } => "color-wheel",
         MaskShape::Brush { .. } => "brush",
+        MaskShape::EdgeBrush { .. } => "edge-brush",
         MaskShape::Subject { .. } => "subject",
         MaskShape::People { .. } => "people",
         MaskShape::Sky { .. } => "sky",
@@ -1100,7 +1102,9 @@ impl LumenarkApp {
             MaskShape::RadialGradient { .. } => {
                 ui.weak(localization.text(MessageId::DevelopLayersRadialGradientNote));
             }
-            MaskShape::Brush { .. } => self.ui_brush(ui, layer),
+            MaskShape::Brush { .. } | MaskShape::EdgeBrush { .. } => {
+                self.ui_brush(ui, layer, EdgeSettings::of(shape));
+            }
             MaskShape::LuminanceRange {
                 min,
                 max,
@@ -1160,9 +1164,13 @@ impl LumenarkApp {
         }
     }
 
-    fn ui_brush(&mut self, ui: &mut egui::Ui, layer: LayerId) {
+    /// Render the settings of a painted mask. `edge` is for those that stop at edges.
+    fn ui_brush(&mut self, ui: &mut egui::Ui, layer: LayerId, edge: Option<EdgeSettings>) {
         let localization = self.localization.clone();
         let is_painting = self.mask_tools.tool == CanvasTool::Brush;
+        if is_painting && !self.is_dodging() {
+            self.ui_brush_type(ui, edge.is_some());
+        }
         ui.horizontal(|ui| {
             for (name, help, erase) in [
                 (
@@ -1200,9 +1208,66 @@ impl LumenarkApp {
                 });
             }
         });
+        if let Some(settings) = edge {
+            self.ui_edge_settings(ui, layer, settings);
+        }
         // The settings for dodging and burning are at the top.
         if is_painting && !self.is_dodging() {
             self.ui_brush_settings(ui);
+        }
+    }
+
+    fn ui_brush_type(&mut self, ui: &mut egui::Ui, is_edge_aware: bool) {
+        let localization = self.localization.clone();
+        ui.horizontal(|ui| {
+            for (name, help, value) in [
+                (
+                    MessageId::DevelopLayersBrushRound,
+                    MessageId::DevelopLayersBrushRoundHint,
+                    false,
+                ),
+                (
+                    MessageId::DevelopLayersBrushEdgeAware,
+                    MessageId::DevelopLayersBrushEdgeAwareHint,
+                    true,
+                ),
+            ] {
+                let button = ui
+                    .selectable_label(is_edge_aware == value, localization.text(name))
+                    .on_hover_text(localization.text(help));
+                if button.clicked() && is_edge_aware != value {
+                    self.choose_brush(value);
+                }
+            }
+        });
+    }
+
+    /// Render how strokes end at edges. This changes what is painted already, too.
+    fn ui_edge_settings(&mut self, ui: &mut egui::Ui, layer: LayerId, settings: EdgeSettings) {
+        let localization = self.localization.clone();
+        let mut slider = |name, help, value| {
+            let slider = ui.scope(|ui| slider_localized(ui, &localization, name, value));
+            slider.response.on_hover_text(localization.text(help));
+            slider.inner.unwrap_or(value)
+        };
+        let changed = EdgeSettings {
+            strength: slider(
+                MessageId::DevelopLayersBrushEdgeStrength,
+                MessageId::DevelopLayersBrushEdgeStrengthHint,
+                settings.strength,
+            ),
+            softness: slider(
+                MessageId::DevelopLayersBrushEdgeSoftness,
+                MessageId::DevelopLayersBrushEdgeSoftnessHint,
+                settings.softness,
+            ),
+        };
+        if changed != settings {
+            let index = self.mask_tools.component;
+            self.mask_tools.edge = changed;
+            self.edit_localized(MessageId::DevelopErrorMaskChange, |session| {
+                set_edge_settings(session, layer, index, changed)
+            });
         }
     }
 
@@ -1298,6 +1363,7 @@ pub fn shape_name(shape: &MaskShape) -> &'static str {
         MaskShape::ColorRange { .. } => "Color range",
         MaskShape::HueRange { .. } => "Color wheel",
         MaskShape::Brush { .. } => "Brush",
+        MaskShape::EdgeBrush { .. } => "Edge-aware brush",
         MaskShape::Subject { .. } => "Subject",
         MaskShape::People { parts, .. } => parts_name(parts),
         MaskShape::Sky { .. } => "Sky",
@@ -1369,6 +1435,7 @@ mod tests {
             MaskShape::Brush {
                 strokes: Vec::new(),
             },
+            EdgeSettings::default().shape(),
             MaskShape::AiSubject {
                 model: "m".to_string(),
                 confidence_threshold: 0.5,
@@ -1392,6 +1459,7 @@ mod tests {
             ("color-range", "Color range"),
             ("color-wheel", "Color wheel"),
             ("brush", "Brush"),
+            ("edge-brush", "Edge-aware brush"),
             ("subject", "Subject"),
             ("sky", "Sky"),
             ("ai-subject", "AI Subject"),
@@ -1604,6 +1672,26 @@ mod tests {
             (
                 MessageId::DevelopLayersRadialGradientNote,
                 "Drag the handles on the photo: green moves, red resizes, blue rotates.",
+            ),
+            (MessageId::DevelopLayersBrushRound, "Round"),
+            (
+                MessageId::DevelopLayersBrushRoundHint,
+                "Paint everything below the brush",
+            ),
+            (MessageId::DevelopLayersBrushEdgeAware, "Edge-aware"),
+            (
+                MessageId::DevelopLayersBrushEdgeAwareHint,
+                "Stop at edges, such as a roof against the sky. Start a stroke with the cross on what you want to select.",
+            ),
+            (MessageId::DevelopLayersBrushEdgeStrength, "Edge strength"),
+            (
+                MessageId::DevelopLayersBrushEdgeStrengthHint,
+                "How strong an edge must be to stop the brush. Lower it if the brush paints across an edge, and raise it if the brush stops too early.",
+            ),
+            (MessageId::DevelopLayersBrushEdgeSoftness, "Edge softness"),
+            (
+                MessageId::DevelopLayersBrushEdgeSoftnessHint,
+                "How gradually the mask ends at edges",
             ),
             (MessageId::DevelopLayersBrushPaint, "Paint"),
             (MessageId::DevelopLayersBrushPaintHint, "Add to the mask"),

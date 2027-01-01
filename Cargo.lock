@@ -3963,8 +3963,10 @@ dependencies = [
 name = "lumenark-core"
 version = "1.0.0-alpha4"
 dependencies = [
+ "base64 0.22.1",
  "blake3",
  "chrono",
+ "flate2",
  "serde",
  "serde_json",
  "tempfile",

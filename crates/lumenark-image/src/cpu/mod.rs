@@ -4,7 +4,7 @@
 
 mod blend;
 pub(crate) mod filter;
-mod mask;
+pub(crate) mod mask;
 
 use std::sync::{Mutex, PoisonError};
 

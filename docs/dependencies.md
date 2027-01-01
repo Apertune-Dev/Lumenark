@@ -44,7 +44,7 @@ safe Rust wrappers but are flagged below.
 | WebP opening and export | libwebp + libwebpmux, loaded with `libloading` | BSD-3-Clause, ISC (`libloading`) | Not linked and not shipped. Users install them (ADR-048). Export is lossy or lossless, with ICC, EXIF, and XMP metadata |
 | JPEG XL opening | libjxl, loaded with `libloading`; headers and metadata with `jxl-oxide` | BSD-3-Clause (libjxl), MIT OR Apache-2.0 (`jxl-oxide`), ISC (`libloading`) | Not linked and not shipped. Users install libjxl (ADR-048). `jxl-oxide` reads headers and metadata only, never pixels. Apple ProRAW keeps its own JPEG XL path inside `flashraw` |
 | Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
-| Reading the lens database, and compressing files in backups (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
+| Reading the lens database, and compressing files in backups and large masks in edits (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
 | Font rasterization (watermarks) | `ab_glyph` | Apache-2.0 | Pure-Rust glyph rasterization for text watermarks on export |
 | Watermark font | Roboto Regular in `assets/fonts/` | Apache-2.0 | Bundled via `include_bytes!` so rendering is identical on every platform. (c) Google; see `assets/fonts/LICENSE-Roboto.txt` |
 
@@ -96,7 +96,7 @@ safe Rust wrappers but are flagged below.
 | Network that enlarges photos | Own network in `assets/enlarge/` | Apache-2.0 | 0.8 MB, built into the app (ADR-060). Trained with the same photos of Open Images as the network that removes noise, listed as CC BY 2.0. Script: `assets/enlarge/README.md`. Does not restrict commercial use of user output |
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
 | HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. Also for a Lumenark Hub, where it trusts the certificates of the system through `rustls-native-certs` 0.8 (Apache-2.0 OR ISC OR MIT, ADR-056). rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |
-| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; MCP image/resource usage is listed below |
+| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; large masks in edits; MCP image/resource usage is listed below |
 | Keychain of the system | `keyring-core` 1.1, with `apple-native-keyring-store` 1.0 (macOS), `windows-native-keyring-store` 1.1 (Windows), and `zbus-secret-service-keyring-store` 2.0 (Linux) | MIT OR Apache-2.0 | API keys of hosted AI providers (ADR-054), and the key for a Lumenark Hub (ADR-056). The parts of `keyring`, used directly to get `zbus` 6 instead of 5 on Linux. Source: https://github.com/open-source-cooperative/keyring-rs |
 | Random keys | `getrandom` 0.4 | MIT OR Apache-2.0 | The key for a Lumenark Hub, from the generator of the operating system (ADR-056). Was already used by other crates |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |

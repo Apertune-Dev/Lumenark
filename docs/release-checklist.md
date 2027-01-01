@@ -77,6 +77,7 @@ bundle before signing the enclosing app.
 - [ ] Sliders react without delay, also with three layers with masks
 - [ ] The bars in the Color tab show the colors of each direction, in dark and light themes, and the handle and the mark at zero are easy to see
 - [ ] Brush and gradients follow the pointer exactly, also after zooming in
+- [ ] The **Edge-aware** brush stops at a roof against the sky in an own RAW photo with a graphics card, and the mask follows a quick stroke without a long delay
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there

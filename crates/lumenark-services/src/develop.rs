@@ -9,6 +9,7 @@ mod ai_denoise;
 mod color_chart;
 mod commands;
 mod dodge_burn;
+mod edge_brush;
 mod edit_copy;
 pub(crate) mod history;
 mod layer_template;
@@ -37,6 +38,7 @@ pub use commands::{
     apply_develop_command_detailed,
 };
 pub use dodge_burn::{DodgeBurn, LightChange, Tones};
+pub use edge_brush::{EdgeArea, EdgeSearch, EdgeSettings, set_edge_settings, start_edge_stroke};
 pub use edit_copy::{
     CopiedEdits, DevelopPresetOutcome, EditChange, apply_develop_preset,
     apply_develop_preset_detailed, change_edit_graph, change_edits, copy_edits,

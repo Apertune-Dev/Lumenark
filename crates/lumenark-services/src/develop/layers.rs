@@ -96,6 +96,7 @@ pub fn rename_layer(
 /// Duplicate a layer or group, inserting the copy directly above the original.
 /// Returns the new layer's ID.
 pub fn duplicate_layer(session: &mut ImageSession, id: LayerId) -> Result<LayerId, ServiceError> {
+    session.finish_edge_search();
     let (layers, index) = find_list(session, id)?;
     let mut copy = layers[index].clone();
     copy.renew_ids();
@@ -250,6 +251,7 @@ pub fn move_mask(
     from: LayerId,
     to: LayerId,
 ) -> Result<bool, ServiceError> {
+    session.finish_edge_search();
     // Nothing must be lost if one of them does not exist.
     let other = find_layer_mut(session, to)?.mask.clone();
     let has_other = other.is_some();
@@ -264,6 +266,8 @@ pub fn remove_mask_component(
     layer_id: LayerId,
     index: usize,
 ) -> Result<(), ServiceError> {
+    // Others get another index.
+    session.finish_edge_search();
     let layer = find_layer_mut(session, layer_id)?;
     let mask = layer
         .mask
@@ -371,6 +375,7 @@ pub fn add_brush_stroke(
     stroke: BrushStroke,
 ) -> Result<(), ServiceError> {
     find_strokes_mut(session, layer_id, index)?.push(stroke);
+    session.edge_strokes_changed(layer_id, index);
     Ok(())
 }
 
@@ -440,6 +445,7 @@ pub fn extend_brush_stroke(
     stroke.points.push(point);
     stroke.sizes.extend(size.map(|(_, new)| new));
     stroke.strengths.extend(strength.map(|(_, new)| new));
+    session.edge_strokes_changed(layer_id, index);
     Ok(true)
 }
 
@@ -450,6 +456,8 @@ pub fn clear_brush_strokes(
     index: usize,
 ) -> Result<(), ServiceError> {
     find_strokes_mut(session, layer_id, index)?.clear();
+    session.edge_strokes_changed(layer_id, index);
+    session.finish_edge_search();
     Ok(())
 }
 
@@ -491,7 +499,7 @@ fn find_strokes_mut(
     index: usize,
 ) -> Result<&mut Vec<BrushStroke>, ServiceError> {
     match &mut find_component_mut(session, layer_id, index)?.shape {
-        MaskShape::Brush { strokes } => Ok(strokes),
+        MaskShape::Brush { strokes } | MaskShape::EdgeBrush { strokes, .. } => Ok(strokes),
         _ => Err(ServiceError::NotABrush(index)),
     }
 }

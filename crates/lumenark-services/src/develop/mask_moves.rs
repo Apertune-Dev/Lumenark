@@ -96,6 +96,15 @@ fn move_shape(shape: &mut MaskShape, lens: &LensMove, photo: [u32; 2]) {
                 move_stroke(stroke, lens, photo);
             }
         }
+        // The picture moves along instead of being searched again, which would be too slow here.
+        MaskShape::EdgeBrush { strokes, image, .. } => {
+            for stroke in strokes {
+                move_stroke(stroke, lens, photo);
+            }
+            if let Some(moved) = lens.picture(image) {
+                *image = Arc::new(moved);
+            }
+        }
         MaskShape::Subject { area, image } => {
             let [a, b] = area.map(|corner| lens.point(corner).map(|value| value.clamp(0.0, 1.0)));
             *area = [
@@ -291,6 +300,15 @@ mod tests {
         let sky = MaskShape::Sky {
             image: Arc::new(MaskImage::new(3, 2, vec![255, 100, 0, 0, 200, 0]).unwrap()),
         };
+        let edges = MaskShape::EdgeBrush {
+            strokes: line(vec![[0.1, 0.1], [0.3, 0.1]])
+                .strokes()
+                .unwrap()
+                .to_vec(),
+            edge_strength: 0.5,
+            softness: 0.0,
+            image: Arc::new(MaskImage::new(3, 2, vec![255, 100, 0, 0, 0, 0]).unwrap()),
+        };
         let start = vec![
             layer(people),
             layer(MaskShape::LinearGradient {
@@ -299,6 +317,7 @@ mod tests {
             }),
             Layer::group("Group", vec![layer(subject), Layer::exposure(0.0)]),
             layer(sky),
+            layer(edges),
         ];
         let mut at_once = start.clone();
         MasksBefore::default()
@@ -308,6 +327,7 @@ mod tests {
         assert_ne!(at_once[1], start[1]);
         assert_ne!(at_once[2], start[2]);
         assert_ne!(at_once[3], start[3]);
+        assert_ne!(at_once[4], start[4]);
 
         let mut layers = start.clone();
         let mut before = MasksBefore::default();
