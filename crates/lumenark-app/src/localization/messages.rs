@@ -212,7 +212,7 @@ define_messages! {
     SettingsReadAheadHint => "settings-read-ahead-hint" [],
     SettingsHistogram => "settings-histogram" [],
     HistogramBrightness => "histogram-brightness" [],
-    SettingsShowMap => "settings-show-map" [],
+    SettingsShowPhotoMap => "settings-show-photo-map" [],
     SettingsMapPrivacy => "settings-map-privacy" [],
     SettingsRestorePanelLayout => "settings-restore-panel-layout" [],
     SettingsRestorePanelLayoutHint => "settings-restore-panel-layout-hint" [],
@@ -1570,27 +1570,28 @@ define_messages! {
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
 
-    // Develop shell: the tool tabs, the info tab, and the history panel
+    // Develop shell: the tool tabs, the history panel, and the photo info
     // chrome. Tab identities use the stable DevelopTab key, never these labels.
+    DevelopTabLooks => "develop-tab-looks" [],
     DevelopTabLight => "develop-tab-light" [],
     DevelopTabColor => "develop-tab-color" [],
     DevelopTabDetail => "develop-tab-detail" [],
     DevelopTabMask => "develop-tab-mask" [],
     DevelopTabLens => "develop-tab-lens" [],
     DevelopTabCrop => "develop-tab-crop" [],
-    DevelopTabInfo => "develop-tab-info" [],
     DevelopTabHistory => "develop-tab-history" [],
+    DevelopTabLooksHelp => "develop-tab-looks-help" [],
     DevelopTabLightHelp => "develop-tab-light-help" [],
     DevelopTabColorHelp => "develop-tab-color-help" [],
     DevelopTabDetailHelp => "develop-tab-detail-help" [],
     DevelopTabMaskHelp => "develop-tab-mask-help" [],
     DevelopTabLensHelp => "develop-tab-lens-help" [],
     DevelopTabCropHelp => "develop-tab-crop-help" [],
-    DevelopTabInfoHelp => "develop-tab-info-help" [],
-    DevelopTabHistoryHelp => "develop-tab-history-help" [],
+    DevelopTabHistoryPhotoHelp => "develop-tab-history-photo-help" [],
 
-    // Develop info tab. Filenames, camera and lens metadata, coordinates, and
+    // Develop photo info. Filenames, camera and lens metadata, coordinates, and
     // dimensions are raw values and stay verbatim in their arguments.
+    DevelopInfoTitle => "develop-info-title" [],
     DevelopInfoFile => "develop-info-file" [],
     DevelopInfoFormat => "develop-info-format" [],
     DevelopInfoSize => "develop-info-size" [],

@@ -112,8 +112,24 @@ pub enum Icon {
     Color,
     Detail,
     Lens,
-    Info,
+    Looks,
     History,
+}
+
+/// The outline of a star with four points.
+fn star(x: f32, y: f32, size: f32) -> [(f32, f32); 9] {
+    let inner = size * 0.28;
+    [
+        (x, y - size),
+        (x + inner, y - inner),
+        (x + size, y),
+        (x + inner, y + inner),
+        (x, y + size),
+        (x - inner, y + inner),
+        (x - size, y),
+        (x - inner, y - inner),
+        (x, y - size),
+    ]
 }
 
 impl LumenarkApp {
@@ -673,10 +689,10 @@ impl Icon {
                 painter.circle_stroke(at(9.0, 9.0), 4.5, stroke);
                 painter.circle_filled(at(7.5, 7.5), 1.3, color);
             }
-            Self::Info => {
-                painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
-                painter.circle_filled(at(9.0, 5.5), 1.2, color);
-                line(&[(9.0, 8.2), (9.0, 13.0)]);
+            Self::Looks => {
+                // Effects that are applied with one click.
+                line(&star(7.5, 10.5, 6.5));
+                line(&star(14.5, 4.0, 3.0));
             }
             Self::History => {
                 // A clock: a circle with two hands, drawn as one polyline.

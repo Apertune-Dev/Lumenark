@@ -250,7 +250,7 @@ settings-read-ahead = Načítat předem další a předchozí fotku
 settings-read-ahead-hint = Otevírají se rychleji, ale potřebují až 1 GB paměti
 settings-histogram = Histogram
 histogram-brightness = Světlo
-settings-show-map = Zobrazit na kartě Informace mapu u fotek s polohou
+settings-show-photo-map = Zobrazit mapu u fotek s polohou
 settings-map-privacy = Mapa pochází z OpenStreetMap, který vidí, na jakou oblast se díváte. Bez mapy Lumenark OpenStreetMap nekontaktuje a přesto zobrazí souřadnice a místo.
 settings-restore-panel-layout = Obnovit rozložení panelů
 settings-restore-panel-layout-hint = Vrátit panely vedle fotky na jejich původní místa
@@ -2959,25 +2959,26 @@ import-group-identical-hint = Jen jeden z těchto souborů se importuje, pokud j
 import-groups-all-decided = Rozhodli jste o všech skupinách
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Looky
 develop-tab-light = Světlo
 develop-tab-color = Barva
 develop-tab-detail = Detail
 develop-tab-mask = Maska
 develop-tab-lens = Objektiv
 develop-tab-crop = Ořez
-develop-tab-info = Informace
 develop-tab-history = Historie
+develop-tab-looks-help = Profil fotoaparátu, looky a předvolby
 develop-tab-light-help = Expozice, kontrast a křivky
 develop-tab-color-help = Vyvážení bílé, sytost, černá a bílá, jednotlivé barvy a tónování barev
 develop-tab-detail-help = Doostření, redukce šumu, hladká pleť, vinětace a zrno
 develop-tab-mask-help = Krytí, režim prolínání a oblast vybrané vrstvy
 develop-tab-lens-help = Oprava zkreslení, barevných okrajů a tmavých rohů
 develop-tab-crop-help = Ořez, narovnání, oprava perspektivy, otočení nebo převrácení fotky
-develop-tab-info-help = Soubor a fotoaparát
-develop-tab-history-help = Snímky a kroky úprav
+develop-tab-history-photo-help = Snímky, kroky úprav a informace o fotce
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Informace
 develop-info-file = Soubor
 develop-info-format = Formát
 develop-info-size = Velikost

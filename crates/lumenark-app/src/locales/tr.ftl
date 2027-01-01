@@ -242,7 +242,7 @@ settings-read-ahead = Sonraki ve önceki fotoğrafı önceden oku
 settings-read-ahead-hint = Daha hızlı açılırlar, ancak 1 GB'a kadar bellek gerekir
 settings-histogram = Histogram
 histogram-brightness = Işık
-settings-show-map = Konumu olan fotoğraflar için Bilgi sekmesinde harita göster
+settings-show-photo-map = Konumu olan fotoğraflar için harita göster
 settings-map-privacy = Harita OpenStreetMap'ten gelir; baktığınız alanı görebilir. Harita olmadan Lumenark onunla bağlantı kurmaz ve koordinatları ile yeri yine de gösterir.
 settings-restore-panel-layout = Panel düzenini geri yükle
 settings-restore-panel-layout-hint = Fotoğrafın yanındaki panelleri ilk yerlerine geri getir
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Daha fazlasını tutmadığınız sürece bu dosya
 import-groups-all-decided = Tüm gruplar hakkında karar verdiniz
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Görünümler
 develop-tab-light = Işık
 develop-tab-color = Renk
 develop-tab-detail = Ayrıntı
 develop-tab-mask = Maske
 develop-tab-lens = Objektif
 develop-tab-crop = Kırpma
-develop-tab-info = Bilgi
 develop-tab-history = Geçmiş
+develop-tab-looks-help = Kamera profili, görünümler ve hazır ayarlar
 develop-tab-light-help = Pozlama, kontrast ve eğriler
 develop-tab-color-help = Beyaz dengesi, doygunluk, siyah beyaz, tek renkler ve renk derecelendirme
 develop-tab-detail-help = Keskinleştirme, gürültü azaltma, pürüzsüz cilt, vinyet ve gren
 develop-tab-mask-help = Opaklık, harmanlama kipi ve seçili katmanın alanı
 develop-tab-lens-help = Bozulmayı, renk saçaklarını ve karanlık köşeleri düzelt
 develop-tab-crop-help = Fotoğrafı kırp, doğrult, perspektifi düzelt, döndür veya çevir
-develop-tab-info-help = Dosya ve kamera
-develop-tab-history-help = Anlık görüntüler ve düzenleme adımları
+develop-tab-history-photo-help = Anlık görüntüler, düzenleme adımları ve fotoğraf bilgileri
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Bilgi
 develop-info-file = Dosya
 develop-info-format = Biçim
 develop-info-size = Boyut

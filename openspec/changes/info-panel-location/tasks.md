@@ -22,10 +22,10 @@
   - Added `walkers` 0.68.0 (MIT, uses egui 0.38). It brings its own `reqwest` 0.13 and `http-cache-reqwest` for disk caching.
 - [x] OSM tiles are fetched with an identifying User-Agent and cached on disk in the platform cache directory
   - User-Agent: `Lumenark/<version>`. Cache: `cache_dir()/map-tiles` via `app_folders()`.
-- [x] The Info tab embeds the map centered on the photo's position with a marker, pan/zoom, and a visible "© OpenStreetMap contributors" credit in a corner of the map
-  - `MapPanel` in `lumenark-app/src/develop/map_panel.rs`. Marker via `Plugin`, attribution as a hyperlink below the map. Fixed height 200px, initial zoom 12.
+- [x] The photo info embeds the map centered on the photo's position with a marker, pan/zoom, and a visible "© OpenStreetMap contributors" credit in a corner of the map
+  - `MapPanel` in `lumenark-app/src/develop/map_panel.rs`. Marker via `Plugin`, attribution as a hyperlink in a corner of the map. Fixed height 200px, initial zoom 12.
 
-## 4. Info tab
+## 4. Photo info
 
 - [x] Photos with GPS data show a "Location" row (coordinates + place name) after "Shutter" and the map below the grid; photos without GPS data are unchanged
   - Location row shows `60.1699° N, 24.9384° E — Helsinki, FI` format. Map appears below the grid only when GPS data exists.

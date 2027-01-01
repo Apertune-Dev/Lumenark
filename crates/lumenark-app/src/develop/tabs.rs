@@ -11,7 +11,7 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
-use crate::controls::{button_group, text_width};
+use crate::controls::{button_group, section_localized, text_width};
 use crate::develop::history_format::format_step_descriptor;
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tool_bar::Icon;
@@ -21,11 +21,15 @@ use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
 const ICON: f32 = 18.0;
-const NAME_FONT: FontId = FontId::proportional(11.0);
+const NAME_SIZE: f32 = 11.0;
+/// Space that stays between two names.
+const NAME_GAP: f32 = 4.0;
 
 /// A group of tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DevelopTab {
+    /// Camera profile, looks, and presets. They change the whole photo at once.
+    Looks,
     #[default]
     Light,
     Color,
@@ -34,19 +38,20 @@ pub enum DevelopTab {
     Lens,
     /// Not stored. It is shown while the user crops.
     Crop,
-    Info,
+    /// The steps, and below them what is known about the file. That had a tab named Info before.
+    #[serde(alias = "Info")]
     History,
 }
 
 impl DevelopTab {
     const ALL: [Self; 8] = [
+        Self::Looks,
         Self::Light,
         Self::Color,
         Self::Detail,
         Self::Mask,
         Self::Lens,
         Self::Crop,
-        Self::Info,
         Self::History,
     ];
 
@@ -56,13 +61,13 @@ impl DevelopTab {
     /// must never change or be translated.
     pub fn key(self) -> &'static str {
         match self {
+            Self::Looks => "Looks",
             Self::Light => "Light",
             Self::Color => "Color",
             Self::Detail => "Detail",
             Self::Mask => "Mask",
             Self::Lens => "Lens",
             Self::Crop => "Crop",
-            Self::Info => "Info",
             Self::History => "History",
         }
     }
@@ -70,13 +75,13 @@ impl DevelopTab {
     /// The registered message of the tab name.
     fn label_id(self) -> MessageId {
         match self {
+            Self::Looks => MessageId::DevelopTabLooks,
             Self::Light => MessageId::DevelopTabLight,
             Self::Color => MessageId::DevelopTabColor,
             Self::Detail => MessageId::DevelopTabDetail,
             Self::Mask => MessageId::DevelopTabMask,
             Self::Lens => MessageId::DevelopTabLens,
             Self::Crop => MessageId::DevelopTabCrop,
-            Self::Info => MessageId::DevelopTabInfo,
             Self::History => MessageId::DevelopTabHistory,
         }
     }
@@ -84,14 +89,14 @@ impl DevelopTab {
     /// The registered message of the tab help.
     fn help_id(self) -> MessageId {
         match self {
+            Self::Looks => MessageId::DevelopTabLooksHelp,
             Self::Light => MessageId::DevelopTabLightHelp,
             Self::Color => MessageId::DevelopTabColorHelp,
             Self::Detail => MessageId::DevelopTabDetailHelp,
             Self::Mask => MessageId::DevelopTabMaskHelp,
             Self::Lens => MessageId::DevelopTabLensHelp,
             Self::Crop => MessageId::DevelopTabCropHelp,
-            Self::Info => MessageId::DevelopTabInfoHelp,
-            Self::History => MessageId::DevelopTabHistoryHelp,
+            Self::History => MessageId::DevelopTabHistoryPhotoHelp,
         }
     }
 
@@ -107,13 +112,13 @@ impl DevelopTab {
 
     fn icon(self) -> Icon {
         match self {
+            Self::Looks => Icon::Looks,
             Self::Light => Icon::Brightness,
             Self::Color => Icon::Color,
             Self::Detail => Icon::Detail,
             Self::Mask => Icon::Mask,
             Self::Lens => Icon::Lens,
             Self::Crop => Icon::Crop,
-            Self::Info => Icon::Info,
             Self::History => Icon::History,
         }
     }
@@ -141,7 +146,7 @@ impl DevelopTab {
                 AdjustmentKind::Vignette,
                 AdjustmentKind::Grain,
             ],
-            Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
+            Self::Looks | Self::Mask | Self::Lens | Self::Crop | Self::History => &[],
         }
     }
 
@@ -179,10 +184,14 @@ impl LumenarkApp {
             self.choose_tool(CanvasTool::Crop);
             return;
         }
+        self.open_tab(tab);
+    }
+
+    /// Show a tab, and end a tool whose settings are in the one that closes.
+    pub(crate) fn open_tab(&mut self, tab: DevelopTab) {
+        let is_other = tab != self.develop_tab();
         self.settings.develop_tab = tab;
-        // These have their settings in the tab that closes.
-        let tool = self.mask_tools.tool;
-        if tool.is_crop() || tool.is_for_color() || tool == CanvasTool::Repair {
+        if self.mask_tools.tool.ends_with_tab(is_other) {
             self.choose_tool(CanvasTool::None);
         }
     }
@@ -199,8 +208,12 @@ impl LumenarkApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     // Long names need more room than short ones.
+                    let font = FontId::proportional;
                     let widths = DevelopTab::ALL
-                        .map(|tab| text_width(ui, &tab.label(&localization), NAME_FONT));
+                        .map(|tab| text_width(ui, &tab.label(&localization), font(NAME_SIZE)));
+                    let scale = name_scale(widths.iter().sum(), ui.available_width(), count);
+                    let widths = widths.map(|width| width * scale);
+                    let font = font(NAME_SIZE * scale);
                     let space = (ui.available_width() - widths.iter().sum::<f32>()) / count;
                     for (tab, width) in DevelopTab::ALL.into_iter().zip(widths) {
                         let is_edited = self.is_tab_edited(tab);
@@ -217,8 +230,15 @@ impl LumenarkApp {
                             tab.help(&localization)
                         };
                         let name = tab.label(&localization);
-                        let button =
-                            tab_button(ui, tab, size, Some(tab) == current, is_edited, &name);
+                        let button = tab_button(
+                            ui,
+                            tab,
+                            size,
+                            Some(tab) == current,
+                            is_edited,
+                            &name,
+                            &font,
+                        );
                         if button.on_hover_text(help).clicked() {
                             self.choose_tab(tab);
                         }
@@ -249,6 +269,8 @@ impl LumenarkApp {
             Some(LayerType::Group { .. } | LayerType::Effect(_)) => &neutral,
         };
         match tab {
+            // The camera profile is how the photo is understood, and not an edit.
+            DevelopTab::Looks => graph.look.is_some(),
             DevelopTab::Light => {
                 adjustments.light != neutral.light || adjustments.curves != neutral.curves
             }
@@ -269,12 +291,12 @@ impl LumenarkApp {
             DevelopTab::Mask => layer.is_some_and(|layer| layer.mask.is_some()),
             DevelopTab::Lens => !graph.lens.is_neutral(),
             DevelopTab::Crop => !graph.geometry.is_neutral(),
-            DevelopTab::Info | DevelopTab::History => false,
+            DevelopTab::History => false,
         }
     }
 
     /// Render what is known about the file.
-    pub(crate) fn ui_info(&mut self, ui: &mut egui::Ui) {
+    fn ui_info(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
         let image = session.image_ref();
         let shot = session.shot();
@@ -341,10 +363,10 @@ impl LumenarkApp {
         }
     }
 
-    /// Render the history: snapshots first, then the steps. The current state
-    /// is highlighted, plain steps off the visited path are dimmed. Clicking a
-    /// state reverts to it.
-    pub(crate) fn ui_history(&mut self, ui: &mut egui::Ui) {
+    /// Render the history: snapshots first, then the steps, and then what is known about the
+    /// file. The current state is highlighted, plain steps off the visited path are dimmed.
+    /// Clicking a state reverts to it, unless the photo is locked.
+    pub(crate) fn ui_history(&mut self, ui: &mut egui::Ui, is_locked: bool) {
         let (rows, current_named) = {
             let Some(session) = &self.session else {
                 return;
@@ -375,16 +397,23 @@ impl LumenarkApp {
         let localization = self.localization.clone();
         let mut create_snapshot = None;
         ui.horizontal(|ui| {
-            // The field would widen the whole panel otherwise.
-            let width = (ui.available_width() - 120.0).max(60.0);
-            let hint = localization.text(MessageId::DevelopHistorySnapshotNameHint);
-            let field = egui::TextEdit::singleline(&mut self.snapshot_name);
-            ui.add(field.hint_text(hint).desired_width(width));
+            if is_locked {
+                ui.disable();
+            }
             let label = if current_named {
                 localization.text(MessageId::DevelopHistoryRenameSnapshot)
             } else {
                 localization.text(MessageId::DevelopHistoryNewSnapshot)
             };
+            // Both would widen the whole panel more with every frame otherwise.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let spacing = ui.spacing();
+            let margins = 2.0 * spacing.button_padding.x + spacing.item_spacing.x + 10.0;
+            let button = text_width(ui, &label, font) + margins;
+            let width = (ui.available_width() - button).max(60.0);
+            let hint = localization.text(MessageId::DevelopHistorySnapshotNameHint);
+            let field = egui::TextEdit::singleline(&mut self.snapshot_name);
+            ui.add(field.hint_text(hint).desired_width(width));
             if ui.button(label).clicked() && !self.snapshot_name.trim().is_empty() {
                 create_snapshot = Some(self.snapshot_name.trim().to_string());
             }
@@ -396,7 +425,8 @@ impl LumenarkApp {
             }
             self.mark_edits_dirty();
         }
-        ui.separator();
+        // The first section starts with a line.
+        ui.add_space(4.0);
 
         let mut revert_to = None;
         egui::ScrollArea::vertical()
@@ -407,14 +437,23 @@ impl LumenarkApp {
                 let steps: Vec<&HistoryRow> = rows.iter().filter(|row| !row.named()).collect();
                 let snapshots_title = localization.text(MessageId::DevelopHistorySnapshotsSection);
                 let steps_title = localization.text(MessageId::DevelopHistoryStepsSection);
-                history_section(
+                for (id, title, rows) in [
+                    ("history_snapshots", snapshots_title, snapshots),
+                    ("history_steps", steps_title, steps),
+                ] {
+                    let chosen = history_section(ui, &localization, id, title, &rows, is_locked);
+                    revert_to = revert_to.or(chosen);
+                }
+                let info_title = localization.text(MessageId::DevelopInfoTitle);
+                section_localized(
                     ui,
                     &localization,
-                    &snapshots_title,
-                    &snapshots,
-                    &mut revert_to,
+                    "photo_info",
+                    info_title,
+                    true,
+                    false,
+                    |ui| self.ui_info(ui),
                 );
-                history_section(ui, &localization, &steps_title, &steps, &mut revert_to);
             });
 
         if let Some(position) = revert_to
@@ -477,18 +516,30 @@ impl HistoryRow {
     }
 }
 
-/// Render one section of the history panel. Clicking a row reverts to it.
+/// Render one section of the history panel. Returns the position of a clicked row. Long lists can
+/// be closed, to get to what is below them.
 fn history_section(
     ui: &mut egui::Ui,
     localization: &Localizer,
-    title: &str,
+    id: &str,
+    title: String,
     rows: &[&HistoryRow],
-    revert_to: &mut Option<i64>,
-) {
+    is_locked: bool,
+) -> Option<i64> {
     if rows.is_empty() {
-        return;
+        return None;
     }
-    ui.strong(title);
+    let section = section_localized(ui, localization, id, title, true, false, |ui| {
+        if is_locked {
+            ui.disable();
+        }
+        history_rows(ui, localization, rows)
+    });
+    section.body.flatten()
+}
+
+fn history_rows(ui: &mut egui::Ui, localization: &Localizer, rows: &[&HistoryRow]) -> Option<i64> {
+    let mut chosen = None;
     for row in rows {
         let label = row.label(localization);
         let text = if row.dimmed {
@@ -500,9 +551,16 @@ fn history_section(
             .selectable_label(row.current, text)
             .on_hover_text(row.time.as_str());
         if response.clicked() && !row.current {
-            *revert_to = Some(row.position);
+            chosen = Some(row.position);
         }
     }
+    chosen
+}
+
+/// How much smaller the names of `count` tabs are, so that those of languages with long words do
+/// not overlap. `names` is their width together.
+fn name_scale(names: f32, room: f32, count: f32) -> f32 {
+    ((room - NAME_GAP * count) / names).clamp(0.5, 1.0)
 }
 
 /// An icon above its name. A dot marks tabs with changes. `name` is the
@@ -515,6 +573,7 @@ fn tab_button(
     is_active: bool,
     is_edited: bool,
     name: &str,
+    font: &FontId,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| {
@@ -544,14 +603,14 @@ fn tab_button(
         pos2(rect.center().x, rect.bottom() - 4.0),
         Align2::CENTER_BOTTOM,
         name,
-        NAME_FONT,
+        font.clone(),
         color,
     );
     response
 }
 
-/// The focal length, aperture, ISO value, and shutter speed, as the Info tab and the Library show
-/// them. The values are raw and stay verbatim.
+/// The focal length, aperture, ISO value, and shutter speed, as the History tab and the Library
+/// show them. The values are raw and stay verbatim.
 pub(crate) fn exposure_rows(shot: &Shot) -> [(MessageId, Option<String>); 4] {
     [
         (
@@ -658,6 +717,14 @@ mod tests {
     }
 
     #[test]
+    fn long_names_of_tabs_get_smaller_instead_of_overlapping() {
+        // English has enough room, but Italian has not.
+        assert!((name_scale(220.0, 284.0, 8.0) - 1.0).abs() < f32::EPSILON);
+        let scale = name_scale(321.0, 284.0, 8.0);
+        assert!(321.0 * scale + NAME_GAP * 8.0 <= 284.01, "{scale}");
+    }
+
+    #[test]
     fn a_snapshot_name_is_raw_and_bypasses_descriptor_formatting() {
         let (image, log) = log();
         let mut cache = StepNames::default();
@@ -684,6 +751,7 @@ mod tests {
             // identities are unchanged, and it never comes from the catalog.
             assert_eq!(tab.key(), tab.label(&localization));
         }
+        assert_eq!(DevelopTab::Looks.key(), "Looks");
         assert_eq!(DevelopTab::Light.key(), "Light");
         assert_eq!(DevelopTab::History.key(), "History");
     }

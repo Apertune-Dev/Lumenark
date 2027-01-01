@@ -141,7 +141,7 @@ pub struct Settings {
     /// Whether the photos next to the open one are read before the user opens them.
     pub reads_ahead: bool,
     pub histogram_style: HistogramStyle,
-    /// Whether the Info tab shows a map, which asks OpenStreetMap for the area. Not a part of
+    /// Whether the photo info shows a map, which asks OpenStreetMap for the area. Not a part of
     /// settings profiles, so that switching them never turns it on again.
     pub shows_map: bool,
     /// Whether new RAW photos start with sharpening and noise reduction.
@@ -1084,6 +1084,9 @@ mod tests {
         let other_tab = load(r#"{"export_quality": 40, "develop_tab": "Unknown"}"#);
         assert_eq!(other_tab.export_quality, 40);
         assert_eq!(other_tab.develop_tab, DevelopTab::Light);
+        // What the tab Info had is in History now.
+        let old_tab = load(r#"{"develop_tab": "Info"}"#);
+        assert_eq!(old_tab.develop_tab, DevelopTab::History);
 
         // An unusable layout does not affect other settings.
         let only_tools = serde_json::to_string(&DockState::new(vec![Tab::Tools])).unwrap();

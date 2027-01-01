@@ -26,7 +26,7 @@ and the darktable model for the map (OSM tiles with a local cache).
   change needs that (the library spec mentions GPS coordinates in catalog
   metadata). `Shot` gains `position: Option<Position>`.
 - Missing or damaged GPS tags yield `None`, like the other optional shot
-  values; the Info tab omits the row, per the existing pattern.
+  values; the photo info omits the row, per the existing pattern.
 
 ## Offline place names
 
@@ -59,7 +59,7 @@ and the darktable model for the map (OSM tiles with a local cache).
   `directories` crate is already a dependency), so tiles survive restarts
   and previously viewed areas work offline.
 - Attribution: a visible "© OpenStreetMap contributors" label in the
-  Info tab next to the map, as the OSM tile usage policy requires.
+  photo info next to the map, as the OSM tile usage policy requires.
   The HTTP client must send an identifying User-Agent (OSM policy).
 - The map is centered on the photo's position with a marker; the user
   can pan and zoom. Map state is per-panel UI state, not saved.
@@ -77,7 +77,7 @@ and the darktable model for the map (OSM tiles with a local cache).
 
 ## UI layout
 
-The Info tab keeps its existing two-column grid (file, camera, shot
+The photo info keeps its existing two-column grid (file, camera, shot
 data). When the photo has a position, a "Location" row is added after
 "Shutter" showing the coordinates (e.g. `60.1699° N, 24.9384° E`) and
 the place name, and the map is embedded below the grid at a fixed height
@@ -89,7 +89,7 @@ Three layers, answering where each obligation is discharged:
 
 1. **Map tiles (OSM tile usage policy).** Interactive maps must carry
    "© OpenStreetMap contributors" visibly on the map itself, without
-   requiring interaction. The Info tab renders the credit in a corner of
+   requiring interaction. The photo info renders the credit in a corner of
    the embedded map whenever the map is shown. The HTTP client sends an
    identifying User-Agent, as the policy also requires.
 2. **Place-name dataset (CC BY 4.0 if GeoNames-derived, ODbL if
@@ -103,7 +103,7 @@ Three layers, answering where each obligation is discharged:
 3. **Crates (MIT/Apache-2.0/BSD).** License texts in distributions,
    as ADR-007 already requires; registered in `docs/dependencies.md`.
 
-History: this change first specified credit lines in the Info tab as
+History: this change first specified credit lines in the photo info as
 the interim placement, and recorded central in-app credits as the
 agreed future direction. The `about-dialog` change now implements that
 direction, so the place-name credit moved to the About dialog and the

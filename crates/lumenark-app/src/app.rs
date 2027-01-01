@@ -1744,7 +1744,7 @@ pub struct LumenarkApp {
     pub(crate) denoise_tool: DenoiseTool,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
-    /// The map in the Info tab.
+    /// The map in the photo info.
     pub(crate) map_panel: crate::develop::map_panel::MapPanel,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,

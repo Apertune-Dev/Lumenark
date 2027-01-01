@@ -242,7 +242,7 @@ settings-read-ahead = Lue seuraava ja edellinen valokuva etukäteen
 settings-read-ahead-hint = Ne avautuvat nopeammin, mutta tarvitsevat jopa 1 Gt muistia
 settings-histogram = Histogrammi
 histogram-brightness = Kirkkaus
-settings-show-map = Näytä Info-välilehdellä kartta valokuville, joilla on sijainti
+settings-show-photo-map = Näytä kartta valokuville, joilla on sijainti
 settings-map-privacy = Kartta tulee OpenStreetMapista, joka näkee, mitä aluetta katsot. Ilman karttaa Lumenark ei ota siihen yhteyttä, mutta näyttää silti koordinaatit ja paikan.
 settings-restore-panel-layout = Palauta paneelien asettelu
 settings-restore-panel-layout-hint = Palauta valokuvan viereiset paneelit alkuperäisille paikoilleen
@@ -2864,25 +2864,26 @@ import-group-identical-hint = Vain yksi näistä tiedostoista tuodaan, ellet sä
 import-groups-all-decided = Olet päättänyt kaikista ryhmistä
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Lookit
 develop-tab-light = Valo
 develop-tab-color = Väri
 develop-tab-detail = Yksityiskohdat
 develop-tab-mask = Maski
 develop-tab-lens = Objektiivi
 develop-tab-crop = Rajaus
-develop-tab-info = Tiedot
 develop-tab-history = Historia
+develop-tab-looks-help = Kameraprofiili, lookit ja esiasetukset
 develop-tab-light-help = Valotus, kontrasti ja käyrät
 develop-tab-color-help = Valkotasapaino, kylläisyys, mustavalkoinen, yksittäiset värit ja värimäärittely
 develop-tab-detail-help = Terävöitys, kohinanpoisto, ihon tasoitus, vignetointi ja rakeisuus
 develop-tab-mask-help = Peittävyys, sekoitustila ja valitun tason alue
 develop-tab-lens-help = Korjaa vääristymä, värireunukset ja tummat kulmat
 develop-tab-crop-help = Rajaa, suorista, korjaa perspektiivi, kierrä tai käännä valokuva
-develop-tab-info-help = Tiedosto ja kamera
-develop-tab-history-help = Tilannevedokset ja muokkausvaiheet
+develop-tab-history-photo-help = Tilannevedokset, muokkausvaiheet ja valokuvan tiedot
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Tiedot
 develop-info-file = Tiedosto
 develop-info-format = Muoto
 develop-info-size = Koko

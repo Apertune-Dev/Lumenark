@@ -4,7 +4,7 @@
 
 ### Requirement: Info Panel Location
 
-The Info tab of the Develop module SHALL display the location of a photo
+The photo info in the History tab of the Develop module SHALL display the location of a photo
 when its metadata contains GPS coordinates: the coordinates themselves,
 the name of the place the photo was taken, and a map centered on the
 location. A photo whose metadata does not contain GPS coordinates SHALL
@@ -27,7 +27,7 @@ The attribution of the place-name data SHALL be given in the About dialog
 of the application, not in this panel.
 
 #### Scenario: Photo with GPS coordinates
-- **WHEN** a user opens the Info tab of a photo whose metadata contains GPS coordinates
+- **WHEN** a user scrolls to the photo info of a photo whose metadata contains GPS coordinates
 - **THEN** the panel SHALL show the coordinates, the name of the place, and a map centered on the location
 
 #### Scenario: Photo without GPS coordinates
@@ -44,6 +44,10 @@ of the application, not in this panel.
 - **AND** tiles the application has fetched before SHALL be shown without a network connection
 
 #### Scenario: Map turned off
-- **WHEN** a user turns off the map in the settings and opens the Info tab of a photo with GPS coordinates
+- **WHEN** a user turns off the map in the settings and scrolls to the photo info of a photo with GPS coordinates
 - **THEN** the panel SHALL show the coordinates and the place name without a map
 - **AND** the application SHALL NOT request tiles, also after a restart or after switching the settings profile
+
+#### Scenario: Map out of sight
+- **WHEN** a user opens the History tab, and only a small part of the map, or nothing of it, is visible
+- **THEN** the application SHALL NOT request tiles before the user scrolls to the map

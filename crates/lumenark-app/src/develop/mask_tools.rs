@@ -71,6 +71,13 @@ impl CanvasTool {
         matches!(self, Self::PickGrey | Self::PickMixerColor)
     }
 
+    /// Whether it ends when the user clicks a tab. Repairs hide the content of every tab. The
+    /// others have their settings in the tab that is open, and lose them if it is another one.
+    pub fn ends_with_tab(self, is_other_tab: bool) -> bool {
+        let has_settings = self.is_crop() || self.is_for_color() || self == Self::ColorChart;
+        self == Self::Repair || (is_other_tab && has_settings)
+    }
+
     /// Whether the whole photo is shown, with the crop on top.
     pub fn is_for_masks(self) -> bool {
         matches!(
@@ -636,6 +643,24 @@ mod tests {
     use lumenark_services::{LightChange, Tones};
 
     use super::*;
+
+    #[test]
+    fn tools_with_settings_in_a_tab_end_when_another_one_opens() {
+        // The corners of the chart would stay on the photo without their settings otherwise.
+        for tool in [
+            CanvasTool::ColorChart,
+            CanvasTool::Crop,
+            CanvasTool::PickGrey,
+        ] {
+            assert!(tool.ends_with_tab(true), "{tool:?}");
+            // A click on the open tab must not discard the corners.
+            assert!(!tool.ends_with_tab(false), "{tool:?}");
+        }
+        for is_other_tab in [true, false] {
+            assert!(CanvasTool::Repair.ends_with_tab(is_other_tab));
+            assert!(!CanvasTool::Brush.ends_with_tab(is_other_tab));
+        }
+    }
 
     fn map() -> ScreenMap {
         let shown = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 250.0));

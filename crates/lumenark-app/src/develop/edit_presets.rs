@@ -340,7 +340,7 @@ impl LumenarkApp {
         }
     }
 
-    /// Render the presets in the panel beside the photo.
+    /// Render the presets in the Looks tab.
     pub(crate) fn ui_presets(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
         let id = session.image_ref().id;
@@ -351,10 +351,11 @@ impl LumenarkApp {
             &localization,
             "presets_section",
             localization.text(MessageId::DevelopPresetsTitle),
-            false,
+            true,
             false,
             |ui| {
-                ui.horizontal(|ui| {
+                // Long words would widen the whole panel otherwise.
+                ui.horizontal_wrapped(|ui| {
                     let save = ui
                         .add_enabled(
                             can_save,

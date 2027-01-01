@@ -242,7 +242,7 @@ settings-read-ahead = Baca foto berikutnya dan sebelumnya lebih dulu
 settings-read-ahead-hint = Foto lebih cepat dibuka, tetapi memerlukan memori hingga 1 GB
 settings-histogram = Histogram
 histogram-brightness = Cahaya
-settings-show-map = Tampilkan peta di tab Info untuk foto dengan lokasi
+settings-show-photo-map = Tampilkan peta untuk foto dengan lokasi
 settings-map-privacy = Peta berasal dari OpenStreetMap, yang dapat melihat area yang Anda lihat. Tanpa peta, Lumenark tidak menghubunginya, dan tetap menampilkan koordinat dan tempatnya.
 settings-restore-panel-layout = Pulihkan tata letak panel
 settings-restore-panel-layout-hint = Kembalikan panel di samping foto ke tempat semula
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Hanya satu dari berkas ini diimpor kecuali Anda me
 import-groups-all-decided = Anda telah memutuskan semua grup
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Look
 develop-tab-light = Cahaya
 develop-tab-color = Warna
 develop-tab-detail = Detail
 develop-tab-mask = Masker
 develop-tab-lens = Lensa
 develop-tab-crop = Pangkas
-develop-tab-info = Info
 develop-tab-history = Riwayat
+develop-tab-looks-help = Profil kamera, look, dan preset
 develop-tab-light-help = Eksposur, kontras, dan kurva
 develop-tab-color-help = Keseimbangan putih, saturasi, hitam dan putih, warna tunggal, dan gradasi warna
 develop-tab-detail-help = Penajaman, pengurangan noise, kulit halus, vignette, dan butir
 develop-tab-mask-help = Opasitas, mode campur, dan area lapisan yang dipilih
 develop-tab-lens-help = Koreksi distorsi, pinggiran warna, dan sudut gelap
 develop-tab-crop-help = Pangkas, luruskan, koreksi perspektif, putar, atau balik foto
-develop-tab-info-help = Berkas dan kamera
-develop-tab-history-help = Snapshot dan langkah edit
+develop-tab-history-photo-help = Snapshot, langkah edit, dan info foto
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = Berkas
 develop-info-format = Format
 develop-info-size = Ukuran
