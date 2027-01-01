@@ -3,9 +3,9 @@
 use std::ops::RangeInclusive;
 
 use lumenark_core::{
-    ADJUSTMENT_RANGE, Adjustments, CreativeLook, EditGraph, Layer, LayerType, LookStyle, Mask,
-    MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve,
-    ToneTint,
+    ADJUSTMENT_RANGE, Adjustments, BrushStroke, CreativeLook, EditGraph, Layer, LayerType,
+    LookStyle, Mask, MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening,
+    SkinSmoothing, ToneCurve, ToneTint,
 };
 
 use crate::develop::preset::DevelopPreset;
@@ -372,34 +372,16 @@ fn validate_component(
             validate_hue_range(index, [*hue, *width], [*least, *most])?;
             validate_unit(&format!("component {index} hue smoothness"), *smoothness)?;
         }
-        MaskShape::Brush { strokes } => {
-            for stroke in strokes {
-                for point in &stroke.points {
-                    validate_place(&format!("component {index} brush point"), *point)?;
-                }
-                check(
-                    stroke.radius,
-                    sizes.clone(),
-                    &format!("component {index} brush radius"),
-                )?;
-                validate_unit(
-                    &format!("component {index} brush hardness"),
-                    stroke.hardness,
-                )?;
-                validate_unit(
-                    &format!("component {index} brush strength"),
-                    stroke.strength,
-                )?;
-                for factors in [&stroke.sizes, &stroke.strengths] {
-                    let name = format!("component {index} brush pressure");
-                    if !factors.is_empty() && factors.len() != stroke.points.len() {
-                        return Err(invalid(format!("{name} must have a value for each point")));
-                    }
-                    for factor in factors {
-                        validate_unit(&name, *factor)?;
-                    }
-                }
-            }
+        MaskShape::Brush { strokes } => validate_strokes(strokes, index, &places, &sizes)?,
+        MaskShape::EdgeBrush {
+            strokes,
+            edge_strength,
+            softness,
+            ..
+        } if is_stored => {
+            validate_strokes(strokes, index, &places, &sizes)?;
+            validate_unit(&format!("component {index} edge strength"), *edge_strength)?;
+            validate_unit(&format!("component {index} edge softness"), *softness)?;
         }
         MaskShape::Subject { area, .. } if is_stored => {
             validate_point(&format!("component {index} subject top left"), area[0])?;
@@ -431,7 +413,8 @@ fn validate_component(
             )?;
         }
         MaskShape::AiSky { model } if is_stored => validate_model(model, index)?,
-        MaskShape::Subject { .. }
+        MaskShape::EdgeBrush { .. }
+        | MaskShape::Subject { .. }
         | MaskShape::People { .. }
         | MaskShape::Sky { .. }
         | MaskShape::AiSubject { .. }
@@ -439,6 +422,44 @@ fn validate_component(
             return Err(invalid(
                 "subject and AI masks require the rendering/AI follow-up",
             ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_strokes(
+    strokes: &[BrushStroke],
+    index: usize,
+    places: &RangeInclusive<f32>,
+    sizes: &RangeInclusive<f32>,
+) -> Result<(), ServiceError> {
+    for stroke in strokes {
+        for point in &stroke.points {
+            let name = format!("component {index} brush point");
+            check(point[0], places.clone(), &format!("{name} x"))?;
+            check(point[1], places.clone(), &format!("{name} y"))?;
+        }
+        check(
+            stroke.radius,
+            sizes.clone(),
+            &format!("component {index} brush radius"),
+        )?;
+        validate_unit(
+            &format!("component {index} brush hardness"),
+            stroke.hardness,
+        )?;
+        validate_unit(
+            &format!("component {index} brush strength"),
+            stroke.strength,
+        )?;
+        for factors in [&stroke.sizes, &stroke.strengths] {
+            let name = format!("component {index} brush pressure");
+            if !factors.is_empty() && factors.len() != stroke.points.len() {
+                return Err(invalid(format!("{name} must have a value for each point")));
+            }
+            for factor in factors {
+                validate_unit(&name, *factor)?;
+            }
         }
     }
     Ok(())

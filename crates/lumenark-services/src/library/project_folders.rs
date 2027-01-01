@@ -37,6 +37,7 @@ impl ProjectPlace {
             path: self.originals(),
             by_date,
             remove_source: false,
+            eject_source: false,
             project_folder: Some(self.folder.path.clone()),
         }
     }

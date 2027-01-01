@@ -54,7 +54,9 @@ impl LumenarkApp {
             CanvasTool::Brush => {
                 self.mask_tools.set_dodge_burn(None);
                 self.mask_tools.erase = false;
-                self.choose_component(MaskShape::Brush { strokes: vec![] });
+                if !self.edits_brush() {
+                    self.choose_component(self.mask_tools.brush_shape());
+                }
             }
             CanvasTool::PickLuminance => self.choose_component(MaskShape::LuminanceRange {
                 min: 0.5,
@@ -99,13 +101,59 @@ impl LumenarkApp {
         })
     }
 
+    /// Whether the edited part of the mask was painted with any brush.
+    fn edits_brush(&self) -> bool {
+        self.edited_shape()
+            .is_some_and(|shape| shape.strokes().is_some())
+    }
+
+    fn edited_shape(&self) -> Option<&MaskShape> {
+        let layer = self
+            .session
+            .as_ref()?
+            .graph()
+            .layer(self.selection.primary()?)?;
+        let component = layer
+            .mask
+            .as_ref()?
+            .components
+            .get(self.mask_tools.component)?;
+        Some(&component.shape)
+    }
+
+    /// Go on with another painted part of the mask if the edited one is gone, for example because a
+    /// stroke was undone that had created it.
+    pub(crate) fn find_brush(&mut self) {
+        let layer = self.session.as_ref().zip(self.selection.primary());
+        let layer = layer.and_then(|(session, id)| session.graph().layer(id));
+        let Some(mask) = layer.and_then(|layer| layer.mask.as_ref()) else {
+            return;
+        };
+        if let Some(index) = painted_component(mask, self.mask_tools.component) {
+            self.mask_tools.component = index;
+        }
+    }
+
+    /// Paint with the round brush, or with the one that stops at edges. They have parts of their own
+    /// in the mask.
+    pub(crate) fn choose_brush(&mut self, is_edge_aware: bool) {
+        self.mask_tools.is_edge_aware = is_edge_aware;
+        let shape = self.mask_tools.brush_shape();
+        let edited = self.edited_shape().and_then(MaskShape::strokes);
+        let is_unused = edited.is_some_and(<[_]>::is_empty);
+        match self.selection.primary().filter(|_| is_unused) {
+            Some(layer) => self.change_component(layer, shape),
+            None => self.choose_component(shape),
+        }
+        self.mask_tools.tool = CanvasTool::Brush;
+    }
+
     /// Create a mask if the user starts to paint and none is selected, for example after undoing.
     pub(crate) fn prepare_brush(&mut self, ui: &egui::Ui, area: Rect) {
         if self.prepare_dodge_burn(ui, area) {
             return;
         }
-        let shape = MaskShape::Brush { strokes: vec![] };
-        if self.existing_component(&shape) == Some(self.mask_tools.component) {
+        if self.edits_brush() {
             return;
         }
         // Otherwise, the photo below would be dragged.
@@ -116,7 +164,7 @@ impl LumenarkApp {
             return;
         }
         let erase = self.mask_tools.erase;
-        self.choose_component(shape);
+        self.choose_component(self.mask_tools.brush_shape());
         self.mask_tools.tool = CanvasTool::Brush;
         self.mask_tools.erase = erase;
         self.mask_tools.start_painting(ui.ctx().viewport_id());
@@ -469,6 +517,7 @@ impl LumenarkApp {
                 CanvasTool::Brush => Some(match self.mask_tools.dodge_burn() {
                     Some(kind) if kind.change == LightChange::Dodge => "brush-dodge",
                     Some(_) => "brush-burn",
+                    None if self.mask_tools.is_edge_aware => "edge-brush",
                     None => "brush",
                 }),
                 CanvasTool::DrawLinear => Some("linear"),
@@ -493,6 +542,15 @@ impl LumenarkApp {
         painter.rect_filled(place, 4.0, Color32::from_black_alpha(190));
         painter.galley(place.min + vec2(8.0, 5.0), text, Color32::WHITE);
     }
+}
+
+/// The edited part of a mask if it is painted, or else the last one that is.
+fn painted_component(mask: &Mask, edited: usize) -> Option<usize> {
+    let is_painted = |component: &MaskComponent| component.shape.strokes().is_some();
+    if mask.components.get(edited).is_some_and(is_painted) {
+        return Some(edited);
+    }
+    mask.components.iter().rposition(is_painted)
 }
 
 /// A range with the settings that it starts with.
@@ -539,6 +597,7 @@ mod tests {
             ("brush-dodge", "Paint to make it lighter. Alt takes it back"),
             ("brush-burn", "Paint to make it darker. Alt takes it back"),
             ("brush", "Paint. Alt erases"),
+            ("edge-brush", "Start on what you want to select. Alt erases"),
             ("linear", "Drag from the full effect to where it ends"),
             ("radial", "Drag from the center to the edge"),
             ("luminance", "Click on the brightness to select"),
@@ -562,6 +621,22 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    /// Undoing a stroke can remove the part of the mask that it had created.
+    #[test]
+    fn test_painting_goes_on_without_the_edited_part() {
+        let part = |shape| MaskComponent {
+            shape,
+            combine: MaskCombine::Add,
+        };
+        let edge = || part(lumenark_services::EdgeSettings::default().shape());
+        let color = || part(color_range(Vec::new()));
+        let mask = Mask::new(vec![edge(), color()]);
+        assert_eq!(painted_component(&mask, 0), Some(0));
+        assert_eq!(painted_component(&mask, 1), Some(0));
+        assert_eq!(painted_component(&mask, 2), Some(0));
+        assert_eq!(painted_component(&Mask::new(vec![color()]), 1), None);
     }
 
     #[test]

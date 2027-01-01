@@ -39,8 +39,29 @@ impl LensMove {
         self.fraction(offset, factor).map(|value| value as f32)
     }
 
-    /// The same for a picture that covers the whole photo.
+    /// The same for a picture that covers the whole photo. What was outside of it continues the
+    /// border, as the sky does.
     pub fn picture(&self, picture: &MaskImage) -> Option<MaskImage> {
+        self.move_picture(picture, |place| value_at(picture, place))
+    }
+
+    /// The same for a painted area, which has nothing outside of the photo.
+    pub fn painted_picture(&self, picture: &MaskImage) -> Option<MaskImage> {
+        self.move_picture(picture, |place| {
+            let is_inside = place.iter().all(|value| (0.0..=1.0).contains(value));
+            if is_inside {
+                value_at(picture, place)
+            } else {
+                0
+            }
+        })
+    }
+
+    fn move_picture(
+        &self,
+        picture: &MaskImage,
+        value_at: impl Fn([f64; 2]) -> u8,
+    ) -> Option<MaskImage> {
         /// Distances are only calculated for this many steps.
         const STEPS: usize = 1024;
 
@@ -62,7 +83,7 @@ impl LensMove {
                 let index = (place as usize).min(STEPS);
                 let [low, high] = [factors[index], factors[index + 1]];
                 let factor = low + (high - low) * (place - index as f64);
-                values.push(value_at(picture, back.fraction(offset, factor)));
+                values.push(value_at(back.fraction(offset, factor)));
             }
         }
         MaskImage::new(width, height, values)
@@ -324,5 +345,20 @@ mod tests {
                 "{place} {expected:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_painted_pictures_do_not_grow_from_the_border() {
+        let full = MaskImage::new(300, 200, vec![255; 300 * 200]).unwrap();
+        // One of both directions shows places that were outside before.
+        let corners = [(-100.0, 100.0), (100.0, -100.0)].map(|(from, to)| {
+            let moved = LensMove::new(&manual(from), &manual(to), SIZE);
+            let moved = moved.unwrap().unwrap();
+            assert_eq!(moved.picture(&full).unwrap().values()[0], 255);
+            let painted = moved.painted_picture(&full).unwrap();
+            assert_eq!(painted.values()[100 * 300 + 150], 255);
+            painted.values()[0]
+        });
+        assert!(corners.contains(&0));
     }
 }

@@ -178,6 +178,12 @@ impl History {
         &self.log
     }
 
+    /// The edits of all states. Only for what belongs to them but is found later. The state must not be
+    /// saved yet.
+    pub(crate) fn graphs_mut(&mut self) -> impl Iterator<Item = &mut EditGraph> {
+        self.log.iter_mut().map(|entry| &mut entry.graph)
+    }
+
     /// The position of the current state.
     pub fn current_position(&self) -> i64 {
         self.current

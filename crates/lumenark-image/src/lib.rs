@@ -20,6 +20,7 @@ mod decode;
 mod detail;
 mod display;
 mod dust;
+mod edge_region;
 mod effects;
 mod embed_xmp;
 mod encode;
@@ -84,6 +85,7 @@ pub use decode::{
 };
 pub use detail::{apply_denoise, sharpen_for_export};
 pub use display::Display;
+pub use edge_region::{EdgeLimits, EdgeMap};
 pub use encode::{
     BitDepth, EncodeOptions, copy_file, encode_hdr_image, encode_image, encode_image_to_memory,
     supports_hdr,

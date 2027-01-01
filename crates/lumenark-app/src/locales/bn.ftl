@@ -242,7 +242,7 @@ settings-read-ahead = পরবর্তী ও পূর্ববর্তী �
 settings-read-ahead-hint = এগুলো দ্রুত খোলে, কিন্তু 1 GB পর্যন্ত মেমরি প্রয়োজন
 settings-histogram = হিস্টোগ্রাম
 histogram-brightness = আলো
-settings-show-map = অবস্থান সহ ছবির জন্য Info ট্যাবে একটি মানচিত্র দেখান
+settings-show-photo-map = অবস্থান সহ ছবির জন্য একটি মানচিত্র দেখান
 settings-map-privacy = মানচিত্রটি OpenStreetMap থেকে আসে, যা দেখতে পারে আপনি কোন এলাকা দেখছেন। মানচিত্র ছাড়া, Lumenark এটির সাথে যোগাযোগ করে না, এবং তবুও স্থানাঙ্ক ও স্থান দেখায়।
 settings-restore-panel-layout = প্যানেল লেআউট পুনরুদ্ধার করুন
 settings-restore-panel-layout-hint = ছবির পাশের প্যানেলগুলো প্রথম যেখানে ছিল সেখানে ফিরিয়ে আনুন
@@ -2871,25 +2871,26 @@ import-group-identical-hint = আপনি আরও না রাখলে এ�
 import-groups-all-decided = আপনি সকল গ্রুপ সম্পর্কে সিদ্ধান্ত নিয়েছেন
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = লুক
 develop-tab-light = আলো
 develop-tab-color = রঙ
 develop-tab-detail = বিবরণ
 develop-tab-mask = মাস্ক
 develop-tab-lens = লেন্স
 develop-tab-crop = ক্রপ
-develop-tab-info = তথ্য
 develop-tab-history = ইতিহাস
+develop-tab-looks-help = ক্যামেরা প্রোফাইল, লুক এবং প্রিসেট
 develop-tab-light-help = এক্সপোজার, কনট্রাস্ট এবং কার্ভ
 develop-tab-color-help = হোয়াইট ব্যালেন্স, স্যাচুরেশন, কালো ও সাদা, একক রঙ এবং কালার গ্রেডিং
 develop-tab-detail-help = শার্পেনিং, নয়েজ রিডাকশন, মসৃণ ত্বক, ভিগনেট এবং গ্রেইন
 develop-tab-mask-help = স্বচ্ছতা, ব্লেন্ড মোড এবং নির্বাচিত লেয়ারের এলাকা
 develop-tab-lens-help = বিকৃতি, রঙের প্রান্ত এবং গাঢ় কোণ সংশোধন করুন
 develop-tab-crop-help = ছবি ক্রপ, সোজা, পার্সপেকটিভ সংশোধন, ঘোরান বা উল্টান
-develop-tab-info-help = ফাইল ও ক্যামেরা
-develop-tab-history-help = স্ন্যাপশট এবং সম্পাদনার ধাপ
+develop-tab-history-photo-help = স্ন্যাপশট, সম্পাদনার ধাপ এবং ছবির তথ্য
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = তথ্য
 develop-info-file = ফাইল
 develop-info-format = ফরম্যাট
 develop-info-size = আকার

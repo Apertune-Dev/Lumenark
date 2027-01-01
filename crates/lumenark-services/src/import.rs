@@ -2,9 +2,10 @@
 //!
 //! [`scan`] looks at the source, so that the user can choose. [`photo_import`] then copies and
 //! registers the photos, and [`jobs`] keeps the progress on disk, so that an import can continue
-//! later. [`watched_folder`] imports photos as soon as they appear. Opening a single photo for
+//! later. [`eject`] ejects the memory card in the end. [`watched_folder`] imports photos as soon as they appear. Opening a single photo for
 //! editing is in [`crate::open_photo`], and taking photos with a camera in `crate::tethering`.
 
+mod eject;
 pub(crate) mod jobs;
 pub(crate) mod photo_import;
 pub(crate) mod photo_metadata;
@@ -13,6 +14,7 @@ mod scan;
 pub(crate) mod usb_camera;
 mod watched_folder;
 
+pub use eject::{SystemEjector, VolumeEjector, cards_of};
 pub use jobs::{
     CameraFileIdentity, ImportFileResult, ImportFileState, ImportJobState, ImportJobStore,
     ImportOutcome, ImportStep, LoadedImportJobs, RemovingStep, StoredCamera, StoredDestination,

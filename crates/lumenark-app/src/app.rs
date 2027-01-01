@@ -1735,6 +1735,8 @@ pub struct LumenarkApp {
     pub(crate) people: PeopleTool,
     /// Where the sky is searched at the moment.
     pub(crate) sky_search: Option<SubjectTarget>,
+    /// Where strokes of the edge-aware brush end.
+    pub(crate) edge_search: Option<crate::develop::edge_brush_tool::RunningSearch>,
     pub(crate) chart_tool: ChartTool,
     pub(crate) pen_trial: crate::pen::settings::PenTrial,
     /// Crop and rotation of the photo.
@@ -1744,7 +1746,7 @@ pub struct LumenarkApp {
     pub(crate) denoise_tool: DenoiseTool,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
-    /// The map in the Info tab.
+    /// The map in the photo info.
     pub(crate) map_panel: crate::develop::map_panel::MapPanel,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
@@ -1879,6 +1881,7 @@ impl LumenarkApp {
             mask_tools: MaskTools::default(),
             people: PeopleTool::default(),
             sky_search: None,
+            edge_search: None,
             chart_tool: ChartTool::default(),
             pen_trial: Default::default(),
             crop_tool: CropTool::default(),
@@ -1964,6 +1967,13 @@ impl LumenarkApp {
     /// renders again if the active catalog changes.
     pub(crate) fn show_message(&mut self, id: MessageId, args: &MessageArgs) {
         self.status = StatusMessage::localized(&self.localization, id, args, false);
+    }
+
+    /// Remove a message that is not true any more, if it is still shown.
+    pub(crate) fn forget_message(&mut self, id: MessageId) {
+        if self.status.shows(id) {
+            self.show_message(MessageId::StatusReady, &MessageArgs::new());
+        }
     }
 
     /// Present an existing status without flattening its source or error kind.
@@ -2068,6 +2078,7 @@ impl LumenarkApp {
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
                 TaskResult::Devices(result) => self.show_devices(result),
+                TaskResult::SourceCards(result) => self.show_source_cards(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Sky { target, result } => self.finish_sky(target, result),
                 TaskResult::Chart { photo, result } => self.finish_chart_search(photo, result),
@@ -2590,6 +2601,7 @@ impl LumenarkApp {
             if self.mask_tools.tool == CanvasTool::Brush {
                 // Painting goes on. Without a mask, the next stroke creates one.
                 self.mask_tools.stop_painting();
+                self.find_brush();
             } else if !self.mask_tools.tool.is_crop() && self.mask_tools.tool != CanvasTool::Repair
             {
                 // The mask it edits may be gone.
@@ -2777,12 +2789,16 @@ impl eframe::App for LumenarkApp {
 
         // Save when the user lets go, not on every step of a drag. That is also
         // what one undo step contains.
+        let has_edges = self.update_edge_brush(ctx);
         if !self.is_any_pointer_down(ctx) {
             if let Some(session) = &mut self.session {
                 session.finish_step();
             }
             self.update_denoise(ctx);
-            self.save_automatically(ctx);
+            // Saving would search for the edges here, and not in the background.
+            if has_edges {
+                self.save_automatically(ctx);
+            }
             self.write_sidecars_automatically(ctx);
             self.check_files(ctx);
             self.read_descriptions_automatically(ctx);

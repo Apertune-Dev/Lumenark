@@ -2,7 +2,7 @@
 //!
 //! [`editor`] arranges it. [`canvas`] shows the photo, and [`preview`] keeps it up to date. Tools that work directly on it are
 //! [`mask_tools`] (with [`hue_wheel`] in the panel), [`crop_tool`], [`repair_tool`], [`grey_picker`], and [`people_tool`], which are chosen in the
-//! [`tool_bar`]. The panels beside it are in [`tabs`]: [`adjustments_panel`], [`layers_panel`],
+//! [`tool_bar`]. [`edge_brush_tool`] finds the edges for the brush. The panels beside it are in [`tabs`]: [`adjustments_panel`], [`layers_panel`],
 //! [`lens_panel`], and [`look_panel`] (with [`color_chart`]). [`history_format`] formats the
 //! presentation-neutral history step descriptors in the active catalog. Below it is the [`filmstrip`].
 
@@ -15,6 +15,7 @@ pub mod color_tools;
 pub mod crop_tool;
 pub mod denoise_tool;
 pub mod dodge_burn_tool;
+pub mod edge_brush_tool;
 pub mod edit_presets;
 pub mod editor;
 pub mod filmstrip;

@@ -114,6 +114,7 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
         // nothing creates them yet.
         MaskShape::ColorRange { .. }
         | MaskShape::Brush { .. }
+        | MaskShape::EdgeBrush { .. }
         | MaskShape::Subject { .. }
         | MaskShape::People { .. }
         | MaskShape::Sky { .. }
@@ -142,7 +143,7 @@ fn color_strength(shape: &MaskShape, colors: &[Rgb], feather: f32, original: Rgb
 }
 
 /// Paint the strokes one after another. Erasing only affects earlier strokes.
-fn brush_strength(pieces: &[Piece], feather: f32, input: MaskInput) -> f32 {
+pub fn brush_strength(pieces: &[Piece], feather: f32, input: MaskInput) -> f32 {
     let [width, height] = input.image_size;
     let mut painted = 0.0_f32;
     // Strongest piece of the current stroke, so that it is even along its path.

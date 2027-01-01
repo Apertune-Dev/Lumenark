@@ -49,6 +49,7 @@ impl AssistantImport {
             path: PathBuf::from(path),
             by_date: self.by_date,
             remove_source: false,
+            eject_source: false,
             project_folder: None,
         })
     }

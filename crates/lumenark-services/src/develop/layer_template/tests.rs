@@ -383,6 +383,54 @@ fn test_sky_is_searched_for_again() {
 }
 
 #[test]
+fn test_edges_are_searched_for_again() {
+    use crate::develop::edge_brush::{EdgeSettings, start_edge_stroke};
+
+    let photo = |roof: u32| {
+        RgbaImage::from_fn(120, 80, |_, y| {
+            let grey = if y < roof { 210 } else { 50 };
+            Rgba([grey, grey, grey, 255])
+        })
+    };
+    let mut source = session_with(photo(40), Geometry::default());
+    let id = add_layer(&mut source, Layer::exposure(1.0));
+    let stroke = BrushStroke {
+        points: vec![[0.5, 0.4]],
+        radius: 0.25,
+        hardness: 1.0,
+        strength: 1.0,
+        erase: false,
+        builds_up: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
+    };
+    start_edge_stroke(&mut source, id, 0, stroke, EdgeSettings::default()).unwrap();
+    source.finish_edge_search();
+    let selected = |layer: &Layer, row: usize| {
+        let MaskShape::EdgeBrush { image, .. } = shape(layer) else {
+            panic!("another shape");
+        };
+        image.values()[row * 120 + 60] > 128
+    };
+    let layer = source.graph.layer(id).unwrap();
+    assert!(selected(layer, 38) && !selected(layer, 42));
+
+    // Nothing of the photo is in the template.
+    let template = template(&source, &[]);
+    let MaskShape::EdgeBrush { image, strokes, .. } = shape(&template.layers().unwrap()[0]).clone()
+    else {
+        panic!("another shape");
+    };
+    assert_eq!((image.values(), strokes.len()), (&[0][..], 1));
+
+    let mut target = session_with(photo(50), Geometry::default());
+    let doubts = apply(&template, &mut target);
+    let layer = &target.graph.layers[0];
+    assert_eq!(doubts, [(layer.id, MaskDoubt::Painted)]);
+    assert!(layer.enabled && selected(layer, 48) && !selected(layer, 52));
+}
+
+#[test]
 fn test_layer_without_subject_is_hidden() {
     let source = session_with_subject();
     let mut target = session([120, 80], Geometry::default(), false);

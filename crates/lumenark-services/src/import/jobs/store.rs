@@ -16,7 +16,7 @@ use tracing::warn;
 
 use super::{
     CURRENT_VERSION, CameraFileIdentity, ImportFileState, ImportJobState, ImportStep,
-    StoredImportFile, StoredImportJob,
+    StoredImportFile, StoredImportJob, StoredPath,
 };
 use crate::error::ServiceError;
 use crate::import::photo_import::{FailedFile, ImportOptions, ImportSource, check_options};
@@ -482,14 +482,28 @@ impl ActiveJob {
         self.journal = journal;
     }
 
+    /// Record which memory cards were ejected after the end, and which not.
+    pub fn set_ejected(
+        &mut self,
+        ejected: Vec<PathBuf>,
+        failed: Vec<FailedFile>,
+    ) -> Result<(), ServiceError> {
+        self.job.ejected = ejected.into_iter().map(StoredPath).collect();
+        self.job.not_ejected = failed.into_iter().map(Into::into).collect();
+        self.write()
+    }
+
     /// Record how the import ended.
-    pub fn stop(
-        mut self,
+    pub fn end(
+        &mut self,
         state: ImportJobState,
         problem: Option<String>,
-    ) -> Result<StoredImportJob, ServiceError> {
+    ) -> Result<(), ServiceError> {
         self.job.stop(state, problem);
-        self.write()?;
-        Ok(self.job)
+        self.write()
+    }
+
+    pub fn into_job(self) -> StoredImportJob {
+        self.job
     }
 }

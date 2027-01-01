@@ -262,7 +262,7 @@ settings-read-ahead = Nächstes und vorheriges Foto vorab laden
 settings-read-ahead-hint = Sie öffnen sich schneller, brauchen aber bis zu 1 GB Arbeitsspeicher
 settings-histogram = Histogramm
 histogram-brightness = Helligkeit
-settings-show-map = Im Tab „Info“ eine Karte für Fotos mit Standort anzeigen
+settings-show-photo-map = Karte für Fotos mit Standort anzeigen
 settings-map-privacy = Die Karte kommt von OpenStreetMap. Der Dienst kann sehen, welches Gebiet Sie betrachten. Ohne Karte nimmt Lumenark keine Verbindung auf und zeigt trotzdem die Koordinaten und den Ort.
 settings-restore-panel-layout = Anordnung der Bereiche zurücksetzen
 settings-restore-panel-layout-hint = Setzt die Bereiche neben dem Foto an ihre ursprünglichen Plätze
@@ -2399,9 +2399,18 @@ import-summary =
         [zero] { "" }
        *[nonzero] { ", " }{ $left } übrig
     }
+import-summary-with-card =
+    { $problem-kind ->
+        [none] { "" }
+       *[present] { $problem }.{ " " }
+    }{ $card ->
+        [ejected] Sie können die Speicherkarte jetzt entfernen
+       *[not-ejected] Die Speicherkarte wurde nicht ausgeworfen
+    }
 import-report-title = Importbericht
 import-report-not-imported = Nicht importiert
 import-report-not-removed = Importiert, aber noch auf der Kamera oder Karte
+import-report-not-ejected = Nicht ausgeworfen. Schließen Sie Programme, die die Karte verwenden, und werfen Sie sie im Dateimanager aus, bevor Sie sie entfernen
 import-report-failed-sidecars = Ohne XMP-Begleitdatei importiert
 import-report-comment-issues = Ohne Kommentare importiert (Standardmetadaten blieben erhalten)
 import-report-foreign-edits-title = Bearbeitungen anderer Programme gefunden
@@ -2567,6 +2576,8 @@ import-move-to-folder = In einen Ordner verschieben
 import-move-hint = Jedes Foto wird nach dem Prüfen seiner Kopie aus der Quelle gelöscht
 import-destination-folder = Ordner für die Fotos
 import-by-date = Unterordner für Jahr, Monat und Tag verwenden
+import-eject-card = Speicherkarte nach dem Import auswerfen
+import-eject-card-hint = Danach können Sie die Karte entfernen, und das Lesegerät bleibt für die nächste bereit. Bei Kameras am USB-Anschluss gibt es nichts auszuwerfen
 import-back-to-library-hint = Zurück zur Bibliothek (Esc)
 import-folder-missing = Diesen Ordner gibt es nicht: { $path }
 import-project-folder = Im Ordner des Projekts auf dem Datenträger
@@ -2899,25 +2910,26 @@ import-groups-all-decided = Sie haben über alle Gruppen entschieden
 
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Looks
 develop-tab-light = Licht
 develop-tab-color = Farbe
 develop-tab-detail = Detail
 develop-tab-mask = Maske
 develop-tab-lens = Optik
 develop-tab-crop = Schnitt
-develop-tab-info = Info
 develop-tab-history = Verlauf
+develop-tab-looks-help = Kameraprofil, Looks und Vorgaben
 develop-tab-light-help = Belichtung, Kontrast und Kurven
 develop-tab-color-help = Weißabgleich, Sättigung, Schwarzweiß, einzelne Farben und Color Grading
 develop-tab-detail-help = Schärfen, Rauschminderung, glatte Haut, Vignette und Körnung
 develop-tab-mask-help = Deckkraft, Füllmethode und Bereich der ausgewählten Ebene
 develop-tab-lens-help = Verzeichnung, Farbsäume und dunkle Ecken korrigieren
 develop-tab-crop-help = Foto zuschneiden, gerade richten, drehen oder spiegeln und die Perspektive korrigieren
-develop-tab-info-help = Datei und Kamera
-develop-tab-history-help = Schnappschüsse und Bearbeitungsschritte
+develop-tab-history-photo-help = Schnappschüsse, Bearbeitungsschritte und Infos zum Foto
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = Datei
 develop-info-format = Format
 develop-info-size = Größe
@@ -3712,7 +3724,7 @@ develop-template-only-selected = Nur die ausgewählten ({ $count })
 
 # { $count } is the raw numeric number of all layers.
 develop-template-whole-stack = Alle Ebenen ({ $count })
-develop-template-masks-note = Masken werden mitgespeichert. Motive, Personen und der Himmel werden in jedem Foto neu gesucht.
+develop-template-masks-note = Masken werden mitgespeichert. Motive, Personen, der Himmel und die Kanten für den kantenbewussten Pinsel werden in jedem Foto neu gesucht.
 develop-template-replace-warning = Das ersetzt die Vorlage mit demselben Namen
 
 # The lens panel. Lens names, camera names, and diagnostics are raw values and
@@ -3951,6 +3963,14 @@ develop-layers-density = Dichte
 develop-layers-invert = Umkehren
 develop-layers-linear-gradient-note = Ziehen Sie die Griffe auf dem Foto. Die volle Wirkung beginnt bei Grün.
 develop-layers-radial-gradient-note = Ziehen Sie die Griffe auf dem Foto: Grün verschiebt, Rot ändert die Größe, Blau dreht.
+develop-layers-brush-round = Rund
+develop-layers-brush-round-hint = Alles unter dem Pinsel malen
+develop-layers-brush-edge-aware = Kantenbewusst
+develop-layers-brush-edge-aware-hint = An Kanten anhalten, etwa bei einem Dach vor dem Himmel. Beginnen Sie einen Strich mit dem Kreuz auf dem, was Sie auswählen möchten.
+develop-layers-brush-edge-strength = Kantenstärke
+develop-layers-brush-edge-strength-hint = Wie stark eine Kante sein muss, um den Pinsel anzuhalten. Verringern Sie den Wert, wenn der Pinsel über eine Kante malt, und erhöhen Sie ihn, wenn er zu früh anhält.
+develop-layers-brush-edge-softness = Kantenweichheit
+develop-layers-brush-edge-softness-hint = Wie allmählich die Maske an Kanten endet
 develop-layers-brush-paint = Malen
 develop-layers-brush-paint-hint = Zur Maske hinzufügen
 develop-layers-brush-erase = Radieren
@@ -3993,6 +4013,7 @@ develop-canvas-note =
         [brush-dodge] Malen Sie, um aufzuhellen. Alt nimmt es zurück
         [brush-burn] Malen Sie, um abzudunkeln. Alt nimmt es zurück
         [brush] Malen. Alt radiert
+        [edge-brush] Beginnen Sie auf dem, was Sie auswählen möchten. Alt radiert
         [linear] Ziehen Sie von der vollen Wirkung bis dorthin, wo sie endet
         [radial] Ziehen Sie von der Mitte zum Rand
         [luminance] Klicken Sie auf die gewünschte Helligkeit
@@ -4142,6 +4163,7 @@ develop-mask-shape-name =
         [color-range] Farbbereich
         [color-wheel] Farbrad
         [brush] Pinsel
+        [edge-brush] Kantenbewusster Pinsel
         [subject] Motiv
         [people] { $parts }
         [sky] Himmel

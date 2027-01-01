@@ -232,8 +232,13 @@ impl LookPanel {
         if looks.is_empty() {
             ui.weak(localization.text(MessageId::DevelopLookEmptyHint));
         } else {
+            // Only the list of imported looks can be long.
+            let height = match self.group {
+                Some(_) => f32::INFINITY,
+                None => GRID_HEIGHT,
+            };
             egui::ScrollArea::vertical()
-                .max_height(GRID_HEIGHT)
+                .max_height(height)
                 .show(ui, |ui| {
                     let width = ui.available_width() - 10.0;
                     let width = (width - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
@@ -438,7 +443,7 @@ impl LumenarkApp {
             &localization,
             "looks_section",
             title,
-            false,
+            true,
             false,
             |ui| {
                 let session = self.session.as_ref()?;

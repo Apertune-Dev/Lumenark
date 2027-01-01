@@ -350,6 +350,7 @@ impl LumenarkApp {
             path,
             by_date: files.by_date,
             remove_source: false,
+            eject_source: false,
         };
         let adjustments = match dialog.new_photos.adjustments(&self.preset_store) {
             Ok(adjustments) => adjustments,

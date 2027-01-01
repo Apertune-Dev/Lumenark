@@ -20,6 +20,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Import a folder | **Import photos…** in the Library | Thumbnails to choose from, then the photos in the grid, also after a restart. The files are unchanged | `image-import`: Import from Disk, Non-Destructive Guarantee; `ui-framework`: Import View |
 | Drag files in | A file browser, dropped on a folder of the Library | The import view with exactly these files and that folder | `image-import`: Drag and Drop Import |
 | Not import a photo twice | Importing the same folder again | The photos are recognized, and the user decides | `image-import`: Duplicate Detection on Import, Comparing Duplicates |
+| Eject the memory card | **Eject the memory card after the import** in the import view, with a card as source | The summary says that the card can be removed, and it is gone from the file browser. The reader stays | `image-import`: Import from Camera |
 | Interrupt an import | **Stop import**, or closing the app | A question, and the rest can be continued without duplicates | `image-import`: Confirm Stopping an Import, Continue Interrupted Imports |
 | See new photos at once | **Watch a folder…** | A file that is copied into the folder appears large | `image-import`: Watch Folder (Auto-Import) |
 | Let a client watch new photos | **Second window**, then **Latest capture** in it | Each new photo of a session or a watched folder in that window, while another photo is edited in the main one. The choice after a restart | `tethering`: Latest Capture in the Second Window; `ui-framework`: Multi-Monitor Support |
@@ -43,15 +44,16 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Correct light and color | A double-click on a photo, then **Light** and **Color** | The photo changes while a slider moves, and the thumbnail in the Library follows. The same after a restart | `develop`: Exposure and Tone Adjustments, White Balance, Color Hints on Sliders |
-| Take edits back | Undo, and **History** | Each step backward and forward | `develop`: Undo and Redo, History Stack and Snapshots |
+| Take edits back | Undo, and **History** | Each step backward and forward, and below the steps what is known about the photo | `develop`: Undo and Redo, History Stack and Snapshots |
 | Crop and straighten | **Crop** | The new crop in Develop, the Library, and an export | `develop`: Crop and Straighten |
 | Edit a part of a photo | **Mask**, with a gradient and the brush on the photo | Only that part changes, also zoomed in, and the mask follows the pointer | `masking`: Drawing Gradients, Brush Mask, Mask Editing on the Photo |
+| Select along an edge | **Mask**, the brush, and **Edge-aware**. Start on the sky and paint over a roof, then hold Alt to erase | Only the sky is selected, while painting too, and the same after a restart | `masking`: Edge-Aware Brush |
 | Work with layers | The layers in Develop | Order, opacity, blend mode, and visibility change the photo | `layers`: Layer Stack, Layer Opacity and Blend Modes, Layer Visibility Toggle |
 | Remove dust and spots | The repair tool, and **Find dust** | The spots are gone, and nothing else changed | `develop`: Spot Removal, Dust Detection |
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |
 | Remove noise | **AI noise removal** in **Detail** | Progress, a clean photo, and an app that stays usable | `develop`: AI Noise Removal |
 | Edit many photos alike | Copying the edits of a photo, then pasting them to a selection | All of them changed, and undo works | `presets`: Copy and Paste Adjustments, Edits of Several Photos |
-| Use an own preset | **Save as preset…**, then another photo | The same adjustments there, and the preset after a restart | `presets`: Develop Presets, Apply Preset |
+| Use an own preset | **Looks**, then **Save as preset…**, then another photo | The same adjustments there, and the preset after a restart | `presets`: Develop Presets, Apply Preset |
 | Render without a graphics card | Starting on a computer without one | The same photo, only slower, and a hint in the status bar | `gpu-compute`: CPU Fallback, Matching Renderers |
 
 ## Give photos away

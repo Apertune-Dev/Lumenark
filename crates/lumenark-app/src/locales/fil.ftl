@@ -242,7 +242,7 @@ settings-read-ahead = Basahin nang maaga ang susunod at nakaraang larawan
 settings-read-ahead-hint = Mas mabilis silang bumubukas, ngunit nangangailangan ng hanggang 1 GB ng memorya
 settings-histogram = Histogram
 histogram-brightness = Liwanag
-settings-show-map = Magpakita ng mapa sa tab na Info para sa mga larawang may lokasyon
+settings-show-photo-map = Magpakita ng mapa para sa mga larawang may lokasyon
 settings-map-privacy = Galing ang mapa sa OpenStreetMap, na nakakakita kung aling lugar ang tinitingnan mo. Kung walang mapa, hindi ito kinokontak ng Lumenark, at ipinapakita pa rin ang mga coordinate at ang lugar.
 settings-restore-panel-layout = I-restore ang layout ng mga panel
 settings-restore-panel-layout-hint = Ibalik ang mga panel sa tabi ng larawan sa kung nasaan sila noong una
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Isa lamang sa mga file na ito ang ina-import malib
 import-groups-all-decided = Napagpasiyahan mo na ang lahat ng grupo
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Mga Look
 develop-tab-light = Liwanag
 develop-tab-color = Kulay
 develop-tab-detail = Detalye
 develop-tab-mask = Mask
 develop-tab-lens = Lente
 develop-tab-crop = Crop
-develop-tab-info = Info
 develop-tab-history = Kasaysayan
+develop-tab-looks-help = Profile ng camera, mga look, at mga preset
 develop-tab-light-help = Exposure, contrast, at mga curve
 develop-tab-color-help = White balance, saturation, itim at puti, mga solong kulay, at color grading
 develop-tab-detail-help = Pagpapatalas, pagbabawas ng ingay, makinis na balat, vignette, at grain
 develop-tab-mask-help = Opacity, blend mode, at lugar ng napiling layer
 develop-tab-lens-help = Itama ang distortion, mga color fringe, at madilim na sulok
 develop-tab-crop-help = I-crop, ituwid, itama ang perspective, i-rotate, o i-flip ang larawan
-develop-tab-info-help = File at camera
-develop-tab-history-help = Mga snapshot at hakbang ng pag-edit
+develop-tab-history-photo-help = Mga snapshot, hakbang ng pag-edit, at info ng larawan
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = File
 develop-info-format = Pormat
 develop-info-size = Laki

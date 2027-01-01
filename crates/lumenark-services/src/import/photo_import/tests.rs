@@ -69,6 +69,7 @@ impl Setup {
             path: self.path("library"),
             by_date: false,
             remove_source,
+            eject_source: false,
             project_folder: None,
         };
         ImportOptions {
@@ -1307,6 +1308,7 @@ fn test_import_single_files_copies_them() {
         path: setup.path("library"),
         by_date: false,
         remove_source: false,
+        eject_source: false,
         project_folder: None,
     });
     let report = setup.import(options);
@@ -1335,6 +1337,7 @@ fn test_single_files_on_a_card_need_a_destination() {
         path: setup.path("library"),
         by_date: false,
         remove_source: false,
+        eject_source: false,
         project_folder: None,
     });
     assert_eq!(setup.import(options).added, 1);

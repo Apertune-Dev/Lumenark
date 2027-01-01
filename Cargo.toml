@@ -113,11 +113,12 @@ libloading = "0.8"
 # JPEG XL headers and metadata only; pixels come from the system libjxl (ADR-048).
 jxl-oxide = { version = "0.12.6", default-features = false }
 # Asks Windows whether it converts the colors of a screen, and prints (ADR-040, Print module).
+# Ejects memory cards after an import (Win32_Storage_FileSystem, Win32_System_IO, Win32_System_Ioctl).
 # Win32_Storage_Xps provides StartDocW/StartPage/EndPage/EndDoc (gated on Win32_Graphics_Gdi).
 windows-sys = { version = "0.61", features = [
     "Win32_Devices_Display", "Win32_Foundation", "Win32_Globalization",
-    "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps",
-    "Win32_UI_ColorSystem",
+    "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_ColorSystem",
 ] }
 # Decodes HEIC photos on Windows, same version as in wgpu (ADR-040)
 windows = { version = "0.62", default-features = false, features = [

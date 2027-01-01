@@ -5,8 +5,8 @@ use eframe::egui::{
 };
 use lumenark_core::{BrushStroke, LayerId, MaskShape};
 use lumenark_services::{
-    DodgeBurn, ImageSession, PenFactors, PenSettings, ServiceError, add_brush_stroke,
-    extend_brush_stroke, set_mask_component_shape,
+    DodgeBurn, EdgeSettings, ImageSession, PenFactors, PenSettings, ServiceError, add_brush_stroke,
+    extend_brush_stroke, set_mask_component_shape, start_edge_stroke,
 };
 
 use crate::pen;
@@ -69,6 +69,13 @@ impl CanvasTool {
     /// Whether this belongs to the settings for color.
     pub fn is_for_color(self) -> bool {
         matches!(self, Self::PickGrey | Self::PickMixerColor)
+    }
+
+    /// Whether it ends when the user clicks a tab. Repairs hide the content of every tab. The
+    /// others have their settings in the tab that is open, and lose them if it is another one.
+    pub fn ends_with_tab(self, is_other_tab: bool) -> bool {
+        let has_settings = self.is_crop() || self.is_for_color() || self == Self::ColorChart;
+        self == Self::Repair || (is_other_tab && has_settings)
     }
 
     /// Whether the whole photo is shown, with the crop on top.
@@ -177,6 +184,10 @@ pub struct MaskTools {
     dodge_burn: Option<DodgeBurn>,
     /// The latest choice, also after another tool was used.
     pub last_dodge_burn: DodgeBurn,
+    /// Whether the brush stops at edges in the photo. This is how the latest mask was painted.
+    pub is_edge_aware: bool,
+    /// How new masks of the edge-aware brush end at edges.
+    pub edge: EdgeSettings,
     /// Whether strokes remove from the mask. Alt and the eraser of a pen do the same for one stroke.
     pub erase: bool,
     /// Whether to show the mask in red.
@@ -214,6 +225,17 @@ impl MaskTools {
 
     pub fn dodge_burn(&self) -> Option<DodgeBurn> {
         self.dodge_burn
+    }
+
+    /// A mask for the brush without strokes.
+    pub fn brush_shape(&self) -> MaskShape {
+        if self.is_edge_aware {
+            self.edge.shape()
+        } else {
+            MaskShape::Brush {
+                strokes: Vec::new(),
+            }
+        }
     }
 
     /// Edit another component, or the mask of another layer.
@@ -289,7 +311,16 @@ impl MaskTools {
         ui.set_clip_rect(area);
 
         match (shape, self.tool) {
-            (Some(MaskShape::Brush { .. }), CanvasTool::Brush) => {
+            (
+                Some(shape @ (MaskShape::Brush { .. } | MaskShape::EdgeBrush { .. })),
+                CanvasTool::Brush,
+            ) => {
+                if let Some(edge) = EdgeSettings::of(&shape) {
+                    self.edge = edge;
+                    self.is_edge_aware = true;
+                } else if self.dodge_burn.is_none() {
+                    self.is_edge_aware = false;
+                }
                 self.paint(&ui, area, map, session, layer, pen)
             }
             (Some(MaskShape::LuminanceRange { smoothness, .. }), CanvasTool::PickLuminance) => {
@@ -434,7 +465,12 @@ impl MaskTools {
                     sizes: factors.size.into_iter().collect(),
                     strengths: factors.strength.into_iter().collect(),
                 };
-                add_brush_stroke(session, layer, self.component, stroke)?;
+                if self.is_edge_aware && self.dodge_burn.is_none() {
+                    self.component =
+                        start_edge_stroke(session, layer, self.component, stroke, self.edge)?;
+                } else {
+                    add_brush_stroke(session, layer, self.component, stroke)?;
+                }
                 self.painted_in = Some(pen.window);
                 Ok(true)
             }
@@ -637,6 +673,24 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn tools_with_settings_in_a_tab_end_when_another_one_opens() {
+        // The corners of the chart would stay on the photo without their settings otherwise.
+        for tool in [
+            CanvasTool::ColorChart,
+            CanvasTool::Crop,
+            CanvasTool::PickGrey,
+        ] {
+            assert!(tool.ends_with_tab(true), "{tool:?}");
+            // A click on the open tab must not discard the corners.
+            assert!(!tool.ends_with_tab(false), "{tool:?}");
+        }
+        for is_other_tab in [true, false] {
+            assert!(CanvasTool::Repair.ends_with_tab(is_other_tab));
+            assert!(!CanvasTool::Brush.ends_with_tab(is_other_tab));
+        }
+    }
+
     fn map() -> ScreenMap {
         let shown = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 250.0));
         ScreenMap::new(shown, &Geometry::default(), [800, 400])
@@ -726,6 +780,77 @@ mod tests {
         assert_eq!(tools.last_dodge_burn, DodgeBurn::default());
         tools.set_dodge_burn(Some(kind));
         assert_eq!(tools.brush.strength, 0.3);
+    }
+
+    /// The same stroke from the sky to the roof, with each brush.
+    #[test]
+    fn test_only_the_edge_aware_brush_stops_at_the_roof() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("roof.png");
+        let sky_and_roof = image::RgbImage::from_fn(200, 100, |_, y| {
+            image::Rgb(if y < 50 { [210; 3] } else { [50; 3] })
+        });
+        sky_and_roof.save(&path).unwrap();
+        let renderer = lumenark_image::Renderer::cpu();
+        let map = map();
+        let pen = PenState {
+            window: ViewportId::ROOT,
+            settings: &PenSettings::default(),
+            pressure: None,
+            is_eraser: false,
+        };
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (sky, roof) = (map.to_screen([0.5, 0.4]), map.to_screen([0.5, 0.6]));
+
+        for is_edge_aware in [false, true] {
+            let mut session = lumenark_services::open_image(None, &renderer, &path).unwrap();
+            let layer =
+                lumenark_services::add_layer(&mut session, lumenark_core::Layer::exposure(-3.0));
+            let mut tools = MaskTools {
+                tool: CanvasTool::Brush,
+                is_edge_aware,
+                ..MaskTools::default()
+            };
+            lumenark_services::add_mask_component(
+                &mut session,
+                layer,
+                lumenark_core::MaskCombine::Add,
+                tools.brush_shape(),
+            )
+            .unwrap();
+            for event in [
+                button(sky, true),
+                Event::PointerMoved(roof),
+                button(roof, false),
+            ] {
+                let changed = tools.paint_event(&event, &pen, &map, &mut session, layer);
+                changed.unwrap();
+            }
+            assert_eq!(session.needs_edge_search(), is_edge_aware);
+            if let Some(search) = session.edge_search() {
+                assert!(session.use_edge_area(search.run().unwrap()));
+            }
+
+            let mask = session.graph().layer(layer).unwrap().mask.as_ref().unwrap();
+            assert_eq!(mask.components.len(), 1);
+            let shape = &mask.components[tools.component].shape;
+            assert_eq!(shape.strokes().unwrap().len(), 1);
+            if let MaskShape::EdgeBrush { image, .. } = shape {
+                let at = |y: f32| {
+                    let row = (y * image.height() as f32) as u32;
+                    image.values()[(row * image.width() + image.width() / 2) as usize]
+                };
+                assert!(at(0.4) > 230);
+                assert!(at(0.6) < 25);
+            } else {
+                assert!(!is_edge_aware);
+            }
+        }
     }
 
     #[test]

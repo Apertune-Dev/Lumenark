@@ -527,7 +527,7 @@ impl LumenarkApp {
             (HistogramStyle::Brightness, brightness.as_str()),
         ];
         choice_row(ui, &histogram, &mut self.settings.histogram_style, &choices);
-        let text = self.localization.text(MessageId::SettingsShowMap);
+        let text = self.localization.text(MessageId::SettingsShowPhotoMap);
         if ui.toggle(&mut self.settings.shows_map, text).changed() {
             if !self.settings.shows_map {
                 self.map_panel.stop();

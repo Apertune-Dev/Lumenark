@@ -11,6 +11,7 @@ use lumenark_core::ImportJobId;
 use super::camera::OpenCamera;
 use super::files::read_content;
 use super::*;
+use crate::import::eject::{SystemEjector, VolumeEjector, eject_cards, find_cards};
 use crate::import::jobs::{
     ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, RemovingStep,
     StoredImportJob, StoredPath, StoredProblem,
@@ -113,13 +114,28 @@ impl ImportJobRun {
     /// Like [`Self::run`], but also returns what this run added to the library, without what earlier
     /// runs of the job did.
     pub fn run_undoable(
-        mut self,
+        self,
         progress: &ImportProgress,
     ) -> Result<(StoredImportJob, AddedByImport), ServiceError> {
+        self.run_and_eject(progress, &SystemEjector)
+    }
+
+    fn run_and_eject(
+        mut self,
+        progress: &ImportProgress,
+        ejector: &dyn VolumeEjector,
+    ) -> Result<(StoredImportJob, AddedByImport), ServiceError> {
+        // Before moved files and their folders are gone.
+        let ejecting = self.import.options.destination.clone();
+        let ejecting = ejecting.filter(|destination| destination.eject_source);
+        let cards = match &ejecting {
+            Some(_) => find_cards(ejector, &self.import.options.source),
+            None => Vec::new(),
+        };
         let before = LibraryBefore::read(&self.import)?;
         let result = self.import.import_recorded(progress);
         let active = self.import.active.take().ok_or(ServiceError::JobMissing)?;
-        let active = active.into_inner();
+        let mut active = active.into_inner();
         let (state, problem) = match &result {
             Ok(()) | Err(ServiceError::Cancelled) if progress.is_interrupted() => {
                 (ImportJobState::Interrupted, None)
@@ -144,7 +160,16 @@ impl ImportJobRun {
         };
         let photos = active.job().report().photos;
         self.import.store_kept_together(&photos);
-        let job = active.stop(state, problem)?;
+        active.end(state, problem)?;
+        // An import that stopped early still needs the card to continue. Ejecting can take long, so the
+        // end is recorded before it.
+        if let Some(destination) = ejecting.filter(|_| state == ImportJobState::Completed) {
+            let (ejected, failed) = eject_cards(ejector, cards, |card| {
+                self.import.library_needs(ejector, card, &destination.path)
+            });
+            active.set_ejected(ejected, failed)?;
+        }
+        let job = active.into_job();
         if let Err(e @ ServiceError::JobStore(_)) = result {
             return Err(e);
         }
@@ -169,6 +194,24 @@ impl ImportJob {
 
     pub(super) fn active(&self) -> Result<&RefCell<ActiveJob>, ServiceError> {
         self.active.as_ref().ok_or(ServiceError::JobMissing)
+    }
+
+    /// Whether files of the library are on a memory card, or other drive, that could be ejected.
+    fn library_needs(&self, ejector: &dyn VolumeEjector, card: &Path, destination: &Path) -> bool {
+        let is_on_card = |path| ejector.card_of(path).is_some_and(|found| found == card);
+        if is_on_card(destination) || is_on_card(self.catalog.path()) {
+            return true;
+        }
+        match self.catalog.list_images() {
+            // Photos that are missing were on another card with the same name or drive letter.
+            Ok(photos) => photos
+                .iter()
+                .any(|photo| photo.path.starts_with(card) && photo.path.exists()),
+            Err(e) => {
+                warn!(error = %e, "Failed to look for photos on a memory card");
+                true
+            }
+        }
     }
 
     fn import_recorded(&self, progress: &ImportProgress) -> Result<(), ServiceError> {

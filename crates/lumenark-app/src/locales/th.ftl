@@ -218,7 +218,7 @@ settings-read-ahead = อ่านภาพถัดไปและก่อน�
 settings-read-ahead-hint = เปิดเร็วขึ้น แต่ใช้หน่วยความจำสูงสุด 1 GB
 settings-histogram = ฮิสโตแกรม
 histogram-brightness = ความสว่าง
-settings-show-map = แสดงแผนที่ในแท็บข้อมูลสำหรับภาพที่มีตำแหน่ง
+settings-show-photo-map = แสดงแผนที่สำหรับภาพที่มีตำแหน่ง
 settings-map-privacy = แผนที่มาจาก OpenStreetMap ซึ่งสามารถเห็นพื้นที่ที่คุณดู โดยไม่มีแผนที่ Lumenark จะไม่ติดต่อและยังคงแสดงพิกัดและสถานที่
 settings-restore-panel-layout = คืนค่าเค้าโครงแผง
 settings-restore-panel-layout-hint = นำแผงข้างภาพกลับไปยังตำแหน่งเริ่มต้น
@@ -2356,24 +2356,25 @@ import-group-identical-hint = นำเข้าเฉพาะไฟล์เ�
 import-groups-all-decided = คุณตัดสินใจเกี่ยวกับทุกกลุ่มแล้ว
 
 # Develop shell: the tool tabs beside the photo.
+develop-tab-looks = ลุค
 develop-tab-light = แสง
 develop-tab-color = สี
 develop-tab-detail = รายละเอียด
 develop-tab-mask = มาสก์
 develop-tab-lens = เลนส์
 develop-tab-crop = ครอป
-develop-tab-info = ข้อมูล
 develop-tab-history = ประวัติ
+develop-tab-looks-help = โปรไฟล์กล้อง ลุค และพรีเซ็ต
 develop-tab-light-help = การเปิดรับแสง คอนทราสต์ และเส้นโค้ง
 develop-tab-color-help = สมดุลสีขาว ความอิ่มตัว ขาวดำ สีเดี่ยว และการจัดระดับสี
 develop-tab-detail-help = เพิ่มความคม ลดสัญญาณรบกวน ผิวเรียบ vignette และเกรน
 develop-tab-mask-help = ความทึบแสง โหมดผสม และพื้นที่ของเลเยอร์ที่เลือก
 develop-tab-lens-help = แก้ไขความบิดเบือน ขอบสี และมุมมืด
 develop-tab-crop-help = ครอป ทำตรง แก้ไขมุมมอง หมุน หรือพลิกภาพ
-develop-tab-info-help = ไฟล์และกล้อง
-develop-tab-history-help = สแนปชอตและขั้นตอนการแก้ไข
+develop-tab-history-photo-help = สแนปชอต ขั้นตอนการแก้ไข และข้อมูลภาพ
 
-# Develop info tab.
+# Develop photo info, in the History tab.
+develop-info-title = ข้อมูล
 develop-info-file = ไฟล์
 develop-info-format = รูปแบบ
 develop-info-size = ขนาด

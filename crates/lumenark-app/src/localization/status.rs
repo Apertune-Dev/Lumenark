@@ -157,6 +157,16 @@ impl StatusMessage {
         &self.text
     }
 
+    /// Whether this is the given registered message.
+    pub fn shows(&self, message: MessageId) -> bool {
+        match &self.source {
+            StatusSource::Localized { id, .. } | StatusSource::LocalizedWithProblem { id, .. } => {
+                *id == message
+            }
+            StatusSource::Legacy(_) | StatusSource::LoadedPhoto(_) => false,
+        }
+    }
+
     /// Whether this status is an error.
     pub fn is_error(&self) -> bool {
         self.is_error

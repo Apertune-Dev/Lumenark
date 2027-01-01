@@ -77,8 +77,10 @@ bundle before signing the enclosing app.
 - [ ] Sliders react without delay, also with three layers with masks
 - [ ] The bars in the Color tab show the colors of each direction, in dark and light themes, and the handle and the mark at zero are easy to see
 - [ ] Brush and gradients follow the pointer exactly, also after zooming in
+- [ ] The **Edge-aware** brush stops at a roof against the sky in an own RAW photo with a graphics card, and the mask follows a quick stroke without a long delay
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
+- [ ] The **History** tab shows the camera data below the steps, and for a photo with a location a map with pictures of the area. Focus area and distance are there for a photo of a Nikon or another camera that stores them. For a locked photo of a shared project, the steps cannot be clicked, but the data can be read
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there
 - [ ] A profile made from a photo of a Calibrite ColorChecker Passport Photo 2: the chart is found, its colors look right, other photos in the same light too, and another app can open the file
 - [ ] Colors look like in another color-managed app. On a wide-gamut screen, saturated colors are visible without choosing anything
@@ -130,6 +132,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Show the camera JPEG of RAW and JPEG pairs (J) in the Library and in Develop, also HEIC and photos in portrait
       format, and export it
 - [ ] While more than 10,000 photos are imported, with the catalog on a hard disk if possible, the window stays responsive in Library and Develop, and no error about the catalog appears
+- [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a card reader and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser, the next card in the same reader is recognized, and with a file of the card open in another program, the report says why it was not ejected
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
 - [ ] RAW photos of real cameras, one of each that is at hand, and HEIC photos appear a few seconds after copying them into a watched

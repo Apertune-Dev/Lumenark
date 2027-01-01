@@ -22,7 +22,7 @@ safe Rust wrappers but are flagged below.
 | Files dropped from other programs on Wayland | `smithay-clipboard` with changes, in `vendor/smithay-clipboard/`; `wayland-client`, `wayland-server` (tests only) | MIT | A copy, because the original ignores files (ADR-067). Already used by `egui`, update it together |
 | Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
-| Map widget | `walkers` 0.68 | MIT | Slippy map for the Info panel, with OpenStreetMap tiles. Brings its own `reqwest` 0.13 and HTTP cache (`http-cache-reqwest`). Tile cache on disk; attribution on the map |
+| Map widget | `walkers` 0.68 | MIT | Slippy map for the photo info, with OpenStreetMap tiles. Brings its own `reqwest` 0.13 and HTTP cache (`http-cache-reqwest`). Tile cache on disk; attribution on the map |
 
 ## Image Processing & Rendering
 
@@ -44,7 +44,7 @@ safe Rust wrappers but are flagged below.
 | WebP opening and export | libwebp + libwebpmux, loaded with `libloading` | BSD-3-Clause, ISC (`libloading`) | Not linked and not shipped. Users install them (ADR-048). Export is lossy or lossless, with ICC, EXIF, and XMP metadata |
 | JPEG XL opening | libjxl, loaded with `libloading`; headers and metadata with `jxl-oxide` | BSD-3-Clause (libjxl), MIT OR Apache-2.0 (`jxl-oxide`), ISC (`libloading`) | Not linked and not shipped. Users install libjxl (ADR-048). `jxl-oxide` reads headers and metadata only, never pixels. Apple ProRAW keeps its own JPEG XL path inside `flashraw` |
 | Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
-| Reading the lens database, and compressing files in backups (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
+| Reading the lens database, and compressing files in backups and large masks in edits (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
 | Font rasterization (watermarks) | `ab_glyph` | Apache-2.0 | Pure-Rust glyph rasterization for text watermarks on export |
 | Watermark font | Roboto Regular in `assets/fonts/` | Apache-2.0 | Bundled via `include_bytes!` so rendering is identical on every platform. (c) Google; see `assets/fonts/LICENSE-Roboto.txt` |
 
@@ -79,6 +79,7 @@ safe Rust wrappers but are flagged below.
 | Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
 | Colors of screens on Windows | `windows-sys` | MIT OR Apache-2.0 | ADR-034, ADR-035. Already used by other dependencies |
 | Printing on Windows (Print module) | `windows-sys` (`Win32_Graphics_Printing`, `Win32_Storage_Xps`) | MIT OR Apache-2.0 | GDI print API: `EnumPrintersW` for discovery, `CreateDCW`/`StartDocW`/`StretchDIBits` for submission. Same crate as above; features added for the Print module |
+| Ejecting memory cards on Windows | `windows-sys` (`Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`) | MIT OR Apache-2.0 | Locks, dismounts, and ejects the volume of a card after an import. Same crate as above |
 | Colors of screens on X11 | `x11rb` | MIT OR Apache-2.0 | ADR-035. Already used by `winit` |
 | Pens of drawing tablets on Wayland | `wayland-client`, `wayland-protocols`, `smithay-client-toolkit`, `raw-window-handle`, `rustix`; `wayland-server` (tests only) | MIT, Apache-2.0, Zlib | ADR-043. All already used by `winit`. `wayland-server` (MIT) is used in tests only |
 | Display P3 on macOS | `objc2`, `objc2-app-kit`, `objc2-core-graphics`, `objc2-foundation`, `objc2-quartz-core` | MIT, or Zlib OR Apache-2.0 OR MIT | ADR-035. Already used by `wgpu` and others |
@@ -96,7 +97,7 @@ safe Rust wrappers but are flagged below.
 | Network that enlarges photos | Own network in `assets/enlarge/` | Apache-2.0 | 0.8 MB, built into the app (ADR-060). Trained with the same photos of Open Images as the network that removes noise, listed as CC BY 2.0. Script: `assets/enlarge/README.md`. Does not restrict commercial use of user output |
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
 | HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. Also for a Lumenark Hub, where it trusts the certificates of the system through `rustls-native-certs` 0.8 (Apache-2.0 OR ISC OR MIT, ADR-056). rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |
-| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; MCP image/resource usage is listed below |
+| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; large masks in edits; MCP image/resource usage is listed below |
 | Keychain of the system | `keyring-core` 1.1, with `apple-native-keyring-store` 1.0 (macOS), `windows-native-keyring-store` 1.1 (Windows), and `zbus-secret-service-keyring-store` 2.0 (Linux) | MIT OR Apache-2.0 | API keys of hosted AI providers (ADR-054), and the key for a Lumenark Hub (ADR-056). The parts of `keyring`, used directly to get `zbus` 6 instead of 5 on Linux. Source: https://github.com/open-source-cooperative/keyring-rs |
 | Random keys | `getrandom` 0.4 | MIT OR Apache-2.0 | The key for a Lumenark Hub, from the generator of the operating system (ADR-056). Was already used by other crates |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
@@ -156,7 +157,7 @@ OS language detection adds no packages. Linux reads the process locale directly.
 | Error handling (lib) | `thiserror` 1.0.69 and 2.0.21, with matching `thiserror-impl` versions | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror. Typed errors in libraries, and version 2.0.21 as a direct app dependency and through `fluent-syntax`; packaged license texts are in `NOTICE` |
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | OS account display name | `whoami` 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | std-only default for the local Collaboration name, trying username then real name. Source: https://github.com/ardaku/whoami. Permissive software redistribution terms; no restriction on commercial use of user output |
-| Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the Info panel, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |
+| Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the photo info, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
 | Same file under another path | `same-file` | Unlicense OR MIT | Export protection, model-download identity checks, and MCP lock identities: detects links, hard-link aliases, and replacements on all platforms without unsafe code |

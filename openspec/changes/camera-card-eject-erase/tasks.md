@@ -1,10 +1,7 @@
-# Tasks: Eject and Erase Memory Card After Import
+# Tasks: Erase Memory Card After Import
 
 ## How This Was Understood
 
-- **Eject** means unmounting and powering off the volume of a memory card that appears as a
-  drive, so that it can be unplugged safely. It does not apply to cameras connected via USB
-  (MTP/PTP), which do not appear as a drive.
 - **Erase card** means deleting all data from the memory card or camera after the import, not
   just the files that were imported. It is a separate, more destructive choice from the existing
   "Move them to a folder" (which deletes only imported files, one by one, after verification).
@@ -14,26 +11,10 @@
 ## 0. Before the Start
 
 - [ ] Review and approve the proposal and the deltas for implementation
-- [ ] Decide the Windows eject backend: own `unsafe` wrapper for `FMIFS`/`SetupAPI`, or a crate
-  that fits ADR-007. Note the decision here.
 - [ ] Decide whether erasing a card as drive deletes only `DCIM` and `PRIVATE`, or all files on
   the volume. Note the decision here.
 
-## 1. Eject Memory Card After Import
-
-- [ ] Define a `VolumeEjector` trait in `lumenark-services` with a method per storage/volume
-- [ ] Implement the Linux backend (`udisksctl`, falling back to `umount`)
-- [ ] Implement the macOS backend (`diskutil eject`)
-- [ ] Implement the Windows backend (as decided above)
-- [ ] Add a checkbox "Eject card after import" to the import dialog, shown only for memory cards
-  that appear as a drive. Off by default, remembered like other settings.
-- [ ] Run the eject after the import job finishes, on all storages of the source
-- [ ] Report eject failures in the import report without failing the import
-- [ ] Add localization strings to `en.ftl` and `de.ftl`
-- [ ] Tests: eject is offered only for drive sources; eject runs after import; eject failure is
-  reported
-
-## 2. Erase Card After Import
+## 1. Erase Card After Import
 
 - [ ] Add a third radio choice "Erase the whole card" for camera sources in the import dialog,
   next to "The source stays as it is" and "Delete imported photos"
@@ -52,7 +33,7 @@
   card; erase does not run for a different card; erase failure is reported; erase + eject runs
   in the right order
 
-## 3. Finish
+## 2. Finish
 
 - [ ] Merge the delta specs into `openspec/specs/`, archive the change, and move checks by hand
   with a real memory card and a real USB camera to `docs/release-checklist.md`

@@ -14,6 +14,7 @@ use lumenark_image::{
 };
 
 use crate::develop::ai_denoise::Denoising;
+use crate::develop::edge_brush::EdgeBrushes;
 use crate::develop::history::{History, read_edits};
 use crate::develop::mask_moves::MasksBefore;
 use crate::error::ServiceError;
@@ -33,12 +34,13 @@ pub struct ImageSession {
     shot: Shot,
     /// The lens in the database, if it is known for sure.
     detected_lens: Option<String>,
-    history: History,
+    pub(super) history: History,
     /// Foreign-develop compatibility found while opening a new photo.
     develop_report: Option<DevelopCompatibilityReport>,
     /// Lets masks follow the lens correction.
     masks_before: MasksBefore,
     pub(crate) denoising: Denoising,
+    pub(crate) edge_brushes: EdgeBrushes,
 }
 
 /// What a preview shows.
@@ -110,6 +112,7 @@ impl ImageSession {
             photo,
             metadata: Arc::new(metadata),
             masks_before: MasksBefore::default(),
+            edge_brushes: EdgeBrushes::default(),
         }
     }
 
@@ -167,8 +170,9 @@ impl ImageSession {
         &self.shot
     }
 
-    /// This photo ready for the print pipeline.
-    pub fn print_photo(&self) -> crate::print::PrintPhoto {
+    /// This photo ready for the print pipeline, with all strokes.
+    pub fn print_photo(&mut self) -> crate::print::PrintPhoto {
+        self.finish_edge_search();
         crate::print::PrintPhoto {
             photo: Arc::clone(&self.photo),
             graph: self.graph.clone(),
@@ -219,6 +223,8 @@ impl ImageSession {
     /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
     /// user is done, not for every slider step.
     pub fn set_lens(&mut self, lens: LensCorrection) -> Result<(), ServiceError> {
+        // Afterwards, the area has to move along with the strokes.
+        self.finish_edge_search();
         let photo = self.photo_size();
         let graph = &mut self.graph;
         self.masks_before
@@ -469,12 +475,14 @@ impl ImageSession {
 
     /// Save the edits and the history to the catalog, in one transaction.
     pub fn save(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        self.finish_edge_search();
         self.history.save(catalog, self.image_ref.id, &self.graph)
     }
 
     /// Save after another program edited the photo. The user goes on with their own edits, and
     /// the others stay in the history.
     pub fn save_after_others(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        self.finish_edge_search();
         let id = self.image_ref.id;
         self.history
             .continue_after_others(catalog, id, &self.graph)?;
@@ -489,6 +497,7 @@ impl ImageSession {
         let is_same = graph == self.graph && self.history.is_up_to_date(catalog, id)?;
         self.image_ref = image;
         if !is_same {
+            self.skip_edge_search();
             self.graph = graph;
             self.history = history;
         }
@@ -513,6 +522,7 @@ impl ImageSession {
     /// Also updates the image reference so saves go to the correct variant, and
     /// the history, which belongs to the other copy.
     pub fn replace_graph(&mut self, image_ref: ImageRef, graph: EditGraph, history: History) {
+        self.skip_edge_search();
         self.history = history;
         self.image_ref = image_ref;
         self.graph = graph;
