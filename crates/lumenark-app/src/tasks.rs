@@ -110,6 +110,9 @@ pub enum TaskResult {
     SidecarsWritten(Result<SidecarReport, TaskError>),
     /// Sidecars that the user asked for.
     SidecarsSaved(Result<SavedSidecars, TaskError>),
+    /// The trust lists of Content Credentials were updated, with the issue
+    /// date of the new list, or not.
+    TrustListsUpdated(Result<String, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
     /// The memory cards that the source of an import is on.

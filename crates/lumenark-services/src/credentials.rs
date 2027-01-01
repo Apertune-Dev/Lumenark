@@ -16,6 +16,13 @@ use std::path::Path;
 use c2pa::assertions::Actions;
 use c2pa::{Context, DigitalSourceType, Error, Reader, Settings, ValidationState};
 
+mod update;
+
+pub use update::{
+    ContentCredentialsSettings, TRUST_LIST_BASE_URL, TrustListUpdateError, trust_lists,
+    update_trust_lists,
+};
+
 /// The trust list of signers, built into the app (CC BY 4.0, see
 /// `assets/c2pa/README.md`). Users can turn on updates in the settings.
 const TRUST_LIST_PEM: &str = include_str!("../../../assets/c2pa/C2PA-TRUST-LIST.pem");
@@ -261,7 +268,7 @@ fn cut_text(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Cursor;
     use std::path::PathBuf;
 
@@ -293,7 +300,7 @@ mod tests {
 
     /// A JPEG photo for the tests, large enough that its data is bigger than
     /// the credentials that are added to it.
-    fn test_jpeg() -> Vec<u8> {
+    pub(crate) fn test_jpeg() -> Vec<u8> {
         // Pixels that vary, so the JPEG data is not tiny.
         let image = image::RgbImage::from_fn(256, 256, |x, y| {
             image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8])
@@ -306,7 +313,7 @@ mod tests {
     }
 
     /// A self-signed certificate and its key, as PEM.
-    fn self_signed_cert(common_name: &str) -> (String, String) {
+    pub(crate) fn self_signed_cert(common_name: &str) -> (String, String) {
         let key =
             KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("test key can be made");
         let cert = end_entity_params(common_name)
@@ -317,7 +324,7 @@ mod tests {
 
     /// A certificate authority, and a certificate signed by it: the chain as
     /// PEM, the key of the certificate as PEM, and the CA as PEM.
-    fn ca_and_cert(common_name: &str) -> (String, String, String) {
+    pub(crate) fn ca_and_cert(common_name: &str) -> (String, String, String) {
         let ca_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("test CA key");
         let mut ca_params =
             CertificateParams::new(vec!["localhost".to_string()]).expect("test CA params");
@@ -345,7 +352,7 @@ mod tests {
     /// Signs a JPEG with the given certificate and returns the signed file.
     /// Trust is not checked while signing: the certificates of the tests are
     /// not on any trust list, and checking them is what the tests below do.
-    fn sign_jpeg(
+    pub(crate) fn sign_jpeg(
         jpeg: &[u8],
         cert_pem: &str,
         key_pem: &str,
@@ -382,13 +389,13 @@ mod tests {
         dest.into_inner()
     }
 
-    fn write_temp(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> PathBuf {
+    pub(crate) fn write_temp(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> PathBuf {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).expect("test file can be written");
         path
     }
 
-    fn trust_with(signers_pem: &str) -> TrustLists {
+    pub(crate) fn trust_with(signers_pem: &str) -> TrustLists {
         TrustLists {
             signers_pem: signers_pem.to_string(),
             time_stamps_pem: String::new(),

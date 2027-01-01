@@ -163,6 +163,21 @@ define_messages! {
     SettingsPagePen => "settings-page-pen" [],
     SettingsPageExport => "settings-page-export" [],
     SettingsPageCodecs => "settings-page-codecs" [],
+    SettingsPageContentCredentials => "settings-page-content-credentials" [],
+    // Content Credentials: updating the trust lists (ADR-065).
+    /// Where the lists come from, that nothing about photos is sent, and that
+    /// updates are off by default.
+    ContentCredentialsUpdatesDescription => "content-credentials-updates-description" [],
+    /// The toggle for updating the lists.
+    ContentCredentialsUpdates => "content-credentials-updates" [],
+    /// The button that downloads the lists now.
+    ContentCredentialsUpdateNow => "content-credentials-update-now" [],
+    /// The issue date of the list that is used.
+    ContentCredentialsListDate => "content-credentials-list-date" ["date"],
+    /// The last problem with an update.
+    ContentCredentialsUpdateFailed => "content-credentials-update-failed" ["error"],
+    /// Status message after a successful update.
+    ContentCredentialsUpdated => "content-credentials-updated" ["date"],
     // Codec settings and neutral capability/guidance descriptors.
     /// Stable keys: built-in, installed, fallback, not-offered, missing.
     CodecAvailability => "codec-availability" ["status"],

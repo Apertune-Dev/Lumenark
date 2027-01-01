@@ -1939,6 +1939,7 @@ impl LumenarkApp {
 
         app.library.layer_templates = app.layer_templates.names();
         app.start_catalog(&cc.egui_ctx);
+        app.update_trust_lists_at_startup(&cc.egui_ctx);
         app.apply_screen();
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
@@ -2085,6 +2086,7 @@ impl LumenarkApp {
                 TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
+                TaskResult::TrustListsUpdated(result) => self.finish_trust_list_update(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::SourceCards(result) => self.show_source_cards(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),

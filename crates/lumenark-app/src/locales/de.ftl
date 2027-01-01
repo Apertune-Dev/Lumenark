@@ -177,6 +177,19 @@ settings-page-color = Bildschirm und Druck
 settings-page-pen = Stift und Tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+settings-page-content-credentials = Inhaltsnachweise
+
+# Content Credentials: updating the trust lists (ADR-065). Updates are off by
+# default; the request contains nothing about photos, the user, or the library.
+content-credentials-updates-description = Inhaltsnachweise sagen, wer ein Foto signiert hat und was geändert wurde. Das Prüfen geschieht auf diesem Computer, ohne Verbindung. Die Liste der vertrauenswürdigen Signierer kommt mit dem Programm; Updates laden eine neuere Liste von der Adresse, an der C2PA sie veröffentlicht, über eine verschlüsselte Verbindung. Nichts über Fotos, Sie oder Ihre Bibliothek wird gesendet.
+content-credentials-updates = Liste der Signierer aktualisieren
+content-credentials-update-now = Jetzt aktualisieren
+# { $date } is the issue date of the trust list that is used, as YYYY-MM-DD.
+content-credentials-list-date = Verwendete Liste, vom { $date }
+# { $error } is the raw, untranslated reason why an update failed.
+content-credentials-update-failed = Das Update ist fehlgeschlagen: { $error }. Die bisherige Liste wird weiter verwendet.
+# { $date } is the issue date of the new list, as YYYY-MM-DD.
+content-credentials-updated = Die Liste der Signierer wurde auf { $date } aktualisiert
 
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.

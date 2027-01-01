@@ -167,6 +167,19 @@ settings-page-color = Screen and print
 settings-page-pen = Pen and tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+settings-page-content-credentials = Content Credentials
+
+# Content Credentials: updating the trust lists (ADR-065). Updates are off by
+# default; the request contains nothing about photos, the user, or the library.
+content-credentials-updates-description = Content Credentials say who signed a photo and what was changed. Checking them happens on this computer, without a connection. The list of trusted signers comes with the app; updates download a newer list from the address where C2PA publishes it, over an encrypted connection. Nothing about photos, you, or your library is sent.
+content-credentials-updates = Update the list of signers
+content-credentials-update-now = Update now
+# { $date } is the issue date of the trust list that is used, as YYYY-MM-DD.
+content-credentials-list-date = List in use, from { $date }
+# { $error } is the raw, untranslated reason why an update failed.
+content-credentials-update-failed = The update failed: { $error }. The list from before is still used.
+# { $date } is the issue date of the new list, as YYYY-MM-DD.
+content-credentials-updated = The list of signers was updated to { $date }
 
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.

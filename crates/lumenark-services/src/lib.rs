@@ -51,8 +51,10 @@ pub use backup::{
     RestoreReport, RestoredSettings, UsableBackup, back_up_before_update,
 };
 pub use credentials::{
-    BUNDLED_TRUST_LIST_DATE, Credentials, CredentialsState, IngredientCredentials, IngredientState,
-    SignatureState, TrustLists, bundled_trust_lists, read_credentials,
+    BUNDLED_TRUST_LIST_DATE, ContentCredentialsSettings, Credentials, CredentialsState,
+    IngredientCredentials, IngredientState, SignatureState, TRUST_LIST_BASE_URL,
+    TrustListUpdateError, TrustLists, bundled_trust_lists, read_credentials, trust_lists,
+    update_trust_lists,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DenoiseJob,

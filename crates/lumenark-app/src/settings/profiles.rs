@@ -17,12 +17,13 @@ use crate::toggle::ToggleUi;
 
 const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 6] = [
+const WITHOUT: [&str; 7] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
     "collaboration",
     "shows_map",
+    "content_credentials",
     LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
@@ -761,6 +762,19 @@ mod tests {
         assert!(profile_is_used(&profile, &without_map, &IGNORED));
         let (applied, _) = apply_profile(&profile, &without_map).unwrap();
         assert!(!applied.shows_map);
+    }
+
+    /// A profile must not turn on updates of the trust lists, which connect to
+    /// the internet.
+    #[test]
+    fn test_profiles_do_not_turn_on_credential_updates() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        assert!(!profile.settings.contains_key("content_credentials"));
+
+        let without_updates = Settings::default();
+        assert!(profile_is_used(&profile, &without_updates, &IGNORED));
+        let (applied, _) = apply_profile(&profile, &without_updates).unwrap();
+        assert!(!applied.content_credentials.updates_enabled);
     }
 
     /// Exporting relies on the names of settings.

@@ -44,9 +44,30 @@
   - `assets/c2pa/`: both PEM lists, the CC BY 4.0 license text, a README with the issue date
     2026-12-21, and `update.sh`, which downloads the lists and prints their issue dates. The
     services module bundles them with `include_str!` and shows the date
-- [ ] Setting for updating the lists, off by default, with "Update now", the date, and the last problem
-- [ ] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
+- [x] Setting for updating the lists, off by default, with "Update now", the date, and the last problem
+  - `ContentCredentialsSettings` in the app settings, off by default; its key is in `WITHOUT` of
+    `settings/profiles.rs`, so a profile neither contains it nor turns it on (test
+    `test_profiles_do_not_turn_on_credential_updates`)
+  - New settings page "Content Credentials": description (where the lists come from, that nothing
+    about photos is sent), the toggle, "Update now" (only while updates are on), the issue date of
+    the list in use, and the last problem. Texts in `en.ftl` and `de.ftl`
+  - At the start, the app downloads newer lists in the background if updates are on and the list
+    in use is older than a week, never because a photo is shown
+- [x] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
   interrupted lists, a signer that was taken off, and no request while the setting is off
+  - `credentials/update.rs`: HTTPS only (plain HTTP accepted solely on loopback, for the tests;
+    production passes `TRUST_LIST_BASE_URL`), no redirects, timeouts, 1 MB limit per file,
+    validated by loading them as trust anchors before use, stored atomically in
+    `config_dir/c2pa/lists.json`, complete replacement
+  - Decisions found while implementing:
+    - The PEMs carry no date; the issue date comes from their JSON companions, so four files are
+      downloaded. The newest list wins by comparing ISO dates as strings
+    - `trust_lists(config_dir)` only reads from disk and never connects; the app calls the update
+      solely when the setting is on
+  - Twelve tests with a local server: valid update end to end (a signed photo becomes trusted),
+    signer taken off (becomes unknown signer), damaged, too large, interrupted, server error,
+    missing issue date, not-newer list, damaged store, HTTPS enforcement, no store without an
+    update
 - [ ] The states of `design.md`, also for credentials of earlier versions
 - [ ] Info panel and window with the details, in the background
 - [ ] Damaged, very large, and misleading credentials as tests
