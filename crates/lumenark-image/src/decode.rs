@@ -148,7 +148,7 @@ fn is_jpeg(path: &Path) -> std::io::Result<bool> {
 }
 
 /// Many RAW files look like TIFF files, so their content does not tell the format.
-fn is_raw(path: &Path) -> bool {
+pub(crate) fn is_raw(path: &Path) -> bool {
     format_of(path).is_some_and(|format| format.is_raw())
 }
 

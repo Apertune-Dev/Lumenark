@@ -14,6 +14,7 @@ mod codecs;
 mod color;
 mod color_chart;
 mod color_table;
+mod completeness;
 mod cpu;
 mod decode;
 mod detail;
@@ -78,6 +79,7 @@ pub use color::{
     encode as encode_srgb, multiply as multiply_color,
 };
 pub use color_chart::{ChartArea, ChartProblem, ChartProfile, ChartReading};
+pub use completeness::{Completeness, completeness};
 pub use decode::{
     DecodedImage, PhotoInfo, decode_image, decode_image_strict, decode_reduced, photo_info,
 };

@@ -135,6 +135,10 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a card reader and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser, the next card in the same reader is recognized, and with a file of the card open in another program, the report says why it was not ejected
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
+- [ ] RAW photos of real cameras, one of each that is at hand, and HEIC photos appear a few seconds after copying them into a watched
+      folder, and none is listed as not complete
+- [ ] On Windows and macOS, a large RAW photo that is copied into a watched folder from a slow drive or over the network appears once,
+      and is complete
 - [ ] During a tethered session, the second window with **Latest capture** in full screen on another screen: each new photo
       appears there with the preset of the session, while another photo is edited in the main window. Ending the session
       keeps the last photo. On Linux with Wayland, also while another application covers the main window

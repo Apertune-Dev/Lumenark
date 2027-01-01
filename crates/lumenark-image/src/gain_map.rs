@@ -409,7 +409,7 @@ fn values(document: &Document, namespace: &str, name: &str) -> Option<[f32; 3]> 
 }
 
 /// Whether the first image mentions others. Most files do not, and need no search.
-fn may_have_more_images(file: &[u8]) -> bool {
+pub(crate) fn may_have_more_images(file: &[u8]) -> bool {
     segments(file).0.iter().any(|(marker, content)| {
         let is_known = |names: &[&[u8]]| names.iter().any(|name| content.starts_with(name));
         match marker {
@@ -478,7 +478,7 @@ fn segments(file: &[u8]) -> (Vec<(u8, &[u8])>, usize) {
 }
 
 /// How many bytes the first image of the file has.
-fn end_of_image(file: &[u8]) -> Option<usize> {
+pub(crate) fn end_of_image(file: &[u8]) -> Option<usize> {
     let mut position = segments(file).1;
     loop {
         position += file.get(position..)?.iter().position(|b| *b == 0xff)?;
