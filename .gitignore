@@ -51,6 +51,8 @@ $RECYCLE.BIN/
 *.pfx
 secrets.toml
 credentials.json
+# The public C2PA trust lists are data of the app (CC BY 4.0), not secrets.
+!assets/c2pa/*.pem
 
 # === Lumenark User Data ===
 # Catalog files (user data, not source)
