@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_core::{AiDenoise, ImageId};
-use lumenark_services::{DenoiseProgress, DenoisedPhoto, ServiceError};
+use lumenark_services::{DenoiseProgress, DenoisedPhoto, ImageSession, ServiceError};
 
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::strength_localized;
@@ -12,12 +12,13 @@ use crate::localization::{MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
 
-/// What is happening to the open photo and the one that it is compared with.
+/// What is happening to the open photo, the one that it is compared with, and the latest capture in
+/// the second window.
 #[derive(Default)]
 pub struct DenoiseTool {
     running: Option<Running>,
     /// It is not tried again with the same settings.
-    failed: Option<(ImageId, AiDenoise)>,
+    failed: Vec<(ImageId, AiDenoise)>,
 }
 
 struct Running {
@@ -79,7 +80,7 @@ impl LumenarkApp {
             && let Some(session) = &mut self.session
         {
             session.set_ai_denoise(after);
-            self.denoise_tool.failed = None;
+            self.denoise_tool.failed.clear();
             self.mark_edits_dirty();
         }
     }
@@ -90,31 +91,41 @@ impl LumenarkApp {
         for session in [&mut self.session, &mut self.compare_session] {
             has_changed |= session.as_mut().is_some_and(|s| s.show_noise_again());
         }
+        let main = self.session.as_ref();
+        let latest = self.second_window.latest.own_session(main);
+        has_changed |= latest.is_some_and(|s| s.show_noise_again());
         if has_changed {
             self.show_changed_noise();
         }
 
-        let sessions = [&self.session, &self.compare_session];
+        let main = self.session.as_ref();
+        let latest = self.second_window.latest.own_session(main);
+        // The photos of the main window come first, because the user waits for them.
+        let sessions = [main, self.compare_session.as_ref(), latest.as_deref()];
         let mut sessions = sessions.into_iter().flatten();
+        let failed = &self.denoise_tool.failed;
+        let job_of = |session: &ImageSession| {
+            let settings = session.graph().ai_denoise?;
+            let photo = session.image_ref().id;
+            (!failed.contains(&(photo, settings)))
+                .then(|| session.denoise_job())
+                .flatten()
+                .map(|job| (photo, settings, job))
+        };
         if let Some(running) = &self.denoise_tool.running {
             // The network does not depend on the amount, so its work is not lost.
-            let is_needed = sessions.any(|session| {
+            let is_wanted = |session: &ImageSession| {
                 session.image_ref().id == running.photo && session.graph().ai_denoise.is_some()
-            });
-            if !is_needed {
+            };
+            let mut in_main = [main, self.compare_session.as_ref()].into_iter().flatten();
+            let holds_back_main =
+                !in_main.clone().any(is_wanted) && in_main.any(|session| job_of(session).is_some());
+            if holds_back_main || !sessions.any(is_wanted) {
                 running.progress.cancel();
             }
             return;
         }
-        let failed = self.denoise_tool.failed;
-        let job = sessions.find_map(|session| {
-            let settings = session.graph().ai_denoise?;
-            let photo = session.image_ref().id;
-            (failed != Some((photo, settings)))
-                .then(|| session.denoise_job())
-                .flatten()
-                .map(|job| (photo, settings, job))
-        });
+        let job = sessions.find_map(job_of);
         let Some((photo, settings, job)) = job else {
             return;
         };
@@ -143,14 +154,16 @@ impl LumenarkApp {
                 if let Some(ServiceError::Cancelled) = e.downcast_ref() {
                     return;
                 }
-                self.denoise_tool.failed = running.map(|r| (r.photo, r.settings));
+                let failed = running.map(|r| (r.photo, r.settings));
+                self.denoise_tool.failed.extend(failed);
                 return self.show_task_error(MessageId::DevelopErrorDenoise, e.as_ref());
             }
         };
         let problem = denoised.problem.clone();
-        let session = [&mut self.session, &mut self.compare_session]
+        let latest = self.second_window.latest.session_mut();
+        let session = [self.session.as_mut(), self.compare_session.as_mut(), latest]
             .into_iter()
-            .filter_map(Option::as_mut)
+            .flatten()
             .find(|session| denoised.belongs_to(session));
         let Some(session) = session else { return };
         session.show_denoised(*denoised);

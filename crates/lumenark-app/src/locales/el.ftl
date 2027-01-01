@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = Ισχύς
 pen-tablet-mask-hint = Χρωματίστε τη μάσκα του επιλεγμένου επιπέδου κόκκινη
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Εμφανίζει την ίδια φωτογραφία, για ένα tablet με οθόνη ή οποιοδήποτε άλλο. Η επιφάνεια εργασίας πρέπει να επεκτείνει την κύρια οθόνη, όχι να την καθρεφτίζει.
 pen-second-window-screen = Οθόνη
 pen-second-window-tools = Εργαλεία
 pen-second-window-tools-hint = Πινέλο, γόμα και επισκευή στο δεύτερο παράθυρο

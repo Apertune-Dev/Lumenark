@@ -5368,7 +5368,6 @@ pen-tablet-slider-strength = Síla
 pen-tablet-mask-hint = Obarvit masku vybrané vrstvy červeně
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Zobrazuje stejnou fotku, pro tablet s obrazovkou nebo jakýkoli jiný. Desktop musí hlavní monitor rozšířit, ne zrcadlit.
 pen-second-window-screen = Monitor
 pen-second-window-tools = Nástroje
 pen-second-window-tools-hint = Štětec, guma a oprava ve druhém okně

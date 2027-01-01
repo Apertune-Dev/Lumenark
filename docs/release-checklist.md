@@ -136,6 +136,10 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       folder, and none is listed as not complete
 - [ ] On Windows and macOS, a large RAW photo that is copied into a watched folder from a slow drive or over the network appears once,
       and is complete
+- [ ] During a tethered session, the second window with **Latest capture** in full screen on another screen: each new photo
+      appears there with the preset of the session, while another photo is edited in the main window. Ending the session
+      keeps the last photo. On Linux with Wayland, also while another application covers the main window
+- [ ] The same with AI noise removal in the preset, and with a pen in the second window, which must not draw there
 - [ ] Finding missing files after a disk was disconnected
 - [ ] A project whose folder on disk is on a USB drive: an import, a tethered session, and an export go there. After removing
       the drive, each of them names the missing folder and creates nothing

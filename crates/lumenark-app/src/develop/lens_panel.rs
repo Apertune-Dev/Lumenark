@@ -506,6 +506,9 @@ impl LumenarkApp {
                 if let Some(session) = &mut self.compare_session {
                     session.refresh_lens_detection();
                 }
+                if let Some(session) = self.second_window.latest.session_mut() {
+                    session.refresh_lens_detection();
+                }
                 let (id, args) = lens_import_message(&report);
                 self.show_message(id, &args.as_args());
             }

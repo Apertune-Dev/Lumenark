@@ -5362,7 +5362,6 @@ pen-tablet-slider-strength = Intensitate
 pen-tablet-mask-hint = Colorează în roșu masca stratului selectat
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Arată aceeași fotografie, pentru o tabletă cu ecran sau oricare alta. Desktopul trebuie să extindă ecranul principal, nu să îl oglindească.
 pen-second-window-screen = Ecran
 pen-second-window-tools = Instrumente
 pen-second-window-tools-hint = Pensulă, radieră și reparare în fereastra secundară

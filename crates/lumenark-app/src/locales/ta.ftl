@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = வலிமை
 pen-tablet-mask-hint = தேர்ந்தெடுக்கப்பட்ட அடுக்கின் முகமூடியை சிவப்பாக வண்ணமாக்கு
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = அதே புகைப்படத்தைக் காட்டுகிறது, திரையுடன் கூடிய டேப்லெட் அல்லது வேறு ஒன்றுக்கு. டெஸ்க்டாப் முக்கிய திரையை நீட்டிக்க வேண்டும், பிரதிபலிக்கக் கூடாது.
 pen-second-window-screen = திரை
 pen-second-window-tools = கருவிகள்
 pen-second-window-tools-hint = இரண்டாவது சாளரத்தில் தூரிகை, அழிப்பான் மற்றும் பழுதுநீக்கம்

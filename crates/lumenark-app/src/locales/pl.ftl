@@ -5509,7 +5509,6 @@ pen-tablet-slider-strength = Siła
 pen-tablet-mask-hint = Pokoloruj maskę wybranej warstwy na czerwono
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Pokazuje to samo zdjęcie, dla tabletu z ekranem lub dowolnego innego. Pulpit musi rozszerzać główny ekran, nie dublować go.
 pen-second-window-screen = Ekran
 pen-second-window-tools = Narzędzia
 pen-second-window-tools-hint = Pędzel, gumka i naprawa w drugim oknie

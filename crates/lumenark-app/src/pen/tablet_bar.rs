@@ -119,6 +119,10 @@ fn slider(ui: &mut egui::Ui, name: &str, length: f32, slider: Slider<'_>) -> boo
 
 impl LumenarkApp {
     pub(crate) fn has_tablet_tools(&self, ctx: &egui::Context) -> bool {
+        // They would edit the photo of the main window, which can be another one.
+        if self.follows_latest_capture() {
+            return false;
+        }
         match self.settings.second_window.tools {
             TabletTools::WithPen => pen::was_used_in(ctx, viewport_id()),
             TabletTools::Always => true,
@@ -319,12 +323,16 @@ impl LumenarkApp {
     /// Render the settings of the second window.
     pub(crate) fn ui_second_window_settings(&mut self, ui: &mut egui::Ui) {
         let localization = self.localization.clone();
-        ui.weak(localization.text(MessageId::PenSecondWindowDescription));
+        ui.weak(localization.text(MessageId::PenSecondWindowPurpose));
         ui.add_space(4.0);
         egui::Grid::new("second_window_settings")
             .num_columns(2)
             .spacing([16.0, 6.0])
             .show(ui, |ui| {
+                ui.label(localization.text(MessageId::ScreensSecondWindowSource));
+                self.ui_second_window_source(ui);
+                ui.end_row();
+
                 ui.label(localization.text(MessageId::PenSecondWindowScreen));
                 self.ui_second_screen(ui);
                 ui.end_row();
@@ -433,8 +441,8 @@ mod tests {
             (MessageId::LibraryRedo, "Redo"),
             (MessageId::ScreensSecondWindowFullScreen, "Full screen"),
             (
-                MessageId::PenSecondWindowDescription,
-                "Shows the same photo, for a tablet with a screen or any other one. The desktop has to extend the main screen, not mirror it.",
+                MessageId::PenSecondWindowPurpose,
+                "Shows a photo on a tablet with a screen or on any other one. The desktop has to extend the main screen, not mirror it.",
             ),
             (MessageId::PenSecondWindowScreen, "Screen"),
             (MessageId::PenSecondWindowTools, "Tools"),

@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = Độ mạnh
 pen-tablet-mask-hint = Tô mặt nạ của lớp đã chọn màu đỏ
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Hiện cùng một ảnh, cho máy tính bảng có màn hình hoặc màn hình bất kỳ. Máy tính để bàn phải mở rộng màn hình chính, không sao chép nó.
 pen-second-window-screen = Màn hình
 pen-second-window-tools = Công cụ
 pen-second-window-tools-hint = Cọ, tẩy và sửa trong cửa sổ thứ hai
