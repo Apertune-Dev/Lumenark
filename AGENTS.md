@@ -21,8 +21,8 @@ python3 scripts/check_docs.py
 ```
 
 The last one takes less than a second. It finds broken links, finished changes that are not in the archive, wrong specs,
-and crates, decisions, or dependencies that are missing in their lists. If it is wrong about something, fix it with a
-test in `scripts/test_check_docs.py`.
+and crates, decisions, or dependencies that are missing in their lists. In CI, it also checks the
+name of the branch. If it is wrong about something, fix it with a test in `scripts/test_check_docs.py`.
 
 While working, only test what you change:
 
