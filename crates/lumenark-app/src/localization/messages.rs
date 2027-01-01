@@ -163,6 +163,70 @@ define_messages! {
     SettingsPagePen => "settings-page-pen" [],
     SettingsPageExport => "settings-page-export" [],
     SettingsPageCodecs => "settings-page-codecs" [],
+    SettingsPageContentCredentials => "settings-page-content-credentials" [],
+    // Content Credentials: updating the trust lists (ADR-065).
+    /// Where the lists come from, that nothing about photos is sent, and that
+    /// updates are off by default.
+    ContentCredentialsUpdatesDescription => "content-credentials-updates-description" [],
+    /// The toggle for updating the lists.
+    ContentCredentialsUpdates => "content-credentials-updates" [],
+    /// The button that downloads the lists now.
+    ContentCredentialsUpdateNow => "content-credentials-update-now" [],
+    /// The issue date of the list that is used.
+    ContentCredentialsListDate => "content-credentials-list-date" ["date"],
+    /// The last problem with an update.
+    ContentCredentialsUpdateFailed => "content-credentials-update-failed" ["error"],
+    /// Status message after a successful update.
+    ContentCredentialsUpdated => "content-credentials-updated" ["date"],
+    /// Status message when the list in use is already the newest.
+    ContentCredentialsAlreadyNewest => "content-credentials-already-newest" ["date"],
+    /// Status message when turning updates off could not remove the lists.
+    ContentCredentialsRemoveFailed => "content-credentials-remove-failed" ["error"],
+    // Content Credentials of a photo: the mark in the info panel and the
+    // window with the details. All names and texts come from the file and
+    // stay raw values, shown as plain text.
+    /// The mark when the signature fits and the signer is trusted.
+    CredentialsMarkSigned => "credentials-mark-signed" ["signer"],
+    /// The mark when the signature fits but the signer gave no name.
+    CredentialsMarkSignedNoName => "credentials-mark-signed-no-name" [],
+    /// The mark when the signer is not on the trust list.
+    CredentialsMarkUnknownSigner => "credentials-mark-unknown-signer" [],
+    /// The mark when the photo was changed after it was signed.
+    CredentialsMarkChanged => "credentials-mark-changed" [],
+    /// The mark when the credentials cannot be read.
+    CredentialsMarkUnreadable => "credentials-mark-unreadable" [],
+    /// The mark when the photo names an address for its credentials.
+    CredentialsMarkStoredElsewhere => "credentials-mark-stored-elsewhere" [],
+    /// The title of the window with the details.
+    CredentialsDetailsTitle => "credentials-details-title" [],
+    /// The state line when the signer is trusted.
+    CredentialsDetailsStateTrusted => "credentials-details-state-trusted" [],
+    /// The state line when the signer is not on the trust list.
+    CredentialsDetailsStateUnknown => "credentials-details-state-unknown" [],
+    /// The state line when the photo was changed after signing.
+    CredentialsDetailsStateChanged => "credentials-details-state-changed" [],
+    /// Row label for the name of the signer.
+    CredentialsSigner => "credentials-signer" [],
+    /// Row label for the issuer of the certificate.
+    CredentialsSignerIssuer => "credentials-signer-issuer" [],
+    /// Row label for the time of the signature.
+    CredentialsSigningTime => "credentials-signing-time" [],
+    /// Row label for the device or program that made the credentials.
+    CredentialsGenerator => "credentials-generator" [],
+    /// Row label for the kinds of edits in the credentials.
+    CredentialsActions => "credentials-actions" [],
+    /// Shown when the credentials say that AI was used.
+    CredentialsAiUsed => "credentials-ai-used" [],
+    /// Heading for the earlier versions in the credentials.
+    CredentialsIngredients => "credentials-ingredients" [],
+    /// State of an earlier version whose signature fits.
+    CredentialsIngredientValid => "credentials-ingredient-valid" [],
+    /// State of an earlier version that was changed after signing.
+    CredentialsIngredientChanged => "credentials-ingredient-changed" [],
+    /// State of an earlier version that could not be checked.
+    CredentialsIngredientUnknown => "credentials-ingredient-unknown" [],
+    /// The issue date of the trust list that was used.
+    CredentialsTrustListDate => "credentials-trust-list-date" ["date"],
     // Codec settings and neutral capability/guidance descriptors.
     /// Stable keys: built-in, installed, fallback, not-offered, missing.
     CodecAvailability => "codec-availability" ["status"],
@@ -2701,6 +2765,9 @@ define_messages! {
     ExportActionNotReadyHint => "export-action-not-ready-hint" [],
     ExportActionExport => "export-action-export" [],
     ExportActionExportHint => "export-action-export-hint" [],
+    /// Warning before an export that does not keep the Content Credentials
+    /// of queued photos. { $count } is how many photos have credentials.
+    ExportCredentialsLost => "export-credentials-lost" ["count"],
     ExportCameraJpeg => "export-camera-jpeg" [],
     ExportCameraJpegPublishHint => "export-camera-jpeg-publish-hint" [],
     ExportCameraJpegHint => "export-camera-jpeg-hint" [],
@@ -2791,6 +2858,10 @@ define_messages! {
     /// `start` is stopped/finished; the `*-kind` arguments are zero/nonzero
     /// and gate their raw count argument.
     ExportStatusSummary => "export-status-summary" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining"],
+    /// The same summary, repeated with how many exported photos had Content
+    /// Credentials that the export did not keep. Used only when that number
+    /// is above zero; `credentials-kind` gates the raw `credentials` count.
+    ExportStatusSummaryCredentialsLost => "export-status-summary-credentials-lost" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining", "credentials-kind", "credentials"],
     ExportProgressPhotos => "export-progress-photos" ["done", "total"],
     /// `percent` is the raw formatted enlargement percentage.
     ExportProgressEnlarging => "export-progress-enlarging" ["done", "total", "percent"],
@@ -4284,6 +4355,29 @@ mod tests {
         assert_eq!(
             summary("finished", 2, 1, 0, 0),
             "Export finished: 2 exported, 1 skipped"
+        );
+        let summary_lost = |start: &str, written: usize, credentials: usize| {
+            let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+            let args = MessageArgs::new()
+                .with("start", start)
+                .with("written", written)
+                .with("skipped-kind", "zero")
+                .with("skipped", 0_usize)
+                .with("failed-kind", "zero")
+                .with("failed", 0_usize)
+                .with("remaining-kind", "zero")
+                .with("remaining", 0_usize)
+                .with("credentials-kind", kind(credentials))
+                .with("credentials", credentials);
+            localization.format(MessageId::ExportStatusSummaryCredentialsLost, &args)
+        };
+        assert_eq!(
+            summary_lost("finished", 2, 1),
+            "Export finished: 2 exported, Content Credentials not kept (1)"
+        );
+        assert_eq!(
+            summary_lost("stopped", 1, 3),
+            "Export stopped: 1 exported, Content Credentials not kept (3)"
         );
         let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk full");
         assert_eq!(

@@ -15,6 +15,7 @@ unsound = "workspace"
 # Reviewed exceptions, each with its reason and where the work is tracked.
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no safe upgrade; migrating the direct dependencies to jiff is tracked as a known gap in docs/roadmap.md" },
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 comes with c2pa (Content Credentials, ADR-065) and is used only to check signatures with public keys, which this timing side channel does not affect; Lumenark never signs with RSA keys, only ECDSA (P-256, P-384, P-521) and Ed25519. Reviewed exception of the project owner; it ends when c2pa allows rsa 0.10" },
 ]
 
 [bans]

@@ -206,6 +206,9 @@ impl SettingsProfile {
             }
         }
         let settings = serde_json::from_value(Value::Object(settings));
+        // The order must not depend on how serde_json stores its maps; a
+        // dependency can turn on its `preserve_order` feature for everyone.
+        rejected.sort();
         Ok((settings.map_err(invalid)?, rejected))
     }
 

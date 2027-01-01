@@ -12,6 +12,7 @@ pub mod camera_jpeg;
 pub mod canvas;
 pub mod color_chart;
 pub mod color_tools;
+pub mod credentials;
 pub mod crop_tool;
 pub mod denoise_tool;
 pub mod dodge_burn_tool;

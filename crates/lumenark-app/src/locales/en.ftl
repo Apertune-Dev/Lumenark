@@ -167,6 +167,51 @@ settings-page-color = Screen and print
 settings-page-pen = Pen and tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+settings-page-content-credentials = Content Credentials
+
+# Content Credentials: updating the trust lists (ADR-065). Updates are off by
+# default; the request contains nothing about photos, the user, or the library.
+content-credentials-updates-description = Content Credentials say who signed a photo and what was changed. Checking them happens on this computer, without a connection. The list of trusted signers comes with the app; updates download a newer list from the address where C2PA publishes it, over an encrypted connection. Nothing about photos, you, or your library is sent.
+content-credentials-updates = Update the list of signers
+content-credentials-update-now = Update now
+# { $date } is the issue date of the trust list that is used, as YYYY-MM-DD.
+content-credentials-list-date = List in use, from { $date }
+# { $error } is the raw, untranslated reason why an update failed.
+content-credentials-update-failed = The update failed: { $error }. The list from before is still used.
+# { $date } is the issue date of the new list, as YYYY-MM-DD.
+content-credentials-updated = The list of signers was updated to { $date }
+# { $date } is the issue date of the list in use, as YYYY-MM-DD.
+content-credentials-already-newest = The list in use is already the newest (from { $date }); nothing was changed
+# { $error } is the problem that kept the downloaded lists from being removed.
+content-credentials-remove-failed = The downloaded lists could not be removed: { $error }. They are still used.
+
+# Content Credentials of a photo. Names, times, and edit labels come from the
+# file and stay raw values, shown as plain text. The app never says that
+# content is "real" or "authentic": a signature says who signed, not whether
+# the content is true.
+# { $signer } is the name the signer gave, from the file.
+credentials-mark-signed = Signed by { $signer }
+credentials-mark-signed-no-name = Signed
+credentials-mark-unknown-signer = Signed by an unknown signer
+credentials-mark-changed = Changed after it was signed
+credentials-mark-unreadable = The credentials cannot be read
+credentials-mark-stored-elsewhere = The credentials are stored elsewhere
+credentials-details-title = Content Credentials
+credentials-details-state-trusted = The signature fits, and the signer is on the trust list
+credentials-details-state-unknown = The signature fits, but the signer is not on the trust list. The name it gives is not confirmed
+credentials-details-state-changed = The photo or its credentials were changed after they were signed
+credentials-signer = Signer
+credentials-signer-issuer = Issued by
+credentials-signing-time = Signed at
+credentials-generator = Device or program
+credentials-actions = Edits
+credentials-ai-used = AI was used
+credentials-ingredients = Earlier versions
+credentials-ingredient-valid = signature fits
+credentials-ingredient-changed = changed after it was signed
+credentials-ingredient-unknown = could not be checked
+# { $date } is the issue date of the trust list that was used, as YYYY-MM-DD.
+credentials-trust-list-date = Trust list from { $date }
 
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.
@@ -4562,6 +4607,12 @@ export-action-publish-hint = Asks for the gallery and what visitors may do first
 export-action-not-ready-hint = Queue photos and choose where to save them first
 export-action-export = Export
 export-action-export-hint = Export the queued photos
+# { $count } is how many queued photos have Content Credentials.
+# DNG exports are copies and keep them, so they get no warning.
+export-credentials-lost = { $count ->
+    [one] This export does not keep the Content Credentials of one photo
+   *[other] This export does not keep the Content Credentials of { $count } photos
+}
 export-camera-jpeg = Camera JPEG of RAW+JPEG pairs
 export-camera-jpeg-publish-hint = Publishes the JPEG that the camera made, without your edits
 export-camera-jpeg-hint = Exports the JPEG that the camera made, without your edits, but with all settings below. Other photos are exported as usual.
@@ -4680,6 +4731,26 @@ export-status-summary = { $start ->
 }{ $remaining-kind ->
     [zero] { "" }
    *[nonzero] , { $remaining } not exported
+}
+# Like export-status-summary, repeated with the Content Credentials that the
+# export did not keep. { $credentials } is how many photos had them; the
+# parenthetical count needs no plural.
+# { $credentials-kind } is zero or nonzero and gates the clause.
+export-status-summary-credentials-lost = { $start ->
+    [stopped] Export stopped
+   *[finished] Export finished
+}: { $written } exported{ $skipped-kind ->
+    [zero] { "" }
+   *[nonzero] , { $skipped } skipped
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] , { $failed } failed
+}{ $remaining-kind ->
+    [zero] { "" }
+   *[nonzero] , { $remaining } not exported
+}{ $credentials-kind ->
+    [zero] { "" }
+   *[nonzero] , Content Credentials not kept ({ $credentials })
 }
 export-progress-photos = { $done } of { $total }
 export-progress-enlarging = { $done } of { $total }, enlarging { $percent }%

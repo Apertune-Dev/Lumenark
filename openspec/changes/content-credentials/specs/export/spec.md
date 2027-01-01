@@ -10,6 +10,7 @@ will not contain.
 #### Scenario: Export without signing
 - **WHEN** a user exports three photos as JPEG without signing, and one has credentials
 - **THEN** the Export tab SHALL say that the credentials of one photo are not kept
+- **AND** the report after the export SHALL say so again
 
 #### Scenario: Copy as DNG
 - **WHEN** a RAW photo is exported as DNG
