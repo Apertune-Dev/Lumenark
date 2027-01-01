@@ -32,8 +32,8 @@
 - A photo that the user looks at never changes its place when the search ends. Groups that the user decided about, too,
   only get marks
 - One setting is for new photos and for the Library, because both show the same
-- Photos of different sizes are not compared with each other, but those of each size are. A photo that is known to be
-  less sharp is no start
+- Photos of different sizes are not compared with each other, but those of each size are. One that is known to
+  be sharper is the start, and one that could not be compared only if there is no such photo
 - Turning the setting off also hides marks that are there already, and keeps all decisions
 - The review in the Library waits for a first group of up to 8 photos. Larger ones get their marks while it is open
 - "Covered" faces: a face that is not found has no hint. Sunglasses are not recognized as such

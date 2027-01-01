@@ -164,7 +164,8 @@ fn test_eyes_of_blurred_faces_are_not_judged() {
 #[test]
 fn test_photos_of_other_sizes_do_not_hide_blurred_faces() {
     let sharp = portrait(false);
-    let large = imageops::resize(&sharp, 1000, 1000, imageops::FilterType::Lanczos3);
+    let filter = imageops::FilterType::Lanczos3;
+    let large = imageops::resize(&blurred(&sharp, true), 1000, 1000, filter);
     let photos = [large, blurred(&sharp, true), sharp].map(|photo| {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.png");
@@ -176,8 +177,8 @@ fn test_photos_of_other_sizes_do_not_hide_blurred_faces() {
     assert_eq!(sharper, [None, None, Some(SharpPart::Faces)]);
     assert_eq!(
         best(&hints),
-        [true, false, true],
-        "the blurred one is known"
+        [false, false, true],
+        "nobody knows about the large one"
     );
 }
 
@@ -243,8 +244,8 @@ fn test_somebody_who_is_hidden_is_not_better_than_closed_eyes() {
     let photos = [photo_of(&CLOSED[..1], 0.0), photo_of(&[], 0.0)];
     assert_eq!(best(&compare(&photos)), [false; 2]);
     // A file that cannot be read is no start at all.
-    let photos = [photo_of(&CLOSED[..1], 0.0), Measured::default()];
-    assert_eq!(best(&compare(&photos)), [false; 2]);
+    let photos = [Measured::default(), photo_of(&CLOSED[..1], 0.0)];
+    assert_eq!(best(&compare(&photos)), [false, true]);
     // A face that only one photo has is probably none.
     let photos = [
         photo_of(&OPEN[..1], 0.0),
@@ -281,5 +282,5 @@ fn test_whole_photos_count_without_faces() {
     assert_eq!(find(&[&soft, &sharp]), [nothing, marked]);
     assert_eq!(find(&[&soft, &missing, &sharp]), [nothing, nothing, marked]);
     assert_eq!(find(&[&missing, &soft, &sharp]), [nothing, nothing, marked]);
-    assert_eq!(find(&[&missing, &sharp]), [nothing, nothing]);
+    assert_eq!(find(&[&missing, &sharp]), [nothing, (None, true)]);
 }

@@ -111,6 +111,14 @@ fn test_tells_how_far_eyes_are_open() {
     let [open, closed] = [open, closed].map(|face| face.openness.unwrap());
     assert!(are_eyes_closed(closed, open), "{closed} {open}");
     assert!(!are_eyes_closed(open, open), "{open}");
+
+    // The same face is small in a wide photo.
+    let small = LinearImage::from(RgbaImage::from_fn(SIZE * 12, SIZE, |x, y| {
+        let [red, green, blue] = color([x as f32, y as f32]);
+        Rgba([red, green, blue, 255])
+    }));
+    let faces = find_faces(&small).unwrap();
+    assert!(faces.iter().all(|face| face.openness.is_none()));
 }
 
 #[test]
