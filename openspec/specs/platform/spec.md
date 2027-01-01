@@ -119,7 +119,7 @@ the address of the form that it opens.
 - **THEN** the report SHALL have its format instead
 
 #### Scenario: Report about the other session
-- **WHEN** the user changes a report, shows the one about the other session, and comes back, or chooses the menu entry again
+- **WHEN** the user changes a report, shows the one about the other session, and comes back, or chooses the menu entry while it is open
 - **THEN** the report SHALL still have the changes
 
 #### Scenario: Private names
