@@ -45,7 +45,9 @@ Decided while implementing:
 - [x] Keep the main window's behavior exactly as it is (busy check,
   `shows_photos`, loupe in the Library)
 - [x] Test that a new photo reaches both consumers, and that a busy main
-  window still only holds back the main window
+  window still only holds back the main window. Tried in the running app with a watched
+  folder: a title being typed, comparing, and an open dialog. No automated test covers
+  the step from `import/watch.rs` to the second window, because none builds the whole app
 
 ## 2. App: the follow choice of the second window
 
@@ -68,7 +70,8 @@ Decided while implementing:
 - [x] Say so when the followed
   photo cannot be rendered, and follow the next new photo
 - [x] Test all of the above, including RAW+JPEG pairs arriving one after the
-  other and full screen on a second screen
+  other. Tried in full screen on the only screen. A second screen and a real tethered
+  session were not available, and are in `docs/release-checklist.md`
 
 ## 4. Localization and documents
 
