@@ -94,8 +94,8 @@ fn test_photos_that_cannot_be_compared() {
 
 #[test]
 fn test_large_photos_are_reduced() {
-    let light = Plane::of(&RgbaImage::new(6000, 4000).into());
+    let light = Plane::of(&RgbaImage::new(6000, 4000).into(), MAX_SIDE);
     assert_eq!([light.width, light.height], [2000, 1333]);
-    let light = Plane::of(&RgbaImage::new(2048, 300).into());
+    let light = Plane::of(&RgbaImage::new(2048, 300).into(), MAX_SIDE);
     assert_eq!([light.width, light.height], [2048, 300]);
 }
