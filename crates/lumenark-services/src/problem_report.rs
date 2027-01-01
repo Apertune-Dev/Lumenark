@@ -140,8 +140,9 @@ pub fn problem_report(facts: &ProblemFacts, session: ReportedSession, log: Optio
     // Four of them, because a log can contain three.
     report.push_str(&format!("\n````text\n{}\n````\n", log.trim_end()));
     let home = directories::BaseDirs::new().map(|folders| folders.home_dir().to_path_buf());
-    let report = without_user(&report, home.as_deref(), whoami::username().ok().as_deref());
-    without_map_areas(&report)
+    // First, because the name of a user can be a number, too.
+    let report = without_map_areas(&report);
+    without_user(&report, home.as_deref(), whoami::username().ok().as_deref())
 }
 
 /// Hides which areas a map was asked for. Libraries log that if the server cannot be reached.
