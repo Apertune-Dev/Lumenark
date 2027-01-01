@@ -405,7 +405,7 @@ fn test_edges_are_searched_for_again() {
         strengths: Vec::new(),
     };
     start_edge_stroke(&mut source, id, 0, stroke, EdgeSettings::default()).unwrap();
-    source.finish_step();
+    source.finish_edge_search();
     let selected = |layer: &Layer, row: usize| {
         let MaskShape::EdgeBrush { image, .. } = shape(layer) else {
             panic!("another shape");

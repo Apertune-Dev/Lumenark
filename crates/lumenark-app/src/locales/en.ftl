@@ -3583,7 +3583,7 @@ develop-template-name-hint = Name, like Portrait
 develop-template-only-selected = Only the selected ones ({ $count })
 # { $count } is the raw numeric number of all layers.
 develop-template-whole-stack = The whole stack ({ $count })
-develop-template-masks-note = Masks are saved as well. Subjects, people, and the sky are searched for again in every photo.
+develop-template-masks-note = Masks are saved as well. Subjects, people, the sky, and the edges for the edge-aware brush are searched for again in every photo.
 develop-template-replace-warning = This replaces the template with the same name
 
 # The lens panel. Lens names, camera names, and diagnostics are raw values and

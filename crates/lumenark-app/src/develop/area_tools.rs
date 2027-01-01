@@ -121,6 +121,19 @@ impl LumenarkApp {
         Some(&component.shape)
     }
 
+    /// Go on with another painted part of the mask if the edited one is gone, for example because a
+    /// stroke was undone that had created it.
+    pub(crate) fn find_brush(&mut self) {
+        let layer = self.session.as_ref().zip(self.selection.primary());
+        let layer = layer.and_then(|(session, id)| session.graph().layer(id));
+        let Some(mask) = layer.and_then(|layer| layer.mask.as_ref()) else {
+            return;
+        };
+        if let Some(index) = painted_component(mask, self.mask_tools.component) {
+            self.mask_tools.component = index;
+        }
+    }
+
     /// Paint with the round brush, or with the one that stops at edges. They have parts of their own
     /// in the mask.
     pub(crate) fn choose_brush(&mut self, is_edge_aware: bool) {
@@ -531,6 +544,15 @@ impl LumenarkApp {
     }
 }
 
+/// The edited part of a mask if it is painted, or else the last one that is.
+fn painted_component(mask: &Mask, edited: usize) -> Option<usize> {
+    let is_painted = |component: &MaskComponent| component.shape.strokes().is_some();
+    if mask.components.get(edited).is_some_and(is_painted) {
+        return Some(edited);
+    }
+    mask.components.iter().rposition(is_painted)
+}
+
 /// A range with the settings that it starts with.
 fn color_range(colors: Vec<[f32; 3]>) -> MaskShape {
     MaskShape::ColorRange {
@@ -575,6 +597,7 @@ mod tests {
             ("brush-dodge", "Paint to make it lighter. Alt takes it back"),
             ("brush-burn", "Paint to make it darker. Alt takes it back"),
             ("brush", "Paint. Alt erases"),
+            ("edge-brush", "Start on what you want to select. Alt erases"),
             ("linear", "Drag from the full effect to where it ends"),
             ("radial", "Drag from the center to the edge"),
             ("luminance", "Click on the brightness to select"),
@@ -598,6 +621,22 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    /// Undoing a stroke can remove the part of the mask that it had created.
+    #[test]
+    fn test_painting_goes_on_without_the_edited_part() {
+        let part = |shape| MaskComponent {
+            shape,
+            combine: MaskCombine::Add,
+        };
+        let edge = || part(lumenark_services::EdgeSettings::default().shape());
+        let color = || part(color_range(Vec::new()));
+        let mask = Mask::new(vec![edge(), color()]);
+        assert_eq!(painted_component(&mask, 0), Some(0));
+        assert_eq!(painted_component(&mask, 1), Some(0));
+        assert_eq!(painted_component(&mask, 2), Some(0));
+        assert_eq!(painted_component(&Mask::new(vec![color()]), 1), None);
     }
 
     #[test]

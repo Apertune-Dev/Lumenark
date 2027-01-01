@@ -23,7 +23,7 @@ const SIDE: u32 = 2048;
 /// Change from black to white is 1.0. These are the limits at the ends of the setting.
 const WEAKEST_EDGE: f32 = 0.03;
 const STRONGEST_EDGE: f32 = 0.6;
-/// How far the photo is blurred to find edges, in pixels. Strokes that start on a texture, such as the
+/// How far the photo is blurred to find edges, in pixels of a photo with [`SIDE`]. Strokes that start on a texture, such as the
 /// grain of wood, use a stronger one, in which the texture is gone but the object is not.
 const BLURS: [usize; 3] = [0, 4, 10];
 /// The changes around the start must be weaker than this part of the limit. Otherwise, they are
@@ -35,7 +35,7 @@ const ABOVE_TEXTURE: f32 = 1.3;
 const HIGHEST_LIMIT: f32 = 1.5;
 /// A weaker edge counts if it continues a strong one, so that the region does not leak through gaps.
 const CONTINUED: f32 = 0.5;
-/// Side of the square around the start that shows the texture, in pixels.
+/// Side of the square around the start that shows the texture, in pixels of a photo with [`SIDE`].
 const TEXTURE_SIDE: usize = 61;
 /// Farthest distance from the foot of an edge to its top, in pixels and without the blur.
 const LONGEST_CLIMB: usize = 5;
@@ -52,8 +52,9 @@ const SPECK: usize = 40;
 pub struct EdgeMap {
     width: usize,
     height: usize,
-    /// One for each of [`BLURS`].
-    changes: [Vec<f32>; BLURS.len()],
+    /// One for each of [`BLURS`], with its size in this photo.
+    changes: [(usize, Vec<f32>); BLURS.len()],
+    texture_side: usize,
 }
 
 /// Where a region ends.
@@ -132,17 +133,23 @@ impl EdgeMap {
                 }
             }
         });
+        // In small photos, the same would hide more of the edges.
+        let scale = width.max(height) as f32 / SIDE as f32;
+        let scaled = |side: usize| ((side as f32 * scale).round() as usize).max(side.min(1));
         let changes = BLURS.map(|radius| {
-            if radius == 0 {
+            let radius = scaled(radius);
+            let changes = if radius == 0 {
                 changes(&smooth, width, 1)
             } else {
                 changes(&blurred(&smooth, width, radius), width, radius + 1)
-            }
+            };
+            (radius, changes)
         });
         Self {
             width,
             height,
             changes,
+            texture_side: scaled(TEXTURE_SIDE),
         }
     }
 
@@ -262,11 +269,11 @@ impl EdgeMap {
         edge_strength: f32,
     ) -> Vec<bool> {
         let limit = WEAKEST_EDGE * (STRONGEST_EDGE / WEAKEST_EDGE).powf(edge_strength);
-        let levels = BLURS.iter().zip(&self.changes).map(|(blur, changes)| {
+        let levels = self.changes.iter().map(|(blur, changes)| {
             let rows = window.rows.clone();
             let rows = rows.flat_map(|row| &changes[row * self.width..][window.columns.clone()]);
             let changes: Vec<_> = rows.copied().collect();
-            let texture = texture(window, covered, &changes, start);
+            let texture = texture(window, covered, &changes, start, self.texture_side);
             (*blur, changes, texture)
         });
         let mut chosen = None;
@@ -369,13 +376,12 @@ fn changes(colors: &[[f32; 3]], width: usize, distance: usize) -> Vec<f32> {
 }
 
 /// Most changes around the start are weaker than this.
-fn texture(window: &Window, covered: &[f32], changes: &[f32], start: usize) -> f32 {
+fn texture(window: &Window, covered: &[f32], changes: &[f32], start: usize, side: usize) -> f32 {
     const MOST: f32 = 0.8;
 
     let (row, column) = (start / window.width(), start % window.width());
-    let around = |place: usize, side: usize| {
-        place.saturating_sub(TEXTURE_SIDE / 2)..(place + TEXTURE_SIDE / 2 + 1).min(side)
-    };
+    let around =
+        |place: usize, end: usize| place.saturating_sub(side / 2)..(place + side / 2 + 1).min(end);
     let rows = around(row, window.rows.len());
     let indexes = rows.flat_map(|row| {
         around(column, window.width()).map(move |column| row * window.width() + column)
@@ -710,6 +716,37 @@ mod tests {
                     .iter()
                     .all(|v| *v == 0.0)
             );
+        }
+    }
+
+    /// Blurring a small photo as much as a large one would hide the narrow beam below the start.
+    #[test]
+    fn test_narrow_object_in_a_small_photo() {
+        let image = RgbaImage::from_fn(640, 400, |x, y| {
+            // A beam with a pattern in front of the sky.
+            let grey = match ((195..205).contains(&y), x % 6 < 3) {
+                (false, _) => 200,
+                (true, true) => 90,
+                (true, false) => 130,
+            };
+            Rgba([grey, grey, grey, 255])
+        });
+        let map = EdgeMap::new(&image.into());
+        let limits = EdgeLimits {
+            edge_strength: 0.35,
+            softness: 0.0,
+        };
+        let brush = |row: f32| BrushStroke {
+            radius: 0.05,
+            ..stroke(vec![[0.5, row / 400.0]])
+        };
+        let on_beam = painted(&map, &brush(200.0), limits);
+        let beside_it = painted(&map, &brush(188.0), limits);
+        for column in 315..325 {
+            let at = |painted: &[f32], row: usize| painted[row * 640 + column];
+            assert!(at(&on_beam, 200) > 0.9);
+            assert!(at(&on_beam, 190) < 0.1 && at(&on_beam, 210) < 0.1);
+            assert!(at(&beside_it, 188) > 0.9 && at(&beside_it, 200) < 0.1);
         }
     }
 }

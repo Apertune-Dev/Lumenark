@@ -12,6 +12,7 @@ subtract, and intersect, feather, density, inversion, and the overlay.
 
 - The unedited photo, with its lens correction and repairs, is reduced to at most 2048 pixels. Three maps say how strongly
   brightness and color change at each pixel: without blur, and with two strengths of it. Blurred ones ignore fine texture.
+  The blur depends on the size of the photo, because it would hide edges in small ones.
 - The region starts where the stroke does, and grows through the pixels that the round brush covers, but not over a
   change that is stronger than the setting. At an edge, it still climbs to its steepest pixel, so that no seam is left.
 - A pen can start without pressure. Then, the first place where the stroke paints something counts.

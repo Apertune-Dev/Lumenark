@@ -2583,6 +2583,7 @@ impl LumenarkApp {
             if self.mask_tools.tool == CanvasTool::Brush {
                 // Painting goes on. Without a mask, the next stroke creates one.
                 self.mask_tools.stop_painting();
+                self.find_brush();
             } else if !self.mask_tools.tool.is_crop() && self.mask_tools.tool != CanvasTool::Repair
             {
                 // The mask it edits may be gone.

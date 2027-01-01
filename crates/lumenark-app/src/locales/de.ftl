@@ -3712,7 +3712,7 @@ develop-template-only-selected = Nur die ausgewählten ({ $count })
 
 # { $count } is the raw numeric number of all layers.
 develop-template-whole-stack = Alle Ebenen ({ $count })
-develop-template-masks-note = Masken werden mitgespeichert. Motive, Personen und der Himmel werden in jedem Foto neu gesucht.
+develop-template-masks-note = Masken werden mitgespeichert. Motive, Personen, der Himmel und die Kanten für den kantenbewussten Pinsel werden in jedem Foto neu gesucht.
 develop-template-replace-warning = Das ersetzt die Vorlage mit demselben Namen
 
 # The lens panel. Lens names, camera names, and diagnostics are raw values and
