@@ -406,11 +406,14 @@ impl LumenarkApp {
                 return;
             }
             let text = self.localization.text(MessageId::ExportActionExport);
-            let button = ui.add_enabled(ready && check_final, export_action_button(ui, &text));
-            let button = if ready {
+            let files_ready = ready && check_final;
+            let button = ui.add_enabled(files_ready, export_action_button(ui, &text));
+            let button = if files_ready {
                 button.on_hover_text(self.localization.text(MessageId::ExportActionExportHint))
             } else {
-                button.on_hover_text(self.localization.text(MessageId::ExportActionNotReadyHint))
+                button.on_disabled_hover_text(
+                    self.localization.text(MessageId::ExportActionNotReadyHint),
+                )
             };
             if button.clicked() {
                 self.run_export(ui.ctx(), false);

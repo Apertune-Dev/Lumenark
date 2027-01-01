@@ -44,13 +44,8 @@ impl LumenarkApp {
             // Turning updates off stops the downloads and goes back to the
             // list of the release: the downloaded lists are removed. Turning
             // them on says where the lists come from in the description above.
-            if !self.settings.content_credentials.updates_enabled
-                && let Some(dir) = config_dir()
-                && let Err(error) = remove_stored_trust_lists(&dir)
-            {
-                let reason = error.to_string();
-                let args = MessageArgs::new().with("error", reason.as_str());
-                self.show_message(MessageId::ContentCredentialsRemoveFailed, &args);
+            if !self.settings.content_credentials.updates_enabled {
+                self.remove_downloaded_lists();
             }
             self.refresh_credentials_list_date();
             self.save_settings();
@@ -96,29 +91,47 @@ impl LumenarkApp {
     }
 
     pub(crate) fn finish_trust_list_update(&mut self, result: Result<TrustListUpdate, TaskError>) {
-        match result {
-            Ok(TrustListUpdate::Updated(lists)) => {
+        match finished_update(self.settings.content_credentials.updates_enabled, &result) {
+            FinishedUpdate::Kept(date) => {
                 self.settings.content_credentials.last_update_error = None;
-                let args = MessageArgs::new().with("date", lists.issue_date.as_str());
+                let args = MessageArgs::new().with("date", date.as_str());
                 self.show_message(MessageId::ContentCredentialsUpdated, &args);
-                self.save_settings();
             }
-            Ok(TrustListUpdate::NotNewer(lists)) => {
+            FinishedUpdate::NotNewer(date) => {
                 // Say so explicitly: nothing changes when the list in use is
                 // already the newest.
                 self.settings.content_credentials.last_update_error = None;
-                let args = MessageArgs::new().with("date", lists.issue_date.as_str());
+                let args = MessageArgs::new().with("date", date.as_str());
                 self.show_message(MessageId::ContentCredentialsAlreadyNewest, &args);
-                self.save_settings();
             }
-            Err(error) => {
+            FinishedUpdate::Discarded => {
+                // The user turned updates off while the download ran. The
+                // store was already written; remove it again, so that the
+                // release list is used, and say nothing about an update.
+                self.settings.content_credentials.last_update_error = None;
+                self.remove_downloaded_lists();
+            }
+            FinishedUpdate::Failed(problem) => {
                 // The list that was used before stays; the settings say what
                 // the problem is.
-                self.settings.content_credentials.last_update_error = Some(error.to_string());
-                self.save_settings();
+                self.settings.content_credentials.last_update_error = Some(problem);
             }
         }
         self.refresh_credentials_list_date();
+        self.save_settings();
+    }
+
+    /// Removes the downloaded lists, so that the release list is used again.
+    /// Shows the problem if the removal fails.
+    fn remove_downloaded_lists(&mut self) {
+        let Some(dir) = config_dir() else {
+            return;
+        };
+        if let Err(error) = remove_stored_trust_lists(&dir) {
+            let reason = error.to_string();
+            let args = MessageArgs::new().with("error", reason.as_str());
+            self.show_message(MessageId::ContentCredentialsRemoveFailed, &args);
+        }
     }
 
     /// Remembers the date of the list in use, so that the settings page does
@@ -142,6 +155,35 @@ impl LumenarkApp {
             return;
         }
         self.start_trust_list_update(ctx);
+    }
+}
+
+/// What to do with a finished update of the trust lists.
+enum FinishedUpdate {
+    /// Keep the downloaded lists and say their date.
+    Kept(String),
+    /// Say that the list in use is already the newest, with its date.
+    NotNewer(String),
+    /// Remove the downloaded lists again: updates were turned off while the
+    /// download ran, and the store was already written.
+    Discarded,
+    /// Say the problem; the list from before stays.
+    Failed(String),
+}
+
+/// The decision for a finished update. Updates that finish after the user
+/// turned them off are discarded, so that the release list is used again.
+fn finished_update(
+    updates_enabled: bool,
+    result: &Result<TrustListUpdate, TaskError>,
+) -> FinishedUpdate {
+    match result {
+        Ok(TrustListUpdate::Updated(lists)) if updates_enabled => {
+            FinishedUpdate::Kept(lists.issue_date.clone())
+        }
+        Ok(TrustListUpdate::Updated(_)) => FinishedUpdate::Discarded,
+        Ok(TrustListUpdate::NotNewer(lists)) => FinishedUpdate::NotNewer(lists.issue_date.clone()),
+        Err(error) => FinishedUpdate::Failed(error.to_string()),
     }
 }
 
@@ -169,5 +211,43 @@ mod tests {
         assert!(!list_is_older_than_a_week(&days_ago(7)));
         assert!(!list_is_older_than_a_week(&days_ago(0)));
         assert!(!list_is_older_than_a_week("not a date"));
+    }
+
+    #[test]
+    fn an_update_that_finishes_after_turning_updates_off_is_discarded() {
+        let updated = |date: &str| {
+            Ok(TrustListUpdate::Updated(lumenark_services::TrustLists {
+                signers_pem: String::new(),
+                time_stamps_pem: String::new(),
+                issue_date: date.to_string(),
+            }))
+        };
+        // Updates on: the downloaded lists are kept and their date is said.
+        assert!(matches!(
+            finished_update(true, &updated("2027-06-01")),
+            FinishedUpdate::Kept(date) if date == "2027-06-01"
+        ));
+        // Turned off while the download ran: the store is removed again, so
+        // that the release list is used.
+        assert!(matches!(
+            finished_update(false, &updated("2027-06-01")),
+            FinishedUpdate::Discarded
+        ));
+        // A list that is not newer changes nothing, either way.
+        let not_newer = Ok(TrustListUpdate::NotNewer(lumenark_services::TrustLists {
+            signers_pem: String::new(),
+            time_stamps_pem: String::new(),
+            issue_date: "2026-12-21".to_string(),
+        }));
+        assert!(matches!(
+            finished_update(false, &not_newer),
+            FinishedUpdate::NotNewer(date) if date == "2026-12-21"
+        ));
+        // A failed update says the problem.
+        let failed: Result<TrustListUpdate, TaskError> = Err("no connection".into());
+        assert!(matches!(
+            finished_update(true, &failed),
+            FinishedUpdate::Failed(problem) if problem == "no connection"
+        ));
     }
 }

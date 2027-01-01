@@ -85,6 +85,10 @@
     `turning_updates_off_goes_back_to_the_release_list`), a hand-edited store date that is not
     YYYY-MM-DD is not used, and the settings page shows the remembered date of the list in use
     instead of reading the stored lists on the UI thread on every repaint
+  - Correction from the second review, made a check: an update that finished after the user
+    turned updates off wrote the store again. `finished_update` decides the outcome (test
+    `an_update_that_finishes_after_turning_updates_off_is_discarded`): a kept update only while
+    updates are on, otherwise the store is removed again
 - [x] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
   interrupted lists, a signer that was taken off, and no connection while only reading
   - `credentials/update.rs`: HTTPS only (plain HTTP accepted solely on loopback, for the tests;
@@ -145,7 +149,10 @@
     and format is final. Tests: `test_dng_exports_keep_credentials` (the DNG exemption wins even
     over a positive count) and `test_credentials_lost_warning_plural` (one/other). Known limit:
     with "Camera JPEG" for RAW+JPEG pairs the count reads the queued photo's own path, not the
-    companion JPEG that is exported
+    companion JPEG
+  - Correction from the second review: the publish dialog (export and publish) now also waits
+    for the final check before its Publish button starts the export, and the Export button shows
+    the disabled hint while the check is pending that is exported
 - [ ] Try files of real cameras and other programs, and note which ones
 
 ## 2. Certificate
