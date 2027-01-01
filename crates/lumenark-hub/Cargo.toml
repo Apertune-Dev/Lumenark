@@ -10,7 +10,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-lumenark-core = { version = "1.0.0-alpha4", path = "../lumenark-core" }
+lumenark-core = { version = "1.0.0-alpha5", path = "../lumenark-core" }
 chrono = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

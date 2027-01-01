@@ -10,7 +10,7 @@ description = "Pluggable AI provider system for Lumenark"
 workspace = true
 
 [dependencies]
-lumenark-core = { version = "1.0.0-alpha4", path = "../lumenark-core" }
+lumenark-core = { version = "1.0.0-alpha5", path = "../lumenark-core" }
 async-trait.workspace = true
 base64.workspace = true
 blake3.workspace = true
