@@ -77,6 +77,17 @@ async fn search_filters_camera_metadata_and_validates_options() {
     assert!(response.images[0].thumbnail.is_none());
     assert!(response.images[0].thumbnail_error.is_none());
 
+    // Plain words find the camera and the lens as well.
+    let Json(response) = server
+        .library_search(Parameters(SearchRequest {
+            query: Some("canon r5 50mm".into()),
+            ..SearchRequest::default()
+        }))
+        .await
+        .unwrap();
+    assert_eq!(response.total, 1);
+    assert_eq!(response.images[0].id, ids[0].to_string());
+
     // A structured value overrides the query term and supports a multiword model.
     let Json(response) = server
         .library_search(Parameters(SearchRequest {

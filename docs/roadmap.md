@@ -279,6 +279,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library ends when the app closes. It does not include photos from watched folders and tethering, or merged photos | Unassigned |
 | The OS trash backend uses the unmaintained `trash` crate. It is isolated behind `TrashMover`, but needs hand testing on every desktop OS and a maintained replacement or sustained ownership | Before the first release |
+| Photos that were added before Lumenark stored cameras have no camera and lens in the library until they are opened once. The search, the menus for cameras and lenses, and smart folders do not find them by camera before | Unassigned |
 | The search field of the Library does not understand terms such as `rating:5`, and results are not ranked by relevance. The filter bar has the stars | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Custom metadata fields have no filters or smart folder rules for one field, and renaming or deleting a field or template cannot be undone | Unassigned |
