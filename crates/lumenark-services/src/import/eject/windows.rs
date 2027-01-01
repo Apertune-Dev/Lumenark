@@ -14,7 +14,8 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr;
-use std::thread::sleep;
+use std::sync::mpsc;
+use std::thread::{self, sleep};
 use std::time::Duration;
 
 use tracing::warn;
@@ -25,7 +26,7 @@ use windows_sys::Win32::System::Ioctl::{
     IOCTL_STORAGE_MEDIA_REMOVAL, PREVENT_MEDIA_REMOVAL,
 };
 
-use super::{SystemEjector, VolumeEjector};
+use super::{LONGEST, SystemEjector, VolumeEjector, no_reaction};
 use crate::import::photo_import::CAMERA_FOLDER;
 
 /// `DRIVE_REMOVABLE` of `GetDriveTypeW`.
@@ -48,36 +49,46 @@ impl VolumeEjector for SystemEjector {
 
     fn eject(&self, card: &Path) -> io::Result<()> {
         let letter = drive_letter(card).ok_or(io::ErrorKind::InvalidInput)?;
-        // A file window that showed the card can have made it the current folder, which keeps it in use.
-        if std::env::current_dir().is_ok_and(|folder| drive_letter(&folder) == Some(letter)) {
-            std::env::set_current_dir(std::env::temp_dir())?;
-        }
-        // The default share mode lets other programs use it, which Windows demands for volumes.
-        let mut options = OpenOptions::new();
-        let volume = options
-            .read(true)
-            .write(true)
-            .open(format!(r"\\.\{letter}:"))?;
-        let mut attempts = 1;
-        while let Err(e) = control(&volume, FSCTL_LOCK_VOLUME, None) {
-            if attempts == LOCK_ATTEMPTS {
-                return Err(e);
-            }
-            attempts += 1;
-            sleep(LOCK_PAUSE);
-        }
-        control(&volume, FSCTL_DISMOUNT_VOLUME, None)?;
-        // The card can be taken out from here on. Some readers cannot do the rest.
-        let allow = PREVENT_MEDIA_REMOVAL {
-            PreventMediaRemoval: false,
-        };
-        let ejected = control(&volume, IOCTL_STORAGE_MEDIA_REMOVAL, Some(&allow))
-            .and_then(|()| control(&volume, IOCTL_STORAGE_EJECT_MEDIA, None));
-        if let Err(e) = ejected {
-            warn!(error = %e, "The card is not in use any more, but its reader cannot eject it");
-        }
-        Ok(())
+        // Windows has no time limit for its commands.
+        let (sender, result) = mpsc::channel();
+        let work = move || sender.send(eject_volume(letter));
+        thread::Builder::new().name("eject".into()).spawn(work)?;
+        result
+            .recv_timeout(LONGEST)
+            .unwrap_or_else(|_| Err(no_reaction()))
     }
+}
+
+fn eject_volume(letter: char) -> io::Result<()> {
+    // A file window that showed the card can have made it the current folder, which keeps it in use.
+    if std::env::current_dir().is_ok_and(|folder| drive_letter(&folder) == Some(letter)) {
+        std::env::set_current_dir(std::env::temp_dir())?;
+    }
+    // The default share mode lets other programs use it, which Windows demands for volumes.
+    let mut options = OpenOptions::new();
+    let volume = options
+        .read(true)
+        .write(true)
+        .open(format!(r"\\.\{letter}:"))?;
+    let mut attempts = 1;
+    while let Err(e) = control(&volume, FSCTL_LOCK_VOLUME, None) {
+        if attempts == LOCK_ATTEMPTS {
+            return Err(e);
+        }
+        attempts += 1;
+        sleep(LOCK_PAUSE);
+    }
+    control(&volume, FSCTL_DISMOUNT_VOLUME, None)?;
+    // The card can be taken out from here on. Some readers cannot do the rest.
+    let allow = PREVENT_MEDIA_REMOVAL {
+        PreventMediaRemoval: false,
+    };
+    let ejected = control(&volume, IOCTL_STORAGE_MEDIA_REMOVAL, Some(&allow))
+        .and_then(|()| control(&volume, IOCTL_STORAGE_EJECT_MEDIA, None));
+    if let Err(e) = ejected {
+        warn!(error = %e, "The card is not in use any more, but its reader cannot eject it");
+    }
+    Ok(())
 }
 
 fn drive_letter(path: &Path) -> Option<char> {

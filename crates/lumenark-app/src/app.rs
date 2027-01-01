@@ -1966,6 +1966,13 @@ impl LumenarkApp {
         self.status = StatusMessage::localized(&self.localization, id, args, false);
     }
 
+    /// Remove a message that is not true any more, if it is still shown.
+    pub(crate) fn forget_message(&mut self, id: MessageId) {
+        if self.status.shows(id) {
+            self.show_message(MessageId::StatusReady, &MessageArgs::new());
+        }
+    }
+
     /// Present an existing status without flattening its source or error kind.
     pub(crate) fn show_status_message(&mut self, message: StatusMessage) {
         self.status = message;
@@ -2067,6 +2074,7 @@ impl LumenarkApp {
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
                 TaskResult::Devices(result) => self.show_devices(result),
+                TaskResult::SourceCards(result) => self.show_source_cards(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Sky { target, result } => self.finish_sky(target, result),
                 TaskResult::Chart { photo, result } => self.finish_chart_search(photo, result),

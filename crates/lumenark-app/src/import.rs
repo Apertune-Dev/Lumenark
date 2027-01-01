@@ -633,6 +633,9 @@ mod tests {
         let text = |report: &ImportReport| {
             let summary = summary_args(ImportJobState::Completed, 3, 3, report).to_owned();
             let status = summary_status(&localization, &summary, report);
+            // It is replaced when the next card is chosen.
+            let has_card = !report.ejected.is_empty() || !report.not_ejected.is_empty();
+            assert_eq!(status.shows(MessageId::ImportSummaryWithCard), has_card);
             status.text().to_string()
         };
         let mut report = ImportReport {

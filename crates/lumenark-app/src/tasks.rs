@@ -107,6 +107,8 @@ pub enum TaskResult {
     SidecarsSaved(Result<SavedSidecars, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
+    /// The memory cards that the source of an import is on.
+    SourceCards(Result<(Vec<PathBuf>, ImportSource), TaskError>),
     /// The people in a photo.
     People {
         image: ImageId,

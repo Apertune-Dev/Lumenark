@@ -10,10 +10,18 @@ mod windows;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tracing::{info, warn};
 
 use crate::import::photo_import::{FailedFile, ImportSource};
+
+/// Writing what is left to a slow card takes a while, but a faulty one must not block imports forever.
+const LONGEST: Duration = Duration::from_secs(120);
+
+fn no_reaction() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "The drive does not react")
+}
 
 /// Finds and ejects the memory cards, and cameras that appear as a drive, of this computer.
 pub trait VolumeEjector {
@@ -31,7 +39,7 @@ pub struct SystemEjector;
 
 /// The memory cards that an import reads from, which can be ejected after it.
 ///
-/// Can take a moment if a drive reacts slowly.
+/// Can take a while if a drive reacts slowly.
 pub fn cards_of(source: &ImportSource) -> Vec<PathBuf> {
     find_cards(&SystemEjector, source)
 }

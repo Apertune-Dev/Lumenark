@@ -8,11 +8,8 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use super::{SystemEjector, VolumeEjector};
+use super::{LONGEST, SystemEjector, VolumeEjector, no_reaction};
 use crate::import::photo_import::{CAMERA_FOLDER, DRIVE_FOLDERS};
-
-/// Writing what is left to a slow card takes a while, but a faulty one must not block imports forever.
-const LONGEST: Duration = Duration::from_secs(120);
 
 impl VolumeEjector for SystemEjector {
     fn card_of(&self, path: &Path) -> Option<PathBuf> {
@@ -149,8 +146,7 @@ fn run_for(command: &mut Command, longest: Duration) -> io::Result<String> {
         if start.elapsed() > longest {
             // Not waiting for it, because the system may not be able to end it either.
             let _ = child.kill();
-            let text = "The drive does not react";
-            return Err(io::Error::new(io::ErrorKind::TimedOut, text));
+            return Err(no_reaction());
         }
         sleep(Duration::from_millis(20));
     };
