@@ -53,6 +53,12 @@
     the list in use, and the last problem. Texts in `en.ftl` and `de.ftl`
   - At the start, the app downloads newer lists in the background if updates are on and the list
     in use is older than a week, never because a photo is shown
+  - Tried in the running app on the owner's Fedora/Wayland/GNOME desktop on 2027-01-01: the page
+    shows the description, the toggle (off by default), and the date of the list in use. "Update
+    now" downloaded the real lists from the C2PA address and stored them in
+    `config_dir/c2pa/lists.json`; the remote list had the same issue date 2026-12-21 as the
+    bundled one, so the display correctly stayed unchanged (only a newer list replaces the
+    bundled one)
 - [x] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
   interrupted lists, a signer that was taken off, and no request while the setting is off
   - `credentials/update.rs`: HTTPS only (plain HTTP accepted solely on loopback, for the tests;
