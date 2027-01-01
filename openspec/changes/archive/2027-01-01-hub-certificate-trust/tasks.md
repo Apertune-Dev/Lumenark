@@ -33,11 +33,10 @@
 ## 4. Documentation
 
 - [x] Rewrote "Encryption and certificates" in `docs/hub.md`: operating-system trust first, explicit trust per certificate with its fingerprint, changed certificates ask again
-- [ ] Note in `docs/roadmap.md` which systems the dialog was tried on (after the try-app run)
+- [x] Known gap in `docs/roadmap.md`: tried only on Linux (X11 on Xvfb) with a self-signed certificate and without a working keychain; not tried on Windows/macOS, with an OS-trusted certificate, or through the MCP server
 
 ## 5. Review
 
-- [x] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `python3 scripts/check_docs.py`
-- [ ] `cargo test --workspace --all-targets` (running)
-- [ ] Try the app with the `try-app` skill against a Hub with a self-signed certificate: trust, restart, reconnect; decline; changed certificate
+- [x] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets` (26 suites, all pass), `python3 scripts/check_docs.py`
+- [x] Try the app with the `try-app` skill against a Hub with a self-signed certificate: 10 scenarios work (dialog with matching fingerprint and nothing sent before the decision, trust saves and proceeds, no dialog after restart, changed certificate asks and replaces, decline saves nothing and asks again after restart, cancel, plain-HTTP refusal, plain-HTTP local without question). One defect found: the validity row leaked the raw key `hub-certificate-valid`; fixed in 9cf40f0f with a own label message, a `debug_assert` in `Localizer::text()`, and a test. Re-check by the try-app agent: pending
 - [ ] Review with the `review-change` skill by an agent that did not write the change
