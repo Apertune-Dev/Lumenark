@@ -1046,7 +1046,9 @@ fn megapixels_text(megapixels: f64) -> String {
 
 /// Read megapixels that the user entered, with a decimal point or comma.
 fn read_megapixels(text: &str) -> Option<f64> {
-    text.trim().replace(',', ".").parse().ok()
+    let megapixels: f64 = text.trim().replace(',', ".").parse().ok()?;
+    // "nan" and "inf" are numbers for Rust.
+    megapixels.is_finite().then_some(megapixels)
 }
 
 /// A field for tenths of a megapixel that shows megapixels.
@@ -1340,6 +1342,7 @@ mod tests {
         assert_eq!(entered("0"), 1, "the smallest size");
         assert_eq!(entered("9000"), 4000, "the largest size");
         assert_eq!(entered("much"), 120);
+        assert_eq!(entered("nan"), 120);
     }
 
     #[test]
