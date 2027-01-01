@@ -503,7 +503,7 @@ fn ui_decisions(
         }
     });
     let has_undecided = !photos.undecided(review.shown.0).is_empty();
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (decision, text, hint, key) in [
             (
                 Decision::SkipRest,
