@@ -1674,8 +1674,15 @@ define_messages! {
     DevelopHistoryPartLayerRemovedCount => "develop-history-part-layer-removed-count" ["count"],
     /// Several layers changed, or layers were added and removed.
     DevelopHistoryPartLayersChanged => "develop-history-part-layers-changed" [],
-    /// One changed layer; `name` is the raw layer name.
+    /// One changed layer, without more about it; `name` is the raw layer name.
     DevelopHistoryPartLayerOne => "develop-history-part-layer-one" ["name"],
+    /// What changed about one layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerChanged => "develop-history-part-layer-changed" ["name", "change"],
+    DevelopHistoryPartLayerShown => "develop-history-part-layer-shown" [],
+    DevelopHistoryPartLayerHidden => "develop-history-part-layer-hidden" [],
+    DevelopHistoryPartLayerName => "develop-history-part-layer-name" [],
+    DevelopHistoryPartLayerColorTag => "develop-history-part-layer-color-tag" [],
+    DevelopHistoryPartLayerEffect => "develop-history-part-layer-effect" [],
     DevelopHistoryPartLayerOrder => "develop-history-part-layer-order" [],
 
     // Develop editor shell: dock titles, the variant selector, and statuses.

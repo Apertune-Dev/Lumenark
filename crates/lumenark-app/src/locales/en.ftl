@@ -3010,6 +3010,13 @@ develop-history-part-layer-removed-count = { $count ->
 }
 develop-history-part-layers-changed = Layers
 develop-history-part-layer-one = Layer “{ $name }”
+# { $change } is what changed about the layer, such as "Color" or "3 changes". The five texts below can be there.
+develop-history-part-layer-changed = “{ $name }”: { $change }
+develop-history-part-layer-shown = Shown
+develop-history-part-layer-hidden = Hidden
+develop-history-part-layer-name = Name
+develop-history-part-layer-color-tag = Color tag
+develop-history-part-layer-effect = Effect
 develop-history-part-layer-order = Order of layers
 
 # Develop editor shell: dock titles, the variant selector, and statuses.

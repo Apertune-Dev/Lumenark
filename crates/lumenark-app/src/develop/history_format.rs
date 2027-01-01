@@ -102,6 +102,23 @@ fn format_part(localization: &Localizer, part: &HistoryPartDescriptor) -> String
         }
         HistoryPartDescriptor::Look(None) => localization.text(MessageId::DevelopHistoryPartNoLook),
         HistoryPartDescriptor::LayerChange(change) => format_layer_change(localization, change),
+        // These are called like their controls.
+        HistoryPartDescriptor::Mask => localization.text(MessageId::DevelopTabMask),
+        HistoryPartDescriptor::Opacity => localization.text(MessageId::DevelopLayersOpacity),
+        HistoryPartDescriptor::BlendMode => localization.text(MessageId::DevelopLayersBlendMode),
+        HistoryPartDescriptor::Shown => localization.text(MessageId::DevelopHistoryPartLayerShown),
+        HistoryPartDescriptor::Hidden => {
+            localization.text(MessageId::DevelopHistoryPartLayerHidden)
+        }
+        HistoryPartDescriptor::LayerName => {
+            localization.text(MessageId::DevelopHistoryPartLayerName)
+        }
+        HistoryPartDescriptor::ColorTag => {
+            localization.text(MessageId::DevelopHistoryPartLayerColorTag)
+        }
+        HistoryPartDescriptor::Effect => {
+            localization.text(MessageId::DevelopHistoryPartLayerEffect)
+        }
     }
 }
 
@@ -130,9 +147,16 @@ fn format_layer_change(localization: &Localizer, change: &LayerChangeDescriptor)
         LayerChangeDescriptor::Changed => {
             localization.text(MessageId::DevelopHistoryPartLayersChanged)
         }
-        LayerChangeDescriptor::One(name) => {
+        LayerChangeDescriptor::One { name, parts } if parts.is_empty() => {
             let args = MessageArgs::new().with("name", name.as_str());
             localization.format(MessageId::DevelopHistoryPartLayerOne, &args)
+        }
+        LayerChangeDescriptor::One { name, parts } => {
+            let change = format_parts(localization, parts);
+            let args = MessageArgs::new()
+                .with("name", name.as_str())
+                .with("change", change.as_str());
+            localization.format(MessageId::DevelopHistoryPartLayerChanged, &args)
         }
         LayerChangeDescriptor::Order => localization.text(MessageId::DevelopHistoryPartLayerOrder),
     }
@@ -274,7 +298,10 @@ mod tests {
         );
         assert_eq!(
             one(HistoryPartDescriptor::LayerChange(
-                LayerChangeDescriptor::One("Face".to_string())
+                LayerChangeDescriptor::One {
+                    name: "Face".to_string(),
+                    parts: vec![],
+                }
             )),
             "Layer “Face”"
         );
@@ -284,6 +311,43 @@ mod tests {
             )),
             "Order of layers"
         );
+    }
+
+    #[test]
+    fn exact_english_for_the_changes_of_one_layer() {
+        let localization = Localizer::bootstrap();
+        let sky = |changes: &[HistoryPartDescriptor]| {
+            let change = LayerChangeDescriptor::One {
+                name: "Sky".to_string(),
+                parts: changes.to_vec(),
+            };
+            format(
+                &localization,
+                parts(vec![HistoryPartDescriptor::LayerChange(change)]),
+            )
+        };
+        let color = HistoryPartDescriptor::Adjustment(AdjustmentKind::Color);
+        for (part, expected) in [
+            (color.clone(), "“Sky”: Color"),
+            (
+                HistoryPartDescriptor::LightSlider(LightSliderKind::Exposure),
+                "“Sky”: Exposure",
+            ),
+            (HistoryPartDescriptor::Mask, "“Sky”: Mask"),
+            (HistoryPartDescriptor::Opacity, "“Sky”: Opacity"),
+            (HistoryPartDescriptor::BlendMode, "“Sky”: Blend mode"),
+            (HistoryPartDescriptor::Shown, "“Sky”: Shown"),
+            (HistoryPartDescriptor::Hidden, "“Sky”: Hidden"),
+            (HistoryPartDescriptor::LayerName, "“Sky”: Name"),
+            (HistoryPartDescriptor::ColorTag, "“Sky”: Color tag"),
+            (HistoryPartDescriptor::Effect, "“Sky”: Effect"),
+        ] {
+            assert_eq!(sky(&[part]), expected);
+        }
+        let mask = HistoryPartDescriptor::Mask;
+        assert_eq!(sky(&[color.clone(), mask.clone()]), "“Sky”: Color, Mask");
+        let opacity = HistoryPartDescriptor::Opacity;
+        assert_eq!(sky(&[color, mask, opacity]), "“Sky”: 3 changes");
     }
 
     #[test]

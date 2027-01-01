@@ -44,7 +44,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Correct light and color | A double-click on a photo, then **Light** and **Color** | The photo changes while a slider moves, and the thumbnail in the Library follows. The same after a restart | `develop`: Exposure and Tone Adjustments, White Balance, Color Hints on Sliders |
-| Take edits back | Undo, and **History** | Each step backward and forward, and below the steps what is known about the photo | `develop`: Undo and Redo, History Stack and Snapshots |
+| Take edits back | Undo, and **History** | Each step backward and forward, named after what it changed, also for a change of a layer. Below the steps what is known about the photo | `develop`: Undo and Redo, History Stack and Snapshots; `ui-framework`: Names of History Steps |
 | Crop and straighten | **Crop** | The new crop in Develop, the Library, and an export | `develop`: Crop and Straighten |
 | Edit a part of a photo | **Mask**, with a gradient and the brush on the photo | Only that part changes, also zoomed in, and the mask follows the pointer | `masking`: Drawing Gradients, Brush Mask, Mask Editing on the Photo |
 | Select along an edge | **Mask**, the brush, and **Edge-aware**. Start on the sky and paint over a roof, then hold Alt to erase | Only the sky is selected, while painting too, and the same after a restart | `masking`: Edge-Aware Brush |

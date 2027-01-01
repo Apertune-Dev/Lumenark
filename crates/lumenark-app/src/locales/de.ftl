@@ -3044,6 +3044,13 @@ develop-history-part-layer-removed-count =
     } löschen
 develop-history-part-layers-changed = Ebenen
 develop-history-part-layer-one = Ebene „{ $name }“
+# { $change } is what changed about the layer, such as "Color" or "3 changes". The five texts below can be there.
+develop-history-part-layer-changed = „{ $name }“: { $change }
+develop-history-part-layer-shown = Eingeblendet
+develop-history-part-layer-hidden = Ausgeblendet
+develop-history-part-layer-name = Name
+develop-history-part-layer-color-tag = Farbmarkierung
+develop-history-part-layer-effect = Effekt
 develop-history-part-layer-order = Reihenfolge der Ebenen
 
 # Develop editor shell: dock titles, the variant selector, and statuses.
