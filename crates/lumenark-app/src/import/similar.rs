@@ -6,10 +6,11 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use eframe::egui::Color32;
-use lumenark_services::SimilarNewPhoto;
+use lumenark_services::{PhotoHint, SharpPart, SimilarNewPhoto};
 
 use crate::import::duplicates::Choice;
 use crate::import::view::PhotoList;
+use crate::library::face_views::hint_texts;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 
 /// New photos that look similar. The numbers are positions in the list of photos.
@@ -19,10 +20,25 @@ pub(crate) struct NewGroup {
     pub kept: usize,
     /// Photos that the user wants to import next to it. It is never one of them.
     chosen: HashSet<usize>,
+    /// What may help to decide about each of the photos. At first only their sharpness.
+    hints: Vec<PhotoHint>,
+    /// Whether nothing better comes any more.
+    pub has_all_hints: bool,
+    /// Whether the user decided anything here.
+    is_touched: bool,
 }
 
 /// A photo of a group, with the number of the group.
 pub(crate) type Position = (usize, usize);
+
+/// What the scan knows about a photo before it looks for faces.
+fn sharpness_hint(photo: &SimilarNewPhoto) -> PhotoHint {
+    PhotoHint {
+        sharper: photo.is_sharpest.then_some(SharpPart::Photo),
+        is_best: photo.is_sharpest,
+        ..PhotoHint::default()
+    }
+}
 
 impl PhotoList {
     pub fn set_groups(&mut self, groups: Vec<Vec<SimilarNewPhoto>>) {
@@ -39,11 +55,43 @@ impl PhotoList {
             kept: (photos.iter().find(|photo| photo.is_sharpest))
                 .unwrap_or(&photos[0])
                 .index,
+            hints: photos.iter().map(|photo| sharpness_hint(photo)).collect(),
             photos,
             chosen: HashSet::new(),
+            has_all_hints: false,
+            is_touched: false,
         });
         self.groups = groups.collect();
         self.arrange_new_groups();
+    }
+
+    /// More is known about the photos of a group now. If `may_change`, and the user decided nothing yet, the
+    /// others are compared with the best one.
+    pub fn set_hints(&mut self, group: usize, hints: Vec<PhotoHint>, may_change: bool) {
+        let count = self.groups.get(group).map(|group| group.photos.len());
+        if count != Some(hints.len()) {
+            return;
+        }
+        let members = self.members(group);
+        let of = &mut self.groups[group];
+        (of.hints, of.has_all_hints) = (hints, true);
+        let is_best = |index: usize| {
+            let mut photos = of.photos.iter().zip(&of.hints);
+            photos.any(|(photo, hint)| photo.index == index && hint.is_best)
+        };
+        let is_selected = |index: &usize| self.items[*index].is_selected;
+        let is_untouched = !of.is_touched && members.iter().all(is_selected);
+        if may_change && is_untouched && !is_best(of.kept) {
+            let best = members.into_iter().find(|index| is_best(*index));
+            of.kept = best.unwrap_or(of.kept);
+        }
+    }
+
+    /// What may help to decide about a photo, if it has similar ones next to it.
+    pub fn hint(&self, index: usize) -> Option<&PhotoHint> {
+        let group = &self.groups[self.group_of(index)?];
+        let position = group.photos.iter().position(|photo| photo.index == index)?;
+        group.hints.get(position)
     }
 
     /// The photos of a group that the user sees. Hidden ones are not imported.
@@ -73,25 +121,17 @@ impl PhotoList {
         Some((groups.map(|(_, members)| members.len()).sum(), first))
     }
 
-    /// Whether a photo is clearly sharper than another one next to it. Others can be as sharp.
-    pub fn is_sharpest(&self, index: usize) -> bool {
-        let Some(group) = self.group_of(index) else {
-            return false;
-        };
-        let photos = &self.groups[group].photos;
-        photos
-            .iter()
-            .any(|photo| photo.index == index && photo.is_sharpest)
-    }
-
     /// What to show on top of a photo with similar ones. An open stack says that they are similar.
     pub fn new_badge(&self, index: usize, localization: &Localizer) -> Option<(String, Color32)> {
         let group = self.group_of(index)?;
         let is_chosen = self.groups[group].chosen.contains(&index);
         let (kind, color) = if is_chosen && self.items[index].is_selected {
             ("keep", Choice::KeepBoth.color())
-        } else if self.is_sharpest(index) {
-            ("sharpest", Color32::WHITE)
+        } else if let Some(hint) = self.hint(index).and_then(|hint| {
+            // Closed eyes matter more than sharpness.
+            hint_texts(hint, localization).pop()
+        }) {
+            return Some((hint.text, hint.color));
         } else if self.stacks.is_on() {
             return None;
         } else {
@@ -130,6 +170,7 @@ impl PhotoList {
     /// Compare the others with this photo instead. What the user decided about them stays.
     pub fn keep_new(&mut self, group: usize, index: usize) {
         self.items[index].is_selected = true;
+        self.groups[group].is_touched = true;
         self.groups[group].kept = index;
         self.groups[group].chosen.remove(&index);
     }
@@ -148,6 +189,7 @@ impl PhotoList {
         // One of both must be imported.
         let kept = self.groups[group].kept;
         self.items[kept].is_selected = true;
+        self.groups[group].is_touched = true;
         let chosen = &mut self.groups[group].chosen;
         if choice == Choice::KeepBoth {
             chosen.insert(index);
@@ -172,6 +214,7 @@ impl PhotoList {
 
     /// Import all photos of a group, also those that the user skipped before.
     pub fn keep_all(&mut self, group: usize) {
+        self.groups[group].is_touched = true;
         for index in self.members(group) {
             self.items[index].is_selected = true;
             if index != self.groups[group].kept {
@@ -422,7 +465,7 @@ mod tests {
         assert_eq!(list.selected().count(), 6);
         assert!(!list.is_decided(0) && list.kept_together().is_empty());
         assert_eq!(
-            [0, 1, 2].map(|index| list.is_sharpest(index)),
+            [0, 1, 2].map(|index| list.hint(index).unwrap().is_best),
             [false, true, true]
         );
         list.use_stacks(true);
@@ -431,5 +474,41 @@ mod tests {
         assert!(badge(0).is_none());
         list.set_groups(photos(&[]));
         assert_eq!(list.groups[0].kept, 0);
+    }
+
+    #[test]
+    fn test_faces_are_known_later() {
+        let hints = |closed: &[usize]| {
+            let hints = (0..3).map(|index| PhotoHint {
+                closed_eyes: usize::from(closed.contains(&index)),
+                is_best: !closed.contains(&index),
+                ..PhotoHint::default()
+            });
+            hints.collect::<Vec<_>>()
+        };
+        let localization = Localizer::bootstrap();
+        let mut list = list();
+        assert!(!list.groups[0].has_all_hints);
+        list.set_hints(0, hints(&[0]), true);
+        assert_eq!(
+            (list.groups[0].kept, list.groups[0].has_all_hints),
+            (1, true)
+        );
+        assert_eq!(
+            list.new_badge(0, &localization).unwrap().0,
+            "Closed eyes: 1"
+        );
+        assert_eq!(list.selected().count(), 6, "all photos are still imported");
+        // The user looks at the photos.
+        list.set_hints(0, hints(&[1]), false);
+        assert_eq!(list.groups[0].kept, 1);
+        // The user decided already.
+        list.choose_new((0, 5), Choice::KeepBoth);
+        list.set_hints(0, hints(&[0, 1]), true);
+        assert_eq!(list.groups[0].kept, 1);
+        // Hints of an earlier scan.
+        list.set_hints(1, hints(&[0]), true);
+        list.set_hints(7, hints(&[0]), true);
+        assert!(!list.groups[1].has_all_hints);
     }
 }

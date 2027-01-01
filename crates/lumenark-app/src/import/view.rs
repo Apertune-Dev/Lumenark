@@ -23,6 +23,7 @@ use crate::import::project_files::{self, ProjectFiles};
 use crate::import::similar::NewGroup;
 use crate::import::stacks::{Stacks, ui_stacks};
 use crate::import::{ImportSettings, ui_files};
+use crate::library::face_views::hint_texts;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::{
     FOOTER, paint_badge, paint_missing_codec_localized, paint_no_preview_text, paint_pair_badge,
@@ -396,6 +397,19 @@ pub(crate) struct ImportView {
 }
 
 impl ImportView {
+    /// Whether the faces of a group are still compared, which happens next from now on.
+    pub fn waits_for_hints(&self, group: usize) -> bool {
+        let (Some(scan), Some(options)) = (&self.scan, &self.scanned) else {
+            return false;
+        };
+        let is_camera = matches!(options.source, ImportSource::Camera(_));
+        let waits = options.finds_faces && !is_camera && !self.photos.groups[group].has_all_hints;
+        if waits {
+            scan.request_hints(group);
+        }
+        waits
+    }
+
     /// End the scan. Waits for a camera, which other programs could not use otherwise.
     pub fn close(self) {
         if let Some(scan) = self.scan
@@ -448,6 +462,12 @@ impl ImportView {
                 }
                 ScanUpdate::Copied { index, copy } => self.copies.add(index, copy),
                 ScanUpdate::Grouped { groups } => self.photos.set_groups(groups),
+                ScanUpdate::Hints { group, hints } => {
+                    // The next key of the user is about the photos that they see.
+                    let is_shown =
+                        (self.new_review.as_ref()).is_some_and(|review| review.shown().0 == group);
+                    self.photos.set_hints(group, hints, !is_shown);
+                }
                 ScanUpdate::Thumbnail { index, result } => {
                     let item = &mut self.photos.items[index];
                     match result {
@@ -494,6 +514,7 @@ impl ImportView {
                 combines_pairs: settings.combines_pairs,
                 includes_videos: settings.includes_videos,
                 finds_similar: settings.finds_similar,
+                finds_faces: settings.finds_faces,
             });
         }
         let folder = self.source.trim();
@@ -511,6 +532,7 @@ impl ImportView {
             combines_pairs: settings.combines_pairs,
             includes_videos: settings.includes_videos,
             finds_similar: settings.finds_similar,
+            finds_faces: settings.finds_faces,
         })
     }
 
@@ -915,9 +937,11 @@ pub(crate) fn ui_item(
     let item = &photos.items[index];
     let new_badge = photos.new_badge(index, localization);
     let (mut response, badge) = ui_photo(ui, item, index, rect, new_badge, localization);
-    if photos.is_sharpest(index) {
-        response =
-            response.on_hover_text_at_pointer(localization.text(MessageId::ImportSharpestHint));
+    for hint in photos
+        .hint(index)
+        .map_or_else(Vec::new, |hint| hint_texts(hint, localization))
+    {
+        response = response.on_hover_text_at_pointer(hint.help);
     }
     // The second click of a double click takes the change of the first one back.
     if response.clicked() {
@@ -1281,6 +1305,11 @@ impl ImportSettings {
             localization.text(MessageId::ImportLookForSimilar),
         )
         .on_hover_text(localization.text(MessageId::ImportFindSimilarHint));
+        ui.toggle(
+            &mut self.finds_faces,
+            localization.text(MessageId::ImportFindFaces),
+        )
+        .on_hover_text(localization.text(MessageId::ImportFindFacesHint));
     }
 
     fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool, localization: &Localizer) {

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Key, Modifiers, Rect, Vec2, pos2, vec2};
-use lumenark_services::Candidate;
+use lumenark_services::{Candidate, PhotoHint};
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
@@ -16,6 +16,7 @@ use crate::import::duplicates::{
 use crate::import::large_view::LargeFile;
 use crate::import::similar::{Decisions, Position};
 use crate::import::view::{ImportView, Item, PhotoList};
+use crate::library::face_views::{ComparedFaces, hint_texts, title_with_hints};
 use crate::localization::{Localizer, MessageArgs, MessageId};
 
 const UNDECIDED: Color32 = Color32::from_gray(190);
@@ -78,7 +79,6 @@ impl NewReview {
         })
     }
 
-    #[cfg(test)]
     pub fn shown(&self) -> Position {
         self.shown
     }
@@ -146,6 +146,7 @@ impl LumenarkApp {
         } else {
             self.preview_before.invalidate();
             self.compare_preview.invalidate();
+            self.face_views.invalidate();
             self.next_photos.clear();
         }
         self.import.view = Some(view);
@@ -165,6 +166,11 @@ impl LumenarkApp {
             return false;
         }
         let mut actions = Actions::default();
+        let (group, other) = review.shown;
+        let hints = [view.photos.groups[group].kept, other]
+            .map(|index| view.photos.hint(index).cloned().unwrap_or_default());
+        let hints = hints.each_ref();
+        let is_measuring = view.waits_for_hints(group);
         egui::Panel::top("new_review_top").show(ui, |ui| {
             ui.add_space(4.0);
             ui_top(
@@ -174,6 +180,12 @@ impl LumenarkApp {
                 review.shown,
                 localization,
                 &mut actions,
+                |ui| {
+                    self.face_views.ui_button(ui, hints, localization);
+                    if is_measuring {
+                        ui.weak(localization.text(MessageId::FacesMeasuring));
+                    }
+                },
             );
             ui.add_space(4.0);
         });
@@ -185,8 +197,9 @@ impl LumenarkApp {
             actions.next = clicked.or(actions.next);
             ui.add_space(4.0);
         });
-        egui::CentralPanel::default().show(ui, |ui| self.ui_new_sides(ui, view, review));
+        egui::CentralPanel::default().show(ui, |ui| self.ui_new_sides(ui, view, review, hints));
         if !ui.ctx().egui_wants_keyboard_input() {
+            self.face_views.read_keys(ui.ctx(), hints);
             read_keys(ui.ctx(), &view.photos, &all, review.shown, &mut actions);
         }
 
@@ -201,7 +214,13 @@ impl LumenarkApp {
     }
 
     /// Render the best photo so far next to another one of the group.
-    fn ui_new_sides(&mut self, ui: &mut egui::Ui, view: &mut ImportView, review: &mut NewReview) {
+    fn ui_new_sides(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: &mut ImportView,
+        review: &mut NewReview,
+        hints: [&PhotoHint; 2],
+    ) {
         let localization = Arc::clone(&self.localization);
         let localization = localization.as_ref();
         let (group, other) = review.shown;
@@ -216,7 +235,6 @@ impl LumenarkApp {
         );
         let files = [best, other].map(|index| view.large_file(index));
         let notes = [best, other].map(|index| view.large_note(index, localization));
-        let are_sharpest = [best, other].map(|index| view.photos.is_sharpest(index));
         let best = &view.photos.items[best];
         let other = &view.photos.items[other];
         for (side, file) in [&mut review.best, &mut review.other]
@@ -269,12 +287,7 @@ impl LumenarkApp {
             ),
         ];
         for (index, (area, id, title, item, side, preview)) in sides.into_iter().enumerate() {
-            let title = if are_sharpest[index] {
-                let args = MessageArgs::new().with("title", title.as_str());
-                localization.format(MessageId::ImportGroupSharpest, &args)
-            } else {
-                title
-            };
+            let title = title_with_hints(title, hints[index], localization);
             let placeholder = LocalizedPlaceholder {
                 id,
                 title,
@@ -282,15 +295,28 @@ impl LumenarkApp {
                 note: notes[index].clone(),
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
-            ui_compared_side_localized(
-                ui,
-                photo,
-                side,
-                preview,
-                &self.renderer,
-                &placeholder,
-                localization,
-            );
+            let [whole, faces] = self.face_views.divide(photo, hints);
+            if let Some(whole) = whole {
+                ui_compared_side_localized(
+                    ui,
+                    whole,
+                    side,
+                    preview,
+                    &self.renderer,
+                    &placeholder,
+                    localization,
+                );
+            }
+            if let Some(faces) = faces {
+                let compared = ComparedFaces {
+                    side,
+                    path: &item.candidate.path,
+                    hint: hints[index],
+                    title: &placeholder.title,
+                };
+                let renderer = &self.renderer;
+                (self.face_views).ui(ui, faces, index, &compared, hints, renderer, localization);
+            }
             let below = area.with_min_y(photo.bottom() + GAP);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
                 let id = ["new_kept_facts", "new_similar_facts"][index];
@@ -367,6 +393,7 @@ fn ui_top(
     shown: Position,
     localization: &Localizer,
     actions: &mut Actions,
+    ui_more: impl FnOnce(&mut egui::Ui),
 ) {
     ui.horizontal(|ui| {
         let button = ui.button(localization.text(MessageId::ImportAllPhotos));
@@ -406,6 +433,8 @@ fn ui_top(
                 .with("undecided", undecided);
             ui.weak(localization.format(MessageId::ImportGroupCounts, &args));
         }
+        ui.separator();
+        ui_more(ui);
     });
 }
 
@@ -503,20 +532,15 @@ fn ui_group(
     let (group, index) = review.shown;
     let best = photos.groups[group].kept;
     let members = photos.members(group);
-    let sharpest = |index| {
-        let args = MessageArgs::new().with("kind", "sharpest");
-        photos.is_sharpest(index).then(|| {
-            [
-                localization.format(MessageId::ImportBadge, &args),
-                localization.text(MessageId::ImportSharpestHint),
-            ]
-        })
+    let notes = |index| {
+        let hint = photos.hint(index);
+        hint.map_or_else(Vec::new, |hint| hint_texts(hint, localization))
     };
     let badge = |index| {
         if index == best {
             let text = localization.text(MessageId::ImportGroupBest);
             let cell = StripCell::new(text, Choice::KeepBoth.color(), true);
-            return cell.with_note(sharpest(index));
+            return cell.with_notes(notes(index));
         }
         let choice = photos.new_choice((group, index));
         let text = match choice {
@@ -529,7 +553,7 @@ fn ui_group(
             choice.map_or(UNDECIDED, Choice::color),
             choice != Some(Choice::Skip),
         )
-        .with_note(sharpest(index))
+        .with_notes(notes(index))
     };
     let scrolls = std::mem::take(&mut review.scrolls);
     let id = "new_review_photos";

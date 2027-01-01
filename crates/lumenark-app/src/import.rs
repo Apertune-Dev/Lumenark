@@ -67,6 +67,8 @@ pub struct ImportSettings {
     pub finds_similar: bool,
     /// Show new photos that look similar as one stack.
     pub stacks_similar: bool,
+    /// Compare the faces of similar photos, also of those in the Library.
+    pub finds_faces: bool,
 }
 
 impl ImportSettings {
@@ -95,6 +97,7 @@ impl Default for ImportSettings {
             includes_videos: true,
             finds_similar: true,
             stacks_similar: true,
+            finds_faces: true,
         }
     }
 }

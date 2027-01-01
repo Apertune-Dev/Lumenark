@@ -55,6 +55,7 @@ use crate::import::Import;
 use crate::import::file_drop::FileDrop;
 use crate::import::watch::Watch;
 use crate::library::description_editor::DescriptionReader;
+use crate::library::face_views::FaceViews;
 use crate::library::merge_window::PhotoMerge;
 use crate::library::missing_files::MissingFiles;
 use crate::library::sidecar_writer::SidecarWriter;
@@ -1782,6 +1783,8 @@ pub struct LumenarkApp {
     pub(crate) compare_canvas: ImageCanvas,
     /// The preview texture for the right side of the compare view.
     pub(crate) compare_preview: PreviewTexture,
+    /// The faces of two similar photos.
+    pub(crate) face_views: FaceViews,
     /// Last known zoom of the left canvas, for change detection.
     pub(crate) compare_last_left_view: (f32, egui::Vec2),
     /// Last known zoom of the right canvas, for change detection.
@@ -1914,6 +1917,7 @@ impl LumenarkApp {
             compare_loading: false,
             compare_canvas: ImageCanvas::default(),
             compare_preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            face_views: FaceViews::new(cc.wgpu_render_state.clone()),
             compare_last_left_view: ImageCanvas::default().view(),
             compare_last_right_view: ImageCanvas::default().view(),
             snapshot_name: String::new(),
@@ -2189,6 +2193,7 @@ impl LumenarkApp {
     pub(crate) fn show_other_effects(&mut self) {
         self.invalidate_previews();
         self.compare_preview.invalidate();
+        self.face_views.invalidate();
         self.layer_thumbnails.clear();
         self.histogram.invalidate();
     }

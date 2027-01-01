@@ -20,6 +20,7 @@ use crate::develop::canvas::ImageCanvas;
 use crate::develop::preview::PreviewTexture;
 use crate::import::large_view::LargeFile;
 use crate::import::view::{ImportView, Item, PhotoList, import_presence, import_task_error};
+use crate::library::face_views::{HintText, paint_hints};
 use crate::library::view::{paint_badge, paint_no_preview_text, paint_texture};
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
 use crate::tasks::TaskError;
@@ -990,8 +991,8 @@ pub(crate) struct StripCell {
     text: String,
     color: Color32,
     is_bright: bool,
-    /// Another badge at the top, and what it means.
-    note: Option<[String; 2]>,
+    /// More badges at the top.
+    notes: Vec<HintText>,
 }
 
 impl StripCell {
@@ -1000,12 +1001,12 @@ impl StripCell {
             text,
             color,
             is_bright,
-            note: None,
+            notes: Vec::new(),
         }
     }
 
-    pub fn with_note(mut self, note: Option<[String; 2]>) -> Self {
-        self.note = note;
+    pub fn with_notes(mut self, notes: Vec<HintText>) -> Self {
+        self.notes = notes;
         self
     }
 }
@@ -1056,10 +1057,9 @@ pub(crate) fn ui_strip(
                 let (align, color) = (Align2::LEFT_BOTTOM, badge.color);
                 paint_badge(&ui.painter_at(rect), corner, align, &badge.text, color);
                 let mut response = response.on_hover_text(name);
-                if let Some([text, hint]) = badge.note {
-                    let (corner, align) = (rect.left_top() + vec2(4.0, 4.0), Align2::LEFT_TOP);
-                    paint_badge(&ui.painter_at(rect), corner, align, &text, Color32::WHITE);
-                    response = response.on_hover_text(hint);
+                paint_hints(&ui.painter_at(rect), rect, &badge.notes);
+                for note in badge.notes {
+                    response = response.on_hover_text(note.help);
                 }
                 if response.clicked() {
                     clicked = Some(index);

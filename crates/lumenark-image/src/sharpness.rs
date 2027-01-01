@@ -125,7 +125,7 @@ impl Sharpness {
         let mut changes: Vec<_> = pairs.iter().map(|(a, b)| change(a, b)).collect();
         changes.sort_by(f32::total_cmp);
         // Light changes all regions alike.
-        let usual = *changes.get(changes.len() / 2)?;
+        let usual = changes.get(changes.len() / 2).copied().unwrap_or(0.0);
         let (mut sum, mut weights, mut count) = (0.0, 0.0, 0);
         for (a, b) in pairs {
             if (change(a, b) - usual).abs() < MAX_CHANGE {

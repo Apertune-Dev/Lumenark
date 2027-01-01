@@ -9,8 +9,8 @@ use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_core::ImageRef;
 use lumenark_services::{
-    FoundSimilar, ImportProgress, PerceptualHashReport, ServiceError, calculate_perceptual_hashes,
-    find_similar_photos, sharpest_photos,
+    FoundSimilar, ImportProgress, PerceptualHashReport, PhotoHint, ServiceError,
+    calculate_perceptual_hashes, find_similar_photos, photo_hints,
 };
 
 use crate::app::{LumenarkApp, Module};
@@ -19,7 +19,7 @@ use crate::library::similar_review::SimilarReview;
 use crate::localization::{MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 
-/// The review opens without waiting for the sharpness of larger groups.
+/// The review opens without waiting for the hints for larger groups.
 const MAX_MEASURED: usize = 24;
 
 /// State of finding similar photos.
@@ -41,9 +41,9 @@ pub(crate) struct SimilarSearch {
     pub found: Option<FoundSimilar>,
     /// What happened to photos that were not compared before.
     pub hashes: PerceptualHashReport,
-    /// Whether each photo of the first group is one of its sharpest ones. The others are measured during the
+    /// What may help to decide about each photo of the first group. The others are measured during the
     /// review. `None` if that would take too long.
-    pub first_sharpest: Option<Vec<bool>>,
+    pub first_hints: Option<Vec<PhotoHint>>,
     /// How many photos were searched.
     pub count: usize,
 }
@@ -71,6 +71,7 @@ fn search(
     catalog: PathBuf,
     photos: Vec<ImageRef>,
     shows_kept: bool,
+    finds_faces: bool,
     progress: &ImportProgress,
 ) -> Result<SimilarSearch, ServiceError> {
     let catalog = Catalog::open(&catalog)?;
@@ -83,14 +84,14 @@ fn search(
     };
     let first = found.as_ref().and_then(|found| found.groups.first());
     let first = first.filter(|group| group.photos.len() <= MAX_MEASURED);
-    let first_sharpest = first.and_then(|group| {
+    let first_hints = first.and_then(|group| {
         let ids = group.photos.iter().map(|photo| photo.id);
         let group = ids.filter_map(|id| photos.iter().find(|photo| photo.id == id));
-        sharpest_photos(&group.cloned().collect::<Vec<_>>(), progress)
+        photo_hints(&group.cloned().collect::<Vec<_>>(), finds_faces, progress)
     });
     Ok(SimilarSearch {
         found,
-        first_sharpest,
+        first_hints,
         hashes,
         count: photos.len(),
     })
@@ -111,7 +112,8 @@ impl LumenarkApp {
         self.similar.search = Some(Arc::clone(&progress));
         (self.similar.found, self.similar.kept) = (None, 0);
         let path = catalog.path().to_path_buf();
-        let work = move || search(path, photos, shows_kept, &progress);
+        let finds_faces = self.settings.import.finds_faces;
+        let work = move || search(path, photos, shows_kept, finds_faces, &progress);
         self.tasks.run(ctx, work, TaskResult::SimilarFound);
         self.show_message(MessageId::StatusLookingForSimilar, &MessageArgs::new());
     }
@@ -236,7 +238,7 @@ mod tests {
         let mut found = SimilarSearch {
             found: Some(FoundSimilar::default()),
             hashes: PerceptualHashReport::default(),
-            first_sharpest: None,
+            first_hints: None,
             count: 12,
         };
         assert_eq!(text(&found), "No similar photos among 12 photos");

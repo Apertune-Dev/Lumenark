@@ -158,6 +158,7 @@ pub struct SimilarNewPhoto {
     pub captured_at: Option<NaiveDateTime>,
     /// Whether it is one of the sharpest photos of the group, and at least one other photo is clearly
     /// less sharp. This is only a hint: a photo with a sharp background can have a blurred subject.
+    /// [`crate::ScanUpdate::Hints`] knows more, and comes later.
     pub is_sharpest: bool,
 }
 
@@ -222,17 +223,35 @@ pub(crate) fn group_new_photos(
 ///
 /// Only photos of the same kind as the first one count, because cameras sharpen their JPEG files.
 pub(crate) fn sharpest(photos: &[(bool, Option<&Sharpness>)]) -> Vec<bool> {
+    sharpest_by(photos.len(), |a, b| {
+        let is_same_kind = photos[a].0 == photos[0].0;
+        photos[a]
+            .1
+            .filter(|_| is_same_kind)?
+            .compared_to(photos[b].1?)
+    })
+}
+
+/// The same for anything that can be compared. `compare` says how much sharper a photo is than another
+/// one.
+pub(crate) fn sharpest_by(
+    count: usize,
+    compare: impl Fn(usize, usize) -> Option<f32>,
+) -> Vec<bool> {
+    let nothing = vec![false; count];
+    if count < 2 {
+        return nothing;
+    }
     let compared_to = |other: usize| {
-        let (_, other) = photos[other];
-        let differences = photos.iter().map(|(is_raw, sharpness)| {
-            let is_same_kind = *is_raw == photos[0].0;
-            sharpness.filter(|_| is_same_kind)?.compared_to(other?)
-        });
+        let differences = (0..count).map(|index| compare(index, other));
         differences.collect::<Vec<_>>()
     };
-    let nothing = vec![false; photos.len()];
+    // One that shows nothing to compare with itself does not help.
+    let Some(first) = (0..count).find(|index| compare(*index, *index).is_some()) else {
+        return nothing;
+    };
     // Comparing all pairs would take too long for large groups.
-    let differences = compared_to(0);
+    let differences = compared_to(first);
     let best =
         (differences.iter().enumerate()).filter_map(|(index, value)| Some((index, (*value)?)));
     let Some((best, _)) = best.max_by(|a, b| a.1.total_cmp(&b.1)) else {

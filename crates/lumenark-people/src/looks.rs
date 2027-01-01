@@ -85,7 +85,8 @@ pub fn are_eyes_closed(openness: f32, most: f32) -> bool {
     const CERTAINLY_CLOSED: f32 = 0.08;
     /// With more, they are not called closed, even if they are more open in another photo.
     const MOST: f32 = 0.14;
-    /// Compared with the same person. Open eyes change by less than a fifth between photos of a burst.
+    /// Compared with the same person. Open eyes rarely change by more than a third between photos of a
+    /// burst.
     const SHARE: f32 = 0.55;
 
     openness < CERTAINLY_CLOSED || openness < MOST.min(SHARE * most)
