@@ -111,7 +111,7 @@ reason = "Attribution and subset/regeneration notes for the bundled egui icons f
 [[canonical_fallbacks]]
 id = "Apache-2.0"
 text_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
-reason = "Canonical Apache-2.0 text emitted by cargo-about 0.9.3 for packages without a packaged license file. The pre-existing crate set was reviewed against the locked runtime graph, and workspace crates are covered by the root LICENSE. fluent-langneg 0.13.1 and intl_pluralrules 7.0.2 joined with the localization kernel; their published packages omit license files and declare Apache-2.0 OR MIT. Human licensing review approved these two exact additions on 2026-12-28."
+reason = "Canonical Apache-2.0 text emitted by cargo-about 0.9.3 for packages without a packaged license file. The pre-existing crate set was reviewed against the locked runtime graph, and workspace crates are covered by the root LICENSE. fluent-langneg 0.13.1 and intl_pluralrules 7.0.2 joined with the localization kernel; their published packages omit license files and declare Apache-2.0 OR MIT. Human licensing review approved these two exact additions on 2026-12-28. asn1-rs-impl 0.2.0 (MIT/Apache-2.0) and time-macros 0.2.32 (MIT OR Apache-2.0) joined with x509-parser 0.17, which reads the certificate that a Hub offers for the dialog of ADR-070; their published packages omit license files. Human licensing review approved these two exact additions on 2027-01-01."
 crates = [
     "ab_glyph 0.2.33",
     "ab_glyph_rasterizer 0.1.10",
@@ -126,6 +126,7 @@ crates = [
     "anyhow 1.0.105",
     "anymap3 1.1.0",
     "arboard 3.7.0",
+    "asn1-rs-impl 0.2.0",
     "async-trait 0.1.92",
     "aws-lc-sys 0.48.0",
     "blake3 1.8.9",
@@ -271,6 +272,7 @@ crates = [
     "thiserror-impl 2.0.21",
     "time 0.3.55",
     "time-core 0.1.9",
+    "time-macros 0.2.32",
     "tract-extra 0.23.12",
     "tract-gpu 0.23.12",
     "tract-transformers 0.23.12",
