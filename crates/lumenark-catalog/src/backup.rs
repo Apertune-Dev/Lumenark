@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn test_older_app_keeps_the_newer_format_of_edits() {
+    fn test_update_after_going_back_to_an_older_app() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.lumcat");
         drop(Catalog::create(&path).unwrap());
@@ -355,7 +355,8 @@ mod tests {
         let stored = catalog
             .conn
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0));
-        assert_eq!(stored.unwrap(), newer);
+        // So the newer one creates a backup again.
+        assert_eq!(stored.unwrap(), EditGraph::CURRENT_VERSION);
     }
 
     #[test]

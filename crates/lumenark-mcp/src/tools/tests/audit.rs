@@ -10,6 +10,7 @@ use crate::dto::{
     AddTagsRequest, ApplyPresetRequest, AuditListRequest, GetImageRequest, SetLabelRequest,
     SetRatingRequest,
 };
+use crate::error::McpError;
 use crate::server::{LumenarkMcp, PostCommitFailure};
 use crate::settings::McpOptions;
 
@@ -71,6 +72,21 @@ fn file_backed_open_backs_up_a_catalog_with_an_older_edit_format_once() {
         let name = names[0].to_string_lossy();
         assert!(name.ends_with("-before-update.lumcat"), "{name}");
     }
+}
+
+#[test]
+fn file_backed_open_stops_if_an_older_edit_format_cannot_be_backed_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("older.lumcat");
+    drop(lumenark_catalog::Catalog::create(&path).unwrap());
+    let mut content = std::fs::read(&path).unwrap();
+    content[60..64].copy_from_slice(&1_u32.to_be_bytes());
+    std::fs::write(&path, &content).unwrap();
+    std::fs::write(dir.path().join("backups"), "not a folder").unwrap();
+
+    let result = LumenarkMcp::open(&path, McpOptions::default());
+    assert!(matches!(result, Err(McpError::Backup(_))));
+    assert_eq!(std::fs::read(&path).unwrap(), content);
 }
 
 #[test]

@@ -6,8 +6,9 @@
 - **It is in `PRAGMA user_version`,** a number in the header of each SQLite file that nothing used yet. A new column or table would
   be a migration, and older versions could not open the catalog at all any more. Copies and restored backups keep the number.
   Catalogs from before have 0, which is older than any format, so they are backed up once
-- **The number only grows.** If an older version opens the catalog, it does not know the number. If a later one with an older
-  format does, it leaves it, because newer edits can already be there
+- **An older version stores its own, lower number.** If a user goes back without restoring a backup, works, and updates again, the
+  second update creates a backup of that work, too. Versions from before this change do not know the number and leave it, so
+  after going back to one of them, updating to the same format again creates no second backup
 - **It is written when the catalog is opened,** after the migrations, and only if it changes. If that fails, for example because
   something else writes for a long time, the catalog opens anyway, and the next start creates a backup again. One backup too
   many is better than a library that does not open

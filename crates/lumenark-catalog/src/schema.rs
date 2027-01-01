@@ -841,7 +841,7 @@ pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// Where a catalog stores the newest version of the format of edits that was used with it. SQLite
+/// Where a catalog stores the version of the format of edits that was used with it last. SQLite
 /// has this number in the header of each file, so older versions of the app can still open it.
 /// Catalogs from before this was stored have 0.
 const EDIT_FORMAT: &str = "user_version";
@@ -857,9 +857,11 @@ pub fn has_older_edit_format(conn: &Connection) -> Result<bool, CatalogError> {
     Ok(version < EditGraph::CURRENT_VERSION)
 }
 
-/// Store the version of the format of edits, except if the catalog had a newer one.
+/// Store the version of the format of edits. This can also be an older one than before, so that the
+/// next update creates a backup of what the user did in between.
 fn remember_edit_format(conn: &Connection) -> Result<(), CatalogError> {
-    if has_older_edit_format(conn)? {
+    let version: u32 = conn.pragma_query_value(None, EDIT_FORMAT, |row| row.get(0))?;
+    if version != EditGraph::CURRENT_VERSION && !conn.is_readonly(MAIN_DB)? {
         conn.pragma_update(None, EDIT_FORMAT, EditGraph::CURRENT_VERSION)?;
     }
     Ok(())

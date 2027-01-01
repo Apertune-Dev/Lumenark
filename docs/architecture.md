@@ -183,7 +183,7 @@ users. Both show the same data.
   window read while an import or a sync writes (ADR-059).
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.
-- The catalog also stores the newest version of the edit format that was used with it, in
+- The catalog also stores the version of the edit format that was used with it last, in
   `PRAGMA user_version`. If `EditGraph::CURRENT_VERSION` is higher, or a migration is pending, the
   catalog is backed up before it is opened. Increasing the version is enough for that.
 - **XMP sidecars** written alongside originals for portability (opt-in
