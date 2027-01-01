@@ -7,7 +7,8 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 Milestones 1 to 3 are done. Milestones 4 to 8 and the first known gaps after them are
 implemented, but nobody has
-checked them by hand with a graphics card, on Windows, or on macOS. A review found
+checked them by hand on Windows or on macOS, and with a graphics card only
+[a small part](#checked-by-hand). A review found
 that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/archive/2026-12-22-fix-review-findings/).
 
@@ -63,6 +64,15 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
 fallback. The current version for testing is 1.0.0-alpha5.
 
+## Checked by hand
+
+What a person tried on a real computer, with the [release checklist](release-checklist.md) or a part of it. What is not
+listed was not confirmed.
+
+| Date | Version | Computer | Worked | Did not work |
+|---|---|---|---|---|
+| 2027-01-01 | 1.0.0-alpha5, shortly before it was published | Fedora 45 with GNOME, NVIDIA RTX 5070, photos of a Sony A7 V | Starting with an existing library on the graphics card. Importing from a memory card. Looks, and the camera data and map in the History tab. Keeping the ratio of the crop with Shift. A JPEG export with a mask and a crop, compared in another app. The question and the report after a crash | The memory card stayed in the file browser after **Eject the memory card after the import**. The history named only the layer, and not which of its colors were changed ([fixed afterwards](../openspec/changes/archive/2027-01-01-history-layer-changes/)) |
+
 ## Milestones
 
 | Milestone | Scope | Status |
@@ -99,7 +109,7 @@ fallback. The current version for testing is 1.0.0-alpha5.
 | Third-party develop import | Versioned Process-2012 global Lightroom/Camera Raw mappings with per-field reports, catalog-wins, confirmed re-import previews, and foreign-XMP preservation | 🔍 Implemented with synthetic fixtures; needs real-application and cross-platform hand testing ([change](../openspec/changes/archive/2026-12-28-third-party-develop-import/)) |
 | Metadata editing | Titles, captions, creators, copyright, and locations of one or many photos, filled in when importing, and found by the search | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-24-metadata-editing/)) |
 | Custom metadata | Pages for own fields and for templates that fill them in. Fields are edited next to the photos and found by the search, and templates also work at import. Catalog-scoped text definitions, variant-scoped values, stable-ID templates, validation, service APIs, cross-connection/undo delete protection, versioned XMP sidecars/exports, and MCP values | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-27-custom-metadata-fields/)) |
-| Import view | Choose photos by thumbnail before importing them, with filters, copy or move, and a new virtual folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-24-import-view/)) |
+| Import view | Choose photos by thumbnail before importing them, with filters, copy or move, and a new virtual folder | 🔍 Implemented. Importing from a memory card was checked on Fedora, the rest needs checking by hand ([change](../openspec/changes/archive/2026-12-24-import-view/)) |
 | Resumable imports | Imports continue after the app was closed or crashed, or a drive or camera was gone, without adding photos twice. A history lists the last imports and tries failed files again. The MCP server shows their status | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS, and with a real camera ([change](../openspec/changes/archive/2026-12-26-resumable-imports/)) |
 | Eject memory cards | Ejects the memory card after an import if the user wants that, and says when it can be removed. The card reader stays usable | 🔍 Implemented and tried on Linux with a virtual card. Needs checking by hand with real card readers on Linux, Windows, and macOS ([change](../openspec/changes/archive/2027-01-01-eject-memory-card/)) |
 | RAW and JPEG pairs | Both files of a shot are one photo, combined when importing or later in the library, and separated on request | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-25-raw-jpeg-pairs/)) |
@@ -117,11 +127,11 @@ fallback. The current version for testing is 1.0.0-alpha5.
 | Layer templates | Saves layers with their masks, and adds them to the open photo or to selected ones in the Library. Subjects are searched for again | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-25-layer-templates/)) |
 | Layer template sharing | Imports and exports one or all templates as versioned `.lumtemplate` files, with eager validation, atomic exports, and automatic conflict renaming | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-25-layer-template-sharing/)) |
 | Focus points | Shows where the camera focused, with a button or Ctrl+Alt+F, and its focus area and distance in the History tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-24-focus-points/)) |
-| Problem reports | Keeps a log of the last sessions, asks after a crash, and shows a report that users can read, change, and send themselves | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS ([change](../openspec/changes/archive/2027-01-01-problem-reports/)) |
+| Problem reports | Keeps a log of the last sessions, asks after a crash, and shows a report that users can read, change, and send themselves | 🔍 Implemented and checked by hand on Fedora with a graphics card. Needs checking by hand on Windows and macOS ([change](../openspec/changes/archive/2027-01-01-problem-reports/)) |
 | Print module (Phases 1–4) | Composes photos from the Library selection or the open photo on a page (Single Image, Contact Sheet, Picture Package layouts), with page setup, print sharpening, print presets, preview guides, a filmstrip of photos to print, PDF output, and direct printer submission via IPP (Linux/macOS) and GDI (Windows). Captions are still missing | 🔍 Implemented, needs checking by hand on all platforms ([change](../openspec/changes/print-module/)) |
 | Info panel location | Shows where a photo was taken: coordinates, offline place name, and a map with OpenStreetMap tiles cached on disk, which can be turned off | 🔍 Implemented, needs checking by hand with a real GPS photo ([change](../openspec/changes/info-panel-location/)) |
 | Shot details in the Library | Shows the camera, lens, exposure, format, and place of the selected photo beside the grid, without opening it | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-30-library-shot-details/)) |
-| Looks tab | Camera profile, looks, and presets have a tab of their own, and the photo info is below the steps in the History tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2027-01-01-develop-looks-tab/)) |
+| Looks tab | Camera profile, looks, and presets have a tab of their own, and the photo info is below the steps in the History tab | 🔍 Implemented and checked by hand on Fedora. Needs checking on Windows and macOS ([change](../openspec/changes/archive/2027-01-01-develop-looks-tab/)) |
 | Focus mode | Shows only the photo in the whole window, with F or a button, and the most important tools at the bottom | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-24-focus-mode/)) |
 | Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/archive/2026-12-24-second-window/)) |
 | Latest capture in the second window | The second window can show each new photo of a tethered session or a watched folder by itself, while the main window shows another one | 🔍 Implemented and tried on Linux with a watched folder, needs checking with a real camera and a second screen ([change](../openspec/changes/archive/2027-01-01-latest-capture-window/)) |
