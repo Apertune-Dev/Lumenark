@@ -61,17 +61,17 @@ fn has_too_many_pixels(width: u32, height: u32) -> bool {
 }
 
 /// The size of the enlarged photo. `None` if it is large enough.
-fn enlarged_size(target: ResizeTarget, (width, height): (u32, u32)) -> Option<(u32, u32)> {
-    let (width, height) = target.enlarged(width, height)?;
+fn enlarged_size(target: ResizeTarget, old: (u32, u32)) -> Option<(u32, u32)> {
+    let (width, height) = target.enlarged(old.0, old.1)?;
     // Rounding to whole pixels can make a photo with the most megapixels slightly too large.
     let is_rounded_up = matches!(target, ResizeTarget::Megapixels { .. })
         && has_too_many_pixels(width, height)
         && !has_too_many_pixels(width - 1, height - 1);
-    Some(if is_rounded_up {
-        (width - 1, height - 1)
-    } else {
-        (width, height)
-    })
+    if !is_rounded_up {
+        return Some((width, height));
+    }
+    let size = (width - 1, height - 1);
+    (size.0 > old.0 && size.1 > old.1).then_some(size)
 }
 
 /// The most pixels that a side can have in a file.
@@ -151,6 +151,9 @@ mod tests {
             assert!(!is_too_large(most, size), "{size:?}");
             assert!(is_too_large(more, size), "{size:?}");
         }
+        // This would be rounded up to more than the limit, and has no room to grow.
+        let most = ResizeTarget::Megapixels { tenths: 4000 };
+        assert_eq!(enlarged_size(most, (15_000, 26_664)), None);
         // Other sizes are exact, or refused.
         assert!(is_too_large(ResizeTarget::Width(20_001), (10_000, 10_000)));
     }
