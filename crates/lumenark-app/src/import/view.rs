@@ -1290,6 +1290,8 @@ impl LumenarkApp {
             self.settings.import.destination = suggestion.display().to_string();
         }
         self.finish_descriptions(&[]);
+        // That a card can be removed is only true for the one of the last import.
+        self.show_message(MessageId::StatusReady, &MessageArgs::new());
         // Devices are only interesting for a folder, not for dropped files. Whether dropped files
         // are on a card is checked once, not in every frame.
         let searches_devices = files.is_none();

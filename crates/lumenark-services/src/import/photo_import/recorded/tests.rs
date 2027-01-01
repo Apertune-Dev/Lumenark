@@ -238,7 +238,7 @@ fn test_a_drive_with_photos_of_the_library_is_not_ejected() {
     let [photo, ..] = setup.card();
     let mut options = setup.options(false);
     options.destination = None;
-    options.selection = Some([photo].into());
+    options.selection = Some([photo.clone()].into());
     // It is used where it is.
     assert_eq!(setup.run(setup.create(&options)).report().added, 1);
 
@@ -247,6 +247,13 @@ fn test_a_drive_with_photos_of_the_library_is_not_ejected() {
     let report = ejector.run(id, &ImportProgress::default()).report();
     assert!(ejector.left.borrow().is_empty() && report.ejected.is_empty());
     assert_eq!(report.not_ejected.len(), 1);
+
+    // Another card at the same place, such as the same drive letter.
+    std::fs::remove_file(photo).unwrap();
+    setup.photo("card/other.png", 9);
+    let id = setup.create(&ejecting(setup.options(false)));
+    let report = ejector.run(id, &ImportProgress::default()).report();
+    assert_eq!(report.ejected, [setup.path("card")]);
 }
 
 #[test]

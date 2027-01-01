@@ -203,7 +203,10 @@ impl ImportJob {
             return true;
         }
         match self.catalog.list_images() {
-            Ok(photos) => photos.iter().any(|photo| photo.path.starts_with(card)),
+            // Photos that are missing were on another card with the same name or drive letter.
+            Ok(photos) => photos
+                .iter()
+                .any(|photo| photo.path.starts_with(card) && photo.path.exists()),
             Err(e) => {
                 warn!(error = %e, "Failed to look for photos on a memory card");
                 true
