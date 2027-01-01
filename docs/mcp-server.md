@@ -129,7 +129,7 @@ never paired with an old hash; explicit replacement is required. MCP startup
 and `library_search` never decode a library merely to imitate missing values,
 and search performs no catalog writes.
 
-Camera and lens filters use case-insensitive substring matching. Camera matches
+Plain words in `query` also find the camera maker, the model, and the lens. Camera and lens filters use case-insensitive substring matching. Camera matches
 maker or model; lens matches the lens name. Structured `camera` and `lens`
 request fields support multiword values and override query terms. Query terms
 `camera:Canon`, `camera=Canon`, `lens:50mm`, and `lens=50mm` accept one
