@@ -490,6 +490,15 @@ fn brush() -> MaskShape {
     }
 }
 
+fn color_brush() -> MaskShape {
+    MaskShape::ColorBrush {
+        strokes: brush().strokes().unwrap().to_vec(),
+        colors: vec![[0.8, 0.3, 0.5], [0.2, 0.3, 0.6]],
+        tolerance: 0.2,
+        smoothness: 0.3,
+    }
+}
+
 #[test]
 fn test_shown_mask() {
     let image = photo(61, 47);
@@ -663,6 +672,7 @@ fn test_every_mask_shape_and_combination() {
             smoothness: 0.2,
         },
         brush(),
+        color_brush(),
     ];
     for (first, second) in shapes.iter().zip(shapes.iter().cycle().skip(1)) {
         for combine in [
@@ -1191,6 +1201,10 @@ fn test_geometry_and_pictures() {
         },
         MaskComponent {
             combine: MaskCombine::Add,
+            shape: color_brush(),
+        },
+        MaskComponent {
+            combine: MaskCombine::Add,
             shape: brush(),
         },
     ]);
@@ -1466,10 +1480,11 @@ fn test_smoothed_ranges() {
             saturation: [0.2, 1.0],
             smoothness: 0.4,
         },
+        color_brush(),
     ];
     let layers = ranges
         .into_iter()
-        .zip([0.5, 0.8, 0.6])
+        .zip([0.5, 0.8, 0.6, 0.7])
         .map(|(shape, amount)| {
             let mut layer = Layer::exposure(-1.0);
             let combine = MaskCombine::Add;

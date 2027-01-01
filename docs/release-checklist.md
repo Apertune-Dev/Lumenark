@@ -85,6 +85,7 @@ bundle before signing the enclosing app.
 - [ ] The bars in the Color tab show the colors of each direction, in dark and light themes, and the handle and the mark at zero are easy to see
 - [ ] Brush and gradients follow the pointer exactly, also after zooming in
 - [ ] The **Edge-aware** brush stops at a roof against the sky in an own RAW photo with a graphics card, and the mask follows a quick stroke without a long delay
+- [ ] The **Similarity** brush selects a colored piece of clothing in an own RAW photo with a graphics card, in light and in shadow, and follows a quick stroke without a delay
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
 - [ ] The **History** tab shows the camera data below the steps, and for a photo with a location a map with pictures of the area. Focus area and distance are there for a photo of a Nikon or another camera that stores them. For a locked photo of a shared project, the steps cannot be clicked, but the data can be read

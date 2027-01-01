@@ -113,6 +113,8 @@ owner accepts a language by merging the pull request.
   one of them is missing, if other values are used, or if UI code contains text itself
 - `de.ftl` is complete, and a test keeps it that way: translate new texts in the same change. Other languages do not have to
   follow, because English fills the gaps
+- Do not add an entry to a list of an existing text, such as `[brush]`. Other languages would show the last entry of their
+  list for it. Give it a text of its own, or the whole list a new name
 - If the meaning of an English text changes, give it a new name, so that old translations are not used for it
 - Language files are untrusted input. Never weaken their checks in `localization/safety.rs` to make a file work
 - AI agents set `origin = ai-assisted` and `review = unreviewed`, and never change `review` themselves. They add a line to

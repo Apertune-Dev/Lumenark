@@ -5,8 +5,9 @@ use eframe::egui::{
 };
 use lumenark_core::{BrushStroke, LayerId, MaskShape};
 use lumenark_services::{
-    DodgeBurn, EdgeSettings, ImageSession, PenFactors, PenSettings, ServiceError, add_brush_stroke,
-    extend_brush_stroke, set_mask_component_shape, start_edge_stroke,
+    DodgeBurn, EdgeSettings, ImageSession, PenFactors, PenSettings, ServiceError,
+    SimilaritySettings, add_brush_stroke, extend_brush_stroke, set_mask_component_shape,
+    start_color_stroke, start_edge_stroke,
 };
 
 use crate::pen;
@@ -44,6 +45,8 @@ pub enum CanvasTool {
     PickLuminance,
     /// Choose the color of a color range mask.
     PickRangeColor,
+    /// Choose the colors that strokes of the similarity brush select.
+    PickBrushColor,
     /// Choose the color of a range in the color wheel.
     PickHue,
     /// Draw a linear gradient.
@@ -85,6 +88,7 @@ impl CanvasTool {
             Self::Brush
                 | Self::PickLuminance
                 | Self::PickRangeColor
+                | Self::PickBrushColor
                 | Self::PickHue
                 | Self::DrawLinear
                 | Self::DrawRadial
@@ -111,6 +115,30 @@ pub struct DragLine {
     pub to: Pos2,
     /// Whether this is the end of the drag.
     pub is_finished: bool,
+}
+
+/// What limits the strokes of the brush for masks. Each kind has its own parts of a mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BrushKind {
+    /// Nothing.
+    #[default]
+    Round,
+    /// Edges in the photo.
+    EdgeAware,
+    /// The color where the stroke starts.
+    Similarity,
+}
+
+impl BrushKind {
+    /// How a part of a mask was painted, if it was.
+    pub fn of(shape: &MaskShape) -> Option<Self> {
+        match shape {
+            MaskShape::Brush { .. } => Some(Self::Round),
+            MaskShape::EdgeBrush { .. } => Some(Self::EdgeAware),
+            MaskShape::ColorBrush { .. } => Some(Self::Similarity),
+            _ => None,
+        }
+    }
 }
 
 /// Settings for new brush strokes.
@@ -184,10 +212,12 @@ pub struct MaskTools {
     dodge_burn: Option<DodgeBurn>,
     /// The latest choice, also after another tool was used.
     pub last_dodge_burn: DodgeBurn,
-    /// Whether the brush stops at edges in the photo. This is how the latest mask was painted.
-    pub is_edge_aware: bool,
+    /// How the latest mask was painted.
+    pub brush_kind: BrushKind,
     /// How new masks of the edge-aware brush end at edges.
     pub edge: EdgeSettings,
+    /// Which colors new masks of the similarity brush select.
+    pub similarity: SimilaritySettings,
     /// Whether strokes remove from the mask. Alt and the eraser of a pen do the same for one stroke.
     pub erase: bool,
     /// Whether to show the mask in red.
@@ -229,12 +259,12 @@ impl MaskTools {
 
     /// A mask for the brush without strokes.
     pub fn brush_shape(&self) -> MaskShape {
-        if self.is_edge_aware {
-            self.edge.shape()
-        } else {
-            MaskShape::Brush {
+        match self.brush_kind {
+            BrushKind::Round => MaskShape::Brush {
                 strokes: Vec::new(),
-            }
+            },
+            BrushKind::EdgeAware => self.edge.shape(),
+            BrushKind::Similarity => self.similarity.shape(),
         }
     }
 
@@ -246,6 +276,14 @@ impl MaskTools {
         self.painted_in = None;
         self.is_drawing = false;
         self.line_start = None;
+    }
+
+    /// Go on painting after all strokes of the edited component were removed. Their colors are gone, too,
+    /// so there are none to choose.
+    pub fn strokes_cleared(&mut self) {
+        if self.tool == CanvasTool::PickBrushColor {
+            self.tool = CanvasTool::Brush;
+        }
     }
 
     /// End a stroke without a release, for example because its window is gone.
@@ -311,16 +349,15 @@ impl MaskTools {
         ui.set_clip_rect(area);
 
         match (shape, self.tool) {
-            (
-                Some(shape @ (MaskShape::Brush { .. } | MaskShape::EdgeBrush { .. })),
-                CanvasTool::Brush,
-            ) => {
-                if let Some(edge) = EdgeSettings::of(&shape) {
-                    self.edge = edge;
-                    self.is_edge_aware = true;
-                } else if self.dodge_burn.is_none() {
-                    self.is_edge_aware = false;
+            (Some(shape), CanvasTool::Brush) => {
+                let Some(kind) = BrushKind::of(&shape) else {
+                    return Ok(Outcome::default());
+                };
+                if self.dodge_burn.is_none() {
+                    self.brush_kind = kind;
                 }
+                self.edge = EdgeSettings::of(&shape).unwrap_or(self.edge);
+                self.similarity = SimilaritySettings::of(&shape).unwrap_or(self.similarity);
                 self.paint(&ui, area, map, session, layer, pen)
             }
             (Some(MaskShape::LuminanceRange { smoothness, .. }), CanvasTool::PickLuminance) => {
@@ -465,12 +502,23 @@ impl MaskTools {
                     sizes: factors.size.into_iter().collect(),
                     strengths: factors.strength.into_iter().collect(),
                 };
-                if self.is_edge_aware && self.dodge_burn.is_none() {
-                    self.component =
-                        start_edge_stroke(session, layer, self.component, stroke, self.edge)?;
-                } else {
-                    add_brush_stroke(session, layer, self.component, stroke)?;
-                }
+                let kind = match self.dodge_burn {
+                    Some(_) => BrushKind::Round,
+                    None => self.brush_kind,
+                };
+                let edited = self.component;
+                self.component = match kind {
+                    BrushKind::Round => {
+                        add_brush_stroke(session, layer, edited, stroke)?;
+                        edited
+                    }
+                    BrushKind::EdgeAware => {
+                        start_edge_stroke(session, layer, edited, stroke, self.edge)?
+                    }
+                    BrushKind::Similarity => {
+                        start_color_stroke(session, layer, edited, stroke, self.similarity)?
+                    }
+                };
                 self.painted_in = Some(pen.window);
                 Ok(true)
             }
@@ -807,13 +855,18 @@ mod tests {
         };
         let (sky, roof) = (map.to_screen([0.5, 0.4]), map.to_screen([0.5, 0.6]));
 
-        for is_edge_aware in [false, true] {
+        for kind in [
+            BrushKind::Round,
+            BrushKind::EdgeAware,
+            BrushKind::Similarity,
+        ] {
+            let is_edge_aware = kind == BrushKind::EdgeAware;
             let mut session = lumenark_services::open_image(None, &renderer, &path).unwrap();
             let layer =
                 lumenark_services::add_layer(&mut session, lumenark_core::Layer::exposure(-3.0));
             let mut tools = MaskTools {
                 tool: CanvasTool::Brush,
-                is_edge_aware,
+                brush_kind: kind,
                 ..MaskTools::default()
             };
             lumenark_services::add_mask_component(
@@ -840,6 +893,12 @@ mod tests {
             assert_eq!(mask.components.len(), 1);
             let shape = &mask.components[tools.component].shape;
             assert_eq!(shape.strokes().unwrap().len(), 1);
+            assert_eq!(BrushKind::of(shape), Some(kind));
+            if let MaskShape::ColorBrush { colors, .. } = shape {
+                // Only the sky, where the stroke started.
+                assert_eq!(colors.len(), 1);
+                assert!(colors[0][0] > 0.8, "{colors:?}");
+            }
             if let MaskShape::EdgeBrush { image, .. } = shape {
                 let at = |y: f32| {
                     let row = (y * image.height() as f32) as u32;
@@ -850,6 +909,22 @@ mod tests {
             } else {
                 assert!(!is_edge_aware);
             }
+        }
+    }
+
+    #[test]
+    fn test_clearing_strokes_ends_picking_their_colors() {
+        for (tool, expected) in [
+            (CanvasTool::PickBrushColor, CanvasTool::Brush),
+            (CanvasTool::Brush, CanvasTool::Brush),
+            (CanvasTool::None, CanvasTool::None),
+        ] {
+            let mut tools = MaskTools {
+                tool,
+                ..MaskTools::default()
+            };
+            tools.strokes_cleared();
+            assert_eq!(tools.tool, expected);
         }
     }
 

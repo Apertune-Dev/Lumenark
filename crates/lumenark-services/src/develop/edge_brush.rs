@@ -442,8 +442,9 @@ pub fn start_edge_stroke(
     Ok(index)
 }
 
+/// Where a stroke belongs in a mask, so that it changes what the whole mask selects.
 #[derive(Debug, PartialEq)]
-enum Place {
+pub(crate) enum Place {
     /// The stroke adds or erases inside of this component.
     Existing(usize),
     /// The component is subtracted from those before, so that the stroke adds to what is removed.

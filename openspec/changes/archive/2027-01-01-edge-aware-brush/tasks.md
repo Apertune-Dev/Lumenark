@@ -12,4 +12,4 @@
 
 - "Strongly" is a setting. Its default of 0.35 stopped at all main edges in four test photos: a pagoda in front of the sky, a person,
   a table, and a rocket.
-- The similarity brush stays in [additional-brushes](../../additional-brushes/tasks.md).
+- The similarity brush stays in [additional-brushes](../2027-01-01-additional-brushes/tasks.md).

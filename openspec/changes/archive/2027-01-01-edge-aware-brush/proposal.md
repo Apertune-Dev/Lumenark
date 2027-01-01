@@ -3,7 +3,7 @@
 ## Summary
 
 A brush for masks whose painted region stops at edges in the photo, next to the round brush. It is the first of the two
-brushes that were proposed in [additional-brushes](../../additional-brushes/proposal.md). The similarity brush follows
+brushes that were proposed in [additional-brushes](../2027-01-01-additional-brushes/proposal.md). The similarity brush follows
 there.
 
 ## Why

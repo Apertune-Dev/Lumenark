@@ -30,6 +30,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [020](020-crop-layers-with-all-adjustments-and-subjects-without-ai.md) | The crop applies to the result, and masks keep their position on the photo. Every layer has all adjustments |
 | [061](061-dodging-and-burning-paint-on-normal-layers.md) | Dodging and burning paint on normal layers, one for each direction and range of tones. Only their strokes add up |
 | [068](068-the-edge-aware-brush-stores-its-strokes-and-its-area.md) | The edge-aware brush stores its strokes and the area that they select. Renderers only read the area, which is found in the unedited photo |
+| [069](069-the-similarity-brush-stores-colors-not-an-area.md) | The similarity brush stores strokes and colors. A stroke takes the color where it starts, and selects what is similar below it. Nothing is searched for |
 | [022](022-sharpening-and-noise-reduction-in-every-layer.md) | In every layer, noise reduction comes first and sharpening last. Lengths are in pixels of the photo |
 | [023](023-color-mixer-and-color-grading.md) | Order: tone, color mixer, saturation, grading. Hues are those of Oklab |
 | [024](024-repairs-of-the-photo-below-all-layers.md) | Repairs are patches in the photo, below the lens correction and all layers |

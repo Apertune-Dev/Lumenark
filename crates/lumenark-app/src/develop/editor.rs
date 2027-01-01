@@ -408,7 +408,10 @@ impl LumenarkApp {
             self.ui_repair(ui, area, map);
         } else if self.mask_tools.tool.draws_area() {
             self.ui_draw_area(ui, area, map);
-        } else if self.mask_tools.tool == CanvasTool::PickRangeColor {
+        } else if matches!(
+            self.mask_tools.tool,
+            CanvasTool::PickRangeColor | CanvasTool::PickBrushColor
+        ) {
             if let Some(position) = picked_position(ui, area, map) {
                 self.pick_range_color(position, ui.input(|i| i.modifiers.shift));
                 ui.ctx().request_repaint();
