@@ -1,7 +1,5 @@
 # Proposal: Info Panel Location
 
-**Status: draft**
-
 ## Why
 
 Many photos carry GPS coordinates in their EXIF metadata. The metadata
@@ -59,3 +57,4 @@ a marker, writing GPS tags back). That is a possible later change.
   (see the `about-dialog` change), plus repo-level documentation
   following the `assets/lensfun/README.md` precedent. See the
   "Attribution" section of `design.md`.
+- **Problem reports:** the log has the addresses of tiles that could not be loaded, and so the area of a photo. Reports hide it
