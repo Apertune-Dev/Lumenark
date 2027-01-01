@@ -6,17 +6,52 @@
 
 use std::sync::Arc;
 
-use lumenark_core::{EditGraph, ExportColor, OutputSharpening};
-use lumenark_image::{LinearImage, Photo, Renderer, sharpen_for_export};
+use lumenark_core::{EditGraph, ExportColor, ImageRef, OutputSharpening};
+use lumenark_image::{
+    LinearImage, Photo, Renderer, TextBlock, has_unknown_characters, sharpen_for_export,
+};
 
 use crate::develop::DenoiseJob;
 use crate::error::ServiceError;
 use crate::export::enlarge::enlarge_to;
 use crate::print::job::PrintProgress;
-use crate::print::layout::{LayoutTemplate, MM_PER_INCH, PageSetup, Placement, compute_placements};
+use crate::print::layout::{
+    Alignment, CaptionOptions, CaptionText, LayoutTemplate, MM_PER_INCH, PageSetup, Placement,
+    SingleImageOptions, compute_placements,
+};
 
 /// The network doubles the size at most twice.
 const MOST_ENLARGEMENT: u32 = 4;
+
+/// Between a photo and the text below it, in millimeters.
+const CAPTION_GAP_MM: f64 = 1.5;
+
+/// The texts of a photo that can be printed below it. Empty if it has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrintTexts {
+    pub title: String,
+    pub caption: String,
+    pub file_name: String,
+}
+
+impl PrintTexts {
+    pub fn of(image: &ImageRef) -> Self {
+        let text = |text: &Option<String>| text.clone().unwrap_or_default();
+        Self {
+            title: text(&image.description.title),
+            caption: text(&image.description.caption),
+            file_name: image.filename.clone(),
+        }
+    }
+
+    fn get(&self, text: CaptionText) -> &str {
+        match text {
+            CaptionText::Title => &self.title,
+            CaptionText::Caption => &self.caption,
+            CaptionText::FileName => &self.file_name,
+        }
+    }
+}
 
 /// One photo to print, with everything needed to render it.
 #[derive(Clone)]
@@ -25,6 +60,7 @@ pub struct PrintPhoto {
     pub graph: EditGraph,
     /// What must happen to the photo first, unless `photo` has no noise already.
     pub denoise: Option<DenoiseJob>,
+    pub texts: PrintTexts,
 }
 
 impl PrintPhoto {
@@ -78,41 +114,17 @@ pub struct RenderedPage {
 
 /// Convert a rendered page to 8-bit RGB pixels in the output color space.
 ///
-/// Encodes through PNG (lossless) to apply the color transform, then
-/// decodes back to raw pixels. The result is ready for any print backend:
-/// the IPP backend embeds it in a PDF, the GDI backend sends it as a DIB.
+/// The result is ready for any print backend: the IPP backend embeds it in a PDF, the GDI backend
+/// sends it as a DIB.
 pub fn page_to_print_page(
     page: &RenderedPage,
     color: &ExportColor,
 ) -> Result<crate::print::backend::PrintPage, ServiceError> {
-    use lumenark_core::ImageFormat;
-    use lumenark_image::{BitDepth, EncodeOptions, Metadata, OutputColor, encode_image_to_memory};
-
-    let output_color = OutputColor::new(color)?;
-    let options = EncodeOptions {
-        color: output_color,
-        jpeg_quality: 100,
-        is_lossless: true,
-        bit_depth: BitDepth::Eight,
-        is_hdr: false,
-    };
-    // PNG is lossless: the decoded pixels are exactly what the color
-    // transform produced.
-    let png = encode_image_to_memory(&page.image, &Metadata::default(), ImageFormat::Png, options)?;
-    let decoded = image::load_from_memory(&png)
-        .map_err(|e| ServiceError::PrintPdf(format!("PNG decode: {e}")))?
-        .to_rgba8();
-
-    // Drop the alpha channel: print pages are fully opaque.
-    let mut pixels = Vec::with_capacity((decoded.width() * decoded.height() * 3) as usize);
-    for pixel in decoded.pixels() {
-        pixels.extend_from_slice(&pixel.0[..3]);
-    }
-
+    let color = lumenark_image::OutputColor::new(color)?;
     Ok(crate::print::backend::PrintPage {
-        pixels,
-        width: decoded.width(),
-        height: decoded.height(),
+        pixels: lumenark_image::encode_rgb_pixels(&page.image, &color)?,
+        width: page.image.width(),
+        height: page.image.height(),
         width_mm: page.width_mm,
         height_mm: page.height_mm,
         dpi: page.dpi,
@@ -151,14 +163,85 @@ fn largest_sizes(pages: &[Vec<Placement>], photos: usize, dpi: f64) -> Vec<Optio
     sizes
 }
 
-fn pages_of(settings: &PrintSettings, photos: &[PrintPhoto]) -> Vec<Vec<Placement>> {
+/// The text below photos, if the layout has it.
+fn caption_options(settings: &PrintSettings) -> Option<(CaptionOptions, Alignment)> {
+    match settings.template {
+        LayoutTemplate::SingleImage(SingleImageOptions {
+            caption: Some(caption),
+            alignment,
+            ..
+        }) => Some((caption, alignment)),
+        _ => None,
+    }
+}
+
+/// The text below a photo in lines that fit into this width and height. All sizes are in millimeters.
+fn caption_block(
+    photo: &PrintPhoto,
+    options: CaptionOptions,
+    [width, height]: [f64; 2],
+) -> Result<TextBlock, ServiceError> {
+    let size = (options.size_pt / 72.0 * MM_PER_INCH) as f32;
+    let line_height = f64::from(TextBlock::line_height(size));
+    // A height that was made for some lines must be enough for them in spite of rounding.
+    let lines = ((height - CAPTION_GAP_MM) / line_height + 0.01).max(0.0) as usize;
+    let text = photo.texts.get(options.text);
+    Ok(TextBlock::new(text, size, width as f32, lines)?)
+}
+
+/// Where the photos and the texts below them go, for each page.
+pub fn print_placements(settings: &PrintSettings, photos: &[PrintPhoto]) -> Vec<Vec<Placement>> {
     let sizes: Vec<_> = photos.iter().map(PrintPhoto::dimensions).collect();
-    compute_placements(&settings.template, &settings.setup, &sizes)
+    let options = caption_options(settings);
+    let caption_height = |index: usize, most: [f64; 2]| {
+        let (Some((options, _)), Some(photo)) = (options, photos.get(index)) else {
+            return 0.0;
+        };
+        match caption_block(photo, options, most) {
+            Ok(block) if !block.is_empty() => CAPTION_GAP_MM + f64::from(block.height()),
+            _ => 0.0,
+        }
+    };
+    compute_placements(&settings.template, &settings.setup, &sizes, &caption_height)
+}
+
+/// What the user should know about the texts below photos before printing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CaptionCheck {
+    /// How many photos do not have the chosen text.
+    pub without_text: usize,
+    /// How many have characters that the font does not have, so that they are left out.
+    pub with_unknown_characters: usize,
+    /// How many have a text of which not even one line fits on the page.
+    pub without_room: usize,
+}
+
+/// Check the texts below photos. Nothing is wrong if the layout has none.
+pub fn check_captions(settings: &PrintSettings, photos: &[PrintPhoto]) -> CaptionCheck {
+    let Some((options, _)) = caption_options(settings) else {
+        return CaptionCheck::default();
+    };
+    let count = |is_counted: fn(&str) -> bool| {
+        let texts = photos.iter().map(|photo| photo.texts.get(options.text));
+        texts.filter(|text| is_counted(text)).count()
+    };
+    let placements = print_placements(settings, photos);
+    let is_left_out = |placement: &&Placement| {
+        let photo = photos.get(placement.photo_index);
+        let size = [f64::MAX, f64::from(u16::MAX)];
+        let block = photo.and_then(|photo| caption_block(photo, options, size).ok());
+        placement.caption_mm.is_none() && block.is_some_and(|block| !block.is_empty())
+    };
+    CaptionCheck {
+        without_room: placements.iter().flatten().filter(is_left_out).count(),
+        without_text: count(|text| text.trim().is_empty()),
+        with_unknown_characters: count(has_unknown_characters),
+    }
 }
 
 /// How many of the photos have fewer pixels than their print, so that a network can enlarge them.
 pub fn photos_to_enlarge(settings: &PrintSettings, photos: &[PrintPhoto]) -> usize {
-    let pages = pages_of(settings, photos);
+    let pages = print_placements(settings, photos);
     let sizes = largest_sizes(&pages, photos.len(), settings.dpi);
     let is_enlarged = |(photo, size): &(&PrintPhoto, Option<(u32, u32)>)| {
         size.is_some_and(|size| is_too_small(photo.dimensions(), size))
@@ -197,7 +280,7 @@ fn render_all(
     renderer: &Renderer,
     progress: Option<&PrintProgress>,
 ) -> Result<Vec<RenderedPage>, ServiceError> {
-    let pages = pages_of(settings, photos);
+    let pages = print_placements(settings, photos);
     let sizes = largest_sizes(&pages, photos.len(), settings.dpi);
     if let Some(progress) = progress {
         progress.start(sizes.iter().flatten().count());
@@ -241,6 +324,10 @@ impl Composer<'_> {
             if placement.photo_index >= self.photos.len() {
                 continue;
             }
+            // The photo goes over it if they touch because of rounding.
+            if let Some((caption, position)) = self.placed_caption(placement)? {
+                page.copy_tile(&caption, position);
+            }
             let tile = self.placed_photo(placement)?;
             let [x, y, _, _] = placement.rect_mm;
             page.copy_tile(&tile, [mm_to_px(x, dpi), mm_to_px(y, dpi)]);
@@ -251,6 +338,34 @@ impl Composer<'_> {
             height_mm,
             dpi,
         })
+    }
+
+    /// The text below a photo, and where its corner is in pixels.
+    fn placed_caption(
+        &self,
+        placement: &Placement,
+    ) -> Result<Option<(LinearImage, [u32; 2])>, ServiceError> {
+        let Some((options, alignment)) = caption_options(self.settings) else {
+            return Ok(None);
+        };
+        let Some([x, y, width, height]) = placement.caption_mm else {
+            return Ok(None);
+        };
+        // The size before it is turned.
+        let [width, height] = match placement.rotation % 2 {
+            1 => [height, width],
+            _ => [width, height],
+        };
+        let dpi = self.settings.dpi;
+        let photo = &self.photos[placement.photo_index];
+        let image = caption_block(photo, options, [width, height])?.draw(
+            [mm_to_px(width, dpi).max(1), mm_to_px(height, dpi).max(1)],
+            CAPTION_GAP_MM as f32,
+            (dpi / MM_PER_INCH) as f32,
+            alignment == Alignment::Center,
+        )?;
+        let image = rotate_image(&image, placement.rotation);
+        Ok(Some((image, [mm_to_px(x, dpi), mm_to_px(y, dpi)])))
     }
 
     /// One photo at the pixel size and rotation that its placement needs.
@@ -402,6 +517,7 @@ mod tests {
             photo: Arc::new(photo),
             graph: EditGraph::new(lumenark_core::ImageId::new()),
             denoise: None,
+            texts: PrintTexts::default(),
         }];
 
         let settings = PrintSettings {
@@ -436,6 +552,7 @@ mod tests {
             photo: Arc::new(Photo::new(LinearImage::from_rgba32f(rgba), None)),
             graph: EditGraph::new(lumenark_core::ImageId::new()),
             denoise: None,
+            texts: PrintTexts::default(),
         }
     }
 
@@ -527,5 +644,173 @@ mod tests {
         let photos = [halves(20, 40)];
         let result = render_pages(&small_page(), &photos, &Renderer::cpu(), &progress);
         assert!(matches!(result, Err(ServiceError::Cancelled)));
+    }
+
+    /// A photo in one color, so that only text is black.
+    fn grey(width: u32, height: u32) -> PrintPhoto {
+        let rgba =
+            image::Rgba32FImage::from_pixel(width, height, image::Rgba([0.5, 0.5, 0.5, 1.0]));
+        PrintPhoto {
+            photo: Arc::new(Photo::new(LinearImage::from_rgba32f(rgba), None)),
+            ..halves(1, 1)
+        }
+    }
+
+    /// 100 DPI on a page of 100 × 200 mm, with one photo that is upright without a turn.
+    fn page_with_title(photo: PrintPhoto, title: &str) -> RenderedPage {
+        let mut settings = small_page();
+        settings.dpi = 100.0;
+        settings.template = LayoutTemplate::SingleImage(SingleImageOptions {
+            caption: Some(CaptionOptions::new(CaptionText::Title)),
+            ..SingleImageOptions::default()
+        });
+        let mut photo = photo;
+        photo.texts.title = title.to_string();
+        let mut pages = render_preview(&settings, &[photo], &Renderer::cpu()).unwrap();
+        pages.remove(0)
+    }
+
+    /// The columns and rows with black pixels.
+    fn black_area(page: &RenderedPage) -> Option<[u32; 4]> {
+        let mut area: Option<[u32; 4]> = None;
+        for y in 0..page.image.height() {
+            for x in 0..page.image.width() {
+                if page.image.get(x, y)[0] < 0.05 {
+                    let [left, top, right, bottom] = area.unwrap_or([x, y, x, y]);
+                    area = Some([left.min(x), top, right.max(x), bottom.max(y)]);
+                }
+            }
+        }
+        area
+    }
+
+    #[test]
+    fn test_title_is_printed_below_the_photo() {
+        let page = page_with_title(grey(60, 80), "Boat");
+        let [left, top, right, bottom] = black_area(&page).unwrap();
+        // The photo ends at about 166 of 200 mm.
+        let (width, height) = page.image.dimensions();
+        assert!(
+            top > height * 80 / 100 && bottom < height * 9 / 10,
+            "{top} {bottom}"
+        );
+        // In the middle, and wider than high.
+        assert!(left.abs_diff(width - right) < 6, "{left} {right}");
+        assert!(right - left > bottom - top);
+        // The pixel above the text is the photo, so it was not covered.
+        assert!(page.image.get(5, height * 75 / 100)[0] < 0.7);
+    }
+
+    #[test]
+    fn test_title_of_a_turned_photo_is_read_like_the_photo() {
+        let page = page_with_title(grey(80, 40), "Boat");
+        let [left, top, right, bottom] = black_area(&page).unwrap();
+        // At the left edge, which is below the photo when the page is turned.
+        assert!(right < 30, "{right}");
+        assert!(bottom - top > right - left);
+        assert!(
+            top.abs_diff(page.image.height() - bottom) < 6,
+            "{top} {bottom}"
+        );
+    }
+
+    #[test]
+    fn test_photos_without_a_title_have_the_whole_page() {
+        let page = page_with_title(grey(40, 80), " ");
+        assert_eq!(black_area(&page), None);
+        let (width, height) = page.image.dimensions();
+        assert!(page.image.get(width - 2, height - 2)[0] < 0.7);
+    }
+
+    #[test]
+    fn test_captions_that_need_attention_are_counted() {
+        let mut settings = small_page();
+        let mut photos = vec![halves(4, 4); 3];
+        photos[0].texts.title = "Boat".to_string();
+        photos[1].texts.title = "東京".to_string();
+        assert_eq!(check_captions(&settings, &photos), CaptionCheck::default());
+        settings.template = LayoutTemplate::SingleImage(SingleImageOptions {
+            caption: Some(CaptionOptions::new(CaptionText::Title)),
+            ..SingleImageOptions::default()
+        });
+        let check = check_captions(&settings, &photos);
+        assert_eq!((check.without_text, check.with_unknown_characters), (1, 1));
+    }
+
+    #[test]
+    fn test_pages_get_the_colors_of_the_profile() {
+        use image::ImageDecoder;
+        use lumenark_core::{ColorSpace, ImageFormat, PrinterProfile, RenderingIntent};
+        use lumenark_image::{BitDepth, EncodeOptions, Metadata, OutputColor};
+
+        // The profile of a color space that is larger than sRGB, as a file of the user.
+        let space = ExportColor::Standard(ColorSpace::AdobeRgb);
+        let options = EncodeOptions {
+            color: OutputColor::new(&space).unwrap(),
+            jpeg_quality: 100,
+            is_lossless: true,
+            bit_depth: BitDepth::Eight,
+            is_hdr: false,
+        };
+        let image = LinearImage::new(1, 1);
+        let format = ImageFormat::Png;
+        let png =
+            lumenark_image::encode_image_to_memory(&image, &Metadata::default(), format, options);
+        let png = std::io::Cursor::new(png.unwrap());
+        let mut decoder = image::codecs::png::PngDecoder::new(png).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Paper.icc");
+        std::fs::write(&path, decoder.icc_profile().unwrap().unwrap()).unwrap();
+
+        let green = image::Rgba32FImage::from_pixel(4, 4, image::Rgba([0.0, 0.5, 0.0, 1.0]));
+        let page = RenderedPage {
+            image: LinearImage::from_rgba32f(green),
+            width_mm: 4.0,
+            height_mm: 4.0,
+            dpi: MM_PER_INCH,
+        };
+        let pixel = |color: &ExportColor| {
+            let page = page_to_print_page(&page, color).unwrap();
+            [page.pixels[0], page.pixels[1], page.pixels[2]]
+        };
+        let profile = ExportColor::Profile(PrinterProfile {
+            path,
+            intent: RenderingIntent::RelativeColorimetric,
+            black_point_compensation: true,
+        });
+        let [printed, expected] = [pixel(&profile), pixel(&space)];
+        let is_near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 1;
+        assert!(
+            printed.iter().zip(&expected).all(is_near),
+            "{printed:?} {expected:?}"
+        );
+        assert!(printed[0].abs_diff(pixel(&ExportColor::default())[0]) > 20);
+    }
+
+    #[test]
+    fn test_captions_without_room() {
+        let mut settings = small_page();
+        let caption = CaptionOptions {
+            text: CaptionText::Title,
+            size_pt: 48.0,
+        };
+        settings.template = LayoutTemplate::SingleImage(SingleImageOptions {
+            caption: Some(caption),
+            ..SingleImageOptions::default()
+        });
+        let mut photo = grey(40, 60);
+        photo.texts.title = "Boat".to_string();
+        let photos = [photo, grey(40, 60)];
+        assert_eq!(check_captions(&settings, &photos).without_room, 0);
+        // A third of the height is too little for one line.
+        settings.setup.paper.width_mm = 40.0;
+        settings.setup.paper.height_mm = 50.0;
+        assert_eq!(check_captions(&settings, &photos).without_room, 1);
+        // Only a tenth of a millimeter is between the margins.
+        settings.setup.paper.width_mm = 40.1;
+        settings.setup.paper.height_mm = 200.0;
+        settings.setup.margins_mm = [0.0, 20.0, 0.0, 20.0];
+        settings.dpi = 72.0;
+        assert!(render_preview(&settings, &photos, &Renderer::cpu()).is_ok());
     }
 }

@@ -55,6 +55,7 @@ const NOT_TRANSLATED: &[&str] = &[
     "WebP",
     " MP",
     " mm",
+    " pt",
     " px",
 ];
 

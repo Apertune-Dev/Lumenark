@@ -47,7 +47,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Correct light and color | A double-click on a photo, then **Light** and **Color** | The photo changes while a slider moves, and the thumbnail in the Library follows. The same after a restart | `develop`: Exposure and Tone Adjustments, White Balance, Color Hints on Sliders |
-| Take edits back | Undo, and **History** | Each step backward and forward, named after what it changed, also for a change of a layer. Below the steps what is known about the photo | `develop`: Undo and Redo, History Stack and Snapshots; `ui-framework`: Names of History Steps |
+| Take edits back | Undo, and **History** | Each step backward and forward, named after what it changed, also for a change of a layer. Below the steps what is known about the photo, with a map if it has a location | `develop`: Undo and Redo, History Stack and Snapshots; `ui-framework`: Names of History Steps, Info Panel Location |
 | Crop and straighten | **Crop** | The new crop in Develop, the Library, and an export | `develop`: Crop and Straighten |
 | Edit a part of a photo | **Mask**, with a gradient and the brush on the photo | Only that part changes, also zoomed in, and the mask follows the pointer | `masking`: Drawing Gradients, Brush Mask, Mask Editing on the Photo |
 | Select along an edge | **Mask**, the brush, and **Edge-aware**. Start on the sky and paint over a roof, then hold Alt to erase | Only the sky is selected, while painting too, and the same after a restart | `masking`: Edge-Aware Brush |
@@ -66,7 +66,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 |---|---|---|---|
 | Export photos | Selected photos, then **Export** | Files that other programs open with the edits, the chosen size, and the metadata. The originals are unchanged | `export`: Export Formats, Export Resize, Metadata Control, Non-Destructive Export |
 | Close during an export | Closing the window | A question, and the rest after the next start | `export`: Close during an Export, Keep the Export Queue |
-| Print | **Print**, then **Save as PDF…** | A page with the photos as in the preview | `export`: Prints in the Background |
+| Print | **Print**, then **Save as PDF…** | A page with the photos as in the preview, with their latest edits, and the chosen text below them | `export`: Prints in the Background, Print Layouts, Captions in Prints |
 | Publish a gallery | **Export and publish…** with a Lumenark Hub | A link that opens in a browser, and stops working when it ends | `export`: Publish to a Gallery, Permissions of a Gallery |
 
 ## Set up and stay safe
@@ -77,6 +77,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Use another language | **Language** in the settings | All texts in it, and no cut or missing letters | `ui-framework`: Settings Window |
 | Work with the keyboard | A shortcut from the settings, also while a text field has the focus | The action, or the letter in the text field, but never both | `ui-framework`: Keyboard Shortcut System, Shortcuts and Text Input |
 | Go back to a backup | **Catalog backup…**, then **Restore…** | The library as it was | `library`: Catalog Backup and Restore |
+| Update Lumenark | The first start of a new version, with the library of the version before | The library as it was, and a backup “Before an update” in **Catalog backup…** if the catalog or the format of saved edits changed. None at the second start | `library`: Catalog Backup and Restore |
 | Get keywords from an AI | **Suggest keywords** | Fitting keywords on the photos, and nothing sent to another computer without permission | `ai-integration`: Auto-Tagging UI, Remote Operation Warning |
 | Let an assistant work | The settings from **Assistants**, in an MCP client | The changes in the open app, and in **Changes by assistants…** | `mcp-server`: Simultaneous Use, Changes by Assistants in the Application |
 | Install a plugin | **Plugins…** | A new effect for layers, and a plugin with an error does not stop the app | `plugins`: Managing Plugins, Isolation |

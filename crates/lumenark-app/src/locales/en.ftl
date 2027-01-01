@@ -3167,6 +3167,14 @@ develop-channel-name = { $channel ->
 develop-channel-edited = { $name } •
 develop-curve-remove-point = Remove point
 develop-curve-remove-point-hint = Click the curve to add or select a point
+# { $region } is a stable select key of a range of tones that a slider below the
+# curve makes brighter or darker, not display text. From bright to dark.
+develop-curve-region-name = { $region ->
+    [highlights] Highlights
+    [lights] Lights
+    [darks] Darks
+   *[shadows] Shadows
+}
 develop-mixer-not-used-bw = Not used in black and white
 develop-sharpening-amount = Amount
 develop-sharpening-radius = Radius
@@ -4449,6 +4457,10 @@ develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
 print-no-photos = Select photos in the Library or open one in Develop to print.
 print-photos-not-loaded = Could not load the selected photos.
 print-photos-to-print = Photos to print:
+print-photos-missing = { $count ->
+    [one] { $count } photo could not be loaded and will not be printed
+   *[other] { $count } photos could not be loaded and will not be printed
+}
 print-photo-number = Photo { $number }
 print-save-as-pdf = Save as PDF…
 print-print = Print
@@ -4477,6 +4489,27 @@ print-layout-template = { $template ->
    *[picture-package] Picture Package
 }
 print-rotate-to-fit = Rotate to fit
+# What is printed below each photo.
+print-caption = Text below
+print-caption-value = { $text ->
+   *[none] None
+    [title] Title
+    [caption] Caption
+    [file-name] File name
+}
+print-caption-size-prefix = { "Size: " }
+print-caption-missing = { $count ->
+    [one] { $count } photo does not have this text
+   *[other] { $count } photos do not have this text
+}
+print-caption-no-room = { $count ->
+    [one] The text of { $count } photo is too large for the page and is left out
+   *[other] The texts of { $count } photos are too large for the page and are left out
+}
+print-caption-unknown-characters = { $count ->
+    [one] The text of { $count } photo has characters that cannot be printed. They are left out.
+   *[other] The texts of { $count } photos have characters that cannot be printed. They are left out.
+}
 print-alignment = Alignment
 print-alignment-value = { $alignment ->
    *[center] Center
@@ -4492,6 +4525,8 @@ print-add-cell = + Add cell
 print-page = Page
 print-paper = Paper
 print-paper-custom = Custom
+print-paper-width-prefix = { "Width: " }
+print-paper-height-prefix = { "Height: " }
 print-orientation = Orientation
 print-orientation-value = { $orientation ->
    *[portrait] Portrait
@@ -4506,6 +4541,10 @@ print-margin-side = { $side ->
 }
 print-output = Output
 print-dpi-prefix = { "DPI: " }
+print-colors = Colors
+print-colors-hint = Keep sRGB if the printer takes care of the colors. With a profile, turn off the color correction of the printer.
+print-profile-hint = Use an ICC file for your printer and paper
+error-print-cmyk-profile = This profile is for CMYK. Printing needs one for RGB
 print-sharpening = Sharpening
 print-sharpening-value = { $preset ->
     [none] None

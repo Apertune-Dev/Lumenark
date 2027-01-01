@@ -70,13 +70,53 @@ const PHOTO_WIDTH: f32 = 150.0;
 /// Height of the queue below the preview. Shows one row and the start of the next one.
 const QUEUE_HEIGHT: f32 = 210.0;
 
-fn pick_profile(localization: &Localizer) -> Option<PathBuf> {
+pub(crate) fn pick_profile(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter(
             localization.text(MessageId::FileFilterColorProfiles),
             &["icc", "icm", "ICC", "ICM"],
         )
         .pick_file()
+}
+
+/// The colors with another ICC file. Another paper usually needs the same intent.
+pub(crate) fn with_profile(color: &ExportColor, path: PathBuf) -> ExportColor {
+    ExportColor::Profile(match color {
+        ExportColor::Profile(profile) => PrinterProfile {
+            path,
+            ..profile.clone()
+        },
+        ExportColor::Standard(_) => PrinterProfile {
+            path,
+            intent: RenderingIntent::default(),
+            black_point_compensation: true,
+        },
+    })
+}
+
+/// How to convert colors to an ICC profile.
+pub(crate) fn ui_profile_options(
+    ui: &mut egui::Ui,
+    profile: &mut PrinterProfile,
+    localization: &Localizer,
+) {
+    ui.horizontal(|ui| {
+        ui.label(localization.text(MessageId::ExportIntent));
+        egui::ComboBox::from_id_salt("export intent")
+            .selected_text(intent_label(localization, profile.intent))
+            .show_ui(ui, |ui| {
+                for intent in RenderingIntent::ALL {
+                    ui.selectable_value(
+                        &mut profile.intent,
+                        intent,
+                        intent_label(localization, intent),
+                    );
+                }
+            })
+            .response
+            .on_hover_text(localization.text(MessageId::ExportIntentHint));
+    });
+    ui_black_point(ui, &mut profile.black_point_compensation, localization);
 }
 
 impl LumenarkApp {
@@ -611,42 +651,14 @@ impl LumenarkApp {
         let ExportColor::Profile(profile) = &mut self.settings.export_color_space else {
             return;
         };
-        let localization = &self.localization;
-        ui.horizontal(|ui| {
-            ui.label(localization.text(MessageId::ExportIntent));
-            egui::ComboBox::from_id_salt("export intent")
-                .selected_text(intent_label(localization, profile.intent))
-                .show_ui(ui, |ui| {
-                    for intent in RenderingIntent::ALL {
-                        ui.selectable_value(
-                            &mut profile.intent,
-                            intent,
-                            intent_label(localization, intent),
-                        );
-                    }
-                })
-                .response
-                .on_hover_text(localization.text(MessageId::ExportIntentHint));
-        });
-        ui_black_point(ui, &mut profile.black_point_compensation, localization);
+        ui_profile_options(ui, profile, &self.localization);
     }
 
     fn choose_export_profile(&mut self) {
         let Some(path) = pick_profile(&self.localization) else {
             return;
         };
-        // Another paper usually needs the same intent.
-        let color = ExportColor::Profile(match &self.settings.export_color_space {
-            ExportColor::Profile(profile) => PrinterProfile {
-                path,
-                ..profile.clone()
-            },
-            ExportColor::Standard(_) => PrinterProfile {
-                path,
-                intent: RenderingIntent::default(),
-                black_point_compensation: true,
-            },
-        });
+        let color = with_profile(&self.settings.export_color_space, path);
         // Better now than when the export starts.
         match OutputColor::new(&color) {
             Ok(output) => {

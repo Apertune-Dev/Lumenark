@@ -2640,6 +2640,7 @@ impl LumenarkApp {
         self.unsaved_edits = true;
         self.show_before = false;
         self.camera_jpeg.close();
+        self.print_state.reload_photos();
         self.invalidate_open_photo();
         self.histogram.invalidate();
     }
@@ -4426,9 +4427,7 @@ mod tests {
             ServiceError::Image(lumenark_image::ImageError::LensDatabase(
                 "db error".to_string(),
             )),
-            ServiceError::Image(lumenark_image::ImageError::Watermark(
-                "wm error".to_string(),
-            )),
+            ServiceError::Image(lumenark_image::ImageError::Text("wm error".to_string())),
             ServiceError::Image(lumenark_image::ImageError::Effect {
                 name: "blur".to_string(),
                 message: "effect error".to_string(),

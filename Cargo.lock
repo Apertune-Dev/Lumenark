@@ -4861,6 +4861,7 @@ dependencies = [
  "image",
  "ipp",
  "keyring-core",
+ "lopdf",
  "lumenark-ai",
  "lumenark-catalog",
  "lumenark-core",
