@@ -949,8 +949,20 @@ mod tests {
         assert_near(moved(vec2(-90.0, -3.0)), rect);
         let strip = Rect::from_min_max(pos2(0.0, 100.0), pos2(300.0, 120.0));
         let ratio = Some(strip.aspect_ratio());
-        let smallest = moved_rect(strip, [1, 1], vec2(-500.0, -500.0), ratio, SHOWN);
-        assert_near(smallest, Rect::from_min_size(strip.min, vec2(135.0, 9.0)));
+        for grip in [[1, 1], [1, 0]] {
+            let smallest = moved_rect(strip, grip, vec2(-500.0, -500.0), ratio, SHOWN);
+            assert!(
+                (smallest.size() - vec2(135.0, 9.0)).length() < 0.1,
+                "{grip:?}: {smallest:?}"
+            );
+        }
+        let column = Rect::from_min_max(pos2(100.0, 0.0), pos2(120.0, 200.0));
+        let ratio = Some(column.aspect_ratio());
+        let smallest = moved_rect(column, [0, 1], vec2(0.0, -500.0), ratio, SHOWN);
+        assert!(
+            (smallest.size() - vec2(9.0, 90.0)).length() < 0.1,
+            "{smallest:?}"
+        );
     }
 
     #[test]
