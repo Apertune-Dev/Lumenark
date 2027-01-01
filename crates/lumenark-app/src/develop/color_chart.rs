@@ -127,9 +127,13 @@ impl LumenarkApp {
         photo: ImageId,
         result: Result<Option<ChartArea>, TaskError>,
     ) {
+        // The user may have cancelled, or opened another tab, and use another tool now.
+        if !self.uses_color_chart() {
+            return;
+        }
         let Some(session) = &self.session else { return };
         let tool = &mut self.chart_tool;
-        if session.image_ref().id != photo || tool.photo != Some(photo) || !tool.is_searching {
+        if tool.photo != Some(photo) || !tool.is_searching {
             return;
         }
         tool.is_searching = false;
