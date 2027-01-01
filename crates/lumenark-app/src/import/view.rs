@@ -1852,6 +1852,20 @@ import-folder-missing = Fehlender Ordner: { $path }
     }
 
     #[test]
+    fn test_hints_about_faces_need_no_other_scan() {
+        let view = ImportView {
+            source: "/media/card/DCIM".into(),
+            checked_source: "/media/card/DCIM".into(),
+            ..Default::default()
+        };
+        let mut settings = ImportSettings::default();
+        let source = view.chosen_source(&settings);
+        assert!(source.is_some());
+        settings.finds_faces = !settings.finds_faces;
+        assert_eq!(view.chosen_source(&settings), source, "choices are lost");
+    }
+
+    #[test]
     fn test_cards_are_looked_for_again() {
         let mut view = ImportView {
             source: "/media/card/DCIM".into(),

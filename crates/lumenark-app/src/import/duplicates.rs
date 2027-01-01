@@ -911,6 +911,8 @@ pub(crate) fn ui_choice<S: AsRef<str>>(
     text.append(&format!("\n{}", description.as_ref()), 0.0, small);
     let button = egui::Button::new(text)
         .selected(is_chosen)
+        // Long texts would push the others out of a small window.
+        .wrap()
         .min_size(vec2(width, 44.0));
     ui.add_enabled_ui(is_enabled, |ui| ui.add_sized([width, 44.0], button))
         .inner

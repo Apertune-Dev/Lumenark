@@ -71,6 +71,16 @@ impl SimilarPhotos {
     }
 }
 
+/// Whether the review waits until a group with this many photos is measured.
+fn is_measured_first(count: usize, finds_faces: bool) -> bool {
+    let most = if finds_faces {
+        MAX_MEASURED_WITH_FACES
+    } else {
+        MAX_MEASURED
+    };
+    count <= most
+}
+
 fn search(
     catalog: PathBuf,
     photos: Vec<ImageRef>,
@@ -87,12 +97,7 @@ fn search(
         find_similar_photos(&catalog, &photos, shows_kept, progress)?
     };
     let first = found.as_ref().and_then(|found| found.groups.first());
-    let most = if finds_faces {
-        MAX_MEASURED_WITH_FACES
-    } else {
-        MAX_MEASURED
-    };
-    let first = first.filter(|group| group.photos.len() <= most);
+    let first = first.filter(|group| is_measured_first(group.photos.len(), finds_faces));
     let first_hints = first.and_then(|group| {
         let ids = group.photos.iter().map(|photo| photo.id);
         let group = ids.filter_map(|id| photos.iter().find(|photo| photo.id == id));
@@ -237,6 +242,13 @@ mod tests {
     use lumenark_services::{FailedFile, SimilarGroup};
 
     use super::*;
+
+    #[test]
+    fn test_large_groups_are_not_waited_for() {
+        assert!(is_measured_first(24, false) && !is_measured_first(25, false));
+        // Faces take longer.
+        assert!(is_measured_first(8, true) && !is_measured_first(24, true));
+    }
 
     #[test]
     fn test_found_text() {

@@ -266,11 +266,19 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
         .collect();
     // Only among these, because the sharpest photo of all can be one with closed eyes.
     let sharper = find_sharper(photos, &people, &good);
-    let best = (good.iter().zip(sharper))
-        .filter(|(_, sharper)| !matches!(sharper, Some((_, false))))
-        .map(|(index, _)| *index);
-    let best: Vec<_> = best.collect();
-    if best.len() < known.len() {
+    let with = |wanted: Option<bool>| {
+        let found = good.iter().zip(&sharper);
+        let found =
+            found.filter(|(_, sharper)| sharper.map(|(_, is_sharper)| is_sharper) == wanted);
+        found.map(|(index, _)| *index).collect::<Vec<_>>()
+    };
+    // Nobody knows how sharp one is that cannot be compared, like the only one of its size.
+    let mut best = with(Some(true));
+    if best.is_empty() {
+        best = with(None);
+    }
+    // Files that cannot be read are no start either.
+    if best.len() < photos.len() {
         for index in best {
             hints[index].is_best = true;
         }
@@ -285,13 +293,10 @@ fn find_sharper(
     people: &[People],
     chosen: &[usize],
 ) -> Vec<Option<(SharpPart, bool)>> {
-    let kind = chosen.first().map(|index| photos[*index].is_raw);
     let by_faces = sharpest_by(chosen.len(), |a, b| {
         let [a, b] = [chosen[a], chosen[b]];
         // Cameras sharpen their JPEG files.
-        let is_same_kind = [a, b]
-            .iter()
-            .all(|index| Some(photos[*index].is_raw) == kind);
+        let is_same_kind = photos[a].is_raw == photos[b].is_raw;
         is_same_kind
             .then(|| compare_faces(&people[a], &people[b]))
             .flatten()
@@ -301,7 +306,7 @@ fn find_sharper(
     } else {
         let by_photo = sharpest_by(chosen.len(), |a, b| {
             let [a, b] = [a, b].map(|index| &photos[chosen[index]]);
-            let is_same_kind = Some(a.is_raw) == kind && a.is_raw == b.is_raw;
+            let is_same_kind = a.is_raw == b.is_raw;
             let sharpness = a.sharpness.as_ref().filter(|_| is_same_kind)?;
             sharpness.compared_to(b.sharpness.as_ref()?)
         });
