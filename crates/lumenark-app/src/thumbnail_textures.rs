@@ -52,6 +52,8 @@ pub struct ThumbnailTextures {
     entries: HashMap<ImageId, Entry>,
     running: usize,
     frame: u64,
+    /// How often photos were changed or removed.
+    changes: u64,
 }
 
 impl ThumbnailTextures {
@@ -61,7 +63,13 @@ impl ThumbnailTextures {
             entries: HashMap::new(),
             running: 0,
             frame: 0,
+            changes: 0,
         }
+    }
+
+    /// Another number means that the edits of a photo can be others, or that it is gone.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     pub fn get(&self, id: ImageId) -> Option<&egui::TextureHandle> {
@@ -85,6 +93,7 @@ impl ThumbnailTextures {
 
     /// Forget photos that are not in the library any more.
     pub fn remove(&mut self, ids: &[ImageId]) {
+        self.changes += 1;
         self.storage.remove(ids);
         for id in ids {
             self.entries.remove(id);
@@ -93,6 +102,7 @@ impl ThumbnailTextures {
 
     /// Load the thumbnail again. The old one is shown until then.
     pub fn invalidate(&mut self, id: ImageId) {
+        self.changes += 1;
         if let Some(entry) = self.entries.get_mut(&id) {
             entry.is_current = false;
         }
@@ -100,6 +110,7 @@ impl ThumbnailTextures {
 
     /// Load all thumbnails again, for example because files were found again.
     pub fn invalidate_all(&mut self) {
+        self.changes += 1;
         for entry in self.entries.values_mut() {
             entry.is_current = false;
         }
@@ -254,6 +265,19 @@ mod tests {
             },
         );
         textures.running = 1;
+    }
+
+    #[test]
+    fn changes_are_counted_without_a_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut textures = textures(&dir);
+        let id = ImageId::new();
+        textures.invalidate(id);
+        assert_eq!(textures.changes(), 1);
+        textures.invalidate_all();
+        assert_eq!(textures.changes(), 2);
+        textures.remove(&[id]);
+        assert_eq!(textures.changes(), 3);
     }
 
     #[test]

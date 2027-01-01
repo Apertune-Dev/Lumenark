@@ -107,7 +107,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 
 | Task | Spec in `openspec/specs/` | Also read | Start in the code |
 |---|---|---|---|
-| Import, cameras, watched folders | `image-import`, `tethering` | ADR-015, 017, 028, 029, 030, 067 | services: `import.rs`, `import/photo_import.rs`, `import/scan.rs`, `import/jobs.rs`, `tethering.rs`; app: `import.rs`, `import/view.rs`, `import/file_drop.rs` |
+| Import, cameras, watched folders | `image-import`, `tethering` | ADR-015, 017, 028, 029, 030, 067 | services: `import.rs`, `import/photo_import.rs`, `import/scan.rs`, `import/jobs.rs`, `tethering.rs`; app: `import.rs`, `import/view.rs`, `import/file_drop.rs`, `screens/latest_capture.rs` |
 | Library, search, metadata | `library` | ADR-002, 015, 027, 036, 047, 059, 064 | services: `library.rs`, `metadata.rs`, `metadata/sidecar.rs`, `metadata/xmp.rs`; `lumenark-catalog`; app: `library.rs`, `library/view.rs` |
 | Similar photos | `library`, `image-import` | ADR-046 | services: `library/similar_photos.rs`, `library/sharpest_photos.rs`, `import/scan.rs`; app: `library/similar_review.rs`, `import/similar.rs`, `import/group_review.rs`, `import/stacks.rs`; image: `perceptual_hash.rs`, `sharpness.rs` |
 | Adjustments and rendering | `develop`, `gpu-compute` | ADR-004, 005, 012, 014, 018, 019, 022, 023, 026; "Non-destructive editing model" in `docs/architecture.md` | image: `plan.rs`, `adjust.rs`, `gpu/`, `cpu/`; services: `develop.rs`; app: `develop.rs`, `develop/editor.rs`, `develop/adjustments_panel.rs` |

@@ -24,42 +24,55 @@
 - [x] Record that manual imports, cameras, and memory cards are out of scope:
   only tethered sessions and watched folders feed this mode
 
+Decided while implementing:
+
+- [x] The window opens the photo a second time. The proposal expected to draw it with what the
+  window has, but that is the photo of the main window, which has to stay there
+- [x] "The main window keeps showing what it showed" contradicted "Show new photos", which shows
+  each new photo large in the main window by default. That stays as it is, and the spec says so
+- [x] The choice is in the settings of the second window on the page for pens and tablets, not in
+  `screens/settings.rs`, which is about colors
+- [x] The drawing tools of the second window are off in this mode, because they would change the
+  photo of the main window without showing it
+- [x] The newest photo is not remembered across restarts, only the choice. Until a photo arrives, the
+  window says that it waits
+
 ## 1. App: announce new photos independently of the main window
 
-- [ ] Factor the "a new photo arrived" step out of `show_new_photo` in
+- [x] Factor the "a new photo arrived" step out of `show_new_photo` in
   `crates/lumenark-app/src/import/watch.rs`, before its busy check, so that
   the main window and the second window can react independently
-- [ ] Keep the main window's behavior exactly as it is (busy check,
+- [x] Keep the main window's behavior exactly as it is (busy check,
   `shows_photos`, loupe in the Library)
-- [ ] Test that a new photo reaches both consumers, and that a busy main
+- [x] Test that a new photo reaches both consumers, and that a busy main
   window still only holds back the main window
 
 ## 2. App: the follow choice of the second window
 
-- [ ] Add the source choice (selected photo / latest capture) to
+- [x] Add the source choice (selected photo / latest capture) to
   `SecondWindow` in `crates/lumenark-app/src/screens/second_window.rs`;
   selection changes of the Library are ignored in the latest-capture mode
-- [ ] Store the choice with the settings of the second window
+- [x] Store the choice with the settings of the second window
   (`screens/second_screen.rs`), defaulting to the selected photo
-- [ ] Let the user change it in `screens/settings.rs` and in the second window
+- [x] Let the user change it in the settings of the second window and in the second window
   itself, next to its full screen button
-- [ ] Test the persistence, the default for older settings, and the switching
+- [x] Test the persistence, the default for older settings, and the switching
   between both modes
 
 ## 3. App: show the latest capture
 
-- [ ] Show each new photo of a tethered session or a watched folder in the
+- [x] Show each new photo of a tethered session or a watched folder in the
   second window when it follows the latest capture, with the edits it received
   on import
-- [ ] Keep showing the last photo when the session ends or watching stops
-- [ ] Show the same error state as for a selected photo when the followed
+- [x] Keep showing the last photo when the session ends or watching stops
+- [x] Say so when the followed
   photo cannot be rendered, and follow the next new photo
-- [ ] Test all of the above, including RAW+JPEG pairs arriving one after the
+- [x] Test all of the above, including RAW+JPEG pairs arriving one after the
   other and full screen on a second screen
 
 ## 4. Localization and documents
 
-- [ ] Add the new texts to `en.ftl` and `de.ftl`, following
+- [x] Add the new texts to `en.ftl` and `de.ftl`, following
   `docs/translating.md`
-- [ ] Run `python3 scripts/check_docs.py` and the four checks of AGENTS.md
+- [x] Run `python3 scripts/check_docs.py` and the four checks of AGENTS.md
   once the implementation is complete

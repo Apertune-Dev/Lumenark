@@ -119,6 +119,10 @@ fn slider(ui: &mut egui::Ui, name: &str, length: f32, slider: Slider<'_>) -> boo
 
 impl LumenarkApp {
     pub(crate) fn has_tablet_tools(&self, ctx: &egui::Context) -> bool {
+        // They would edit the photo of the main window, which can be another one.
+        if self.follows_latest_capture() {
+            return false;
+        }
         match self.settings.second_window.tools {
             TabletTools::WithPen => pen::was_used_in(ctx, viewport_id()),
             TabletTools::Always => true,
@@ -325,6 +329,10 @@ impl LumenarkApp {
             .num_columns(2)
             .spacing([16.0, 6.0])
             .show(ui, |ui| {
+                ui.label(localization.text(MessageId::ScreensSecondWindowSource));
+                self.ui_second_window_source(ui);
+                ui.end_row();
+
                 ui.label(localization.text(MessageId::PenSecondWindowScreen));
                 self.ui_second_screen(ui);
                 ui.end_row();

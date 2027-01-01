@@ -90,11 +90,16 @@ impl LumenarkApp {
         for session in [&mut self.session, &mut self.compare_session] {
             has_changed |= session.as_mut().is_some_and(|s| s.show_noise_again());
         }
+        let main = self.session.as_ref();
+        let latest = self.second_window.latest.own_session(main);
+        has_changed |= latest.is_some_and(|s| s.show_noise_again());
         if has_changed {
             self.show_changed_noise();
         }
 
-        let sessions = [&self.session, &self.compare_session];
+        let main = self.session.as_ref();
+        let latest = self.second_window.latest.own_session(main);
+        let sessions = [main, self.compare_session.as_ref(), latest.as_deref()];
         let mut sessions = sessions.into_iter().flatten();
         if let Some(running) = &self.denoise_tool.running {
             // The network does not depend on the amount, so its work is not lost.
@@ -148,9 +153,10 @@ impl LumenarkApp {
             }
         };
         let problem = denoised.problem.clone();
-        let session = [&mut self.session, &mut self.compare_session]
+        let latest = self.second_window.latest.session_mut();
+        let session = [self.session.as_mut(), self.compare_session.as_mut(), latest]
             .into_iter()
-            .filter_map(Option::as_mut)
+            .flatten()
             .find(|session| denoised.belongs_to(session));
         let Some(session) = session else { return };
         session.show_denoised(*denoised);

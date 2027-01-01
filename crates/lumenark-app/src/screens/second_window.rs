@@ -5,7 +5,7 @@ use std::sync::Arc;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand, ViewportId, vec2};
 use eframe::egui_wgpu::RenderState;
 use lumenark_core::ImageId;
-use lumenark_services::Shown;
+use lumenark_services::{ImageSession, Shown};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::canvas::ImageCanvas;
@@ -16,7 +16,9 @@ use crate::localization::{MessageArgs, MessageId};
 use crate::pen::is_finger;
 use crate::screens::colors::WindowScreen;
 use crate::screens::hdr::WindowHdr;
+use crate::screens::latest_capture::{self, LatestCapture};
 use crate::screens::map::ScreenMap;
+use crate::screens::second_screen::SecondWindowSource;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -40,6 +42,10 @@ pub(crate) struct SecondWindow {
     follows: Option<ImageId>,
     /// The selected photo that was opened last. Not again, in case that failed.
     tried: Option<ImageId>,
+    /// The newest photo of a tethered session or a watched folder.
+    pub latest: LatestCapture,
+    /// What the window showed in the last frame.
+    source: SecondWindowSource,
 }
 
 impl SecondWindow {
@@ -57,6 +63,8 @@ impl SecondWindow {
             is_released: false,
             follows: None,
             tried: None,
+            latest: LatestCapture::default(),
+            source: SecondWindowSource::default(),
         }
     }
 
@@ -101,6 +109,7 @@ impl LumenarkApp {
         let window = &mut self.second_window;
         window.is_open = false;
         window.stop_following();
+        window.latest.release();
         window.pointer = None;
         window.is_pressed = false;
         self.mask_tools.stop_painting();
@@ -134,6 +143,52 @@ impl LumenarkApp {
         }
     }
 
+    /// Whether the main window shows the same part of the photo as this one.
+    pub(crate) fn second_window_moves_main(&self) -> bool {
+        self.settings.second_window.main_follows && !self.follows_latest_capture()
+    }
+
+    /// Load what the window shows, unless the main window has it.
+    fn follow_source(&mut self, ctx: &egui::Context) {
+        let source = self.settings.second_screen.source;
+        let window = &mut self.second_window;
+        if std::mem::replace(&mut window.source, source) != source {
+            window.stop_following();
+            window.latest.release();
+            window.canvas.reset_view();
+        }
+        match source {
+            SecondWindowSource::Selection => self.follow_selection(ctx),
+            SecondWindowSource::LatestCapture => self.follow_latest_capture(ctx),
+        }
+    }
+
+    /// The photo in the window.
+    fn second_session(&self) -> Option<&ImageSession> {
+        let main = self.session.as_ref();
+        if self.follows_latest_capture() {
+            self.second_window.latest.shown_photo(main)
+        } else {
+            main
+        }
+    }
+
+    /// Why there is no photo in the window.
+    fn second_window_note(&self) -> String {
+        let localization = &self.localization;
+        if !self.follows_latest_capture() {
+            return localization.text(MessageId::DevelopNoPhotoOpen);
+        }
+        match self.second_window.latest.shown(self.session.as_ref()) {
+            latest_capture::Shown::Loading => localization.text(MessageId::LibraryLoading),
+            latest_capture::Shown::Failed(filename) => {
+                let args = MessageArgs::new().with("filename", filename);
+                localization.format(MessageId::ScreensSecondWindowNotShown, &args)
+            }
+            _ => localization.text(MessageId::ScreensSecondWindowWaiting),
+        }
+    }
+
     /// Open the photo that is selected in the grid, without leaving it.
     fn follow_selection(&mut self, ctx: &egui::Context) {
         let has_grid = self.module == Module::Library
@@ -161,7 +216,7 @@ impl LumenarkApp {
         if !self.second_window.is_open {
             return;
         }
-        self.follow_selection(ctx);
+        self.follow_source(ctx);
         // Keys must not change photos behind a dialog of the main window.
         let is_blocked = ctx.memory(|memory| memory.top_modal_layer().is_some());
         let localization = self.localization.clone();
@@ -169,7 +224,7 @@ impl LumenarkApp {
         // raw file name as a named argument. The shared window_title helper is
         // not used: it would add the development suffix that these titles
         // never had.
-        let title = match &self.session {
+        let title = match self.second_session() {
             Some(session) => {
                 let filename = &session.image_ref().filename;
                 let args = MessageArgs::new().with("filename", filename.as_str());
@@ -242,15 +297,25 @@ impl LumenarkApp {
         let localization = self.localization.clone();
         self.second_window.pointer = None;
         let area = ui.available_rect_before_wrap();
-        let Some(session) = &self.session else {
+        let follows_latest = self.follows_latest_capture();
+        let Some(session) = self.second_session() else {
             ui.painter()
                 .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
             let color = theme::canvas_text_color(ui.ctx());
-            ui.centered_and_justified(|ui| {
-                ui.colored_label(color, localization.text(MessageId::DevelopNoPhotoOpen))
-            });
+            let note = self.second_window_note();
+            ui.painter().text(
+                area.center(),
+                egui::Align2::CENTER_CENTER,
+                note,
+                egui::TextStyle::Body.resolve(ui.style()),
+                color,
+            );
+            if !has_tools && ui.rect_contains_pointer(area) {
+                self.ui_second_window_tools(ui, area);
+            }
             return;
         };
+        let id = session.image_ref().id;
         let geometry = session.graph().geometry;
         // Cropping shows another part of the photo in the main window.
         let is_editing = has_tools
@@ -268,7 +333,18 @@ impl LumenarkApp {
         let size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
+        let is_followed = self.second_window_moves_main();
         let window = &mut self.second_window;
+        if follows_latest && window.latest.is_other_photo(id) {
+            window.canvas.reset_view();
+        }
+        let main = self.session.as_ref();
+        let session = if follows_latest {
+            window.latest.shown_photo(main)
+        } else {
+            main
+        };
+        let Some(session) = session else { return };
         window.canvas.fingers_move = self.settings.second_window.fingers_move;
         let view = window.canvas.view();
         window.canvas.ui(ui, size, |view| {
@@ -279,15 +355,19 @@ impl LumenarkApp {
         });
         let drawn = window.canvas.image_rect(area, size);
         let new_view = window.canvas.view();
-        let is_followed = self.settings.second_window.main_follows;
         if is_followed && view != new_view && !self.mask_tools.tool.is_crop() {
             self.canvas.set_view(new_view);
         }
         if let Err(e) = result {
             self.show_message_error(MessageId::ErrorSecondWindowUpdate, &*e);
+            if follows_latest {
+                self.second_window.latest.fail();
+            }
         }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
-        self.paint_focus_points(ui, area, &map);
+        if !follows_latest {
+            self.paint_focus_points(ui, area, &map);
+        }
         if is_editing && self.mask_tools.tool.paints() {
             self.ui_canvas_tools(ui, area, &map);
         }
@@ -302,25 +382,26 @@ impl LumenarkApp {
                 .canvas
                 .ui_zoom_localized(ui, &localization, area, size);
         } else if ui.rect_contains_pointer(area) {
-            self.ui_second_window_tools(ui, area, size);
+            self.second_window
+                .canvas
+                .ui_zoom_localized(ui, &localization, area, size);
+            self.ui_second_window_tools(ui, area);
         }
     }
 
     /// Render the buttons, which are only there while the pointer is in the window.
-    fn ui_second_window_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, size: [u32; 2]) {
+    fn ui_second_window_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect) {
         let localization = self.localization.clone();
-        self.second_window
-            .canvas
-            .ui_zoom_localized(ui, &localization, area, size);
         let is_full_screen = is_full_screen(ui.ctx());
         let hint = self.settings.shortcuts.localized_hint(
             &localization,
             MessageId::ScreensSecondWindowFullScreenHint,
             ShortcutAction::ToggleFocusMode,
         );
-        let corner = egui::Rect::from_min_size(area.left_top(), vec2(200.0, 32.0));
+        let corner = egui::Rect::from_min_size(area.left_top(), vec2(area.width(), 40.0));
         let builder = egui::UiBuilder::new().max_rect(corner.shrink(6.0));
-        ui.scope_builder(builder, |ui| {
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.scope_builder(builder.layout(layout), |ui| {
             let name = if is_full_screen {
                 localization.text(MessageId::ScreensSecondWindowLeaveFullScreen)
             } else {
@@ -330,6 +411,7 @@ impl LumenarkApp {
                 let command = ViewportCommand::Fullscreen(!is_full_screen);
                 ui.ctx().send_viewport_cmd(command);
             }
+            self.ui_second_window_source(ui);
         });
     }
 }
@@ -379,6 +461,16 @@ mod tests {
             (
                 MessageId::ScreensSecondWindowLeaveFullScreen,
                 "Leave full screen",
+            ),
+            (MessageId::ScreensSecondWindowSource, "Photo"),
+            (
+                MessageId::ScreensSecondWindowSourceSelection,
+                "Selected photo",
+            ),
+            (MessageId::ScreensSecondWindowSourceLatest, "Latest capture"),
+            (
+                MessageId::ScreensSecondWindowWaiting,
+                "Waiting for a new photo",
             ),
         ] {
             assert_eq!(localization.text(id), expected, "{id:?}");

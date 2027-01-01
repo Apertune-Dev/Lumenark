@@ -1,7 +1,5 @@
 # Proposal: Latest Capture in the Second Window
 
-**Status: draft**
-
 ## Why
 
 During a tethered session, and while a folder is watched, every new photo is
@@ -47,8 +45,8 @@ tethered workflows in other applications offer.
 
 - **Specs:** adds the requirement "Latest Capture in the Second Window" to
   `tethering`, and modifies "Multi-Monitor Support" in `ui-framework`.
-- **Code:** `lumenark-app` (`screens/second_window.rs`, `import/watch.rs`,
-  `tether.rs`, `screens/settings.rs`) gains the follow choice and lets the
+- **Code:** `lumenark-app` (`screens/second_window.rs`, `screens/latest_capture.rs`,
+  `import/watch.rs`, `pen/tablet_bar.rs`) gains the follow choice and lets the
   second window react to the same new-photo updates that today show a photo
   large in the main window. `lumenark-services` should not need a change:
   tethered captures are already imported by a `WatchedFolder` of the session

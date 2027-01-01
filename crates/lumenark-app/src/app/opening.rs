@@ -301,7 +301,9 @@ impl LumenarkApp {
     /// Replace the open image.
     fn show_session(&mut self, session: ImageSession) {
         self.canvas.reset_view();
-        self.second_window.canvas.reset_view();
+        if !self.follows_latest_capture() {
+            self.second_window.canvas.reset_view();
+        }
         self.histogram.reset();
         self.layer_thumbnails.clear();
         self.session = Some(session);
@@ -327,6 +329,7 @@ impl LumenarkApp {
         self.unsaved_edits = false;
         self.cancel_opening();
         self.next_photos.clear();
+        self.second_window.latest.clear();
         self.compare_session = None;
         self.compare_photo_id = None;
         self.compare_loading = false;

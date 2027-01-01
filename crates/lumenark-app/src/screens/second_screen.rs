@@ -6,6 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::controls::segmented;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 
 /// Desktops do not tell the app that a screen was connected or removed.
@@ -21,9 +22,20 @@ pub struct ScreenName {
     pub connector: String,
 }
 
+/// Which photo the second window shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SecondWindowSource {
+    /// The open photo, or the selected one of the Library.
+    #[default]
+    Selection,
+    /// The newest photo of a tethered session or a watched folder.
+    LatestCapture,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SecondScreen {
+    pub source: SecondWindowSource,
     /// The window fills this screen. `None` leaves the place to the desktop.
     pub screen: Option<ScreenName>,
     /// Whether another screen of the same model was connected, so that only the connector tells
@@ -167,6 +179,20 @@ impl LumenarkApp {
         }
     }
 
+    /// Render the choice of what the second window shows.
+    pub(crate) fn ui_second_window_source(&mut self, ui: &mut egui::Ui) {
+        let localization = &self.localization;
+        let selected = localization.text(MessageId::ScreensSecondWindowSourceSelection);
+        let latest = localization.text(MessageId::ScreensSecondWindowSourceLatest);
+        let choices = [
+            (SecondWindowSource::Selection, selected.as_str()),
+            (SecondWindowSource::LatestCapture, latest.as_str()),
+        ];
+        ui.scope(|ui| segmented(ui, &mut self.settings.second_screen.source, &choices))
+            .response
+            .on_hover_text(localization.text(MessageId::ScreensSecondWindowSourceHint));
+    }
+
     /// Render the choice of the screen.
     pub(crate) fn ui_second_screen(&mut self, ui: &mut egui::Ui) {
         let localization = self.localization.clone();
@@ -258,6 +284,20 @@ mod tests {
         assert_eq!(find_in(&unnamed, &unnamed[1], false), Some(1));
         assert_eq!(find_in(&unnamed, &screen("", "DISPLAY3"), false), None);
         assert_eq!(find(&list, &SecondScreen::default()), None);
+    }
+
+    #[test]
+    fn the_source_is_saved_and_older_settings_follow_the_selection() {
+        let older = r#"{"screen":{"name":"DEL U2720Q","connector":"DP-1"},"opens_with_app":true}"#;
+        let mut settings: SecondScreen = serde_json::from_str(older).unwrap();
+        assert_eq!(settings.source, SecondWindowSource::Selection);
+        assert!(settings.opens_with_app);
+        settings.source = SecondWindowSource::LatestCapture;
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_str::<SecondScreen>(&saved).unwrap(),
+            settings
+        );
     }
 
     #[test]

@@ -5117,6 +5117,14 @@ error-second-window-update = Failed to update the second window: { $technical-de
 screens-second-window-full-screen-hint = Without a frame
 screens-second-window-full-screen = Full screen
 screens-second-window-leave-full-screen = Leave full screen
+# What the second window shows: the selected photo, or each new photo of a
+# tethered session or a watched folder.
+screens-second-window-source = Photo
+screens-second-window-source-selection = Selected photo
+screens-second-window-source-latest = Latest capture
+screens-second-window-source-hint = “Latest capture” shows each new photo of a tethered session or a watched folder, whatever the main window shows
+screens-second-window-waiting = Waiting for a new photo
+screens-second-window-not-shown = { $filename } cannot be shown
 
 # Pen pressure and the Settings Pen page. { $use } is a stable PressureUse
 # key; the services crate keeps only its neutral English name, and the app

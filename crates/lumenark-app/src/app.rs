@@ -2040,6 +2040,7 @@ impl LumenarkApp {
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }
+                TaskResult::LatestLoaded { id, result } => self.finish_loading_latest(id, result),
                 TaskResult::Exported(result) => self.finish_export(result),
                 TaskResult::Printed(result) => self.finish_print(result),
                 TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),

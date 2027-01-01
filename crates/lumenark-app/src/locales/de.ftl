@@ -5458,6 +5458,14 @@ error-second-window-update = Das zweite Fenster konnte nicht aktualisiert werden
 screens-second-window-full-screen-hint = Ohne Rahmen
 screens-second-window-full-screen = Vollbild
 screens-second-window-leave-full-screen = Vollbild beenden
+# What the second window shows: the selected photo, or each new photo of a
+# tethered session or a watched folder.
+screens-second-window-source = Foto
+screens-second-window-source-selection = Ausgewähltes Foto
+screens-second-window-source-latest = Letzte Aufnahme
+screens-second-window-source-hint = „Letzte Aufnahme“ zeigt jedes neue Foto einer Tethering-Sitzung oder eines überwachten Ordners, egal was das Hauptfenster zeigt
+screens-second-window-waiting = Warten auf ein neues Foto
+screens-second-window-not-shown = { $filename } kann nicht angezeigt werden
 
 # Pen pressure and the Settings Pen page. { $use } is a stable PressureUse
 # key; the services crate keeps only its neutral English name, and the app

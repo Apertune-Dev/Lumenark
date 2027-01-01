@@ -3092,6 +3092,13 @@ define_messages! {
     ScreensSecondWindowFullScreenHint => "screens-second-window-full-screen-hint" [],
     ScreensSecondWindowFullScreen => "screens-second-window-full-screen" [],
     ScreensSecondWindowLeaveFullScreen => "screens-second-window-leave-full-screen" [],
+    ScreensSecondWindowSource => "screens-second-window-source" [],
+    ScreensSecondWindowSourceSelection => "screens-second-window-source-selection" [],
+    ScreensSecondWindowSourceLatest => "screens-second-window-source-latest" [],
+    ScreensSecondWindowSourceHint => "screens-second-window-source-hint" [],
+    ScreensSecondWindowWaiting => "screens-second-window-waiting" [],
+    /// `filename` is the raw file name of the photo.
+    ScreensSecondWindowNotShown => "screens-second-window-not-shown" ["filename"],
 
     // Pen pressure and the Settings Pen page. PressureUse variants map through
     // their stable `key()` at the app boundary; the services crate keeps only

@@ -55,6 +55,11 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
+    /// A new photo for the second window is ready.
+    LatestLoaded {
+        id: ImageId,
+        result: Result<Box<LoadedPhoto>, TaskError>,
+    },
     Exported(Result<BatchExportReport, TaskError>),
     /// A print was sent or written, or not.
     Printed(Result<(), TaskError>),
