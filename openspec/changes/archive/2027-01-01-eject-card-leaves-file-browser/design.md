@@ -7,8 +7,11 @@
 - **The card is reported as not ejected if another volume of it is in use,** because removing it could damage that one. If the
   photos are on two volumes of one card, the first is therefore reported, although the card is ejected with the second. Cameras
   do not write such cards
-- **Both together take two minutes at most,** as before. Ejecting runs in a thread of its own, because `zbus` only limits
+- **Everything together takes about two minutes at most.** Ejecting runs in a thread of its own, because `zbus` only limits
   single calls
+- **Card slots built into a computer stay a known gap.** UDisks says that it can eject their cards, but fails, and for some USB
+  readers it says that it cannot. The card is unmounted and can be taken out, but stays in the file browser. `gio mount -e`,
+  which ejects like GNOME Files, leaves it there too
 - **The report names windows of the file browser.** GNOME Files keeps a card in use while it shows it. Only its own button leaves
   the card first, and other programs cannot ask for that
 - **macOS and Windows stay as they are:** Finder does not list unmounted volumes, and Windows already ejects the medium

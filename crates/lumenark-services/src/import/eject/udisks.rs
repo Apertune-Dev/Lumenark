@@ -36,11 +36,11 @@ fn eject_within(
     let (sender, receiver) = mpsc::channel();
     let path = device.to_path_buf();
     // A thread of its own, because connecting has no time limit, and that of `zbus` is for each call.
-    std::thread::spawn(move || {
+    std::thread::Builder::new().spawn(move || {
         let result = zbus::block_on(async { eject_with(&connect().build().await?, &path).await });
         // Nobody waits any more after the time limit.
         let _ = sender.send(result);
-    });
+    })?;
     match receiver.recv_timeout(longest) {
         Ok(Ok(true)) => Ok(()),
         Ok(Ok(false)) => {

@@ -73,6 +73,12 @@ jobs:
       - name: Test the check
         run: python3 -m unittest discover -s scripts -v
 
+      - name: Check the name of the branch
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: python3 scripts/check_branch_name.py "$BRANCH"
+
       - name: Check documents
         run: python3 scripts/check_docs.py
 

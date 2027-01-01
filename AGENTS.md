@@ -164,7 +164,8 @@ Format: `### Requirement: <name>` with SHALL or MUST, then `#### Scenario: <name
 
 `<type>/<short-kebab-case-description>` from an up-to-date `main`, one for each pull request. Types: `feat`, `fix`,
 `docs`, `refactor` (same behavior), `perf`, `test` (only tests), `chore` (dependencies, tooling, CI), and `spec`
-(proposals). If the work implements an OpenSpec change, use the name of the change.
+(proposals). If the work implements an OpenSpec change, use the name of the change. CI checks the name. If your
+environment gives you a branch with another name, use a new one.
 
 ## Code
 

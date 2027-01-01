@@ -250,6 +250,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
+| On Linux, a card in a slot built into the computer, or in a USB reader that cannot eject, still appears in the file browser after **Eject the memory card after the import**. It is unmounted and can be taken out. File browsers cannot eject it either ([change](../openspec/changes/archive/2027-01-01-eject-card-leaves-file-browser/)) | Unassigned |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
 | Tethering is missing on Windows, because there is no official libgphoto2 for it (ADR-030). A watched folder works there, together with the software of the manufacturer | Needs somebody who builds libgphoto2 for Windows, and a solution for its USB driver |
