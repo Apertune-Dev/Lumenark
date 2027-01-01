@@ -11,8 +11,9 @@
 - **Photos without a color label are always last**, because who sorts by labels looks for those with one
 - **Names are compared without upper and lower case, and numbers by their value**, as in file browsers. Letters like "ä" are
   after "z": the order of a language needs a large library, and names from cameras do not have them
-- **A changed rating moves the photo at once**, as a filter hides it at once. Otherwise, the menu would say something that is
-  not true. It stays selected
+- **A changed rating or label does not move the photo** until the photos are sorted again. At first it moved at once, but then
+  the next photo in the loupe was one that the user had already rated, and a photo rated in the grid disappeared from the
+  screen. Choosing the same order again sorts them, which the menu says when the pointer is on it
 - **The order is saved in the settings and not in the catalog**, like the other choices of the interface, but it is not a part
   of settings profiles. An order from a newer version is ignored without losing the other settings
 - **Sorting happens in `lumenark-services`**, so that other frontends can offer it. `Library::photos` stays as it is for

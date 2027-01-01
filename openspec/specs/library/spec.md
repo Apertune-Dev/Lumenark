@@ -685,8 +685,10 @@ equal in the chosen order SHALL have the latest first. A photo without a capture
 - **THEN** photos without a label SHALL be after all others
 
 #### Scenario: Changing what the photos are sorted by
-- **WHEN** the library is sorted by rating and the user changes the rating of a selected photo
-- **THEN** the photo SHALL move to its new place and stay selected
+- **WHEN** the library is sorted by rating or color label, and the user rates or labels one photo after another
+- **THEN** each photo SHALL stay where it is, so that the next one is the one beside it
+- **THEN** the photos SHALL be sorted again once the user chooses the order again, another filter, or another folder, when
+  photos are added, and after a restart
 
 #### Scenario: Filters and folders
 - **WHEN** a user changes the filter, clears it, or chooses another folder
@@ -695,7 +697,7 @@ equal in the chosen order SHALL have the latest first. A photo without a capture
 #### Scenario: Order after a restart
 - **WHEN** a user chooses an order and starts the application again
 - **THEN** the library SHALL have this order
-- **THEN** switching the settings profile SHALL NOT change it
+- **THEN** switching the settings profile, and taking that back, SHALL NOT change it
 
 ### Requirement: Folder Tree Panel
 

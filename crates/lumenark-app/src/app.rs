@@ -1724,7 +1724,7 @@ pub struct LumenarkApp {
     /// The photo of the library that the user chose, until it is shown.
     pub(crate) opening: Option<ImageId>,
     /// The photo that the filmstrip has scrolled to.
-    pub(crate) shown_in_filmstrip: Option<ImageId>,
+    pub(crate) shown_in_filmstrip: Option<(ImageId, usize)>,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Cached thumbnails for the layer stack panel.
@@ -2547,7 +2547,9 @@ impl LumenarkApp {
         self.settings_window.collaboration.cancel();
         self.ai_check = AiCheck::default();
         self.key_entry = KeyEntry::default();
-        self.library.show_in_order(self.settings.library_order);
+        if self.settings.library_order != previous.library_order {
+            self.library.show_in_order(self.settings.library_order);
+        }
         theme::apply(ctx, &self.settings.theme);
         let placeholder = StatusMessage::legacy(&self.localization, String::new(), false);
         let before = std::mem::replace(&mut self.status, placeholder);

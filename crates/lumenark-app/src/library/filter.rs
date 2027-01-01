@@ -64,7 +64,8 @@ impl LumenarkApp {
         let mut is_saving = false;
         let mut travel = None;
         let mut filter = view.filter.clone();
-        let mut order = self.settings.library_order;
+        let order = self.settings.library_order;
+        let mut chosen_order = None;
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut filter.text)
@@ -89,7 +90,7 @@ impl LumenarkApp {
                 }
             }
             ui.separator();
-            ui_order(ui, &mut order, &localization);
+            chosen_order = ui_order(ui, order, &localization);
             let [from, to] = &mut view.dates;
             // Keep the dates in one line.
             if ui.available_size_before_wrap().x < 260.0 {
@@ -177,10 +178,12 @@ impl LumenarkApp {
             view.filter = filter;
             view.refresh();
         }
-        view.show_in_order(order);
+        if let Some(order) = chosen_order {
+            view.show_in_order(order);
+        }
         view.ui_elsewhere_filter(ui, &localization);
         view.ui_feedback_filter(ui, &localization);
-        if order != self.settings.library_order {
+        if let Some(order) = chosen_order.filter(|chosen| *chosen != order) {
             self.settings.library_order = order;
             self.save_settings();
         }
@@ -332,8 +335,10 @@ fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>, localization: &Locali
         });
 }
 
-/// Render the choice of the order of the photos.
-fn ui_order(ui: &mut egui::Ui, order: &mut PhotoOrder, localization: &Localizer) {
+/// Render the choice of the order of the photos. Returns what the user clicked, which can be the
+/// same order again.
+fn ui_order(ui: &mut egui::Ui, order: PhotoOrder, localization: &Localizer) -> Option<PhotoOrder> {
+    let mut chosen = None;
     let key_name = |key| {
         localization.text(match key {
             SortKey::CaptureTime => MessageId::LibrarySortCaptureTime,
@@ -355,7 +360,7 @@ fn ui_order(ui: &mut egui::Ui, order: &mut PhotoOrder, localization: &Localizer)
             (SortKey::ColorLabel, true) => MessageId::LibrarySortMagenta,
         })
     };
-    let (key, direction) = (key_name(order.key), direction_name(*order));
+    let (key, direction) = (key_name(order.key), direction_name(order));
     let args = MessageArgs::new()
         .with("key", key.as_str())
         .with("direction", direction.as_str());
@@ -370,27 +375,31 @@ fn ui_order(ui: &mut egui::Ui, order: &mut PhotoOrder, localization: &Localizer)
             .truncate();
         menu.show_ui(ui, |ui| {
             for key in SortKey::ALL {
-                let is_chosen = order.key == key;
-                if ui.selectable_label(is_chosen, key_name(key)).clicked() && !is_chosen {
+                let is_on = order.key == key;
+                if ui.selectable_label(is_on, key_name(key)).clicked() {
                     // The opposite of something else would surprise.
-                    *order = PhotoOrder {
-                        key,
-                        is_reversed: false,
-                    };
+                    let is_reversed = is_on && order.is_reversed;
+                    chosen = Some(PhotoOrder { key, is_reversed });
                 }
             }
             ui.separator();
             for is_reversed in [false, true] {
-                let name = direction_name(PhotoOrder {
+                let other = PhotoOrder {
                     is_reversed,
-                    ..*order
-                });
-                ui.selectable_value(&mut order.is_reversed, is_reversed, name);
+                    ..order
+                };
+                if ui
+                    .selectable_label(other == order, direction_name(other))
+                    .clicked()
+                {
+                    chosen = Some(other);
+                }
             }
         })
     });
     let hint = localization.text(MessageId::LibrarySortHint);
     menu.inner.response.on_hover_text(format!("{text}\n{hint}"));
+    chosen
 }
 
 /// Render the choice of cameras or lenses. `salt` keeps the combo box identity

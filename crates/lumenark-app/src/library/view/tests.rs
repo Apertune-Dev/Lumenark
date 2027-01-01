@@ -1,4 +1,4 @@
-use lumenark_core::{ImageFormat, ImageRef, SortKey};
+use lumenark_core::{ImageFormat, ImageRef};
 use lumenark_services::Thumbnails;
 
 use super::removing::{remove_from_grid, trash_args, trash_failure_text};
@@ -75,11 +75,34 @@ fn test_showing_photos_in_another_order() {
     assert!(view.scroll_to_current);
     assert_eq!(view.neighbor(Some(b), -1), Some(a));
 
-    // A new rating moves the photo, and it stays selected.
-    view.library.set_rating(&catalog, &[b], 4).unwrap();
+    // Rating one photo after another: each stays where it is, and the next one is beside it.
+    view.select_photo(a);
+    view.library.set_rating(&catalog, &[a], 0).unwrap();
     view.refresh();
+    assert_eq!(view.visible, [c, a, b]);
+    assert_eq!(view.neighbor(Some(a), 1), Some(b));
+    // The same order again sorts them.
+    view.show_in_order(order(SortKey::Rating));
     assert_eq!(view.visible, [c, b, a]);
-    assert_eq!(view.selected(), [b]);
+    assert_eq!(view.selected(), [a]);
+
+    // So does another filter, and undo brings a photo back to its place.
+    view.filter.min_rating = 1;
+    view.refresh();
+    assert_eq!(view.visible, [c, b]);
+    view.library.set_rating(&catalog, &[c], 0).unwrap();
+    view.refresh();
+    assert_eq!(view.visible, [b]);
+    view.library.undo(&catalog).unwrap();
+    view.refresh();
+    assert_eq!(view.visible, [c, b]);
+
+    // New photos are where they belong.
+    let mut new = ImageRef::new("d.jpg".into(), 60, 40, ImageFormat::Jpeg, "d".into());
+    new.rating = 3;
+    catalog.insert_image(&new).unwrap();
+    view.reload(&catalog).unwrap();
+    assert_eq!(view.visible, [c, new.id, b]);
 }
 
 #[test]

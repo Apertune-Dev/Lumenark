@@ -73,7 +73,9 @@ impl LumenarkApp {
             return;
         }
 
-        let has_changed = self.shown_in_filmstrip != self.current_photo();
+        // The order of the photos can change as well.
+        let current = self.current_photo().zip(position);
+        let has_changed = self.shown_in_filmstrip != current;
         let mut clicked = None;
         let mut shown = Vec::new();
         let step = cell.x + GAP;
@@ -111,8 +113,8 @@ impl LumenarkApp {
                     }
                 });
         });
-        if position.is_some() {
-            self.shown_in_filmstrip = self.current_photo();
+        if current.is_some() {
+            self.shown_in_filmstrip = current;
         }
         self.request_thumbnails(ui.ctx(), &shown);
         if let Some(id) = clicked {

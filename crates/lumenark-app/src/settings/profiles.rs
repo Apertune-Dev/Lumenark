@@ -63,9 +63,11 @@ fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
     }
 }
 
-/// Undo restores the other settings, but never an older local language choice.
-fn with_current_language(current: &Settings, mut snapshot: Settings) -> Settings {
+/// Undo restores the other settings, but never an older local language choice or order of the
+/// library.
+fn with_current_choices(current: &Settings, mut snapshot: Settings) -> Settings {
     snapshot.language = current.language.clone();
+    snapshot.library_order = current.library_order;
     snapshot
 }
 
@@ -304,7 +306,7 @@ impl LumenarkApp {
             }
             ProfileAction::Undo => {
                 if let Some(previous) = profiles.previous.take() {
-                    let previous = with_current_language(&self.settings, *previous);
+                    let previous = with_current_choices(&self.settings, *previous);
                     let (_, problem) = self.use_settings(ctx, previous);
                     if let Some(problem) = problem {
                         self.show_status_message(problem.clone());
@@ -733,7 +735,7 @@ mod tests {
             language: LanguagePreference::Explicit("de".into()),
             ..Settings::default()
         };
-        let restored = with_current_language(&current, snapshot);
+        let restored = with_current_choices(&current, snapshot);
         assert_eq!(restored.export_quality, 61);
         assert_eq!(restored.language, LanguagePreference::Explicit("it".into()));
 
@@ -774,6 +776,9 @@ mod tests {
         assert!(profile_is_used(&profile, &sorted, &IGNORED));
         let (applied, _) = apply_profile(&profile, &sorted).unwrap();
         assert!(applied.library_order.is_reversed);
+        // Neither does going back to the settings before the switch.
+        let restored = with_current_choices(&sorted, Settings::default());
+        assert!(restored.library_order.is_reversed);
     }
 
     /// A profile must not turn on updates of the trust lists, which connect to

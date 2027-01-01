@@ -1111,7 +1111,7 @@ library-selected-lenses = { $count } lenses
 library-clear-filter = Clear filter
 # What photos are sorted by, and in which direction
 library-sort-chosen = { $key } · { $direction }
-library-sort-hint = The order of the photos, also in the filmstrip
+library-sort-hint = The order of the photos, also in the filmstrip. Choose it again to sort after changing ratings or labels
 library-sort-capture-time = Capture time
 library-sort-import-time = Import time
 library-sort-file-name = File name
