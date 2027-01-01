@@ -174,6 +174,18 @@ zbus-secret-service-keyring-store = { version = "2.0", features = ["crypto-rust"
 reqwest = { version = "0.12", default-features = false, features = [
     "json", "rustls-tls", "rustls-tls-native-roots",
 ] }
+# TLS for a Lumenark Hub: the certificates of the system, and those that the user trusts by
+# fingerprint (ADR-069). ring, like reqwest uses.
+rustls = { version = "0.23", default-features = false, features = [
+    "std", "tls12", "ring", "logging",
+] }
+rustls-native-certs = "0.8"
+# The certificate that a Hub offers: subject, issuer, and validity (ADR-069).
+x509-parser = "0.17"
+# The SHA-256 fingerprint of a certificate (ADR-069).
+sha2 = "0.10"
+# Certificates for the tests of the Hub client (ADR-069).
+rcgen = "0.13"
 base64 = "0.22"
 
 # Local ONNX inference (MIT OR Apache-2.0). The wgpu backend is alpha and

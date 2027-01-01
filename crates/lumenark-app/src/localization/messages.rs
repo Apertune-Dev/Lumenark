@@ -3438,6 +3438,18 @@ define_messages! {
     /// `problem` is the freshly rendered inner error, never a cached fragment.
     HubProblemNameNotSaved => "hub-problem-name-not-saved" ["problem"],
     HubProblemKeyRefusedAccessLost => "hub-problem-key-refused-access-lost" [],
+    // The certificate that a Hub offered and that this computer does not trust (ADR-069).
+    HubCertificateTitle => "hub-certificate-title" [],
+    /// `server` is the raw Hub origin.
+    HubCertificateDescription => "hub-certificate-description" ["server"],
+    HubCertificateSubject => "hub-certificate-subject" [],
+    HubCertificateIssuer => "hub-certificate-issuer" [],
+    /// `from` and `until` are the pre-formatted raw validity dates.
+    HubCertificateValid => "hub-certificate-valid" ["from", "until"],
+    HubCertificateFingerprint => "hub-certificate-fingerprint" [],
+    HubCertificateChanged => "hub-certificate-changed" [],
+    HubCertificateWarning => "hub-certificate-warning" [],
+    HubButtonTrustCertificate => "hub-button-trust-certificate" [],
 
     // Structured HubError variants mapped at the app boundary. String
     // payloads are classified by their production origin, never by matching

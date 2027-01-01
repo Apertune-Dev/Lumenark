@@ -6023,6 +6023,16 @@ hub-question-new-recovery-code-title = Einen neuen Wiederherstellungscode erstel
 hub-question-new-recovery-code-text = Der bisherige gilt sofort nicht mehr. Alle Computer behalten den Zugriff.
 hub-button-disconnect-confirm = Trennen
 hub-button-create-confirm = Erstellen
+# Das Zertifikat, das ein Hub angeboten hat und dem dieser Computer nicht vertraut (ADR-069).
+hub-certificate-title = Der Hub hat ein Zertifikat angeboten, dem dieser Computer nicht vertraut
+hub-certificate-description = { $server } hat das unten stehende Zertifikat angeboten. Es wurde noch nichts gesendet. Prüfen Sie, ob es das Zertifikat Ihres Hubs ist, zum Beispiel indem Sie den Fingerabdruck mit dem auf dem Hub angezeigten oder mit dem der Person vergleichen, die ihn betreibt.
+hub-certificate-subject = Ausgestellt für
+hub-certificate-issuer = Ausgestellt von
+hub-certificate-valid = Gültig von { $from } bis { $until }
+hub-certificate-fingerprint = Fingerabdruck (SHA-256):
+hub-certificate-changed = Dieses Zertifikat unterscheidet sich von dem, dem Sie zuvor für diesen Server vertraut haben.
+hub-certificate-warning = Wenn Sie ihm vertrauen, speichert Lumenark den Fingerabdruck für diesen Server und akzeptiert dieses Zertifikat auch nach einem Neustart, bis es sich ändert. Wer das Zertifikat austauscht, könnte sonst mitlesen, was gesendet wird.
+hub-button-trust-certificate = Zertifikat vertrauen
 hub-recovery-code-title = Wiederherstellungscode aufbewahren
 hub-recovery-code-description = Wenn Sie einmal alle Ihre Computer verlieren, ist dieser Code der einzige Weg zurück zu Ihrem Hub. Frühere gelten nicht mehr. Er wird nicht noch einmal angezeigt, und Lumenark speichert ihn nicht.
 hub-recovery-code-saved-toggle = Ich habe den Code sicher aufbewahrt

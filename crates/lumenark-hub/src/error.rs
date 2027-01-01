@@ -3,6 +3,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::CertificateInfo;
+
 /// Why a user-entered Hub address cannot be used. The app maps the stable
 /// [`AddressProblem::key`] to a catalog message at its boundary; raw values
 /// stay raw and are never matched as English display text.
@@ -85,8 +87,13 @@ pub enum ConnectionProblem {
     /// server origin.
     Disconnected { server: String },
     /// This computer does not trust the certificate of the server. Carries the
-    /// raw server origin.
-    Certificate { server: String },
+    /// raw server origin, and the offered certificate if one was seen, so that
+    /// the user can look at it before deciding (ADR-069). Boxed, so that the
+    /// error stays small.
+    Certificate {
+        server: String,
+        certificate: Option<Box<CertificateInfo>>,
+    },
     /// The server did not answer in time. Carries the raw server origin.
     Timeout { server: String },
     /// The server cannot be reached. Carries the raw server origin.
@@ -111,7 +118,7 @@ impl ConnectionProblem {
     pub fn server(&self) -> Option<&str> {
         match self {
             Self::Disconnected { server }
-            | Self::Certificate { server }
+            | Self::Certificate { server, .. }
             | Self::Timeout { server }
             | Self::Unreachable { server } => Some(server),
             Self::Raw(_) => None,
@@ -131,7 +138,7 @@ impl fmt::Display for ConnectionProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Disconnected { server } => write!(f, "{server} has ended the connection"),
-            Self::Certificate { server } => write!(
+            Self::Certificate { server, .. } => write!(
                 f,
                 "This computer does not trust the certificate of {server}. Install the \
                  certificate in the operating system, or check the address"

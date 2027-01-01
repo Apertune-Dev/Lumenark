@@ -281,7 +281,7 @@ impl Setup {
         let keys = Arc::new(ApiKeyStore::with_keychain(|| {
             Ok(keyring_core::mock::Store::new()?)
         }));
-        let connection = HubConnection::new(address, Arc::clone(&keys));
+        let connection = HubConnection::new(address, Arc::clone(&keys), Vec::new());
         let key = ApiKey::new(KEY).unwrap();
         keys.save_permanently(&connection.key_name(), &key).unwrap();
         Self {

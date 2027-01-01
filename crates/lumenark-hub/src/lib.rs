@@ -5,6 +5,7 @@
 //! `lumenark-services`, which also keeps the key in the keychain.
 
 mod address;
+mod certificate;
 mod client;
 mod error;
 mod feedback;
@@ -13,6 +14,7 @@ mod gallery;
 mod project;
 
 pub use address::{HubAddress, split_port};
+pub use certificate::{CertificateInfo, TrustedCertificate};
 pub use client::{Computer, Enrolled, HubClient, HubVersion, PairingCode, Recovered};
 pub use error::{AddressProblem, ConnectionProblem, HubError};
 pub use files::{FileRequests, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, OpenFileRequest};

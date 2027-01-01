@@ -5645,6 +5645,16 @@ hub-question-new-recovery-code-title = Create a new recovery code?
 hub-question-new-recovery-code-text = The one that you have now stops working immediately. All computers keep their access.
 hub-button-disconnect-confirm = Disconnect
 hub-button-create-confirm = Create
+# The certificate that a Hub offered and that this computer does not trust (ADR-069).
+hub-certificate-title = The Hub offered a certificate that this computer does not trust
+hub-certificate-description = { $server } offered the certificate below. Nothing has been sent yet. Check that it is the certificate of your Hub, for example by comparing the fingerprint with the one shown on the Hub or with the person who runs it.
+hub-certificate-subject = Issued to
+hub-certificate-issuer = Issued by
+hub-certificate-valid = Valid from { $from } to { $until }
+hub-certificate-fingerprint = Fingerprint (SHA-256):
+hub-certificate-changed = This certificate is different from the one you trusted before for this server.
+hub-certificate-warning = If you trust it, Lumenark saves the fingerprint for this server and accepts this certificate after a restart, until the certificate changes. Whoever swaps the certificate could otherwise read what is sent.
+hub-button-trust-certificate = Trust certificate
 hub-recovery-code-title = Save your recovery code
 hub-recovery-code-description = If you ever lose all your computers, this code is the only way back to your Hub. Earlier ones do not work any more. It is not shown again, and Lumenark does not store it.
 hub-recovery-code-saved-toggle = I saved the code in a safe place

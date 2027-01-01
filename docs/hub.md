@@ -215,5 +215,13 @@ and Develop says which one it needs.
 
 Lumenark only connects with HTTPS, except to a Hub on the same computer (`localhost`), where the usual port is 8080.
 
-It trusts the same certificates as the operating system. If the Hub uses its own certificate authority, install that one
-in the system. There is no switch to ignore certificates, because others could then read the key.
+It trusts the same certificates as the operating system. If the Hub uses its own certificate authority, you can install
+that one in the system, or trust the certificate in Lumenark itself: when the certificate is not trusted, Lumenark shows
+it before connecting — the server, who it is issued to and by, its validity, and its SHA-256 fingerprint — and sends
+nothing, not even the key, before you decide. Compare the fingerprint with the one shown on the Hub, or ask the person
+who runs it, so that you know that you trust the right certificate.
+
+If you trust the certificate, Lumenark saves its fingerprint for that server and accepts it after a restart, without
+asking again. If you decline, nothing is saved. When the Hub later presents a different certificate, Lumenark says so
+and asks again; trusting replaces the saved fingerprint. Settings profiles contain neither the server, nor the key, nor
+the trusted certificates.
