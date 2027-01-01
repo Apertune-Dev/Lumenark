@@ -18,7 +18,7 @@ use lumenark_ai::{
 };
 use reqwest::Url;
 use same_file::Handle;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 use tempfile::NamedTempFile;
 use tempfile::TempPath;
 use tokio_util::sync::CancellationToken;
@@ -29,6 +29,8 @@ mod tests;
 pub(crate) mod transport;
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod windows;
 #[cfg(test)]
 mod windows_tests;
 
@@ -269,7 +271,7 @@ pub(crate) fn with_cleanup<T>(
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn cleanup_io(result: std::io::Result<()>) -> Result<(), ModelDownloadError> {
     match result {
         Ok(()) => Ok(()),
@@ -639,7 +641,10 @@ async fn open_response<T: ModelDownloadTransport>(
 #[cfg(unix)]
 pub(crate) use crate::ai::model_download::unix::UnixStaging as StagingCreation;
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub(crate) use crate::ai::model_download::windows::WindowsStaging as StagingCreation;
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) struct StagingCreation {
     pub directory: PathBuf,
     pub temporary: NamedTempFile,
@@ -651,7 +656,12 @@ fn create_staging_blocking(destination: &Path) -> Result<StagingCreation, ModelD
     crate::ai::model_download::unix::create(destination)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn create_staging_blocking(destination: &Path) -> Result<StagingCreation, ModelDownloadError> {
+    crate::ai::model_download::windows::create(destination)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn create_staging_blocking(_destination: &Path) -> Result<StagingCreation, ModelDownloadError> {
     Err(ModelDownloadError::UnsupportedPlatform(
         "owner-only staging requires a native Windows ACL implementation".to_string(),
@@ -692,6 +702,8 @@ struct StagingGuard {
     temporary: Option<TempPath>,
     #[cfg(unix)]
     unix: Arc<crate::ai::model_download::unix::UnixStagingIo>,
+    #[cfg(windows)]
+    windows: Arc<crate::ai::model_download::windows::WindowsStagingIo>,
 }
 
 impl StagingGuard {
@@ -716,7 +728,28 @@ impl StagingGuard {
         )
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    fn new(creation: StagingCreation) -> (Self, File, Handle) {
+        let crate::ai::model_download::windows::WindowsStaging {
+            directory,
+            temporary,
+            identity,
+            io,
+        } = creation;
+        let (file, mut temporary_path) = temporary.into_parts();
+        temporary_path.disable_cleanup(true);
+        (
+            Self {
+                directory,
+                temporary: Some(temporary_path),
+                windows: Arc::new(io),
+            },
+            file,
+            identity,
+        )
+    }
+
+    #[cfg(not(any(unix, windows)))]
     fn new(creation: StagingCreation) -> (Self, File, Handle) {
         let StagingCreation {
             directory,
@@ -762,14 +795,44 @@ impl StagingGuard {
         result
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    async fn persist(
+        &mut self,
+        final_name: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<(), ModelDownloadError> {
+        self.temporary_path()?;
+        let io = Arc::clone(&self.windows);
+        let destination_dir = self
+            .directory
+            .parent()
+            .ok_or_else(|| {
+                io_error(
+                    ModelIoOperation::Persist,
+                    std::io::Error::other("staging directory has no parent"),
+                )
+            })?
+            .to_path_buf();
+        let final_name = final_name.to_string();
+        let result = persist_using(cancellation, move |worker_cancellation| {
+            ensure_active(worker_cancellation)?;
+            io.persist(&destination_dir, &final_name)
+        })
+        .await;
+        if result.is_ok() {
+            self.temporary = None;
+        }
+        result
+    }
+
+    #[cfg(not(any(unix, windows)))]
     async fn persist(
         &mut self,
         _final_name: &str,
         _cancellation: &CancellationToken,
     ) -> Result<(), ModelDownloadError> {
         Err(ModelDownloadError::UnsupportedPlatform(
-            "owner-only staging requires a native Windows ACL implementation".to_string(),
+            "owner-only staging is not supported on this platform".to_string(),
         ))
     }
 
@@ -791,7 +854,25 @@ impl StagingGuard {
         .await
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    async fn cleanup(self) -> Result<(), ModelDownloadError> {
+        let windows = Arc::clone(&self.windows);
+        let remove = Arc::clone(&self.windows);
+        let Self {
+            directory,
+            temporary,
+            ..
+        } = self;
+        cleanup_staging_with(
+            temporary,
+            directory,
+            move |_| windows.cleanup_temporary(),
+            move |_| remove.cleanup_directory(),
+        )
+        .await
+    }
+
+    #[cfg(not(any(unix, windows)))]
     async fn cleanup(self) -> Result<(), ModelDownloadError> {
         let Self {
             directory,

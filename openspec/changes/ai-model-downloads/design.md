@@ -55,12 +55,54 @@ a real catalog entry is enabled:
   boundaries. A worker-process design is deferred until a real model requires
   it.
 
-- **Windows ACL:** Windows fails closed before staging. A native owner-only
-  ACL implementation is required before Windows downloads are enabled.
+- **Windows ACL:** Implemented in `windows.rs` using `windows-sys`
+  (`Win32_Security`, `Win32_Security_Authorization`). Creates owner-only
+  ACLs via SDDL (`D:(A;OICI;FA;;;OW)` for directories, `D:(A;;FA;;;OW)` for
+  files), verifies identity via `GetFileInformationByHandle`, finalizes via
+  `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`. **Not yet validated on
+  a real Windows machine** — must be tested before Windows downloads are
+  enabled.
 
-- **renameat_with(NOREPLACE) validation:** Atomicity must be validated on
-  every supported kernel/filesystem before enabling a real entry. Unsupported
-  operations fail closed.
+- **renameat_with(NOREPLACE) validation:** Tests in `tests.rs` validate:
+  (1) rename succeeds when target is absent, (2) rename fails with EEXIST
+  when target exists without modifying either file, (3) cross-directory
+  rename within the same filesystem works, (4) cross-directory EEXIST case.
+  **Validated on:** btrfs (Linux 7.3.11, Fedora 45). Additional filesystems
+  (ext4, tmpfs, XFS, APFS, NTFS) should be validated in CI before enabling
+  a real entry. Unsupported operations fail closed.
+
+### Worker-process forcible termination (design)
+
+Blocked filesystem operations (e.g. network filesystems that hang) and
+native ONNX inference calls cannot be forcibly interrupted in-process.
+Cancellation is observed at I/O boundaries, but a blocked `read()` or
+`WriteFile` will not return until the kernel releases it.
+
+**Proposed design when needed:**
+
+1. **Process isolation:** Run the download and health-check pipeline in a
+   dedicated worker process spawned via `std::process::Command`. The worker
+   communicates progress and results over a pipe (stdin/stdout with
+   length-prefixed frames).
+
+2. **Forcible termination:** The parent retains the child's PID/handle.
+   Cancellation sends `SIGKILL` (Unix) or `TerminateProcess` (Windows),
+   which interrupts even blocked kernel calls. The parent then cleans up
+   staging files using the identity-checked cleanup path.
+
+3. **Trade-offs:**
+   - Adds process spawn overhead (~10-50ms per download)
+   - Complicates error propagation (panic messages, error types must be
+     serialized)
+   - The ONNX runtime (tract) would need to run in the worker, increasing
+     binary size and startup time
+   - Identity handles (`same_file::Handle`) cannot cross process boundaries;
+     the worker must report file identity as (dev, ino) pairs
+
+4. **When to implement:** Only when a real-world model download or health
+   check is observed to block indefinitely. The current in-process
+   cancellation at I/O boundaries is sufficient for well-behaved
+   filesystems and network connections with timeouts.
 
 ## 2. Curated catalog entries
 

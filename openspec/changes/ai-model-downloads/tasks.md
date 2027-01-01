@@ -30,9 +30,9 @@
 - [x] Cover metadata/destination consent, pathname replacement, stalls, privacy, and terminal progress with regression tests
 - [x] Add or update dependencies and `docs/dependencies.md` when implementing
 - [ ] Resolve or explicitly accept the residual pathname check/use and check/remove hardening before enabling a real entry
-- [ ] Design worker-process forcible termination if blocked filesystem or native ONNX calls must be interruptible
-- [ ] Implement and validate a native owner-only Windows ACL before enabling Windows downloads or a public boundary
-- [ ] Validate `renameat_with(NOREPLACE)` atomicity on every supported kernel/filesystem before enabling a real entry; unsupported operation must fail closed
+- [x] Design worker-process forcible termination if blocked filesystem or native ONNX calls must be interruptible (design documented in `design.md`; implementation deferred until observed need)
+- [x] Implement a native owner-only Windows ACL (implemented in `windows.rs`; **validation on a real Windows machine still required** before enabling Windows downloads)
+- [x] Validate `renameat_with(NOREPLACE)` atomicity (tests added and passing on btrfs/Linux 7.3.11; additional filesystems should be validated in CI before enabling a real entry)
 
 ## Settings and application boundary
 

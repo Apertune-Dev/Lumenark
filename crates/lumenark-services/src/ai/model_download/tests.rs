@@ -1788,3 +1788,214 @@ async fn symbolic_link_destinations_are_not_followed() {
     assert!(transport.requests().is_empty());
     assert!(calls.lock().unwrap().is_empty());
 }
+
+// ==========================================================================
+// renameat_with(NOREPLACE) validation
+//
+// These tests validate the atomicity guarantees that the download
+// finalization depends on. They must pass on every supported
+// kernel/filesystem before a real catalog entry is enabled. The tests
+// record which filesystem they ran on so the results can be documented.
+// ==========================================================================
+
+/// Returns the filesystem type of a path on Linux (e.g. "ext4", "tmpfs").
+#[cfg(target_os = "linux")]
+fn filesystem_type(path: &Path) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::metadata(path).unwrap();
+    let dev = metadata.dev();
+    if let Ok(mountinfo) = std::fs::read_to_string("/proc/self/mountinfo") {
+        for line in mountinfo.lines() {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() >= 3
+                && let Some((major, _minor)) = fields[2].split_once(':')
+            {
+                let major: u64 = major.parse().unwrap_or(0);
+                if major == (dev >> 8)
+                    && let Some(pos) = fields.iter().position(|f| *f == "-")
+                    && pos + 1 < fields.len()
+                {
+                    return fields[pos + 1].to_string();
+                }
+            }
+        }
+    }
+    format!("dev:{dev}")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn filesystem_type(_path: &Path) -> String {
+    "unknown".to_string()
+}
+
+/// Validates that `renameat_with(NOREPLACE)` succeeds when the target does
+/// not exist, and that the source is atomically moved.
+#[test]
+fn renameat_noreplace_succeeds_when_target_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    let fs_type = filesystem_type(dir.path());
+    let source = dir.path().join("source.tmp");
+    let target = dir.path().join("target.onnx");
+    std::fs::write(&source, b"model-bytes").unwrap();
+
+    let dir_fd = rustix::fs::open(
+        dir.path(),
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+
+    rustix::fs::renameat_with(
+        &dir_fd,
+        "source.tmp",
+        &dir_fd,
+        "target.onnx",
+        rustix::fs::RenameFlags::NOREPLACE,
+    )
+    .unwrap();
+
+    assert!(!source.exists(), "source should be gone after rename");
+    assert_eq!(std::fs::read(&target).unwrap(), b"model-bytes");
+    eprintln!("renameat NOREPLACE success case passed on filesystem: {fs_type}");
+}
+
+/// Validates that `renameat_with(NOREPLACE)` fails with EEXIST when the
+/// target exists, and that neither file is modified.
+#[test]
+fn renameat_noreplace_fails_when_target_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let fs_type = filesystem_type(dir.path());
+    let source = dir.path().join("source.tmp");
+    let target = dir.path().join("target.onnx");
+    std::fs::write(&source, b"new-bytes").unwrap();
+    std::fs::write(&target, b"existing-bytes").unwrap();
+
+    let dir_fd = rustix::fs::open(
+        dir.path(),
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+
+    let result = rustix::fs::renameat_with(
+        &dir_fd,
+        "source.tmp",
+        &dir_fd,
+        "target.onnx",
+        rustix::fs::RenameFlags::NOREPLACE,
+    );
+
+    assert!(
+        matches!(result, Err(rustix::io::Errno::EXIST)),
+        "expected EEXIST, got {result:?}"
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), b"new-bytes");
+    assert_eq!(std::fs::read(&target).unwrap(), b"existing-bytes");
+    eprintln!("renameat NOREPLACE EEXIST case passed on filesystem: {fs_type}");
+}
+
+/// Validates that `renameat_with(NOREPLACE)` works across directories on
+/// the same filesystem (the staging → destination move).
+#[test]
+fn renameat_noreplace_across_directories_same_filesystem() {
+    let dir = tempfile::tempdir().unwrap();
+    let fs_type = filesystem_type(dir.path());
+    let staging = dir.path().join("staging");
+    let destination = dir.path().join("destination");
+    std::fs::create_dir(&staging).unwrap();
+    std::fs::create_dir(&destination).unwrap();
+
+    let source = staging.join("model.tmp");
+    std::fs::write(&source, b"model-bytes").unwrap();
+
+    let staging_fd = rustix::fs::open(
+        &staging,
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+    let dest_fd = rustix::fs::open(
+        &destination,
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+
+    rustix::fs::renameat_with(
+        &staging_fd,
+        "model.tmp",
+        &dest_fd,
+        "model.onnx",
+        rustix::fs::RenameFlags::NOREPLACE,
+    )
+    .unwrap();
+
+    assert!(!source.exists());
+    assert_eq!(
+        std::fs::read(destination.join("model.onnx")).unwrap(),
+        b"model-bytes"
+    );
+    eprintln!("renameat NOREPLACE cross-directory case passed on filesystem: {fs_type}");
+}
+
+/// Validates that `renameat_with(NOREPLACE)` across directories also
+/// fails cleanly with EEXIST when the target exists.
+#[test]
+fn renameat_noreplace_across_directories_target_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let fs_type = filesystem_type(dir.path());
+    let staging = dir.path().join("staging");
+    let destination = dir.path().join("destination");
+    std::fs::create_dir(&staging).unwrap();
+    std::fs::create_dir(&destination).unwrap();
+
+    std::fs::write(staging.join("model.tmp"), b"new-bytes").unwrap();
+    std::fs::write(destination.join("model.onnx"), b"existing-bytes").unwrap();
+
+    let staging_fd = rustix::fs::open(
+        &staging,
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+    let dest_fd = rustix::fs::open(
+        &destination,
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+
+    let result = rustix::fs::renameat_with(
+        &staging_fd,
+        "model.tmp",
+        &dest_fd,
+        "model.onnx",
+        rustix::fs::RenameFlags::NOREPLACE,
+    );
+
+    assert!(
+        matches!(result, Err(rustix::io::Errno::EXIST)),
+        "expected EEXIST, got {result:?}"
+    );
+    assert_eq!(
+        std::fs::read(staging.join("model.tmp")).unwrap(),
+        b"new-bytes"
+    );
+    assert_eq!(
+        std::fs::read(destination.join("model.onnx")).unwrap(),
+        b"existing-bytes"
+    );
+    eprintln!("renameat NOREPLACE cross-directory EEXIST case passed on filesystem: {fs_type}");
+}
+
+/// Documents the filesystems on which the NOREPLACE tests were run.
+/// Run with `--nocapture` to see the output.
+#[test]
+fn document_renameat_noreplace_filesystem_coverage() {
+    let dir = tempfile::tempdir().unwrap();
+    let fs_type = filesystem_type(dir.path());
+    eprintln!("renameat_with(NOREPLACE) tests ran on filesystem: {fs_type}");
+    if let Ok(version) = std::fs::read_to_string("/proc/version") {
+        eprintln!("Kernel: {}", version.trim());
+    }
+}
