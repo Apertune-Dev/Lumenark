@@ -163,16 +163,16 @@ fn step_change(
     let mut closest: Option<((bool, usize), Vec<HistoryPartDescriptor>)> = None;
     for earlier in log[..index].iter().rev() {
         let parts = changed_parts(&earlier.graph, &entry.graph);
-        let count = change_count(&parts);
         // A state with other layers cannot tell what changed in those that it does not have.
-        let difference = (!has_same_layers(&earlier.graph, &entry.graph), count);
+        let has_other_layers = !has_same_layers(&earlier.graph, &entry.graph);
+        let difference = (has_other_layers, change_count(&parts));
         if closest
             .as_ref()
             .is_none_or(|(least, _)| difference < *least)
         {
             closest = Some((difference, parts));
         }
-        if count <= 1 {
+        if difference <= (false, 1) {
             break;
         }
     }
@@ -304,10 +304,16 @@ fn layer_change(before: &[Layer], after: &[Layer]) -> LayerChangeDescriptor {
         (false, false) => return LayerChangeDescriptor::Changed,
         (true, true) => {}
     }
-    // Groups differ if a layer inside does, so the innermost ones say what changed.
+    // Groups also differ if a layer inside does. They only count if they changed themselves, or if
+    // nothing else says what changed.
     let is_different = |layer: &&Layer| old.get(&layer.id).is_some_and(|other| other != layer);
+    let has_own_changes = |layer: &Layer| {
+        let before = old.get(&layer.id);
+        before.is_some_and(|before| !changed_layer_parts(before, layer).is_empty())
+    };
     let mut changed = new.values().filter(|layer| {
-        is_different(layer) && !layer.children().iter().any(|child| is_different(&child))
+        is_different(layer)
+            && (has_own_changes(layer) || !layer.children().iter().any(|c| is_different(&c)))
     });
     match (changed.next(), changed.next()) {
         (Some(layer), None) => LayerChangeDescriptor::One {
@@ -703,6 +709,42 @@ mod tests {
             last_change(vec![start.clone(), with("Sky"), with("Face")]),
             parts(vec![HistoryPartDescriptor::LayerChange(
                 LayerChangeDescriptor::Added(vec!["Face".to_string()])
+            )])
+        );
+    }
+
+    #[test]
+    fn test_a_layer_is_not_added_again_after_undoing_its_deletion() {
+        let start = EditGraph::new(ImageId::new());
+        let [added, _] = masked_layers();
+        let color = |saturation: f32| {
+            let mut graph = added.clone();
+            adjustments(sky(&mut graph)).color.saturation = saturation;
+            graph
+        };
+        let states = vec![start.clone(), added.clone(), color(5.0), start, color(9.0)];
+        let expected = HistoryPartDescriptor::Adjustment(AdjustmentKind::Color);
+        assert_eq!(last_change(states), one_layer("Sky", vec![expected]));
+    }
+
+    #[test]
+    fn test_a_group_counts_besides_the_layers_in_it() {
+        let [_, before] = masked_layers();
+        let mut colored = before.clone();
+        adjustments(sky(&mut colored)).color.saturation = 5.0;
+        let mut hidden = before.clone();
+        hidden.layers[0].enabled = false;
+        // The color was undone before hiding the group.
+        assert_eq!(
+            last_change(vec![before.clone(), colored.clone(), hidden]),
+            one_layer("Group", vec![HistoryPartDescriptor::Hidden])
+        );
+        // Both changed in one step.
+        colored.layers[0].enabled = false;
+        assert_eq!(
+            last_change(vec![before, colored]),
+            parts(vec![HistoryPartDescriptor::LayerChange(
+                LayerChangeDescriptor::Changed
             )])
         );
     }
