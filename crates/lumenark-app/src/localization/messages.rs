@@ -2347,6 +2347,12 @@ define_messages! {
     DevelopPersonPartName => "develop-person-part-name" ["part"],
     /// `part` is a stable select key of a person part.
     DevelopPersonPartHint => "develop-person-part-hint" ["part"],
+    DevelopPersonPartUnderEyes => "develop-person-part-under-eyes" [],
+    DevelopPersonPartUnderEyesHint => "develop-person-part-under-eyes-hint" [],
+    DevelopPersonPartFaceHighlights => "develop-person-part-face-highlights" [],
+    DevelopPersonPartFaceHighlightsHint => "develop-person-part-face-highlights-hint" [],
+    DevelopPersonPartFaceShadows => "develop-person-part-face-shadows" [],
+    DevelopPersonPartFaceShadowsHint => "develop-person-part-face-shadows-hint" [],
     /// Also the "People" menu button of the layers panel.
     DevelopPeopleName => "develop-people-name" [],
     DevelopPeopleRetouchLabel => "develop-people-retouch-label" [],
@@ -2354,10 +2360,16 @@ define_messages! {
     DevelopPeopleRemoveBlemishesHint => "develop-people-remove-blemishes-hint" [],
     DevelopPeopleRemoveRedEyes => "develop-people-remove-red-eyes" [],
     DevelopPeopleRemoveRedEyesHint => "develop-people-remove-red-eyes-hint" [],
+    DevelopPeopleRemoveStrayHairs => "develop-people-remove-stray-hairs" [],
+    DevelopPeopleRemoveStrayHairsHint => "develop-people-remove-stray-hairs-hint" [],
     /// `retouch` is a stable select key ("smooth-skin"/"brighten-eyes"/"whiten-teeth").
     DevelopRetouchName => "develop-retouch-name" ["retouch"],
     /// `retouch` is a stable select key, shared with DevelopRetouchName.
     DevelopRetouchHint => "develop-retouch-hint" ["retouch"],
+    DevelopRetouchDarkCircles => "develop-retouch-dark-circles" [],
+    DevelopRetouchDarkCirclesHint => "develop-retouch-dark-circles-hint" [],
+    DevelopRetouchContour => "develop-retouch-contour" [],
+    DevelopRetouchContourHint => "develop-retouch-contour-hint" [],
     DevelopPeopleChoose => "develop-people-choose" [],
     DevelopPeopleChooseHint => "develop-people-choose-hint" [],
     DevelopPeopleEveryone => "develop-people-everyone" [],
@@ -2536,6 +2548,9 @@ define_messages! {
     DevelopRepairSearchEyes => "develop-repair-search-eyes" [],
     DevelopRepairSearchRedEyesHint => "develop-repair-search-red-eyes-hint" [],
     DevelopRepairSearchFindRedEyes => "develop-repair-search-find-red-eyes" [],
+    DevelopRepairSearchHair => "develop-repair-search-hair" [],
+    DevelopRepairSearchStrayHairsHint => "develop-repair-search-stray-hairs-hint" [],
+    DevelopRepairSearchFindStrayHairs => "develop-repair-search-find-stray-hairs" [],
     DevelopRepairSearchAll => "develop-repair-search-all" [],
     DevelopRepairSearchCopy => "develop-repair-search-copy" [],
     DevelopRepairSearchCopyHint => "develop-repair-search-copy-hint" [],
@@ -2544,6 +2559,7 @@ define_messages! {
     DevelopStatusLookingForDust => "develop-status-looking-for-dust" [],
     DevelopStatusLookingForBlemishes => "develop-status-looking-for-blemishes" [],
     DevelopStatusLookingForRedEyes => "develop-status-looking-for-red-eyes" [],
+    DevelopStatusLookingForStrayHairs => "develop-status-looking-for-stray-hairs" [],
     DevelopStatusPastingRepairs => "develop-status-pasting-repairs" [],
     DevelopStatusNoRepairsToCopy => "develop-status-no-repairs-to-copy" [],
     /// `count` is the raw number of copied repairs.

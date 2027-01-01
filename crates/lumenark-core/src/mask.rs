@@ -189,6 +189,12 @@ pub enum PersonPart {
     Lips,
     /// The inside of an open mouth.
     Teeth,
+    /// The skin below both eyes, where dark circles are. Fades out at its border.
+    UnderEyes,
+    /// Parts of the face that stand out, such as the cheekbones. Fades out at its border.
+    FaceHighlights,
+    /// Parts of the face that lie back, such as the hollows of the cheeks. Fades out at its border.
+    FaceShadows,
 }
 
 /// A single freehand brush stroke, stored as normalized points.

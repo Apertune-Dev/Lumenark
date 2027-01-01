@@ -4157,6 +4157,12 @@ develop-person-part-hint =
         [lips] Ohne das Innere des Mundes
        *[teeth] Das Innere eines offenen Mundes
     }
+develop-person-part-under-eyes = Unter den Augen
+develop-person-part-under-eyes-hint = Die Haut, auf der Augenringe sind, ohne die Lider
+develop-person-part-face-highlights = Lichter im Gesicht
+develop-person-part-face-highlights-hint = Was hervortritt: Stirn, Wangenknochen, Nase und Kinn
+develop-person-part-face-shadows = Schatten im Gesicht
+develop-person-part-face-shadows-hint = Was zurückliegt: Schläfen, Wangenmulden, Seiten der Nase und Kiefer
 
 # Also the "People" menu button of the layers panel.
 develop-people-name = Personen
@@ -4165,6 +4171,8 @@ develop-people-remove-blemishes = Unreinheiten entfernen
 develop-people-remove-blemishes-hint = Pickel und kleine Flecken in Gesichtern reparieren. Danach können Sie jede Reparatur ändern
 develop-people-remove-red-eyes = Rote Augen entfernen
 develop-people-remove-red-eyes-hint = Durch Blitzlicht rote Pupillen abdunkeln
+develop-people-remove-stray-hairs = Abstehende Haare entfernen
+develop-people-remove-stray-hairs-hint = Einzelne Haare reparieren, die von der Frisur abstehen. Danach können Sie jede Reparatur ändern
 
 # { $retouch } is a stable select key. The English branches are
 # byte-identical to Retouch::name, which stays the stored layer name.
@@ -4184,6 +4192,10 @@ develop-retouch-hint =
         [brighten-eyes] Eine Ebene hinzufügen, die alle Augen heller und klarer macht
        *[whiten-teeth] Eine Ebene hinzufügen, die Zähne heller und weniger gelb macht
     }
+develop-retouch-dark-circles = Augenringe entfernen
+develop-retouch-dark-circles-hint = Eine Ebene hinzufügen, die die Haut unter allen Augen heller und ebenmäßiger macht
+develop-retouch-contour = Gesichter konturieren
+develop-retouch-contour-hint = Zwei Ebenen hinzufügen, eine mit Licht und eine mit Schatten, die die Form der Gesichter betonen. Nichts wird verschoben
 develop-people-choose = Personen wählen…
 develop-people-choose-hint = Die Personen in diesem Foto erneut suchen, um nur einige davon auszuwählen
 develop-people-everyone = Alle
@@ -4471,6 +4483,9 @@ develop-repair-search-find-blemishes = Unreinheiten suchen
 develop-repair-search-eyes = Augen
 develop-repair-search-red-eyes-hint = Durch Blitzlicht rote Pupillen abdunkeln. Um eine von Hand zu korrigieren, wählen Sie oben „Rotes Auge“ und klicken darauf
 develop-repair-search-find-red-eyes = Rote Augen suchen
+develop-repair-search-hair = Haare
+develop-repair-search-stray-hairs-hint = Einzelne Haare vor dem Hintergrund um Köpfe reparieren. Klicken Sie auf eine Linie, um eine Reparatur zu ändern oder zu löschen
+develop-repair-search-find-stray-hairs = Abstehende Haare suchen
 develop-repair-search-all = Alle Reparaturen
 develop-repair-search-copy = Kopieren
 develop-repair-search-copy-hint = Für andere Fotos mit demselben Staub. Um sie in mehrere Fotos einzufügen, wählen Sie diese in der Bibliothek aus und klicken mit der rechten Maustaste auf eines davon
@@ -4479,6 +4494,7 @@ develop-repair-search-paste-hint = Dieselben Stellen des Kamerasensors in diesem
 develop-status-looking-for-dust = Staub wird gesucht…
 develop-status-looking-for-blemishes = Unreinheiten werden gesucht…
 develop-status-looking-for-red-eyes = Rote Augen werden gesucht…
+develop-status-looking-for-stray-hairs = Abstehende Haare werden gesucht…
 develop-status-pasting-repairs = Reparaturen werden eingefügt…
 develop-status-no-repairs-to-copy = Es gibt nichts zu kopieren. Rote Augen sind in anderen Fotos an anderer Stelle
 

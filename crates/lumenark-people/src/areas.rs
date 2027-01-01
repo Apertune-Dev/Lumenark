@@ -46,6 +46,20 @@ struct Look {
 }
 
 impl Areas {
+    /// For tests, because the network does not know what is hair in a drawing.
+    #[cfg(test)]
+    pub fn known([width, height]: [usize; 2], class: impl Fn([usize; 2]) -> Option<Class>) -> Self {
+        let pixels = (0..width * height).map(|index| class([index % width, index / width]));
+        let pixels: Vec<_> = pixels.collect();
+        let share = |class: Class| {
+            let pixels = pixels.iter();
+            pixels
+                .map(|found| f32::from(u8::from(*found == Some(class))))
+                .collect()
+        };
+        Self(Class::ALL.map(share))
+    }
+
     /// Look at the whole photo, and closer at every person.
     pub fn find(picture: &Picture, faces: &[Face], quarter_turns: u8) -> Result<Self, PeopleError> {
         /// Side of the crops in sizes of the face: the upper body, then the head.

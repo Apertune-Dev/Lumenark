@@ -54,6 +54,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Select a color in one place | **Mask**, the brush, and **Similarity**. Start on a red jacket and paint over the wall behind it, then hold Alt to erase. Change **Tolerance** | Each part of the mask shows its color. Only the jacket below the stroke is selected, and nothing else that is red. The same after a restart | `masking`: Similarity Brush |
 | Work with layers | The layers in Develop | Order, opacity, blend mode, and visibility change the photo | `layers`: Layer Stack, Layer Opacity and Blend Modes, Layer Visibility Toggle |
 | Remove dust and spots | The repair tool, and **Find dust** | The spots are gone, and nothing else changed | `develop`: Spot Removal, Dust Detection |
+| Retouch a portrait | **People**, then **Remove dark circles**, **Contour faces**, and **Remove stray hairs** | One layer, two layers, and repairs along single hairs. Each click is one step of undo, and everything can be changed | `develop`: Retouching Portraits, Dark Circles, Contouring, Stray Hair |
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |
 | Remove noise | **AI noise removal** in **Detail** | Progress, a clean photo, and an app that stays usable | `develop`: AI Noise Removal |
 | Edit many photos alike | Copying the edits of a photo, then pasting them to a selection | All of them changed, and undo works | `presets`: Copy and Paste Adjustments, Edits of Several Photos |

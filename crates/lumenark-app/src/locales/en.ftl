@@ -3985,6 +3985,12 @@ develop-person-part-hint = { $part ->
     [lips] Without the inside of the mouth
    *[teeth] The inside of an open mouth
 }
+develop-person-part-under-eyes = Below the eyes
+develop-person-part-under-eyes-hint = The skin where dark circles are, without the eyelids
+develop-person-part-face-highlights = Face highlights
+develop-person-part-face-highlights-hint = What stands out: forehead, cheekbones, nose, and chin
+develop-person-part-face-shadows = Face shadows
+develop-person-part-face-shadows-hint = What lies back: temples, hollows of the cheeks, sides of the nose, and jaw
 # Also the "People" menu button of the layers panel.
 develop-people-name = People
 develop-people-retouch-label = Retouch
@@ -3992,6 +3998,8 @@ develop-people-remove-blemishes = Remove blemishes
 develop-people-remove-blemishes-hint = Repair pimples and small spots on faces. Then you can change each repair
 develop-people-remove-red-eyes = Remove red eyes
 develop-people-remove-red-eyes-hint = Make pupils dark that are red from a flash
+develop-people-remove-stray-hairs = Remove stray hairs
+develop-people-remove-stray-hairs-hint = Repair single hairs that stick out from the hair. Then you can change each repair
 # { $retouch } is a stable select key. The English branches are
 # byte-identical to Retouch::name, which stays the stored layer name.
 develop-retouch-name = { $retouch ->
@@ -4007,6 +4015,10 @@ develop-retouch-hint = { $retouch ->
     [brighten-eyes] Add a layer that makes all eyes brighter and clearer
    *[whiten-teeth] Add a layer that makes teeth brighter and less yellow
 }
+develop-retouch-dark-circles = Remove dark circles
+develop-retouch-dark-circles-hint = Add a layer that makes the skin below all eyes brighter and more even
+develop-retouch-contour = Contour faces
+develop-retouch-contour-hint = Add two layers, one with light and one with shadow, that make the shape of faces clearer. Nothing moves
 develop-people-choose = Choose people…
 develop-people-choose-hint = Find the people in this photo again, to select only some of them
 develop-people-everyone = Everyone
@@ -4255,6 +4267,9 @@ develop-repair-search-find-blemishes = Find blemishes
 develop-repair-search-eyes = Eyes
 develop-repair-search-red-eyes-hint = Make pupils dark that are red from a flash. To correct one by hand, choose Red eye above and click on it
 develop-repair-search-find-red-eyes = Find red eyes
+develop-repair-search-hair = Hair
+develop-repair-search-stray-hairs-hint = Repair single hairs in front of the background around heads. Click on a line to change or delete a repair
+develop-repair-search-find-stray-hairs = Find stray hairs
 develop-repair-search-all = All repairs
 develop-repair-search-copy = Copy
 develop-repair-search-copy-hint = For other photos with the same dust. To paste into several photos, select them in the Library and right-click one of them
@@ -4263,6 +4278,7 @@ develop-repair-search-paste-hint = Repair the same places of the camera sensor i
 develop-status-looking-for-dust = Looking for dust…
 develop-status-looking-for-blemishes = Looking for blemishes…
 develop-status-looking-for-red-eyes = Looking for red eyes…
+develop-status-looking-for-stray-hairs = Looking for stray hairs…
 develop-status-pasting-repairs = Pasting repairs…
 develop-status-no-repairs-to-copy = Nothing to copy. Red eyes are at another place in other photos
 # { $count } is the raw number of copied repairs.

@@ -716,7 +716,7 @@ pub struct MaskPeopleRequest {
     #[serde(alias = "image_id")]
     pub id: String,
     /// One or more of `person`, `head`, `hair`, `face_skin`, `body_skin`, `clothes`, `eyes`, `irises`, `eyebrows`,
-    /// `lips`, and `teeth`. `person` is everything.
+    /// `lips`, `teeth`, `under_eyes`, `face_highlights`, and `face_shadows`. `person` is everything.
     pub parts: Vec<String>,
     #[serde(default)]
     pub layer: MaskLayer,

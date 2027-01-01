@@ -1,4 +1,4 @@
-//! Finding dust, blemishes of skin, and red eyes, and using the repairs of a photo in others.
+//! Finding dust, blemishes of skin, red eyes, and stray hairs, and using the repairs of a photo in others.
 
 use eframe::egui;
 use lumenark_core::ImageId;
@@ -20,6 +20,7 @@ enum Search {
     Dust,
     Blemishes,
     RedEyes,
+    StrayHairs,
     /// The places of repairs from another photo.
     Copied,
 }
@@ -31,6 +32,8 @@ pub struct RepairSharing {
     sensitivity: f32,
     /// For blemishes of skin, in percent.
     blemish_sensitivity: f32,
+    /// For single hairs, in percent.
+    hair_sensitivity: f32,
     /// The search in the open photo that is running.
     search: Option<Search>,
 }
@@ -41,6 +44,7 @@ impl Default for RepairSharing {
             copied: None,
             sensitivity: DEFAULT_SENSITIVITY,
             blemish_sensitivity: DEFAULT_SENSITIVITY,
+            hair_sensitivity: DEFAULT_SENSITIVITY,
             search: None,
         }
     }
@@ -176,6 +180,31 @@ impl LumenarkApp {
         }
     }
 
+    /// Render the controls to find single hairs around heads.
+    fn ui_stray_hairs(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
+        ui.strong(localization.text(MessageId::DevelopRepairSearchHair));
+        ui.add_space(4.0);
+        slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopRepairSearchSensitivity,
+            &MessageArgs::new(),
+            &mut self.repair_sharing.hair_sensitivity,
+            (0.0..=100.0, DEFAULT_SENSITIVITY),
+            1.0,
+            |value| format!("{value:.0}"),
+        );
+        if self.ui_search_button(
+            ui,
+            Search::StrayHairs,
+            MessageId::DevelopRepairSearchFindStrayHairs,
+            MessageId::DevelopRepairSearchStrayHairsHint,
+        ) {
+            self.find_stray_hairs(ui.ctx());
+        }
+    }
+
     /// A button that starts a search. Returns whether it was clicked.
     fn ui_search_button(
         &self,
@@ -216,6 +245,8 @@ impl LumenarkApp {
         ) {
             self.find_red_eyes(ui.ctx());
         }
+        ui.add_space(8.0);
+        ui.push_id("stray hairs", |ui| self.ui_stray_hairs(ui));
         ui.add_space(8.0);
         ui.strong(localization.text(MessageId::DevelopRepairSearchAll));
         ui.add_space(4.0);
@@ -280,6 +311,20 @@ impl LumenarkApp {
             &MessageArgs::new(),
         );
         self.search_repairs(ctx, Search::RedEyes, search);
+    }
+
+    /// Repair single hairs around heads, and show the repairs.
+    pub(crate) fn find_stray_hairs(&mut self, ctx: &egui::Context) {
+        let sharing = &self.repair_sharing;
+        let Some(session) = self.session.as_ref().filter(|_| sharing.search.is_none()) else {
+            return;
+        };
+        let search = session.stray_hair_search(sharing.hair_sensitivity / 100.0);
+        self.show_message(
+            MessageId::DevelopStatusLookingForStrayHairs,
+            &MessageArgs::new(),
+        );
+        self.search_repairs(ctx, Search::StrayHairs, search);
     }
 
     fn copy_repairs(&mut self) {
@@ -453,6 +498,19 @@ mod tests {
             (
                 MessageId::DevelopStatusLookingForRedEyes,
                 "Looking for red eyes…",
+            ),
+            (MessageId::DevelopRepairSearchHair, "Hair"),
+            (
+                MessageId::DevelopRepairSearchStrayHairsHint,
+                "Repair single hairs in front of the background around heads. Click on a line to change or delete a repair",
+            ),
+            (
+                MessageId::DevelopRepairSearchFindStrayHairs,
+                "Find stray hairs",
+            ),
+            (
+                MessageId::DevelopStatusLookingForStrayHairs,
+                "Looking for stray hairs…",
             ),
             (MessageId::DevelopStatusPastingRepairs, "Pasting repairs…"),
             (

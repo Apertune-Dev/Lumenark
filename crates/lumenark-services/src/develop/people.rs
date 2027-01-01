@@ -12,23 +12,59 @@ use lumenark_people::{MASK_SIDE, People, Portrait};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
-/// Something that portraits often need. Each one is a layer that users can change.
+/// Something that portraits often need. Each one adds layers that users can change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Retouch {
     SmoothSkin,
     BrightenEyes,
     WhitenTeeth,
+    RemoveDarkCircles,
+    /// Light and shadow that make the shape of a face clearer. Nothing moves (ADR-071).
+    Contour,
+}
+
+/// A layer of a [`Retouch`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    SmoothSkin,
+    BrightenEyes,
+    WhitenTeeth,
+    RemoveDarkCircles,
+    ContourLight,
+    ContourShadow,
 }
 
 impl Retouch {
-    pub const ALL: [Self; 3] = [Self::SmoothSkin, Self::BrightenEyes, Self::WhitenTeeth];
+    pub const ALL: [Self; 5] = [
+        Self::SmoothSkin,
+        Self::BrightenEyes,
+        Self::WhitenTeeth,
+        Self::RemoveDarkCircles,
+        Self::Contour,
+    ];
 
+    /// The layers that it adds, from the bottom to the top.
+    fn steps(self) -> &'static [Step] {
+        match self {
+            Self::SmoothSkin => &[Step::SmoothSkin],
+            Self::BrightenEyes => &[Step::BrightenEyes],
+            Self::WhitenTeeth => &[Step::WhitenTeeth],
+            Self::RemoveDarkCircles => &[Step::RemoveDarkCircles],
+            Self::Contour => &[Step::ContourShadow, Step::ContourLight],
+        }
+    }
+}
+
+impl Step {
     /// The name of the layer.
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Self::SmoothSkin => "Smooth skin",
             Self::BrightenEyes => "Brighten eyes",
             Self::WhitenTeeth => "Whiten teeth",
+            Self::RemoveDarkCircles => "Remove dark circles",
+            Self::ContourLight => "Contour: light",
+            Self::ContourShadow => "Contour: shadow",
         }
     }
 
@@ -37,7 +73,19 @@ impl Retouch {
             Self::SmoothSkin => vec![PersonPart::FaceSkin, PersonPart::BodySkin],
             Self::BrightenEyes => vec![PersonPart::Eyes],
             Self::WhitenTeeth => vec![PersonPart::Teeth],
+            Self::RemoveDarkCircles => vec![PersonPart::UnderEyes],
+            Self::ContourLight => vec![PersonPart::FaceHighlights],
+            Self::ContourShadow => vec![PersonPart::FaceShadows],
         }
+    }
+
+    /// Whether skin that is almost white in the photo stays. It has no color left, so it would become
+    /// gray when darker, and a spot when lighter.
+    fn leaves_white_skin(self) -> bool {
+        matches!(
+            self,
+            Self::RemoveDarkCircles | Self::ContourLight | Self::ContourShadow
+        )
     }
 
     /// Restrained, because too much is seen at once. `face` is the size of a face in photo pixels.
@@ -46,18 +94,33 @@ impl Retouch {
         const UNEVENNESS: f32 = 0.02;
 
         let mut adjustments = Adjustments::default();
+        let sizes = SkinSmoothing::SIZE_RANGE;
+        let size = |part: f32| (part * face).round().clamp(*sizes.start(), *sizes.end());
         match self {
             Self::SmoothSkin => {
-                let sizes = SkinSmoothing::SIZE_RANGE;
                 adjustments.skin = SkinSmoothing {
                     amount: 35.0,
                     color: 35.0,
-                    size: (UNEVENNESS * face)
-                        .round()
-                        .clamp(*sizes.start(), *sizes.end()),
+                    size: size(UNEVENNESS),
                     ..SkinSmoothing::default()
                 };
             }
+            Self::RemoveDarkCircles => {
+                adjustments.light = Light {
+                    exposure: 0.35,
+                    shadows: 15.0,
+                    ..Light::default()
+                };
+                // The circles are blue or brown, and as large as the area.
+                adjustments.skin = SkinSmoothing {
+                    amount: 40.0,
+                    color: 60.0,
+                    size: size(2.0 * UNEVENNESS),
+                    ..SkinSmoothing::default()
+                };
+            }
+            Self::ContourLight => adjustments.light.exposure = 0.3,
+            Self::ContourShadow => adjustments.light.exposure = -0.4,
             Self::BrightenEyes => {
                 adjustments.light = Light {
                     exposure: 0.35,
@@ -138,21 +201,39 @@ impl FoundPeople {
         })
     }
 
-    /// A layer for everyone in a photo with this width.
-    pub fn retouch(&self, retouch: Retouch, width: u32) -> Result<Layer, ServiceError> {
-        let face = self.people.face_size().ok_or(ServiceError::NoPeople)?;
-        let shape = self.mask(retouch.parts(), Vec::new())?;
+    /// Layers for everyone in a photo with this width, from the bottom to the top.
+    pub fn retouch(&self, retouch: Retouch, width: u32) -> Result<Vec<Layer>, ServiceError> {
+        let face = self.people.face_size().ok_or(ServiceError::NoFaces)?;
+        let layers = retouch.steps().iter();
+        layers
+            .map(|step| self.step(*step, face * width as f32))
+            .collect()
+    }
+
+    /// `face` is the size of a face in photo pixels.
+    fn step(&self, step: Step, face: f32) -> Result<Layer, ServiceError> {
+        let shape = self.mask(step.parts(), Vec::new())?;
         if let MaskShape::People { image, .. } = &shape
             && image.values().iter().all(|value| *value == 0)
         {
             return Err(ServiceError::NoPeople);
         }
-        let adjustments = retouch.adjustments(face * width as f32);
-        let mut layer = Layer::adjustments(retouch.name(), adjustments);
-        layer.mask = Some(Mask::new(vec![MaskComponent {
+        let mut layer = Layer::adjustments(step.name(), step.adjustments(face));
+        let mut components = vec![MaskComponent {
             shape,
             combine: MaskCombine::Add,
-        }]));
+        }];
+        if step.leaves_white_skin() {
+            components.push(MaskComponent {
+                shape: MaskShape::LuminanceRange {
+                    min: 0.0,
+                    max: 0.75,
+                    smoothness: 0.15,
+                },
+                combine: MaskCombine::Intersect,
+            });
+        }
+        layer.mask = Some(Mask::new(components));
         Ok(layer)
     }
 
@@ -190,15 +271,26 @@ mod tests {
 
     #[test]
     fn test_retouching_fits_the_face_and_is_valid() {
-        for retouch in Retouch::ALL {
+        let steps = Retouch::ALL.into_iter().flat_map(Retouch::steps);
+        for step in steps {
             for face in [20.0, 1000.0, 20_000.0] {
-                let adjustments = retouch.adjustments(face);
+                let adjustments = step.adjustments(face);
                 validate_adjustments(&adjustments).unwrap();
-                assert_ne!(adjustments, Adjustments::default(), "{retouch:?}");
+                assert_ne!(adjustments, Adjustments::default(), "{step:?}");
             }
         }
-        let size = |face| Retouch::SmoothSkin.adjustments(face).skin.size;
+        let size = |face| Step::SmoothSkin.adjustments(face).skin.size;
         assert_eq!([size(1000.0), size(2000.0)], [20.0, 40.0]);
+    }
+
+    #[test]
+    fn test_contouring_only_changes_light() {
+        for (step, is_lighter) in [(Step::ContourLight, true), (Step::ContourShadow, false)] {
+            let mut adjustments = step.adjustments(1000.0);
+            assert_eq!(adjustments.light.exposure > 0.0, is_lighter);
+            adjustments.light.exposure = 0.0;
+            assert_eq!(adjustments, Adjustments::default());
+        }
     }
 
     #[test]

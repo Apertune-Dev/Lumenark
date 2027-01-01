@@ -57,7 +57,7 @@ everything about these layers.
 #### Scenario: Skin below the eyes
 - **WHEN** a user chooses "Remove dark circles" for a portrait
 - **THEN** a layer SHALL make the skin below the eyes brighter and more even
-- **THEN** the eyes, the eyelids, and the hair SHALL stay as they are
+- **THEN** the eyes, the eyelids, and the hair SHALL stay as they are, and so SHALL skin that is almost white
 
 #### Scenario: No faces
 - **WHEN** a user chooses "Remove dark circles" and the photo has no faces
@@ -74,8 +74,12 @@ SHALL be able to choose the sensitivity, and to change or delete every repair.
 - **THEN** the hair itself SHALL stay
 
 #### Scenario: Thin lines that are not hairs
-- **WHEN** a thin line is part of the hair or of another structure
+- **WHEN** a thin line is part of the hair or of another structure, such as leaves, bricks, or an edge
 - **THEN** it SHOULD NOT be repaired
+
+#### Scenario: Hairs in front of skin
+- **WHEN** a hair lies on the face, other skin, or clothes
+- **THEN** it SHALL stay, because wrinkles and folds look the same
 
 #### Scenario: No people
 - **WHEN** a photo has no people

@@ -1,6 +1,6 @@
 # Proposal: More Retouching of Portraits
 
-**Status:** requirements only. Nothing is implemented. Work starts after the proposal and the deltas are reviewed.
+**Status:** implemented.
 
 ## Why
 
