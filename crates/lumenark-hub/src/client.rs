@@ -1,6 +1,7 @@
 //! Requests to a Hub. The interface is described in its `docs/api.md`.
 
 use std::error::Error;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -12,7 +13,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{ConnectionProblem, HubAddress, HubError};
+use crate::certificate::client_config;
+use crate::{CertificateInfo, ConnectionProblem, HubAddress, HubError, TrustedCertificate};
 
 /// The version of the interface that this file was written for.
 const API_VERSION: u32 = 1;
@@ -88,17 +90,33 @@ pub struct HubClient {
     http: reqwest::Client,
     /// For connections that stay open.
     streaming: reqwest::Client,
+    /// The certificate that the server offered and that was rejected, so that the user can see
+    /// it before deciding (ADR-070).
+    offered: Arc<Mutex<Option<CertificateInfo>>>,
 }
 
 impl HubClient {
-    pub fn new(address: HubAddress) -> Result<Self, HubError> {
+    pub fn new(address: HubAddress, trusted: &[TrustedCertificate]) -> Result<Self, HubError> {
+        let offered = Arc::new(Mutex::new(None));
+        // Plain HTTP only happens for a Hub on this computer, which needs no certificate.
+        // The configuration trusts the certificates of the system and the saved fingerprints.
+        let tls = if address.origin().starts_with("https://") {
+            Some(client_config(
+                address.origin(),
+                trusted,
+                Arc::clone(&offered),
+            )?)
+        } else {
+            None
+        };
         let build = |http: reqwest::ClientBuilder| {
             // The key is only for this server, so others must not get it by a redirect.
             let mut http = http
                 .connect_timeout(CONNECT_TIMEOUT)
-                // The user decides in the operating system which certificates are trusted.
-                .tls_built_in_webpki_certs(false)
                 .redirect(reqwest::redirect::Policy::none());
+            if let Some(tls) = &tls {
+                http = http.use_preconfigured_tls(tls.clone());
+            }
             if address.is_local() {
                 http = http.no_proxy();
             }
@@ -114,6 +132,7 @@ impl HubClient {
             key: None,
             http,
             streaming,
+            offered,
         })
     }
 
@@ -381,7 +400,16 @@ impl HubClient {
     pub(crate) fn connection_error(&self, e: &reqwest::Error) -> HubError {
         let server = self.address.origin().to_string();
         let problem = if is_certificate_error(e) {
-            ConnectionProblem::Certificate { server }
+            let certificate = self
+                .offered
+                .lock()
+                .ok()
+                .and_then(|mut offered| offered.take())
+                .map(Box::new);
+            ConnectionProblem::Certificate {
+                server,
+                certificate,
+            }
         } else if e.is_timeout() {
             ConnectionProblem::Timeout { server }
         } else {

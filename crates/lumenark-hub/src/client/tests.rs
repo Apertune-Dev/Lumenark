@@ -8,6 +8,7 @@ use lumenark_core::{
 };
 
 use super::*;
+use crate::certificate::fingerprint;
 use crate::{HubEvent, NewShare, PictureFormat, SharePicture};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -66,7 +67,7 @@ fn serve(
         }
     });
     let address = HubAddress::parse("127.0.0.1", Some(port)).unwrap();
-    (HubClient::new(address).unwrap(), receiver)
+    (HubClient::new(address, &[]).unwrap(), receiver)
 }
 
 fn with_key(client: HubClient) -> HubClient {
@@ -252,7 +253,7 @@ fn test_lost_answers_are_uncertain() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let address = HubAddress::parse("127.0.0.1", Some(port)).unwrap();
-    let client = with_key(HubClient::new(address).unwrap());
+    let client = with_key(HubClient::new(address, &[]).unwrap());
     let e = block_on(client.enroll("Studio")).err().unwrap();
     assert!(!e.is_uncertain() && e.to_string().contains("cannot be reached"));
 }
@@ -748,4 +749,117 @@ fn test_invitations_and_members() {
     assert_eq!(expired, Err(HubError::InvalidCode));
     assert_eq!(block_on(client.is_hub_owner()), Ok(false));
     assert_eq!(block_on(client.is_hub_owner()), Ok(true));
+}
+
+/// A Hub over HTTPS with a self-signed certificate, which no system trusts (ADR-070). Answers
+/// every request with the version, so that a trusted client can connect.
+fn serve_tls(certificate: &rcgen::Certificate, key: &rcgen::KeyPair) -> HubAddress {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    let config = rustls::ServerConfig::builder_with_provider(crate::certificate::provider())
+        .with_protocol_versions(rustls::DEFAULT_VERSIONS)
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from(certificate.der().to_vec())],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let Ok(mut connection) = rustls::ServerConnection::new(Arc::new(config.clone())) else {
+                continue;
+            };
+            let tls = rustls::Stream::new(&mut connection, &mut stream);
+            // Read the request, up to the empty line that ends the headers.
+            let mut reader = BufReader::new(tls);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+                    break;
+                }
+            }
+            let body = VERSION;
+            let head = format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\n", body.len());
+            let _ = write!(reader.get_mut(), "{head}Connection: close\r\n\r\n{body}");
+        }
+    });
+    HubAddress::parse("https://127.0.0.1", Some(port)).unwrap()
+}
+
+/// A self-signed certificate for this computer, with the name that a client checks.
+fn offered_certificate() -> (rcgen::Certificate, rcgen::KeyPair) {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+    params.subject_alt_names = vec![rcgen::SanType::IpAddress("127.0.0.1".parse().unwrap())];
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "Offered Hub");
+    params.not_before = rcgen::date_time_ymd(2020, 1, 1);
+    params.not_after = rcgen::date_time_ymd(2049, 1, 1);
+    let certificate = params.self_signed(&key).unwrap();
+    (certificate, key)
+}
+
+#[test]
+fn test_offered_certificate_is_shown_and_can_be_trusted() {
+    let (certificate, key) = offered_certificate();
+    let address = serve_tls(&certificate, &key);
+
+    // Without trust, the connection fails, and the error carries the offered certificate.
+    let client = HubClient::new(address.clone(), &[]).unwrap();
+    let error = block_on(client.version()).unwrap_err();
+    let HubError::Connection {
+        problem:
+            ConnectionProblem::Certificate {
+                certificate: Some(info),
+                ..
+            },
+        ..
+    } = error
+    else {
+        panic!("expected a certificate error with the offered certificate, got {error:?}");
+    };
+    assert_eq!(info.subject, "Offered Hub");
+    assert_eq!(info.fingerprint, fingerprint(certificate.der().as_ref()));
+
+    // With the saved fingerprint, the same certificate is accepted, and the Hub answers.
+    let trusted = [TrustedCertificate {
+        server: address.origin().to_string(),
+        fingerprint: info.fingerprint.clone(),
+    }];
+    let client = HubClient::new(address.clone(), &trusted).unwrap();
+    assert_eq!(block_on(client.version()), Ok(HubVersion("0.1.0".into())));
+
+    // A different saved fingerprint does not accept the certificate.
+    let trusted = [TrustedCertificate {
+        server: address.origin().to_string(),
+        fingerprint: "00".repeat(32),
+    }];
+    let client = HubClient::new(address.clone(), &trusted).unwrap();
+    assert!(matches!(
+        block_on(client.version()),
+        Err(HubError::Connection {
+            problem: ConnectionProblem::Certificate { .. },
+            ..
+        })
+    ));
+
+    // A fingerprint saved for another server does not count either.
+    let trusted = [TrustedCertificate {
+        server: "https://other.example.com".into(),
+        fingerprint: info.fingerprint.clone(),
+    }];
+    let client = HubClient::new(address.clone(), &trusted).unwrap();
+    assert!(matches!(
+        block_on(client.version()),
+        Err(HubError::Connection {
+            problem: ConnectionProblem::Certificate { .. },
+            ..
+        })
+    ));
 }

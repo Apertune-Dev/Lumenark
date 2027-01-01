@@ -145,7 +145,7 @@ fn computer(address: &HubAddress) -> HubConnection {
     let open =
         || -> keyring_core::Result<Arc<CredentialStore>> { Ok(keyring_core::mock::Store::new()?) };
     let keys = Arc::new(ApiKeyStore::with_keychain(open));
-    HubConnection::new(address.clone(), keys)
+    HubConnection::new(address.clone(), keys, Vec::new())
 }
 
 fn block_on<T>(work: impl Future<Output = T>) -> T {
@@ -271,7 +271,7 @@ fn test_without_a_keychain_no_key_is_sent() {
         Err(Error::NoStorageAccess("secret".into()))
     };
     let keys = Arc::new(ApiKeyStore::with_keychain(open));
-    let studio = HubConnection::new(address, Arc::clone(&keys));
+    let studio = HubConnection::new(address, Arc::clone(&keys), Vec::new());
     let e = block_on(studio.set_up(HubSetup::First, "Studio", "Anna")).err();
     let message = e.unwrap().to_string();
     assert!(message.contains("nothing was sent") && !message.contains("secret"));

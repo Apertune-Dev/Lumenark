@@ -178,6 +178,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] A shared project with several hundred photos: joining it shows progress, and the app stays usable meanwhile
 - [ ] A shared project with another person ([guide](hub.md)), who joins with a code: with **Comment and rate**, stars work and the tools in Develop are disabled. With **Delete files for everyone**, a removed photo goes to their trash (Linux, Windows, and macOS). After they were removed, everything stays until they choose **Delete received files…**
 - [ ] A Lumenark Hub on Windows, macOS, GNOME, and KDE ([guide](hub.md)): setting it up, adding a second computer, still connected after a restart, and disconnecting. **I lost my computers** works with the recovery code and shows a new one, and so does **New recovery code…**. A Hub with its own certificate authority works after that is installed in the system, and is refused before
+- [ ] A Hub with a self-signed certificate ([guide](hub.md)): connecting shows the certificate with its fingerprint before anything is sent, trusting it connects and still works after a restart, declining asks again, and a changed certificate asks again. While a shared project syncs in the background, trusting a changed certificate lets the sync continue without restarting the app. Trusting while the setup form holds an entered code keeps the code in the form, and the setup proceeds with it
 
 **Develop**
 

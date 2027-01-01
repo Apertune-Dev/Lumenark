@@ -169,7 +169,13 @@ impl LumenarkApp {
         if !hub.is_active() {
             return None;
         }
-        let connection = |address| HubConnection::new(address, Arc::clone(&self.api_keys));
+        let connection = |address| {
+            HubConnection::new(
+                address,
+                Arc::clone(&self.api_keys),
+                hub.trusted_certificates.clone(),
+            )
+        };
         Some(hub.address().map(connection))
     }
 
