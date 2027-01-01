@@ -10,12 +10,13 @@ This is an early version for testing. Lumenark is an open-source RAW photo edito
 - **Eject the memory card after the import**, if you turn it on in the import view
 - Hold **Shift** to keep the shape of the crop while you drag it
 - Watched folders wait until a photo is copied completely
+- The status bar no longer shows the number of photos in the library, which looked like the progress of an import
 - After a crash, Lumenark offers a report that you can read, change, and send yourself
 - More languages, as drafts translated by an AI
 
 ## Before you update
 
-**Create a backup with Catalog backup… in the menu of your old version first.** Older versions cannot open photos that you edit with this one, and this update does not create a backup by itself.
+**Create a backup with Catalog backup… in the menu of your old version first.** Older versions cannot open photos that you import or edit with this one, and this update does not create a backup by itself.
 
 ## Which file do I need?
 
