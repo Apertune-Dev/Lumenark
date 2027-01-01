@@ -48,6 +48,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Crop and straighten | **Crop** | The new crop in Develop, the Library, and an export | `develop`: Crop and Straighten |
 | Edit a part of a photo | **Mask**, with a gradient and the brush on the photo | Only that part changes, also zoomed in, and the mask follows the pointer | `masking`: Drawing Gradients, Brush Mask, Mask Editing on the Photo |
 | Select along an edge | **Mask**, the brush, and **Edge-aware**. Start on the sky and paint over a roof, then hold Alt to erase | Only the sky is selected, while painting too, and the same after a restart | `masking`: Edge-Aware Brush |
+| Select a color in one place | **Mask**, the brush, and **Similarity**. Start on a red jacket and paint over the wall behind it, then hold Alt to erase. Change **Tolerance** | Each part of the mask shows its color. Only the jacket below the stroke is selected, and nothing else that is red. The same after a restart | `masking`: Similarity Brush |
 | Work with layers | The layers in Develop | Order, opacity, blend mode, and visibility change the photo | `layers`: Layer Stack, Layer Opacity and Blend Modes, Layer Visibility Toggle |
 | Remove dust and spots | The repair tool, and **Find dust** | The spots are gone, and nothing else changed | `develop`: Spot Removal, Dust Detection |
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |

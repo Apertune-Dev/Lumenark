@@ -2216,6 +2216,8 @@ define_messages! {
     DevelopLayersBrushRoundHint => "develop-layers-brush-round-hint" [],
     DevelopLayersBrushEdgeAware => "develop-layers-brush-edge-aware" [],
     DevelopLayersBrushEdgeAwareHint => "develop-layers-brush-edge-aware-hint" [],
+    DevelopLayersBrushSimilarity => "develop-layers-brush-similarity" [],
+    DevelopLayersBrushSimilarityHint => "develop-layers-brush-similarity-hint" [],
     DevelopLayersBrushEdgeStrength => "develop-layers-brush-edge-strength" [],
     DevelopLayersBrushEdgeStrengthHint => "develop-layers-brush-edge-strength-hint" [],
     DevelopLayersBrushEdgeSoftness => "develop-layers-brush-edge-softness" [],
@@ -2249,6 +2251,8 @@ define_messages! {
     /// guides, repair, brush-dodge, brush-burn, brush, linear, radial,
     /// luminance, range-color, hue, subject, mixer-color, grey, color-chart).
     DevelopCanvasNote => "develop-canvas-note" ["note"],
+    DevelopCanvasNoteEdgeBrush => "develop-canvas-note-edge-brush" [],
+    DevelopCanvasNoteColorBrush => "develop-canvas-note-color-brush" [],
 
     // The people tool and the retouch menu. The part and retouch names that
     // are stored as layer names stay raw through parts_name and Retouch::name;
@@ -2307,6 +2311,8 @@ define_messages! {
     /// is the display name of the people parts, formatted as a complete
     /// message and used only by the `people` branch.
     DevelopMaskShapeName => "develop-mask-shape-name" ["shape", "parts"],
+    DevelopMaskShapeEdgeBrush => "develop-mask-shape-edge-brush" [],
+    DevelopMaskShapeColorBrush => "develop-mask-shape-color-brush" [],
 
     // Statuses of the layers, areas, people, and nodes. Counts are numeric
     // arguments with plurals or stable select keys; names are raw values.
