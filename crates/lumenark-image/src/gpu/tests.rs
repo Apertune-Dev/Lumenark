@@ -429,6 +429,8 @@ fn test_adjustments_together_and_through_a_mask() {
     };
     adjustments.curves.rgb.add([0.4, 0.3]).unwrap();
     adjustments.curves.blue.add([0.6, 0.7]).unwrap();
+    adjustments.curves.rgb.regions.highlights = -60.0;
+    adjustments.curves.red.regions.darks = 80.0;
 
     let mut graph = complex_graph();
     graph.base = adjustments.clone();
