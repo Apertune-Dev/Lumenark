@@ -278,7 +278,7 @@ impl LumenarkApp {
             match load_photo(&self.renderer, &image.path)
                 .and_then(|loaded| open_loaded(Some(catalog), loaded, Some(id)))
             {
-                Ok(session) => {
+                Ok(mut session) => {
                     self.print_state.loaded_photos.push(session.print_photo());
                 }
                 Err(error) => {
