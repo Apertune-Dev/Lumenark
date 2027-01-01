@@ -420,7 +420,8 @@ impl LumenarkApp {
             }
             self.mark_edits_dirty();
         }
-        ui.separator();
+        // The first section starts with a line.
+        ui.add_space(4.0);
 
         let mut revert_to = None;
         egui::ScrollArea::vertical()

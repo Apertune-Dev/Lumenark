@@ -402,8 +402,9 @@ changes. The app SHALL remember the tab.
 - **THEN** the other tabs SHALL NOT show them
 
 #### Scenario: Tool with settings in a tab
-- **WHEN** a tool, such as the one for color charts, has its settings in a tab, and the user opens another tab
-- **THEN** the tool SHALL end
+- **WHEN** the tool for cropping, repairs, picking a color, or color charts is active, and the user opens another tab
+- **THEN** the tool SHALL end, because its settings are in the tab that closes
+- **THEN** the brush SHALL stay active, so that the user can paint while changing the light of a layer
 
 #### Scenario: Tab of an older version
 - **WHEN** the Info tab of an older version was open last
