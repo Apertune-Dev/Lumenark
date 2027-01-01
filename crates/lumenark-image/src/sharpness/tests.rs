@@ -89,7 +89,11 @@ fn test_photos_that_cannot_be_compared() {
     let empty = RgbaImage::from_pixel(width, height, Rgba([90, 90, 90, 255]));
     assert_eq!(sharpness(photo).compared_to(&sharpness(&empty)), None);
     assert_eq!(sharpness(&empty).compared_to(&sharpness(&empty)), None);
-    assert_eq!(Sharpness::new(&RgbaImage::new(1000, 100).into()), None);
+    for [width, height] in [[1000, 100], [10, 10], [5000, 30]] {
+        let narrow = RgbaImage::new(width, height).into();
+        assert_eq!(Sharpness::new(&narrow), None);
+        assert_eq!(Sharpness::of_areas(&narrow, &[([5.0; 2], 8.0)]), [None]);
+    }
 }
 
 #[test]

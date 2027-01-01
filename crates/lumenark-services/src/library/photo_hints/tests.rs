@@ -87,6 +87,7 @@ fn face(x: f32, size: f32, openness: f32) -> MeasuredFace {
 fn photo_of(openness: &[f32], moved: f32) -> Measured {
     let faces = openness.iter().zip(1_u8..);
     Measured {
+        is_known: true,
         shape: [1.0, 0.75],
         faces: faces
             .map(|(openness, number)| face(f32::from(number) * 0.2 + moved, 0.1, *openness))
@@ -200,6 +201,7 @@ fn test_people_in_the_background_and_crowds_do_not_count() {
     assert_eq!(closed_eyes(&compare(&photos)), [0, 0]);
 
     let crowd = |openness: f32| Measured {
+        is_known: true,
         shape: [1.0, 0.75],
         faces: (0..30)
             .map(|i| face(i as f32 / 30.0, 0.03, openness))
@@ -217,6 +219,12 @@ fn test_somebody_who_is_hidden_is_not_better_than_closed_eyes() {
     let hidden = photo_of(&OPEN[..1], 0.0);
     let photos = [hidden, photo_of(&OPEN, 0.0), photo_of(&OPEN, 0.0)];
     assert_eq!(best(&compare(&photos)), [false, true, true]);
+    // Nor if there are only two photos.
+    let photos = [photo_of(&CLOSED[..1], 0.0), photo_of(&[], 0.0)];
+    assert_eq!(best(&compare(&photos)), [false; 2]);
+    // A file that cannot be read is no start at all.
+    let photos = [photo_of(&CLOSED[..1], 0.0), Measured::default()];
+    assert_eq!(best(&compare(&photos)), [false; 2]);
     // A face that only one photo has is probably none.
     let photos = [
         photo_of(&OPEN[..1], 0.0),

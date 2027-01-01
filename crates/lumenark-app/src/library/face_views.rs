@@ -117,6 +117,15 @@ pub(crate) struct ComparedFaces<'a> {
     pub title: &'a str,
 }
 
+impl ComparedFaces<'_> {
+    /// What to render faces of. `None` if there are none, or while the photo loads.
+    pub fn session(&self) -> Option<&ImageSession> {
+        let session = self.side.session()?;
+        let is_ready = !self.hint.faces.is_empty() && session.image_ref().path == self.path;
+        is_ready.then_some(session)
+    }
+}
+
 impl FaceViews {
     pub fn new(render_state: Option<RenderState>) -> Self {
         Self {
@@ -133,13 +142,23 @@ impl FaceViews {
         }
     }
 
-    /// Divide the place of a photo into one for the photo and one for its faces.
-    pub fn divide(&self, area: Rect, hints: [&PhotoHint; 2]) -> [Option<Rect>; 2] {
+    /// Divide the place of a photo into one for the photo and one for its faces. Both photos have the same
+    /// places, but one whose faces cannot be shown is always visible itself.
+    pub fn divide(
+        &self,
+        area: Rect,
+        hints: [&PhotoHint; 2],
+        can_show_faces: bool,
+    ) -> [Option<Rect>; 2] {
         if hints.iter().all(|hint| hint.faces.is_empty()) {
             return [Some(area), None];
         }
         if self.are_large {
-            return [None, Some(area)];
+            return if can_show_faces {
+                [None, Some(area)]
+            } else {
+                [Some(area), None]
+            };
         }
         let height = (ROW_PART * area.height()).clamp(*ROW_HEIGHT.start(), *ROW_HEIGHT.end());
         let top = area.bottom() - height;
@@ -184,8 +203,7 @@ impl FaceViews {
             let Some(face) = faces.find(|face| face.person == *person) else {
                 continue;
             };
-            let session = photo.side.session();
-            if let Some(session) = session.filter(|s| s.image_ref().path == photo.path) {
+            if let Some(session) = photo.session() {
                 paint_face(ui, cell, face, session, texture, renderer);
             }
             if face.has_closed_eyes {
@@ -401,14 +419,20 @@ mod tests {
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 500.0));
         let (nobody, somebody) = (hint(Vec::new()), hint(vec![face(0, 0.2, false)]));
         let mut views = FaceViews::new(None);
-        assert_eq!(views.divide(area, [&nobody; 2]), [Some(area), None]);
-        let [Some(photo), Some(faces)] = views.divide(area, [&nobody, &somebody]) else {
+        assert_eq!(views.divide(area, [&nobody; 2], false), [Some(area), None]);
+        let [Some(photo), Some(faces)] = views.divide(area, [&nobody, &somebody], true) else {
             panic!("both are visible");
         };
         assert!(photo.bottom() < faces.top() && faces.height() < photo.height());
         views.are_large = true;
-        assert_eq!(views.divide(area, [&nobody, &somebody]), [None, Some(area)]);
-        assert_eq!(views.divide(area, [&nobody; 2]), [Some(area), None]);
+        assert_eq!(
+            views.divide(area, [&nobody, &somebody], true),
+            [None, Some(area)]
+        );
+        assert_eq!(views.divide(area, [&nobody; 2], false), [Some(area), None]);
+        // Somebody who was not found, or a file that cannot be read.
+        let whole = views.divide(area, [&nobody, &somebody], false);
+        assert_eq!(whole, [Some(area), None]);
     }
 
     #[test]

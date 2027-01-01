@@ -170,7 +170,7 @@ impl LumenarkApp {
         let hints = [view.photos.groups[group].kept, other]
             .map(|index| view.photos.hint(index).cloned().unwrap_or_default());
         let hints = hints.each_ref();
-        let is_measuring = view.waits_for_hints(group);
+        let is_measuring = view.waits_for_hints(group, self.settings.import.finds_faces);
         egui::Panel::top("new_review_top").show(ui, |ui| {
             ui.add_space(4.0);
             ui_top(
@@ -295,7 +295,18 @@ impl LumenarkApp {
                 note: notes[index].clone(),
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
-            let [whole, faces] = self.face_views.divide(photo, hints);
+            let compared = ComparedFaces {
+                side,
+                path: &item.candidate.path,
+                hint: hints[index],
+                title: &placeholder.title,
+            };
+            let can_show_faces = compared.session().is_some();
+            let [whole, faces] = self.face_views.divide(photo, hints, can_show_faces);
+            if let Some(faces) = faces {
+                let renderer = &self.renderer;
+                (self.face_views).ui(ui, faces, index, &compared, hints, renderer, localization);
+            }
             if let Some(whole) = whole {
                 ui_compared_side_localized(
                     ui,
@@ -306,16 +317,6 @@ impl LumenarkApp {
                     &placeholder,
                     localization,
                 );
-            }
-            if let Some(faces) = faces {
-                let compared = ComparedFaces {
-                    side,
-                    path: &item.candidate.path,
-                    hint: hints[index],
-                    title: &placeholder.title,
-                };
-                let renderer = &self.renderer;
-                (self.face_views).ui(ui, faces, index, &compared, hints, renderer, localization);
             }
             let below = area.with_min_y(photo.bottom() + GAP);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {

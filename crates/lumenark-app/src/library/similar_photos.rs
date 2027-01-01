@@ -21,6 +21,8 @@ use crate::tasks::{TaskError, TaskResult};
 
 /// The review opens without waiting for the hints for larger groups.
 const MAX_MEASURED: usize = 24;
+/// The same if faces are compared, too. That takes one or two seconds for each photo.
+const MAX_MEASURED_WITH_FACES: usize = 4;
 
 /// State of finding similar photos.
 #[derive(Default)]
@@ -83,7 +85,12 @@ fn search(
         find_similar_photos(&catalog, &photos, shows_kept, progress)?
     };
     let first = found.as_ref().and_then(|found| found.groups.first());
-    let first = first.filter(|group| group.photos.len() <= MAX_MEASURED);
+    let most = if finds_faces {
+        MAX_MEASURED_WITH_FACES
+    } else {
+        MAX_MEASURED
+    };
+    let first = first.filter(|group| group.photos.len() <= most);
     let first_hints = first.and_then(|group| {
         let ids = group.photos.iter().map(|photo| photo.id);
         let group = ids.filter_map(|id| photos.iter().find(|photo| photo.id == id));

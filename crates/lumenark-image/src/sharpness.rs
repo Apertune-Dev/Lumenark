@@ -68,11 +68,12 @@ impl Sharpness {
     /// Measure a photo, which should not have any edits. `None` if it is too small.
     pub fn new(image: &LinearImage) -> Option<Self> {
         let (width, height) = image.dimensions();
-        let details = Details::new(Plane::of(image, MAX_SIDE));
-        let light = &details.light;
+        let light = Plane::of(image, MAX_SIDE);
         if light.width.min(light.height) < MIN_SIDE as usize {
             return None;
         }
+        let details = Details::new(light);
+        let light = &details.light;
         Some(Self {
             size: [width, height],
             max_size_difference: MAX_SIZE_DIFFERENCE,
@@ -88,7 +89,11 @@ impl Sharpness {
         if areas.is_empty() {
             return Vec::new();
         }
-        let details = Details::new(Plane::of(image, MAX_SIDE_FOR_AREAS));
+        let light = Plane::of(image, MAX_SIDE_FOR_AREAS);
+        if light.width.min(light.height) < MIN_AREA_SIDE {
+            return vec![None; areas.len()];
+        }
+        let details = Details::new(light);
         let step = step_of(image, MAX_SIDE_FOR_AREAS) as f32;
         let measure = |(center, side): &([f32; 2], f32)| {
             let length = (side / step).round() as usize;

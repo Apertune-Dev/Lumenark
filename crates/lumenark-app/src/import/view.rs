@@ -443,12 +443,12 @@ pub(crate) struct ImportView {
 
 impl ImportView {
     /// Whether the faces of a group are still compared, which happens next from now on.
-    pub fn waits_for_hints(&self, group: usize) -> bool {
+    pub fn waits_for_hints(&self, group: usize, finds_faces: bool) -> bool {
         let (Some(scan), Some(options)) = (&self.scan, &self.scanned) else {
             return false;
         };
         let is_camera = matches!(options.source, ImportSource::Camera(_));
-        let waits = options.finds_faces && !is_camera && !self.photos.groups[group].has_all_hints;
+        let waits = finds_faces && !is_camera && !self.photos.groups[group].has_all_hints;
         if waits {
             scan.request_hints(group);
         }
@@ -559,7 +559,6 @@ impl ImportView {
                 combines_pairs: settings.combines_pairs,
                 includes_videos: settings.includes_videos,
                 finds_similar: settings.finds_similar,
-                finds_faces: settings.finds_faces,
             });
         }
         let folder = self.source.trim();
@@ -577,7 +576,6 @@ impl ImportView {
             combines_pairs: settings.combines_pairs,
             includes_videos: settings.includes_videos,
             finds_similar: settings.finds_similar,
-            finds_faces: settings.finds_faces,
         })
     }
 
@@ -1627,7 +1625,12 @@ impl LumenarkApp {
             return;
         };
         let source = view.chosen_source(&self.settings.import);
+        let finds_faces = self.settings.import.finds_faces;
         if source == view.scanned {
+            // A new scan would forget what the user decided.
+            if let Some(scan) = &view.scan {
+                scan.set_finds_faces(finds_faces);
+            }
             return;
         }
         view.scanned.clone_from(&source);
@@ -1666,9 +1669,9 @@ impl LumenarkApp {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        view.scan = Some(ImportScan::start(
-            catalog, renderer, options, previous, on_change,
-        ));
+        let scan = ImportScan::start(catalog, renderer, options, previous, on_change);
+        scan.set_finds_faces(finds_faces);
+        view.scan = Some(scan);
     }
 
     fn start_import(&mut self, ctx: &egui::Context) {

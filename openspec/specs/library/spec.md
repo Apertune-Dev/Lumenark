@@ -421,7 +421,8 @@ NOT recognize who a person is. Photos and results SHALL NOT leave the computer.
 
 #### Scenario: Start of a comparison
 - **WHEN** the user compares a group with people
-- **THEN** the comparison SHALL start with a photo that has open eyes and sharp faces, if there is one
+- **THEN** the comparison SHALL start with a photo that has open eyes and sharp faces, if there is one, unless the
+  search did not reach the group until then or the user decided about it already
 - **THEN** the user SHALL be able to see the faces of both photos at a large size
 
 #### Scenario: Faces that cannot be judged

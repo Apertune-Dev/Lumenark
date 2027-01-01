@@ -67,6 +67,8 @@ pub struct FaceHint {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Measured {
     pub is_raw: bool,
+    /// Not for files that cannot be read, and for videos.
+    is_known: bool,
     sharpness: Option<Sharpness>,
     /// Width and height as parts of the longer side.
     shape: [f32; 2],
@@ -150,6 +152,7 @@ impl Measured {
             let faces = looks.into_iter().zip(sharpness);
             Ok::<_, lumenark_image::ImageError>(Self {
                 is_raw,
+                is_known: true,
                 sharpness: Sharpness::new(&image),
                 shape: size.map(|side| side / longest),
                 faces: faces
@@ -238,11 +241,11 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
     for (hint, sharper) in hints.iter_mut().zip(find_sharper(photos, &people, &all)) {
         hint.sharper = sharper;
     }
-    // Most photos show them, so this is no mistake of the search.
+    // Half of the photos show them, so this is probably no mistake of the search.
     let is_usual: Vec<_> = (0..count)
         .map(|person| {
             let found = people.iter().filter(|faces| faces[person].is_some());
-            2 * found.count() > photos.len()
+            2 * found.count() >= photos.len()
         })
         .collect();
     // Somebody who was not found can be blurred or behind somebody else.
@@ -253,8 +256,10 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
         });
         hints[*index].closed_eyes + unclear.count()
     };
-    let least = all.iter().map(problems).min();
-    let good: Vec<_> = (all.iter().copied())
+    let known = all.into_iter().filter(|index| photos[*index].is_known);
+    let known: Vec<_> = known.collect();
+    let least = known.iter().map(problems).min();
+    let good: Vec<_> = (known.iter().copied())
         .filter(|index| Some(problems(index)) == least)
         .collect();
     // Only among these, because the sharpest photo of all can be one with closed eyes.
@@ -262,7 +267,7 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
     let mut best: Vec<_> = (good.iter().zip(sharper))
         .filter_map(|(index, sharper)| sharper.map(|_| *index))
         .collect();
-    if best.is_empty() && good.len() < photos.len() {
+    if best.is_empty() && good.len() < known.len() {
         best = good;
     }
     for index in best {
@@ -327,7 +332,7 @@ fn compare_faces(own: &People, others: &People) -> Option<f32> {
         sum += weight * difference;
         weights += weight;
     }
-    (weights > 0.0).then(|| sum / weights)
+    (weights > 0.0).then_some(sum / weights)
 }
 
 /// Find the same people in all photos, by their place. The result has the same length for each photo.

@@ -620,7 +620,18 @@ impl LumenarkApp {
                 note,
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
-            let [whole, faces] = self.face_views.divide(photo, hints);
+            let compared = ComparedFaces {
+                side,
+                path: &image.path,
+                hint: hints[index],
+                title: &placeholder.title,
+            };
+            let can_show_faces = compared.session().is_some();
+            let [whole, faces] = self.face_views.divide(photo, hints, can_show_faces);
+            if let Some(faces) = faces {
+                let renderer = &self.renderer;
+                (self.face_views).ui(ui, faces, index, &compared, hints, renderer, &localization);
+            }
             if let Some(whole) = whole {
                 ui_compared_side_localized(
                     ui,
@@ -631,16 +642,6 @@ impl LumenarkApp {
                     &placeholder,
                     &localization,
                 );
-            }
-            if let Some(faces) = faces {
-                let compared = ComparedFaces {
-                    side,
-                    path: &image.path,
-                    hint: hints[index],
-                    title: &placeholder.title,
-                };
-                let renderer = &self.renderer;
-                (self.face_views).ui(ui, faces, index, &compared, hints, renderer, &localization);
             }
             let below = area.with_min_y(photo.bottom() + GAP);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
