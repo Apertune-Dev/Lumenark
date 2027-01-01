@@ -273,7 +273,10 @@ impl ImportJobStore {
             Err(e) => return Err(ServiceError::JobStore(e)),
         };
         match file.try_lock_shared() {
-            Ok(()) => Ok(false),
+            Ok(()) => {
+                drop(JobLock(file));
+                Ok(false)
+            }
             Err(TryLockError::WouldBlock) => Ok(true),
             Err(TryLockError::Error(e)) => Err(ServiceError::JobStore(e)),
         }
