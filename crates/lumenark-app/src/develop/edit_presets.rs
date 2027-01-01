@@ -354,7 +354,8 @@ impl LumenarkApp {
             true,
             false,
             |ui| {
-                ui.horizontal(|ui| {
+                // Long words would widen the whole panel otherwise.
+                ui.horizontal_wrapped(|ui| {
                     let save = ui
                         .add_enabled(
                             can_save,

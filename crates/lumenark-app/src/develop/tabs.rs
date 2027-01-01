@@ -21,7 +21,9 @@ use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
 const ICON: f32 = 18.0;
-const NAME_FONT: FontId = FontId::proportional(11.0);
+const NAME_SIZE: f32 = 11.0;
+/// Space that stays between two names.
+const NAME_GAP: f32 = 4.0;
 
 /// A group of tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,8 +203,12 @@ impl LumenarkApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     // Long names need more room than short ones.
+                    let font = FontId::proportional;
                     let widths = DevelopTab::ALL
-                        .map(|tab| text_width(ui, &tab.label(&localization), NAME_FONT));
+                        .map(|tab| text_width(ui, &tab.label(&localization), font(NAME_SIZE)));
+                    let scale = name_scale(widths.iter().sum(), ui.available_width(), count);
+                    let widths = widths.map(|width| width * scale);
+                    let font = font(NAME_SIZE * scale);
                     let space = (ui.available_width() - widths.iter().sum::<f32>()) / count;
                     for (tab, width) in DevelopTab::ALL.into_iter().zip(widths) {
                         let is_edited = self.is_tab_edited(tab);
@@ -219,8 +225,15 @@ impl LumenarkApp {
                             tab.help(&localization)
                         };
                         let name = tab.label(&localization);
-                        let button =
-                            tab_button(ui, tab, size, Some(tab) == current, is_edited, &name);
+                        let button = tab_button(
+                            ui,
+                            tab,
+                            size,
+                            Some(tab) == current,
+                            is_edited,
+                            &name,
+                            &font,
+                        );
                         if button.on_hover_text(help).clicked() {
                             self.choose_tab(tab);
                         }
@@ -382,16 +395,20 @@ impl LumenarkApp {
             if is_locked {
                 ui.disable();
             }
-            // The field would widen the whole panel otherwise.
-            let width = (ui.available_width() - 120.0).max(60.0);
-            let hint = localization.text(MessageId::DevelopHistorySnapshotNameHint);
-            let field = egui::TextEdit::singleline(&mut self.snapshot_name);
-            ui.add(field.hint_text(hint).desired_width(width));
             let label = if current_named {
                 localization.text(MessageId::DevelopHistoryRenameSnapshot)
             } else {
                 localization.text(MessageId::DevelopHistoryNewSnapshot)
             };
+            // Both would widen the whole panel more with every frame otherwise.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let spacing = ui.spacing();
+            let margins = 2.0 * spacing.button_padding.x + spacing.item_spacing.x + 10.0;
+            let button = text_width(ui, &label, font) + margins;
+            let width = (ui.available_width() - button).max(60.0);
+            let hint = localization.text(MessageId::DevelopHistorySnapshotNameHint);
+            let field = egui::TextEdit::singleline(&mut self.snapshot_name);
+            ui.add(field.hint_text(hint).desired_width(width));
             if ui.button(label).clicked() && !self.snapshot_name.trim().is_empty() {
                 create_snapshot = Some(self.snapshot_name.trim().to_string());
             }
@@ -534,6 +551,12 @@ fn history_rows(ui: &mut egui::Ui, localization: &Localizer, rows: &[&HistoryRow
     chosen
 }
 
+/// How much smaller the names of `count` tabs are, so that those of languages with long words do
+/// not overlap. `names` is their width together.
+fn name_scale(names: f32, room: f32, count: f32) -> f32 {
+    ((room - NAME_GAP * count) / names).clamp(0.5, 1.0)
+}
+
 /// An icon above its name. A dot marks tabs with changes. `name` is the
 /// localized display text for painting and accessibility; identity never
 /// derives from it.
@@ -544,6 +567,7 @@ fn tab_button(
     is_active: bool,
     is_edited: bool,
     name: &str,
+    font: &FontId,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| {
@@ -573,7 +597,7 @@ fn tab_button(
         pos2(rect.center().x, rect.bottom() - 4.0),
         Align2::CENTER_BOTTOM,
         name,
-        NAME_FONT,
+        font.clone(),
         color,
     );
     response
@@ -684,6 +708,14 @@ mod tests {
         // An unchanged log keeps the cached descriptors.
         let cached_again = cache.get(image, &log);
         assert_eq!(cached_again, descriptors.as_slice());
+    }
+
+    #[test]
+    fn long_names_of_tabs_get_smaller_instead_of_overlapping() {
+        // English has enough room, but Italian has not.
+        assert!((name_scale(220.0, 284.0, 8.0) - 1.0).abs() < f32::EPSILON);
+        let scale = name_scale(321.0, 284.0, 8.0);
+        assert!(321.0 * scale + NAME_GAP * 8.0 <= 284.01, "{scale}");
     }
 
     #[test]
