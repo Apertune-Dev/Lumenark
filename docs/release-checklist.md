@@ -59,6 +59,7 @@ bundle before signing the enclosing app.
 
 - [ ] The app starts, with the right icon in the task bar or Dock, and without a console window
 - [ ] The status bar does not say "Using the slower CPU renderer"
+- [ ] When nothing runs, the right end of the status bar is empty. While noise is removed from a photo, only the moving circle is there, without a number
 - [ ] Text is sharp, also on a screen with 150% or 200% scaling, and after moving the window to another screen
 - [ ] Making the window larger, smaller, and full screen does not flicker or crash
 - [ ] The app still works after the computer was asleep
