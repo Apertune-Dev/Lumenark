@@ -52,6 +52,27 @@ fn restart_marks_interrupted_audit_outcome_unknown() {
     assert_eq!(audit.entries[0].outcome, "unknown");
 }
 
+/// Older versions of the app cannot read what assistants edit from now on.
+#[test]
+fn file_backed_open_backs_up_a_catalog_with_an_older_edit_format_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("older.lumcat");
+    drop(lumenark_catalog::Catalog::create(&path).unwrap());
+    // `PRAGMA user_version` in the header of the file, which this crate cannot set with SQL.
+    let mut content = std::fs::read(&path).unwrap();
+    content[60..64].copy_from_slice(&1_u32.to_be_bytes());
+    std::fs::write(&path, content).unwrap();
+
+    for _ in 0..2 {
+        drop(LumenarkMcp::open(&path, McpOptions::default()).unwrap());
+        let backups = std::fs::read_dir(dir.path().join("backups")).unwrap();
+        let names: Vec<_> = backups.map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1);
+        let name = names[0].to_string_lossy();
+        assert!(name.ends_with("-before-update.lumcat"), "{name}");
+    }
+}
+
 #[test]
 fn committed_write_reports_and_retries_audit_finalization_failure() {
     let (server, ids) = test_server(&["a.jpg"]);

@@ -107,7 +107,7 @@ pub enum BackupKind {
     /// Created in the window for backups. Never deleted by the app.
     Manual,
     BeforeRestore,
-    /// A newer version of the app changes the format of the catalog. Not deleted because of newer
+    /// A newer version of the app changes the format of the catalog or of saved edits. Not deleted because of newer
     /// backups of other kinds, which older versions cannot open.
     BeforeUpdate,
 }
@@ -331,8 +331,8 @@ impl Backups {
         create(&self.catalog, &self.folder, &self.files.read()?, kind, time)
     }
 
-    /// Create a backup if opening the catalog changes its format, and delete the oldest ones of
-    /// this kind. Returns `None` if it does not.
+    /// Create a backup if opening the catalog changes its format or that of saved edits, and delete
+    /// the oldest ones of this kind. Returns `None` if it does not.
     pub fn create_before_update(&self) -> Result<Option<BackupFile>, ServiceError> {
         if !needs_update(&self.catalog)? {
             return Ok(None);
@@ -459,10 +459,10 @@ impl Backups {
     }
 }
 
-/// Back up a catalog before opening it changes its format. This is for programs without the
+/// Back up a catalog before opening it changes its format or that of saved edits. This is for programs without the
 /// settings of the app, so the backup contains only the catalog and is next to it.
 ///
-/// Returns `None` if this version of the app does not change the format, or there is no catalog.
+/// Returns `None` if this version of the app does not change the formats, or there is no catalog.
 pub fn back_up_before_update(catalog: &Path) -> Result<Option<BackupFile>, ServiceError> {
     if !catalog.exists() || !needs_update(catalog)? {
         return Ok(None);
@@ -539,7 +539,7 @@ fn delete_old_before_update(folder: &Path) {
 #[cfg(test)]
 mod tests {
     use lumenark_catalog::Catalog;
-    use lumenark_core::{ImageFormat, ImageRef};
+    use lumenark_core::{EditGraph, ImageFormat, ImageRef};
 
     use super::*;
 
@@ -599,6 +599,16 @@ mod tests {
             let catalog = rusqlite::Connection::open(&self.backups.catalog).unwrap();
             let version = "UPDATE schema_version SET version = version - 1";
             catalog.execute(version, []).unwrap();
+        }
+
+        /// Make it look like a catalog of a version of the app with the same tables, but an older
+        /// format of saved edits.
+        fn make_edits_older(&self) {
+            let catalog = rusqlite::Connection::open(&self.backups.catalog).unwrap();
+            let version = EditGraph::CURRENT_VERSION - 1;
+            catalog
+                .pragma_update(None, "user_version", version)
+                .unwrap();
         }
 
         /// Create a backup if one is due at a time. Returns whether it was.
@@ -1037,6 +1047,28 @@ mod tests {
         // It still has the old format.
         assert!(needs_update(&backup.path).unwrap());
         assert_eq!(check_catalog(&backup.path).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_older_edits_are_backed_up_once() {
+        let setup = Setup::new();
+        setup.add_photo("a");
+        setup.make_edits_older();
+        let backup = setup.backups.create_before_update().unwrap().unwrap();
+        assert_eq!(backup.kind, BackupKind::BeforeUpdate);
+        assert!(needs_update(&backup.path).unwrap());
+        assert_eq!(check_catalog(&backup.path).unwrap(), 1);
+
+        assert_eq!(setup.count(), 1);
+        assert_eq!(setup.backups.create_before_update().unwrap(), None);
+        assert_eq!(setup.kinds(), [BackupKind::BeforeUpdate]);
+
+        // The same for programs without the settings of the app.
+        let catalog = &setup.backups.catalog;
+        setup.make_edits_older();
+        assert!(back_up_before_update(catalog).unwrap().is_some());
+        setup.open();
+        assert_eq!(back_up_before_update(catalog).unwrap(), None);
     }
 
     #[test]

@@ -22,10 +22,11 @@ pub fn check_catalog(path: &Path) -> Result<usize, CatalogError> {
     count_images(&conn)
 }
 
-/// Whether opening a catalog changes its format, so that older versions of the app cannot open it
-/// any more. This does not change it.
+/// Whether opening a catalog changes its format or that of edits saved from then on, so that older
+/// versions of the app cannot open it or these edits any more. This does not change it.
 pub fn needs_update(path: &Path) -> Result<bool, CatalogError> {
-    schema::is_outdated(&open_existing(path)?)
+    let conn = open_existing(path)?;
+    Ok(schema::is_outdated(&conn)? || schema::has_older_edit_format(&conn)?)
 }
 
 /// The number of images in a catalog file. This is fast, and finds hardly any damage.
@@ -268,7 +269,7 @@ pub(crate) fn remove_if_exists(path: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ImageFormat, ImageRef};
+    use lumenark_core::{EditGraph, ImageFormat, ImageRef};
 
     use super::*;
     use crate::Catalog;
@@ -308,6 +309,67 @@ mod tests {
         add_photo(&catalog, "third");
         assert_eq!(names(&Catalog::open(&path).unwrap()), ["first", "third"]);
         assert_eq!(check_catalog(&backup).unwrap(), 1);
+    }
+
+    /// Make it look as if a version of the app with this format of edits had used it last.
+    fn set_edit_format(path: &Path, version: u32) {
+        let conn = Connection::open(path).unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+    }
+
+    #[test]
+    fn test_newer_format_of_edits_is_an_update_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let [path, backup] = ["a.lumcat", "b.lumcat"].map(|name| dir.path().join(name));
+        add_photo(&Catalog::create(&path).unwrap(), "first");
+        assert!(!needs_update(&path).unwrap(), "a new catalog");
+
+        // Catalogs from before this was stored have 0.
+        for older in [0, EditGraph::CURRENT_VERSION - 1] {
+            set_edit_format(&path, older);
+            assert!(needs_update(&path).unwrap());
+            // Copying does not change either of them.
+            copy_catalog(&path, &backup, &[]).unwrap();
+            assert!(needs_update(&backup).unwrap());
+            assert!(needs_update(&path).unwrap());
+            assert_eq!(names(&Catalog::open(&path).unwrap()), ["first"]);
+            assert!(!needs_update(&path).unwrap(), "the second start");
+
+            // A restored backup is as old as it was, until it is opened.
+            replace_catalog(&path, &backup).unwrap();
+            assert!(needs_update(&path).unwrap());
+            drop(Catalog::open(&path).unwrap());
+            assert!(!needs_update(&path).unwrap());
+        }
+    }
+
+    #[test]
+    fn test_older_app_keeps_the_newer_format_of_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.lumcat");
+        drop(Catalog::create(&path).unwrap());
+        let newer = EditGraph::CURRENT_VERSION + 1;
+        set_edit_format(&path, newer);
+        assert!(!needs_update(&path).unwrap());
+        let catalog = Catalog::open(&path).unwrap();
+        let stored = catalog
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0));
+        assert_eq!(stored.unwrap(), newer);
+    }
+
+    #[test]
+    fn test_catalog_opens_if_the_format_of_edits_cannot_be_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.lumcat");
+        let catalog = Catalog::create(&path).unwrap();
+        add_photo(&catalog, "first");
+        set_edit_format(&path, 0);
+        // Something else writes for longer than opening waits.
+        let writing = catalog.write_transaction().unwrap();
+        assert_eq!(names(&Catalog::open(&path).unwrap()), ["first"]);
+        drop(writing);
+        assert!(needs_update(&path).unwrap());
     }
 
     #[test]

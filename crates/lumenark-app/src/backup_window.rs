@@ -363,8 +363,8 @@ impl LumenarkApp {
         )
     }
 
-    /// Open the catalog when the app starts. If this version changes its format, back it up first,
-    /// because older versions cannot open it afterwards.
+    /// Open the catalog when the app starts. If this version changes its format or that of saved
+    /// edits, back it up first, because older versions cannot open it or these edits afterwards.
     pub(crate) fn start_catalog(&mut self, ctx: &egui::Context) {
         let path = crate::app::default_catalog();
         // If something else uses it, the backup waits longer. Opening it reports other problems.
