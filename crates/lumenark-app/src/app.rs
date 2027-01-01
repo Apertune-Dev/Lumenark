@@ -2770,15 +2770,16 @@ impl eframe::App for LumenarkApp {
 
         // Save when the user lets go, not on every step of a drag. That is also
         // what one undo step contains.
-        // The step also waits for the edges that end a stroke. Otherwise, it would search for
-        // them here.
         let has_edges = self.update_edge_brush(ctx);
-        if has_edges && !self.is_any_pointer_down(ctx) {
+        if !self.is_any_pointer_down(ctx) {
             if let Some(session) = &mut self.session {
                 session.finish_step();
             }
             self.update_denoise(ctx);
-            self.save_automatically(ctx);
+            // Saving would search for the edges here, and not in the background.
+            if has_edges {
+                self.save_automatically(ctx);
+            }
             self.write_sidecars_automatically(ctx);
             self.check_files(ctx);
             self.read_descriptions_automatically(ctx);

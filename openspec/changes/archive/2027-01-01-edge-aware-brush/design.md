@@ -14,15 +14,17 @@ subtract, and intersect, feather, density, inversion, and the overlay.
   brightness and color change at each pixel: without blur, and with two strengths of it. Blurred ones ignore fine texture.
 - The region starts where the stroke does, and grows through the pixels that the round brush covers, but not over a
   change that is stronger than the setting. At an edge, it still climbs to its steepest pixel, so that no seam is left.
+- A pen can start without pressure. Then, the first place where the stroke paints something counts.
 - A stroke that starts on a texture, such as leaves, uses a blurred map, because otherwise it could not grow at all.
 - Small holes are filled. The softness only works inwards, so that it never crosses the edge.
 - The result is multiplied with the round brush, so hardness, strength, and pen pressure work as usual.
 
 ## While painting
 
-The session changes the strokes at once and remembers that their region is outdated. The app searches for it on another
-thread, always for the newest strokes, and shows each result. Only when the region fits does it end the step of the history and
-save. Everything else that needs a finished region, such as a snapshot or a copy, searches for it at once.
+The session changes the strokes at once and marks the picture next to them as outdated. The end of a stroke is a step of the
+history right away. The app searches on another thread, first for what the user sees, and then for earlier steps. A
+result goes to all places with the same strokes: the shown edits, steps of the history, and copies. Only saving waits for
+all of them. The edges of the photo are found as soon as the user chooses the brush.
 
 ## Painting and erasing
 

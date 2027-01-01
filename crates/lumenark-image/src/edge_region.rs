@@ -228,21 +228,29 @@ impl EdgeMap {
         covered
     }
 
-    /// The pixel below the middle of the brush where it first touched the photo, or the closest one if
-    /// its middle stayed beside the photo.
+    /// The pixel below the middle of the brush where it first painted something. Pens can start
+    /// without any pressure. If the middle stayed beside the photo, it is the closest painted pixel.
     fn start(&self, stroke: &BrushStroke, window: &Window, covered: &[f32]) -> Option<usize> {
+        let size = [self.width, self.height];
         let is_inside = |point: &&[f32; 2]| point.iter().all(|v| (0.0..1.0).contains(v));
-        let point = stroke.points.iter().find(is_inside);
-        let point = point.or(stroke.points.first())?;
-        let place = |axis: usize, side: usize| {
-            // Casting turns negative values into 0.
-            ((point[axis] * side as f32) as usize).min(side - 1)
+        let middles = stroke.points.iter().filter(is_inside).filter_map(|point| {
+            let [x, y] = [0, 1].map(|axis| (point[axis] * size[axis] as f32) as usize);
+            let column = x.checked_sub(window.columns.start)?;
+            let row = y.checked_sub(window.rows.start)?;
+            (column < window.width()).then_some(row * window.width() + column)
+        });
+        let is_painted = |index: &usize| covered.get(*index).is_some_and(|c| *c > 0.0);
+        if let Some(index) = middles.into_iter().find(is_painted) {
+            return Some(index);
+        }
+        let first = stroke.points.first()?;
+        let distance = |index: &usize| {
+            let x = (window.columns.start + index % window.width()) as f32 + 0.5;
+            let y = (window.rows.start + index / window.width()) as f32 + 0.5;
+            (x - first[0] * size[0] as f32).hypot(y - first[1] * size[1] as f32)
         };
-        let row = place(1, self.height).checked_sub(window.rows.start)?;
-        let column = place(0, self.width).checked_sub(window.columns.start)?;
-        let index = row * window.width() + column;
-        let is_covered = column < window.width() && covered.get(index).is_some_and(|c| *c > 0.0);
-        is_covered.then_some(index)
+        let painted = (0..covered.len()).filter(is_painted);
+        painted.min_by(|a, b| distance(a).total_cmp(&distance(b)))
     }
 
     /// The covered pixels that belong to the same area as `start`.
@@ -678,6 +686,19 @@ mod tests {
         };
         assert!(middle(&spot(2), 50) > 0.9);
         assert_eq!(middle(&spot(12), 56), 0.0);
+    }
+
+    /// Pens can report no pressure at first, which the round brush ignores as well.
+    #[test]
+    fn test_pen_starts_without_pressure() {
+        let map = map(220, 40);
+        let pen = BrushStroke {
+            strengths: vec![0.0, 1.0, 1.0],
+            ..stroke(vec![[0.2, 0.4], [0.3, 0.4], [0.5, 0.45]])
+        };
+        let painted = painted(&map, &pen, LIMITS);
+        assert!(painted[45 * 200 + 100] > 0.9);
+        assert_eq!(painted[53 * 200 + 100], 0.0);
     }
 
     #[test]

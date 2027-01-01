@@ -2,14 +2,15 @@
 //!
 //! Strokes and settings change at once, and the area that they select follows a moment later,
 //! because finding it is slow: [`ImageSession::edge_search`] can run on another thread while the user
-//! goes on painting. Steps of the history and saved edits always have the finished area.
+//! goes on painting, or undoes it. Until then, the picture of the area is an outdated one. Everything
+//! that has it gets the new one, also steps of the history and copies. Saved edits always have the
+//! finished area.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lumenark_core::{
-    BrushStroke, EditGraph, LayerId, LensCorrection, Mask, MaskCombine, MaskComponent, MaskImage,
-    MaskShape, Repair,
+    BrushStroke, EditGraph, Layer, LayerId, LayerType, LensCorrection, Mask, MaskCombine,
+    MaskComponent, MaskImage, MaskShape, Repair,
 };
 use lumenark_image::{EdgeLimits, EdgeMap, Photo};
 use tracing::warn;
@@ -17,9 +18,6 @@ use tracing::warn;
 use crate::develop::layers::{add_brush_stroke, add_mask_component, set_mask_component_combine};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
-
-/// Gives every change another number, also in other sessions.
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// How strokes end at edges.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,21 +96,35 @@ struct Painted {
 #[derive(Clone, Default)]
 pub(crate) struct KnownEdges(Arc<Mutex<Known>>);
 
-/// An area that does not fit to its strokes yet.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Target {
-    layer: LayerId,
-    index: usize,
-    /// Changes with every change of the strokes and the settings.
-    number: u64,
-}
-
 /// The part of a session for these brushes.
 #[derive(Default)]
 pub(crate) struct EdgeBrushes {
     known: KnownEdges,
-    outdated: Option<Target>,
+    /// Pictures that do not fit to the strokes next to them. No finished area shares one of them.
+    outdated: Vec<Arc<MaskImage>>,
     is_prepared: bool,
+}
+
+impl EdgeBrushes {
+    fn is_outdated(&self, image: &Arc<MaskImage>) -> bool {
+        self.outdated.iter().any(|other| Arc::ptr_eq(other, image))
+    }
+
+    /// A component without its area, in these edits.
+    fn find<'a>(&self, graph: &'a EditGraph) -> Option<&'a MaskShape> {
+        fn find<'a>(all: &EdgeBrushes, layers: &'a [Layer]) -> Option<&'a MaskShape> {
+            layers.iter().find_map(|layer| {
+                let components = layer.mask.iter().flat_map(|mask| &mask.components);
+                let mut shapes = components.map(|component| &component.shape);
+                let found = shapes.find(|shape| match shape {
+                    MaskShape::EdgeBrush { image, .. } => all.is_outdated(image),
+                    _ => false,
+                });
+                found.or_else(|| find(all, layer.children()))
+            })
+        }
+        find(self, &graph.layers)
+    }
 }
 
 /// Finds the area of strokes, which can run on another thread.
@@ -123,15 +135,18 @@ pub struct EdgeSearch {
     strokes: Vec<BrushStroke>,
     settings: EdgeSettings,
     known: KnownEdges,
-    target: Option<Target>,
+    /// Whether the user sees these strokes, and not only a step of the history.
+    is_shown: bool,
 }
 
 /// The area that an [`EdgeSearch`] found.
 pub struct EdgeArea {
     strokes: Vec<BrushStroke>,
     settings: EdgeSettings,
+    lens: LensCorrection,
+    repairs: Vec<Repair>,
     image: Arc<MaskImage>,
-    target: Option<Target>,
+    is_shown: bool,
 }
 
 impl EdgeSearch {
@@ -149,7 +164,7 @@ impl EdgeSearch {
             strokes: shape.strokes()?.to_vec(),
             settings: EdgeSettings::of(shape)?,
             known,
-            target: None,
+            is_shown: false,
         })
     }
 
@@ -160,8 +175,10 @@ impl EdgeSearch {
         Ok(EdgeArea {
             strokes: self.strokes,
             settings: self.settings,
+            lens: self.lens,
+            repairs: self.repairs,
             image: Arc::new(image),
-            target: self.target,
+            is_shown: self.is_shown,
         })
     }
 
@@ -214,6 +231,55 @@ impl EdgeSearch {
 }
 
 impl EdgeArea {
+    /// Replace outdated areas of the same strokes, and with `is_shown` also of those that the user
+    /// continued since then. Returns whether there were any.
+    fn put_into(&self, graph: &mut EditGraph, all: &mut EdgeBrushes, is_shown: bool) -> bool {
+        // Otherwise, the photo has other edges.
+        if graph.lens != self.lens || graph.repairs != self.repairs {
+            return false;
+        }
+        self.put_into_layers(&mut graph.layers, all, is_shown)
+    }
+
+    fn put_into_layers(&self, layers: &mut [Layer], all: &mut EdgeBrushes, is_shown: bool) -> bool {
+        let mut is_changed = false;
+        for layer in layers {
+            let components = layer.mask.iter_mut().flat_map(|mask| &mut mask.components);
+            for component in components {
+                let settings = EdgeSettings::of(&component.shape);
+                let MaskShape::EdgeBrush { strokes, image, .. } = &mut component.shape else {
+                    continue;
+                };
+                if !all.is_outdated(image) {
+                    continue;
+                }
+                if *strokes == self.strokes && settings == Some(self.settings) {
+                    *image = Arc::clone(&self.image);
+                    is_changed = true;
+                } else if is_shown && self.is_earlier(strokes) {
+                    *image = Arc::new(MaskImage::clone(&self.image));
+                    all.outdated.push(Arc::clone(image));
+                    is_changed = true;
+                }
+            }
+            if let LayerType::Group { layers } = &mut layer.layer_type {
+                is_changed |= self.put_into_layers(layers, all, is_shown);
+            }
+        }
+        is_changed
+    }
+
+    /// Whether the user painted `strokes` by continuing these.
+    fn is_earlier(&self, strokes: &[BrushStroke]) -> bool {
+        let Some((last, finished)) = self.strokes.split_last() else {
+            return false;
+        };
+        strokes.starts_with(finished)
+            && strokes
+                .get(finished.len())
+                .is_some_and(|stroke| stroke.points.starts_with(&last.points))
+    }
+
     pub(crate) fn into_shape(self) -> MaskShape {
         MaskShape::EdgeBrush {
             strokes: self.strokes,
@@ -228,30 +294,36 @@ impl ImageSession {
     /// Remember that the area of a mask component does not fit any more. Does nothing for other
     /// shapes.
     pub(crate) fn edge_strokes_changed(&mut self, layer: LayerId, index: usize) {
-        if !self.edge_shape(layer, index).is_some_and(is_edge_brush) {
+        let component = self.graph.layer_mut(layer);
+        let component = component.and_then(|layer| layer.mask.as_mut());
+        let component = component.and_then(|mask| mask.components.get_mut(index));
+        let Some(MaskShape::EdgeBrush { strokes, image, .. }) = component.map(|c| &mut c.shape)
+        else {
             return;
+        };
+        if strokes.is_empty() {
+            *image = Arc::new(MaskImage::empty());
+        } else if !self.edge_brushes.is_outdated(image) {
+            // Earlier steps keep the one that they have.
+            *image = Arc::new(MaskImage::clone(image));
+            self.edge_brushes.outdated.push(Arc::clone(image));
         }
-        let is_other = |target: Target| (target.layer, target.index) != (layer, index);
-        if self.edge_brushes.outdated.is_some_and(is_other) {
-            self.finish_edge_search();
-        }
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        self.edge_brushes.outdated = Some(Target {
-            layer,
-            index,
-            number,
-        });
     }
 
-    fn edge_shape(&self, layer: LayerId, index: usize) -> Option<&MaskShape> {
-        let mask = self.graph.layer(layer)?.mask.as_ref()?;
-        mask.components.get(index).map(|c| &c.shape)
-    }
-
-    /// Whether strokes have no area yet. Wait for it before ending a step of the history, because that
-    /// would search for it at once.
+    /// Whether strokes have no area yet, also in steps of the history. Wait for it before saving, because
+    /// that would search for it at once.
     pub fn needs_edge_search(&self) -> bool {
-        self.edge_brushes.outdated.is_some()
+        self.outdated_strokes().is_some()
+    }
+
+    /// What the user sees comes first.
+    fn outdated_strokes(&self) -> Option<(&EditGraph, &MaskShape)> {
+        if self.edge_brushes.outdated.is_empty() {
+            return None;
+        }
+        let steps = self.history().log().iter().map(|entry| &entry.graph);
+        let mut all = std::iter::once(&self.graph).chain(steps);
+        all.find_map(|graph| Some((graph, self.edge_brushes.find(graph)?)))
     }
 
     /// Find the edges of the photo before the user paints, so that the first stroke does not wait for
@@ -266,64 +338,49 @@ impl ImageSession {
 
     /// Prepare to find the area of strokes that changed. `None` if all areas fit.
     pub fn edge_search(&self) -> Option<EdgeSearch> {
-        let target = self.edge_brushes.outdated?;
-        let shape = self.edge_shape(target.layer, target.index)?;
+        let (graph, shape) = self.outdated_strokes()?;
         let (photo, known) = (Arc::clone(&self.photo), self.edge_brushes.known.clone());
-        let mut search = EdgeSearch::new(photo, shape, &self.graph, known)?;
-        search.target = Some(target);
+        let mut search = EdgeSearch::new(photo, shape, graph, known)?;
+        search.is_shown = std::ptr::eq(graph, &self.graph);
         Some(search)
     }
 
-    /// Use the area that was found. If the strokes changed since then, it is still closer to them than
-    /// the one before. Returns whether it belongs to this session.
+    /// Use the area that was found, wherever these strokes wait for it. If the user painted more
+    /// since then, it is shown until the next one is found. Returns whether the shown edits
+    /// changed.
     pub fn use_edge_area(&mut self, found: EdgeArea) -> bool {
-        let (Some(wanted), Some(target)) = (self.edge_brushes.outdated, found.target) else {
-            return false;
-        };
-        if (wanted.layer, wanted.index) != (target.layer, target.index) {
+        if self.edge_brushes.outdated.is_empty() {
             return false;
         }
-        let component = self.graph.layer_mut(target.layer);
-        let component = component.and_then(|layer| layer.mask.as_mut());
-        let component = component.and_then(|mask| mask.components.get_mut(target.index));
-        let Some(MaskShape::EdgeBrush { strokes, image, .. }) = component.map(|c| &mut c.shape)
-        else {
-            self.edge_brushes.outdated = None;
-            return false;
-        };
-        // Another photo can have a copy of this layer.
-        let is_same = match (strokes.first(), found.strokes.first()) {
-            (Some(a), Some(b)) => a.points.first() == b.points.first(),
-            (None, None) => true,
-            _ => false,
-        };
-        if is_same {
-            *image = found.image;
+        for graph in self.history.graphs_mut() {
+            // Otherwise, the current step would differ from the shown edits.
+            found.put_into(graph, &mut self.edge_brushes, found.is_shown);
         }
-        if wanted == target {
-            self.edge_brushes.outdated = None;
+        let is_changed = found.put_into(&mut self.graph, &mut self.edge_brushes, found.is_shown);
+        if !self.needs_edge_search() {
+            self.edge_brushes.outdated.clear();
         }
-        is_same
+        is_changed
     }
 
-    /// Go on without the area, because it cannot be found.
+    /// Go on without the areas, because they cannot be found.
     pub fn skip_edge_search(&mut self) {
-        self.edge_brushes.outdated = None;
+        self.edge_brushes.outdated.clear();
     }
 
-    /// Find the area now, if that is still missing.
+    /// Find all areas that are still missing now.
     pub(crate) fn finish_edge_search(&mut self) {
-        let Some(search) = self.edge_search() else {
-            self.edge_brushes.outdated = None;
-            return;
-        };
-        match search.run() {
-            Ok(area) => {
-                self.use_edge_area(area);
+        while let Some(search) = self.edge_search() {
+            match search.run() {
+                Ok(area) => {
+                    self.use_edge_area(area);
+                }
+                Err(e) => {
+                    warn!(error = %e, "Cannot find the edges for a brush");
+                    self.skip_edge_search();
+                }
             }
-            Err(e) => warn!(error = %e, "Cannot find the edges for a brush"),
         }
-        self.edge_brushes.outdated = None;
     }
 }
 

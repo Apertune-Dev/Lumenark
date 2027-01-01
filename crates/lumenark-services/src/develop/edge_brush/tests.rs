@@ -5,7 +5,8 @@ use lumenark_image::{Metadata, Renderer};
 use super::*;
 use crate::develop::history::History;
 use crate::develop::layers::{
-    add_layer, clear_brush_strokes, extend_brush_stroke, remove_mask_component,
+    add_layer, clear_brush_strokes, duplicate_layer, extend_brush_stroke, remove_layer,
+    remove_mask_component,
 };
 use crate::develop::pen_pressure::PenFactors;
 
@@ -52,6 +53,16 @@ fn paint(session: &mut ImageSession, layer: LayerId, edited: usize, stroke: Brus
     start_edge_stroke(session, layer, edited, stroke, EdgeSettings::default()).unwrap()
 }
 
+/// End the stroke, and wait for its area.
+fn finish(session: &mut ImageSession) {
+    session.finish_step();
+    session.finish_edge_search();
+}
+
+fn strokes(session: &ImageSession, layer: LayerId) -> usize {
+    components(session, layer)[0].shape.strokes().unwrap().len()
+}
+
 fn components(session: &ImageSession, layer: LayerId) -> &[MaskComponent] {
     let layer = session.graph().layer(layer).unwrap();
     layer.mask.as_ref().map_or(&[], |mask| &mask.components)
@@ -80,7 +91,7 @@ fn test_stroke_over_a_roof_line_selects_only_the_sky() {
     // The user goes on to the roof.
     let pen = PenFactors::default();
     assert!(extend_brush_stroke(&mut session, layer, index, [0.6, 0.6], pen).unwrap());
-    session.finish_step();
+    finish(&mut session);
 
     assert!(!session.needs_edge_search());
     assert!(selected(&session, layer, [0.3, 0.45]));
@@ -96,24 +107,81 @@ fn test_stroke_over_a_roof_line_selects_only_the_sky() {
     assert_eq!(components(&session, layer), before);
 }
 
+/// The next stroke can begin, and the user can undo, before the area of the first one is there.
 #[test]
-fn test_history_has_finished_areas() {
+fn test_every_stroke_is_a_step_and_gets_its_area_later() {
     let mut session = session(0.5);
     let layer = layer(&mut session);
     session.finish_step();
     paint(&mut session, layer, 0, stroke([0.3, 0.4], false));
-    assert!(session.undo());
-    assert!(components(&session, layer).is_empty());
-    assert!(session.redo());
-    assert!(selected(&session, layer, [0.3, 0.4]));
-
-    // Undoing one of two strokes takes back only this one.
     session.finish_step();
     paint(&mut session, layer, 0, stroke([0.7, 0.4], false));
     session.finish_step();
-    assert!(selected(&session, layer, [0.7, 0.4]));
+    assert!(session.needs_edge_search());
+
     assert!(session.undo());
-    assert!(!selected(&session, layer, [0.7, 0.4]) && selected(&session, layer, [0.3, 0.4]));
+    assert_eq!(strokes(&session, layer), 1);
+    assert!(session.needs_edge_search(), "undoing does not wait for it");
+    while let Some(search) = session.edge_search() {
+        session.use_edge_area(search.run().unwrap());
+    }
+    assert!(selected(&session, layer, [0.3, 0.4]) && !selected(&session, layer, [0.7, 0.4]));
+    assert!(session.redo());
+    assert!(selected(&session, layer, [0.3, 0.4]) && selected(&session, layer, [0.7, 0.4]));
+    assert!(!session.needs_edge_search());
+    assert!(session.undo() && session.undo());
+    assert!(components(&session, layer).is_empty());
+}
+
+/// The first area comes after the release, and must not look like another edit.
+#[test]
+fn test_late_areas_are_no_steps() {
+    let mut session = session(0.5);
+    let layer = layer(&mut session);
+    session.finish_step();
+    paint(&mut session, layer, 0, stroke([0.3, 0.4], false));
+    let early = session.edge_search().unwrap();
+    let pen = PenFactors::default();
+    extend_brush_stroke(&mut session, layer, 0, [0.5, 0.4], pen).unwrap();
+    session.finish_step();
+    let steps = session.history().log().len();
+
+    assert!(session.use_edge_area(early.run().unwrap()));
+    session.finish_step();
+    finish(&mut session);
+    session.finish_step();
+    assert_eq!(session.history().log().len(), steps);
+    assert!(selected(&session, layer, [0.5, 0.4]));
+}
+
+#[test]
+fn test_deleted_layers_and_copies_without_areas() {
+    let mut session = session(0.5);
+    let first = layer(&mut session);
+    paint(&mut session, first, 0, stroke([0.3, 0.4], false));
+    let copy = duplicate_layer(&mut session, first).unwrap();
+    let search = session.edge_search().unwrap();
+    assert!(session.use_edge_area(search.run().unwrap()));
+    assert!(
+        !session.needs_edge_search(),
+        "one search is enough for both"
+    );
+    assert_eq!(components(&session, copy), components(&session, first));
+
+    paint(&mut session, first, 0, stroke([0.7, 0.4], false));
+    remove_layer(&mut session, first).unwrap();
+    // The app would wait for it forever, and not save.
+    assert!(!session.needs_edge_search());
+}
+
+#[test]
+fn test_clearing_searches_nothing() {
+    let mut session = session(0.5);
+    let layer = layer(&mut session);
+    paint(&mut session, layer, 0, stroke([0.3, 0.4], false));
+    clear_brush_strokes(&mut session, layer, 0).unwrap();
+    assert!(!session.needs_edge_search());
+    assert!(!selected(&session, layer, [0.3, 0.4]));
 }
 
 #[test]
@@ -152,12 +220,12 @@ fn test_known_strokes_are_not_painted_twice() {
     let layer = layer(&mut session);
     for (x, erase) in [(0.2, false), (0.4, false), (0.3, true), (0.8, false)] {
         paint(&mut session, layer, 0, stroke([x, 0.4], erase));
-        session.finish_step();
+        finish(&mut session);
     }
     let step_by_step = components(&session, layer).to_vec();
     session.edge_brushes.known = KnownEdges::default();
     session.edge_strokes_changed(layer, 0);
-    session.finish_step();
+    finish(&mut session);
     assert_eq!(components(&session, layer), step_by_step);
     assert!(!selected(&session, layer, [0.3, 0.4]));
 }
@@ -167,7 +235,7 @@ fn test_settings_search_again() {
     let mut session = session(0.5);
     let layer = layer(&mut session);
     paint(&mut session, layer, 0, stroke([0.3, 0.45], false));
-    session.finish_step();
+    finish(&mut session);
     assert!(!selected(&session, layer, [0.3, 0.55]));
 
     let settings = EdgeSettings {
@@ -175,7 +243,7 @@ fn test_settings_search_again() {
         softness: -1.0,
     };
     set_edge_settings(&mut session, layer, 0, settings).unwrap();
-    session.finish_step();
+    finish(&mut session);
     let changed = EdgeSettings::of(&components(&session, layer)[0].shape).unwrap();
     assert_eq!((changed.strength, changed.softness), (1.0, 0.0));
     assert!(
@@ -197,7 +265,7 @@ fn test_erase_from_other_areas() {
     };
     add_mask_component(&mut session, layer, MaskCombine::Add, whole).unwrap();
     let erased = paint(&mut session, layer, 0, stroke([0.3, 0.45], true));
-    session.finish_step();
+    finish(&mut session);
     assert_eq!(erased, 1);
     assert!(!selected(&session, layer, [0.3, 0.45]));
     assert!(
@@ -206,12 +274,12 @@ fn test_erase_from_other_areas() {
     );
 
     let again = paint(&mut session, layer, erased, stroke([0.6, 0.45], true));
-    session.finish_step();
+    finish(&mut session);
     assert_eq!(again, 1);
     assert!(!selected(&session, layer, [0.6, 0.45]));
 
     let painted = paint(&mut session, layer, again, stroke([0.3, 0.45], false));
-    session.finish_step();
+    finish(&mut session);
     assert_eq!(painted, 2);
     assert!(selected(&session, layer, [0.3, 0.45]) && !selected(&session, layer, [0.6, 0.45]));
     // The one that was edited before would be below what was erased.
@@ -224,7 +292,7 @@ fn test_erase_own_strokes() {
     let layer = layer(&mut session);
     paint(&mut session, layer, 0, stroke([0.3, 0.45], false));
     assert_eq!(paint(&mut session, layer, 0, stroke([0.3, 0.45], true)), 0);
-    session.finish_step();
+    finish(&mut session);
     assert_eq!(components(&session, layer).len(), 1);
     assert!(!selected(&session, layer, [0.3, 0.45]));
 }

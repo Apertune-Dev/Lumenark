@@ -15,8 +15,8 @@ pixel, as they do for gradients, ranges, and round strokes.
    2048 pixels. It is the same while painting, when the stroke ends, and when it is found again
 3. **The start of a stroke decides on which side of an edge it stays.** The area grows from there through what the
    stroke covers
-4. **Strokes change at once, and the area follows from another thread.** Steps of the history, saved edits, snapshots, and copies
-   always have an area that fits to its strokes
+4. **Strokes change at once, and the area follows from another thread.** Steps of the history and copies get it as soon as it
+   is found, so neither undo nor the next stroke waits for it. Saved edits always have an area that fits to its strokes
 5. **The area is found again** when the settings change, and when a layer template is used in another photo. A new version of
    Lumenark never changes an area that is saved
 6. **Large areas are compressed in saved edits** (`flate2` and Base64 in `lumenark-core`). Simple ones stay lists of runs,

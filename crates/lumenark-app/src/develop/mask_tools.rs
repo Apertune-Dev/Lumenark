@@ -807,7 +807,9 @@ mod tests {
                 changed.unwrap();
             }
             assert_eq!(session.needs_edge_search(), is_edge_aware);
-            session.finish_step();
+            if let Some(search) = session.edge_search() {
+                assert!(session.use_edge_area(search.run().unwrap()));
+            }
 
             let mask = session.graph().layer(layer).unwrap().mask.as_ref().unwrap();
             assert_eq!(mask.components.len(), 1);

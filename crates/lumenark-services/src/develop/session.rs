@@ -34,7 +34,7 @@ pub struct ImageSession {
     shot: Shot,
     /// The lens in the database, if it is known for sure.
     detected_lens: Option<String>,
-    history: History,
+    pub(super) history: History,
     /// Foreign-develop compatibility found while opening a new photo.
     develop_report: Option<DevelopCompatibilityReport>,
     /// Lets masks follow the lens correction.
@@ -420,7 +420,6 @@ impl ImageSession {
     ///
     /// Does nothing if there were none.
     pub fn finish_step(&mut self) {
-        self.finish_edge_search();
         self.history.finish_step(&self.graph);
     }
 
@@ -470,7 +469,6 @@ impl ImageSession {
 
     /// Name the current state as a snapshot.
     pub fn create_snapshot(&mut self, name: &str) {
-        self.finish_edge_search();
         self.history.create_snapshot(name, &self.graph);
     }
 
