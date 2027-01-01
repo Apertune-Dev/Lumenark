@@ -37,6 +37,7 @@
     east and the south east, the marker, the credit, a photo without a location, expired tiles after a restart without a
     network, and no request while the map is turned off, also after a restart.
   - Not tried: Windows and macOS. They are in `docs/release-checklist.md`.
+- [x] Problem reports hide the area in the addresses of map tiles, which the log has if the server cannot be reached. Test: a report with such lines, about the current session and about one that crashed
 - [x] The About dialog names OpenStreetMap and its license, which the requirement "About Dialog" asks for and which was missing
 - [x] Test: tiles that were seen stay without a network, also after they expired, and the server is told that Lumenark asks
 

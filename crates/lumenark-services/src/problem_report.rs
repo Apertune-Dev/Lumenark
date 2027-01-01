@@ -17,6 +17,8 @@ pub use log::{CrashedSession, ProblemLog};
 
 /// Takes the place of what was left out of a log.
 const LEFT_OUT: &str = "[… some lines were left out …]\n";
+/// Before the zoom, column, and row of a map tile in its address, which say where a photo was taken.
+const MAP_SERVER: &str = "tile.openstreetmap.org/";
 /// Bytes of a log in a report: its start with the version and the graphics card, and its end with
 /// the problem. GitHub allows 65536 characters, and the user writes some, too.
 const REPORT_START: usize = 4_000;
@@ -138,7 +140,21 @@ pub fn problem_report(facts: &ProblemFacts, session: ReportedSession, log: Optio
     // Four of them, because a log can contain three.
     report.push_str(&format!("\n````text\n{}\n````\n", log.trim_end()));
     let home = directories::BaseDirs::new().map(|folders| folders.home_dir().to_path_buf());
-    without_user(&report, home.as_deref(), whoami::username().ok().as_deref())
+    let report = without_user(&report, home.as_deref(), whoami::username().ok().as_deref());
+    without_map_areas(&report)
+}
+
+/// Hides which areas a map was asked for. Libraries log that if the server cannot be reached.
+fn without_map_areas(text: &str) -> String {
+    let mut parts = text.split(MAP_SERVER);
+    let mut result = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit() || c == '/');
+        result.push_str(MAP_SERVER);
+        result.push_str("<area>");
+        result.push_str(rest);
+    }
+    result
 }
 
 /// The start and the end of a log, in whole lines.
@@ -292,6 +308,24 @@ mod tests {
         // Nothing is lost completely because its line is too long.
         assert_eq!(shortened("äöüäöü", 1, 5), format!("{LEFT_OUT}öü"));
         assert_eq!(shortened("aaaaaaaaa\n", 1, 3), format!("{LEFT_OUT}aa\n"));
+    }
+
+    #[test]
+    fn a_report_does_not_say_where_a_photo_was_taken() {
+        let log = "WARN walkers::io::fetch: Fetch error: Cache error: error sending request for \
+            url (https://tile.openstreetmap.org/12/2331/1184.png)\nconnect to \
+            tile.openstreetmap.org:443\n(https://tile.openstreetmap.org/3/7/4.png)\n";
+        let facts = ProblemFacts::default();
+        let sessions = [
+            ReportedSession::Current,
+            ReportedSession::Crashed(Utc::now()),
+        ];
+        for session in sessions {
+            let report = problem_report(&facts, session, Some(log));
+            assert!(report.contains("url (https://tile.openstreetmap.org/<area>.png)\nconnect"));
+            assert!(report.contains("org:443\n(https://tile.openstreetmap.org/<area>.png)\n"));
+            assert!(!report.contains("2331") && !report.contains("/7/4"));
+        }
     }
 
     #[test]
