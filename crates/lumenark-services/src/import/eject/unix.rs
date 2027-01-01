@@ -8,6 +8,9 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "macos"))]
+use tracing::{debug, warn};
+
 use super::{LONGEST, SystemEjector, VolumeEjector, no_reaction};
 use crate::import::photo_import::{CAMERA_FOLDER, DRIVE_FOLDERS};
 
@@ -35,23 +38,47 @@ impl VolumeEjector for SystemEjector {
     /// card reader away.
     #[cfg(not(target_os = "macos"))]
     fn eject(&self, card: &Path) -> io::Result<()> {
-        let with_udisks = device_of(card).and_then(|device| {
+        let start = Instant::now();
+        // Only known while it is mounted.
+        let device = device_of(card);
+        unmount(card, device.as_ref())?;
+        let Ok(device) = device else {
+            return Ok(());
+        };
+        // Everything is written, so the card can be taken out even if its reader cannot eject it.
+        let rest = LONGEST.saturating_sub(start.elapsed());
+        match super::udisks::eject_medium(&device, rest) {
+            Ok(true) => {}
+            Ok(false) => debug!(device = %device.display(), "The drive cannot eject its medium"),
+            Err(e) => {
+                warn!(device = %device.display(), error = %e, "Unmounted a card, but could not eject it");
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unmount(card: &Path, device: Result<&PathBuf, &io::Error>) -> io::Result<()> {
+    let with_udisks = match device {
+        Ok(device) => {
             let mut command = Command::new("udisksctl");
             command.args(["unmount", "--no-user-interaction", "--block-device"]);
             run(command.arg(device))
-        });
-        let Err(problem) = with_udisks else {
-            return Ok(());
-        };
-        if problem.kind() == io::ErrorKind::TimedOut {
-            return Err(problem);
         }
-        // For systems without UDisks, and drives in `/etc/fstab`.
-        match (run(Command::new("umount").arg(card)), problem.kind()) {
-            (Ok(_), _) => Ok(()),
-            (Err(other), io::ErrorKind::NotFound) => Err(other),
-            (Err(_), _) => Err(problem),
-        }
+        Err(e) => Err(io::Error::new(e.kind(), e.to_string())),
+    };
+    let Err(problem) = with_udisks else {
+        return Ok(());
+    };
+    if problem.kind() == io::ErrorKind::TimedOut {
+        return Err(problem);
+    }
+    // For systems without UDisks, and drives in `/etc/fstab`.
+    match (run(Command::new("umount").arg(card)), problem.kind()) {
+        (Ok(_), _) => Ok(()),
+        (Err(other), io::ErrorKind::NotFound) => Err(other),
+        (Err(_), _) => Err(problem),
     }
 }
 
