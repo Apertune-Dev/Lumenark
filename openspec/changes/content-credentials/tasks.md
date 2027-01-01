@@ -3,13 +3,47 @@
 ## 0. Before the start
 - [x] The project owner decides the four points in `design.md`
 - [x] ADR: what is signed, with whose key, and that nothing is asked on the internet for checking (ADR-065)
-- [ ] Use the newest release of `c2pa` from crates.io, and repeat the tests of `design.md` with it
-- [ ] `docs/dependencies.md`, `NOTICE`, and `deny.toml`, with the reason and the end of the exception
-- [ ] Measure how much larger the app gets, and how much longer builds take
+- [x] Use the newest release of `c2pa` from crates.io, and repeat the tests of `design.md` with it
+  - Checked on 2027-01-01: the newest release on crates.io is still 0.92.10, the exact version
+    whose tests are recorded in `design.md` (2026-12-29), so those results carry over
+- [x] `docs/dependencies.md`, `NOTICE`, and `deny.toml`, with the reason and the end of the exception
+  - `deny.toml` ignores RUSTSEC-2023-0071 for `rsa` 0.9 (checking only, never signing with RSA;
+    ends when `c2pa` allows `rsa` 0.10). `cargo deny check` passes
+  - `packaging/notices.toml` gained the reviewed fallback entries for the sourceless crates that
+    come with `c2pa` (25 under Apache-2.0, `brotli-decompressor 4.0.3` under MIT); each license was
+    verified against cargo metadata on 2027-01-01. `NOTICE` is regenerated and `--check` passes
+- [x] Measure how much larger the app gets, and how much longer builds take
+  - Release binary of `lumenark-app`: 142.1 MB before, 165.0 MB with `c2pa` (+23 MB, about +16%;
+    the "before" binary was built on 2026-12-28, so part of the delta may be other changes)
+  - An incremental release build with the new crates took 6m57s on this machine; no baseline was
+    measured
+  - The lock file grows from 920 to 1054 crates (+134)
 
 ## 1. See credentials
-- [ ] Read them in `lumenark-services`, with own types, limits for the size, and without connections
-- [ ] Trust lists with their date and license, and a script that updates them for a release
+- [x] Read them in `lumenark-services`, with own types, limits for the size, and without connections
+  - `crates/lumenark-services/src/credentials.rs`: own types (`CredentialsState`, `Credentials`,
+    `SignatureState`, `IngredientCredentials`), texts cut to 256 characters, manifests limited to
+    8 MB, `c2pa` compiled without HTTP features, remote manifests not fetched, nothing stored in
+    the catalog. Nine tests sign real JPEGs with made certificates (rcgen) and check every state
+  - Decisions found while implementing:
+    - A v2 claim has no `claim_generator` string; the name of the device or program comes from
+      `claim_generator_info`
+    - A manifest can carry several actions assertions (created and gathered lists); all are read
+    - Test certificates must fit the C2PA certificate profile: key usage digitalSignature, the
+      EKU of C2PA claim signing (1.3.6.1.4.1.62558.2.1), and an authority key identifier
+    - A validation state of Invalid maps to "changed after signing"; credentials that cannot be
+      parsed at all map to "cannot be read"
+  - Corrections that became checks:
+    - `c2pa` turns on the `preserve_order` feature of `serde_json`, which Cargo unifies for the
+      whole workspace. `settings_profile::apply` relied on the sorted key order of
+      `serde_json::Map` and broke; it now sorts the rejected keys itself, and its existing test
+      pins the order
+  - Known limit: the C2PA context (with its certificates) is built on every call. If reading
+    credentials in the background proves slow, cache it per trust list
+- [x] Trust lists with their date and license, and a script that updates them for a release
+  - `assets/c2pa/`: both PEM lists, the CC BY 4.0 license text, a README with the issue date
+    2026-12-21, and `update.sh`, which downloads the lists and prints their issue dates. The
+    services module bundles them with `include_str!` and shows the date
 - [ ] Setting for updating the lists, off by default, with "Update now", the date, and the last problem
 - [ ] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
   interrupted lists, a signer that was taken off, and no request while the setting is off
