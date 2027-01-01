@@ -1570,7 +1570,7 @@ define_messages! {
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
 
-    // Develop shell: the tool tabs, the info tab, and the history panel
+    // Develop shell: the tool tabs, the history panel, and the photo info
     // chrome. Tab identities use the stable DevelopTab key, never these labels.
     DevelopTabLooks => "develop-tab-looks" [],
     DevelopTabLight => "develop-tab-light" [],
@@ -1589,7 +1589,7 @@ define_messages! {
     DevelopTabCropHelp => "develop-tab-crop-help" [],
     DevelopTabHistoryPhotoHelp => "develop-tab-history-photo-help" [],
 
-    // Develop info tab. Filenames, camera and lens metadata, coordinates, and
+    // Develop photo info. Filenames, camera and lens metadata, coordinates, and
     // dimensions are raw values and stay verbatim in their arguments.
     DevelopInfoTitle => "develop-info-title" [],
     DevelopInfoFile => "develop-info-file" [],

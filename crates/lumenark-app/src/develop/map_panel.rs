@@ -12,10 +12,14 @@ use walkers::{
     sources::OpenStreetMap,
 };
 
+use crate::controls::text_width;
+
 /// Height of the embedded map, in points.
 const MAP_HEIGHT: f32 = 200.0;
 /// Zoom level when the map opens on a photo.
 const INITIAL_ZOOM: f64 = 12.0;
+const CREDIT: &str = "© OpenStreetMap contributors";
+const CREDIT_URL: &str = "https://www.openstreetmap.org/copyright";
 /// User agent sent to the tile server, as the OSM policy requires.
 const USER_AGENT: &str = concat!("Lumenark/", env!("CARGO_PKG_VERSION"));
 
@@ -47,9 +51,12 @@ impl MapPanel {
     /// OpenStreetMap attribution.
     pub(crate) fn ui(&mut self, ui: &mut Ui, position: Position, ctx: &Context) {
         let size = Vec2::new(ui.available_width(), MAP_HEIGHT);
-        // It is below the history. Users who only look at that do not ask the server for an area.
-        if !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size)) {
+        let place = Rect::from_min_size(ui.cursor().min, size);
+        let is_known = self.centered_on == Some(position);
+        if !may_show(place, ui.clip_rect(), is_known) {
             ui.allocate_space(size);
+            ui.painter()
+                .rect_filled(place, 4.0, ui.visuals().extreme_bg_color);
             return;
         }
         if self.tiles.is_none() {
@@ -86,15 +93,28 @@ impl MapPanel {
         });
         ui.input_mut(|i| i.smooth_scroll_delta = scrolled);
 
-        // Required by the OSM tile usage policy: visible without interaction.
-        ui.horizontal(|ui| {
-            ui.small("© ");
-            ui.hyperlink_to(
-                "OpenStreetMap contributors",
-                "https://www.openstreetmap.org/copyright",
-            );
-        });
+        // Required by the OSM tile usage policy: visible without interaction, and therefore in a
+        // corner of the part that is in sight.
+        let corner = place.intersect(ui.clip_rect()).right_bottom() - Vec2::splat(4.0);
+        let font = egui::TextStyle::Small.resolve(ui.style());
+        let size = Vec2::new(text_width(ui, CREDIT, font.clone()), font.size + 2.0);
+        let credit = Rect::from_min_size(corner - size, size);
+        let background = ui.visuals().panel_fill;
+        ui.painter()
+            .rect_filled(credit.expand(3.0), 2.0, background);
+        let text = egui::RichText::new(CREDIT).small();
+        let link = egui::Hyperlink::from_label_and_url(text, CREDIT_URL);
+        ui.new_child(egui::UiBuilder::new().max_rect(credit))
+            .add(link);
     }
+}
+
+/// Whether to show the map, which asks the server for the area. It is below the history, so users
+/// who only look at that, and see just its edge, do not ask. Once shown for a photo, it stays.
+fn may_show(place: Rect, visible: Rect, is_known: bool) -> bool {
+    let seen = place.intersect(visible).height();
+    let needed = (MAP_HEIGHT * 0.75).min(visible.height());
+    seen > 0.0 && (is_known || seen >= needed)
 }
 
 /// Draws a marker at the photo's position.
@@ -121,6 +141,19 @@ impl Plugin for MarkerPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edge_of_the_map_is_not_enough_to_ask_for_it() {
+        let panel = Rect::from_min_size(Pos2::ZERO, Vec2::new(280.0, 500.0));
+        let map = |top: f32| Rect::from_min_size(Pos2::new(0.0, top), Vec2::new(280.0, MAP_HEIGHT));
+        assert!(may_show(map(300.0), panel, false));
+        assert!(!may_show(map(400.0), panel, false));
+        assert!(may_show(map(400.0), panel, true));
+        assert!(!may_show(map(600.0), panel, true));
+        // A low window never shows all of it.
+        let low = panel.with_max_y(100.0);
+        assert!(may_show(map(0.0), low, false));
+    }
 
     #[test]
     fn nothing_is_requested_while_the_map_is_out_of_sight() {

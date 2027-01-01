@@ -79,6 +79,7 @@ bundle before signing the enclosing app.
 - [ ] Brush and gradients follow the pointer exactly, also after zooming in
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
+- [ ] The **History** tab shows the camera data below the steps, and for a photo with a location a map with pictures of the area. Focus area and distance are there for a photo of a Nikon or another camera that stores them. For a locked photo of a shared project, the steps cannot be clicked, but the data can be read
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there
 - [ ] A profile made from a photo of a Calibrite ColorChecker Passport Photo 2: the chart is found, its colors look right, other photos in the same light too, and another app can open the file
 - [ ] Colors look like in another color-managed app. On a wide-gamut screen, saturated colors are visible without choosing anything

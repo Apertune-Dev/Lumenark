@@ -127,13 +127,9 @@ impl LumenarkApp {
         photo: ImageId,
         result: Result<Option<ChartArea>, TaskError>,
     ) {
-        // The user may have cancelled, or opened another tab, and use another tool now.
-        if !self.uses_color_chart() {
-            return;
-        }
         let Some(session) = &self.session else { return };
         let tool = &mut self.chart_tool;
-        if tool.photo != Some(photo) || !tool.is_searching {
+        if session.image_ref().id != photo || !tool.waits_for(photo, self.mask_tools.tool) {
             return;
         }
         tool.is_searching = false;
@@ -298,6 +294,12 @@ impl LumenarkApp {
 }
 
 impl ChartTool {
+    /// Whether the result of a search still matters. The user may have cancelled, or opened another
+    /// tab, and use another tool now.
+    fn waits_for(&self, photo: ImageId, tool: CanvasTool) -> bool {
+        tool == CanvasTool::ColorChart && self.photo == Some(photo) && self.is_searching
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, localization: &Localizer) -> Option<ChartAction> {
         let mut action = None;
         ui.set_width(ui.available_width());
@@ -447,6 +449,20 @@ mod tests {
     fn profile_error(localization: &Localizer, error: &ServiceError) -> String {
         let (id, args) = profile_error_message(error);
         localization.format(id, &args.as_args())
+    }
+
+    #[test]
+    fn a_late_search_does_not_touch_another_tool() {
+        let photo = ImageId::new();
+        let searching = ChartTool {
+            photo: Some(photo),
+            is_searching: true,
+            ..ChartTool::default()
+        };
+        assert!(searching.waits_for(photo, CanvasTool::ColorChart));
+        assert!(!searching.waits_for(photo, CanvasTool::Brush));
+        assert!(!searching.waits_for(ImageId::new(), CanvasTool::ColorChart));
+        assert!(!ChartTool::default().waits_for(photo, CanvasTool::ColorChart));
     }
 
     #[test]

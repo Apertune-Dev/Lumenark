@@ -6,7 +6,7 @@
 
 Many photos carry GPS coordinates in their EXIF metadata. The metadata
 pipeline already preserves the GPS tags (they are copied to exports), but
-nothing parses or displays them: the Info tab of the Develop module shows
+nothing parses or displays them: the photo info of the Develop module shows
 no location at all. Photographers expect to see where a photo was taken —
 the coordinates, the name of the place, and a map — when they check a photo.
 
@@ -19,16 +19,16 @@ This change adds a separate requirement for location data.
 1. **Metadata** — the GPS tags (`GPSLatitude`, `GPSLongitude`, and their
    hemisphere references) are parsed from the EXIF data into a position,
    like the ISO and shutter speed are parsed today.
-2. **Place name** — the Info tab shows the name of the place the photo was
+2. **Place name** — the photo info shows the name of the place the photo was
    taken. The name is resolved **offline**, from data bundled with the
    application: the coordinates of a photo are never sent to an external
    service to resolve a place name (the approach Immich moved to for
    privacy; digiKam and PhotoPrism send coordinates to online services).
-3. **Map** — the Info tab shows an interactive map centered on the
+3. **Map** — the photo info shows an interactive map centered on the
    location, using OpenStreetMap tiles with the required attribution.
    Tiles are fetched over the network and cached locally, so previously
    viewed areas keep working offline.
-4. **App** — the Info tab gains a location row (coordinates and place
+4. **App** — the photo info gains a location row (coordinates and place
    name) and the map below the existing rows, only for photos whose
    metadata contains GPS coordinates.
 
@@ -38,7 +38,7 @@ a marker, writing GPS tags back). That is a possible later change.
 ## Impact
 
 - **Specs:** adds one requirement ("Info Panel Location") to the
-  `ui-framework` spec. It extends the Info tab that "Info Panel Shot Data"
+  `ui-framework` spec. It extends the photo info that "Info Panel Shot Data"
   specifies, but does not modify that requirement.
 - **Catalog:** no schema change; the position is read from the file
   metadata at open time, like the shot data, and not stored.

@@ -116,6 +116,22 @@ pub enum Icon {
     History,
 }
 
+/// The outline of a star with four points.
+fn star(x: f32, y: f32, size: f32) -> [(f32, f32); 9] {
+    let inner = size * 0.28;
+    [
+        (x, y - size),
+        (x + inner, y - inner),
+        (x + size, y),
+        (x + inner, y + inner),
+        (x, y + size),
+        (x - inner, y + inner),
+        (x - size, y),
+        (x - inner, y - inner),
+        (x, y - size),
+    ]
+}
+
 impl LumenarkApp {
     /// Render the tools on the left and what to show on the right.
     pub(crate) fn ui_tool_bar(&mut self, ui: &mut egui::Ui) {
@@ -674,21 +690,9 @@ impl Icon {
                 painter.circle_filled(at(7.5, 7.5), 1.3, color);
             }
             Self::Looks => {
-                // A large star and a small one, as for effects that are applied with one click.
-                for (x, y, size) in [(7.5, 10.5, 6.5), (14.5, 4.0, 3.0)] {
-                    let inner = size * 0.28;
-                    line(&[
-                        (x, y - size),
-                        (x + inner, y - inner),
-                        (x + size, y),
-                        (x + inner, y + inner),
-                        (x, y + size),
-                        (x - inner, y + inner),
-                        (x - size, y),
-                        (x - inner, y - inner),
-                        (x, y - size),
-                    ]);
-                }
+                // Effects that are applied with one click.
+                line(&star(7.5, 10.5, 6.5));
+                line(&star(14.5, 4.0, 3.0));
             }
             Self::History => {
                 // A clock: a circle with two hands, drawn as one polyline.

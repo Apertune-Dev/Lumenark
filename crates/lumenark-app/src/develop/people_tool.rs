@@ -301,10 +301,10 @@ impl LumenarkApp {
         match found.retouch(retouch, session.photo_size()[0]) {
             Ok(layer) => {
                 self.add_new_layer(layer);
-                self.settings.develop_tab = match retouch {
+                self.open_tab(match retouch {
                     Retouch::SmoothSkin => DevelopTab::Detail,
                     Retouch::BrightenEyes | Retouch::WhitenTeeth => DevelopTab::Light,
-                };
+                });
             }
             Err(e) => self.show_service_error(MessageId::DevelopErrorNothingChanged, &e),
         }
@@ -338,7 +338,7 @@ impl LumenarkApp {
             if self.selection.primary() != Some(layer) {
                 self.select_layers(vec![layer]);
             }
-            self.settings.develop_tab = DevelopTab::Mask;
+            self.open_tab(DevelopTab::Mask);
             if self.people.portraits.is_empty() {
                 self.show_message(MessageId::DevelopStatusNoFaceFound, &MessageArgs::new());
             } else {

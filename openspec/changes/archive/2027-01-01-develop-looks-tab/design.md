@@ -12,8 +12,9 @@
 - **The mark of the tab shows a chosen look.** A preset leaves its marks in the tabs of its adjustments, and the camera profile is
   how the photo is understood, not an edit (`EditGraph::at_start`)
 - **The photo info is the last section, as asked.** After many steps it is far down, so each section of the tab can be closed
-- **The map waits until it is in sight.** Before, users saw it only after they opened the Info tab. Now they also open the tab to go
-  back a step. After a few steps the map is below the visible part, and OpenStreetMap is not asked. With a short history, a tall
-  window shows it at once, and it asks. The setting that turns it off works as before. The wheel scrolls the tab, not the map
+- **The map waits until most of it is in sight.** Before, users saw it only after they opened the Info tab. Now they also open the
+  tab to go back a step, and its edge alone must not ask OpenStreetMap for the area. In a tall window with a short history, all of it
+  is in sight at once, and it asks. The setting that turns it off works as before. The wheel scrolls the tab, not the map, and the
+  credit is in a corner of the visible part
 - **Locked photos of shared projects:** the history cannot be used, as before, but the photo info can be read and scrolled
 - **Stored settings:** the tab Info is read as History. Versions before this change open Light if Looks was the last tab

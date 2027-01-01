@@ -184,9 +184,13 @@ impl LumenarkApp {
             self.choose_tool(CanvasTool::Crop);
             return;
         }
+        self.open_tab(tab);
+    }
+
+    /// Show a tab, and end a tool whose settings are in the one that closes.
+    pub(crate) fn open_tab(&mut self, tab: DevelopTab) {
         let is_other = tab != self.develop_tab();
         self.settings.develop_tab = tab;
-        // These have their settings in the tab that closes.
         if self.mask_tools.tool.ends_with_tab(is_other) {
             self.choose_tool(CanvasTool::None);
         }
