@@ -42,7 +42,8 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
 - **THEN** the summary of the import SHALL say that the card can be removed
 
 #### Scenario: Memory card cannot be ejected
-- **WHEN** ejecting fails, for example because another program uses the card
+- **WHEN** ejecting fails, for example because another program uses the card, or the drive
+  has photos of the library on it
 - **THEN** the import report SHALL list the card with the reason
 - **THEN** the import SHALL NOT count as failed
 
@@ -54,7 +55,7 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
 
 #### Scenario: Eject not offered
 - **WHEN** the source is a camera or phone connected via USB (MTP/PTP), a folder on a
-  fixed disk, or a drive that the photos are copied to as well
+  fixed disk, or a drive that the photos stay on or are copied to
 - **THEN** the option to eject SHALL NOT be offered
 
 #### Scenario: Erase card after import

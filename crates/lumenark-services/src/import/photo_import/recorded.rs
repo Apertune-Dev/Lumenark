@@ -160,13 +160,16 @@ impl ImportJobRun {
         };
         let photos = active.job().report().photos;
         self.import.store_kept_together(&photos);
-        // An import that stopped early still needs the card to continue.
+        active.end(state, problem)?;
+        // An import that stopped early still needs the card to continue. Ejecting can take long, so the
+        // end is recorded before it.
         if let Some(destination) = ejecting.filter(|_| state == ImportJobState::Completed) {
-            let needed = [destination.path.as_path(), self.import.catalog.path()];
-            let (ejected, failed) = eject_cards(ejector, cards, &needed);
-            active.set_ejected(ejected, failed);
+            let (ejected, failed) = eject_cards(ejector, cards, |card| {
+                self.import.library_needs(ejector, card, &destination.path)
+            });
+            active.set_ejected(ejected, failed)?;
         }
-        let job = active.stop(state, problem)?;
+        let job = active.into_job();
         if let Err(e @ ServiceError::JobStore(_)) = result {
             return Err(e);
         }
@@ -191,6 +194,21 @@ impl ImportJob {
 
     pub(super) fn active(&self) -> Result<&RefCell<ActiveJob>, ServiceError> {
         self.active.as_ref().ok_or(ServiceError::JobMissing)
+    }
+
+    /// Whether files of the library are on a memory card, or other drive, that could be ejected.
+    fn library_needs(&self, ejector: &dyn VolumeEjector, card: &Path, destination: &Path) -> bool {
+        let is_on_card = |path| ejector.card_of(path).is_some_and(|found| found == card);
+        if is_on_card(destination) || is_on_card(self.catalog.path()) {
+            return true;
+        }
+        match self.catalog.list_images() {
+            Ok(photos) => photos.iter().any(|photo| photo.path.starts_with(card)),
+            Err(e) => {
+                warn!(error = %e, "Failed to look for photos on a memory card");
+                true
+            }
+        }
     }
 
     fn import_recorded(&self, progress: &ImportProgress) -> Result<(), ServiceError> {

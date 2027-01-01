@@ -526,9 +526,13 @@ impl ImportView {
         self.is_camera || self.camera.is_some()
     }
 
-    /// Whether the import can eject its source. Not if the photos are copied to the same drive.
+    /// Whether the import can eject its source. Not if the library uses files on the same drive.
     fn can_eject(&self, settings: &ImportSettings) -> bool {
-        let destination = self.project_files.choice(settings).destination.trim();
+        let settings = self.project_files.choice(settings);
+        if !settings.copies_files && !self.is_on_camera() {
+            return false;
+        }
+        let destination = settings.destination.trim();
         let is_needed = |card: &PathBuf| Path::new(destination).starts_with(card);
         self.camera.is_none() && !self.cards.is_empty() && !self.cards.iter().any(is_needed)
     }
@@ -1426,6 +1430,8 @@ impl LumenarkApp {
 
         if std::mem::take(&mut view.searches) {
             view.devices = None;
+            // The card with this folder may have been inserted meanwhile.
+            view.checked_source.clear();
             // Photos may have been added as well.
             view.scanned = None;
             self.search_devices(&ctx);
@@ -1645,7 +1651,12 @@ import-folder-missing = Fehlender Ordner: { $path }
         };
         assert!(!view.can_eject(&settings), "a folder on disk");
         view.cards = vec!["/media/card".into()];
+        assert!(!view.can_eject(&settings), "the photos stay on the card");
+        settings.copies_files = true;
         assert!(view.can_eject(&settings));
+        settings.copies_files = false;
+        view.is_camera = true;
+        assert!(view.can_eject(&settings), "they are always copied");
         settings.destination = "/media/card/library".into();
         assert!(!view.can_eject(&settings), "the library would be gone");
     }

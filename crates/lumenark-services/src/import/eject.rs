@@ -57,20 +57,16 @@ pub(crate) fn find_cards(ejector: &dyn VolumeEjector, source: &ImportSource) -> 
     cards
 }
 
-/// Eject the cards of an import, except those that the library needs. Returns what was ejected, and
-/// what was not.
+/// Eject the cards of an import, except those that `is_needed` by the library. Returns what was
+/// ejected, and what was not.
 pub(crate) fn eject_cards(
     ejector: &dyn VolumeEjector,
     cards: Vec<PathBuf>,
-    needed: &[&Path],
+    is_needed: impl Fn(&Path) -> bool,
 ) -> (Vec<PathBuf>, Vec<FailedFile>) {
-    let needed: Vec<_> = needed
-        .iter()
-        .filter_map(|path| ejector.card_of(path))
-        .collect();
     let (mut ejected, mut failed) = (Vec::new(), Vec::new());
     for card in cards {
-        let result = if needed.contains(&card) {
+        let result = if is_needed(&card) {
             Err(io::Error::other("The library uses files on it"))
         } else {
             ejector.eject(&card)
@@ -130,8 +126,8 @@ mod tests {
     #[test]
     fn test_problems_are_listed_for_each_card() {
         let cards = ["/cards/a", "/cards/busy", "/cards/library"].map(PathBuf::from);
-        let needed = [Path::new("/cards/library/photos"), Path::new("/home/x")];
-        let (ejected, failed) = eject_cards(&Cards, cards.to_vec(), &needed);
+        let is_needed = |card: &Path| card.ends_with("library");
+        let (ejected, failed) = eject_cards(&Cards, cards.to_vec(), is_needed);
         assert_eq!(ejected, [Path::new("/cards/a")]);
         let failed: Vec<_> = failed
             .iter()

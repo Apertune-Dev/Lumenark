@@ -224,7 +224,8 @@ fn test_journal_of_an_older_file_is_ignored() {
     active.finish_file(state).unwrap();
     let journal = std::fs::read(setup.file(id, "log")).unwrap();
     assert!(!journal.is_empty());
-    let job = active.stop(ImportJobState::Completed, None).unwrap();
+    active.end(ImportJobState::Completed, None).unwrap();
+    let job = active.into_job();
     assert!(job.has_failed_files());
     let result = setup.store.activate(&setup.catalog, id);
     assert!(matches!(result.err(), Some(ServiceError::JobNotStartable)));
@@ -275,8 +276,8 @@ fn test_only_finished_jobs_are_forgotten() {
         ImportJobState::Completed,
     ] {
         let id = setup.store.create(&setup.options()).unwrap().id;
-        let (active, _) = setup.store.activate(&setup.catalog, id).unwrap();
-        active.stop(state, None).unwrap();
+        let (mut active, _) = setup.store.activate(&setup.catalog, id).unwrap();
+        active.end(state, None).unwrap();
         ids.push(id);
     }
     setup.store.remove_old(1).unwrap();

@@ -148,6 +148,9 @@ impl VolumeEjector for TestEjector<'_> {
 
     fn eject(&self, card: &Path) -> std::io::Result<()> {
         assert_eq!(card, self.setup.path("card"));
+        // The app can be closed while this takes long, and the import is complete then.
+        let jobs = self.setup.store.read().unwrap().jobs;
+        assert_eq!(jobs[0].state, ImportJobState::Completed);
         self.left.borrow_mut().push(self.setup.names("card"));
         self.problem
             .map_or(Ok(()), |text| Err(std::io::Error::other(text)))
@@ -227,6 +230,23 @@ fn test_a_card_that_cannot_be_ejected_does_not_fail_the_import() {
         reason: "target is busy".into(),
     };
     assert_eq!(report.not_ejected, [problem]);
+}
+
+#[test]
+fn test_a_drive_with_photos_of_the_library_is_not_ejected() {
+    let setup = Setup::new();
+    let [photo, ..] = setup.card();
+    let mut options = setup.options(false);
+    options.destination = None;
+    options.selection = Some([photo].into());
+    // It is used where it is.
+    assert_eq!(setup.run(setup.create(&options)).report().added, 1);
+
+    let ejector = TestEjector::new(&setup, None);
+    let id = setup.create(&ejecting(setup.options(false)));
+    let report = ejector.run(id, &ImportProgress::default()).report();
+    assert!(ejector.left.borrow().is_empty() && report.ejected.is_empty());
+    assert_eq!(report.not_ejected.len(), 1);
 }
 
 #[test]

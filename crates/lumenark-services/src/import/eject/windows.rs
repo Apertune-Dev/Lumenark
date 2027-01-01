@@ -48,6 +48,10 @@ impl VolumeEjector for SystemEjector {
 
     fn eject(&self, card: &Path) -> io::Result<()> {
         let letter = drive_letter(card).ok_or(io::ErrorKind::InvalidInput)?;
+        // A file window that showed the card can have made it the current folder, which keeps it in use.
+        if std::env::current_dir().is_ok_and(|folder| drive_letter(&folder) == Some(letter)) {
+            std::env::set_current_dir(std::env::temp_dir())?;
+        }
         // The default share mode lets other programs use it, which Windows demands for volumes.
         let mut options = OpenOptions::new();
         let volume = options

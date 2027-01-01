@@ -1,12 +1,18 @@
 //! Ejecting with the tools of Linux and macOS.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read, Seek};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use super::{SystemEjector, VolumeEjector};
 use crate::import::photo_import::{CAMERA_FOLDER, DRIVE_FOLDERS};
+
+/// Writing what is left to a slow card takes a while, but a faulty one must not block imports forever.
+const LONGEST: Duration = Duration::from_secs(120);
 
 impl VolumeEjector for SystemEjector {
     fn card_of(&self, path: &Path) -> Option<PathBuf> {
@@ -17,12 +23,15 @@ impl VolumeEjector for SystemEjector {
         let is_drive = DRIVE_FOLDERS
             .iter()
             .any(|folder| card != Path::new(folder) && card.starts_with(folder));
-        (is_drive && card.join(CAMERA_FOLDER).is_dir()).then(|| card.to_path_buf())
+        (is_drive && card.join(CAMERA_FOLDER).is_dir() && is_removable(card))
+            .then(|| card.to_path_buf())
     }
 
+    /// Unmounting writes everything to the card. `diskutil eject` would take other volumes of the same
+    /// disk away as well.
     #[cfg(target_os = "macos")]
     fn eject(&self, card: &Path) -> io::Result<()> {
-        run(Command::new("/usr/sbin/diskutil").arg("eject").arg(card))
+        run(Command::new(DISKUTIL).arg("unmount").arg(card)).map(drop)
     }
 
     /// Unmounting writes everything to the card. Turning off the drive as well would take the whole
@@ -37,11 +46,15 @@ impl VolumeEjector for SystemEjector {
         let Err(problem) = with_udisks else {
             return Ok(());
         };
+        if problem.kind() == io::ErrorKind::TimedOut {
+            return Err(problem);
+        }
         // For systems without UDisks, and drives in `/etc/fstab`.
-        run(Command::new("umount").arg(card)).map_err(|other| match problem.kind() {
-            io::ErrorKind::NotFound => other,
-            _ => problem,
-        })
+        match (run(Command::new("umount").arg(card)), problem.kind()) {
+            (Ok(_), _) => Ok(()),
+            (Err(other), io::ErrorKind::NotFound) => Err(other),
+            (Err(_), _) => Err(problem),
+        }
     }
 }
 
@@ -53,6 +66,59 @@ fn is_mount_point(path: &Path) -> bool {
     device(parent).is_ok_and(|parent| parent != own)
 }
 
+#[cfg(target_os = "macos")]
+const DISKUTIL: &str = "/usr/sbin/diskutil";
+
+/// Whether a volume is a card or an external drive, and not a fixed disk.
+#[cfg(target_os = "macos")]
+fn is_removable(card: &Path) -> bool {
+    let info = run(Command::new(DISKUTIL).args(["info", "-plist"]).arg(card));
+    info.is_ok_and(|info| is_removable_disk(&info))
+}
+
+/// `info` is the property list of `diskutil info`. It counts card readers inside of a computer as
+/// internal, but their cards as removable.
+#[cfg(target_os = "macos")]
+fn is_removable_disk(info: &str) -> bool {
+    let is_set = |key: &str| {
+        let value = info.split_once(&format!("<key>{key}</key>"));
+        value.is_some_and(|(_, value)| value.trim_start().starts_with("<true/>"))
+    };
+    is_set("RemovableMediaOrExternalDevice") || is_set("RemovableMedia") || is_set("Ejectable")
+}
+
+/// Whether a volume is a card or an external drive, and not a fixed disk.
+#[cfg(not(target_os = "macos"))]
+fn is_removable(card: &Path) -> bool {
+    let Ok(metadata) = card.metadata() else {
+        return false;
+    };
+    let (major, minor) = (
+        rustix::fs::major(metadata.dev()),
+        rustix::fs::minor(metadata.dev()),
+    );
+    // Shares in a network have none.
+    let device = Path::new(&format!("/sys/dev/block/{major}:{minor}")).canonicalize();
+    device.is_ok_and(|device| is_removable_disk(&device))
+}
+
+/// `device` is the folder of the kernel for a disk, or for a partition, which is inside of its disk.
+#[cfg(not(target_os = "macos"))]
+fn is_removable_disk(device: &Path) -> bool {
+    let is_partition = device.join("partition").exists();
+    let disk = device.parent().filter(|_| is_partition).unwrap_or(device);
+    let is = |file: &str, expected: &str| {
+        std::fs::read_to_string(disk.join(file)).is_ok_and(|text| text.trim() == expected)
+    };
+    let starts = |name: &std::ffi::OsStr, with: &str| name.to_string_lossy().starts_with(with);
+    // Some card readers say that they are fixed, but not where they are connected. Card readers inside of a
+    // computer have the type of the card. Disk images are not removable either.
+    is("removable", "1")
+        || disk.iter().any(|folder| starts(folder, "usb"))
+        || is("device/type", "SD")
+        || disk.file_name().is_some_and(|name| starts(name, "loop"))
+}
+
 /// The device file of a drive, such as `/dev/sdb1`.
 #[cfg(not(target_os = "macos"))]
 fn device_of(card: &Path) -> io::Result<PathBuf> {
@@ -61,20 +127,47 @@ fn device_of(card: &Path) -> io::Result<PathBuf> {
     Path::new(&format!("/dev/block/{major}:{minor}")).canonicalize()
 }
 
-/// Run a command, and fail with what it says.
-fn run(command: &mut Command) -> io::Result<()> {
-    // Details are in English everywhere.
-    let output = command.env("LC_ALL", "C").output()?;
-    if output.status.success() {
-        return Ok(());
+/// Run a command. Returns its output, or fails with what it says.
+fn run(command: &mut Command) -> io::Result<String> {
+    run_for(command, LONGEST)
+}
+
+fn run_for(command: &mut Command, longest: Duration) -> io::Result<String> {
+    // Details are in English everywhere. Files cannot fill up and block the command, as pipes can.
+    let (mut output, mut errors) = (tempfile::tempfile()?, tempfile::tempfile()?);
+    command
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(errors.try_clone()?);
+    let mut child = command.spawn()?;
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed() > longest {
+            // Not waiting for it, because the system may not be able to end it either.
+            let _ = child.kill();
+            let text = "The drive does not react";
+            return Err(io::Error::new(io::ErrorKind::TimedOut, text));
+        }
+        sleep(Duration::from_millis(20));
+    };
+    let (output, errors) = (read(&mut output)?, read(&mut errors)?);
+    if status.success() {
+        return Ok(output);
     }
-    let text = [output.stderr, output.stdout]
-        .iter()
-        .map(|text| String::from_utf8_lossy(text).trim().to_string())
-        .find(|text| !text.is_empty());
-    Err(io::Error::other(
-        text.unwrap_or_else(|| output.status.to_string()),
-    ))
+    let text = [errors, output].into_iter().find(|text| !text.is_empty());
+    Err(io::Error::other(text.unwrap_or_else(|| status.to_string())))
+}
+
+/// What a command wrote into a file.
+fn read(file: &mut File) -> io::Result<String> {
+    let mut text = Vec::new();
+    file.rewind()?;
+    file.read_to_end(&mut text)?;
+    Ok(String::from_utf8_lossy(&text).trim().to_string())
 }
 
 #[cfg(test)]
@@ -84,7 +177,9 @@ mod tests {
     #[test]
     fn test_problems_of_commands() {
         let shell = |script: &str| run(Command::new("sh").args(["-c", script]));
-        assert!(shell("echo done").is_ok());
+        assert_eq!(shell("echo done").unwrap(), "done");
+        let slow = run_for(Command::new("sleep").arg("30"), Duration::from_millis(50));
+        assert_eq!(slow.unwrap_err().kind(), io::ErrorKind::TimedOut);
         let error = |script| shell(script).unwrap_err().to_string();
         assert_eq!(error("echo out; echo ' busy ' >&2; exit 1"), "busy");
         assert_eq!(error("echo out; exit 1"), "out");
@@ -100,6 +195,43 @@ mod tests {
         let folder = dir.path().join("folder");
         std::fs::create_dir(&folder).unwrap();
         assert!(!is_mount_point(&folder));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn test_fixed_disks_are_not_removable() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = |path: &str, files: &[(&str, &str)]| {
+            let folder = dir.path().join(path);
+            for (file, text) in files {
+                let file = folder.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            folder
+        };
+        let fixed = disk("pci/ata1/block/sda", &[("removable", "0\n")]);
+        assert!(!is_removable_disk(&fixed));
+        let partition = disk("pci/ata1/block/sda/sda1", &[("partition", "1\n")]);
+        assert!(!is_removable_disk(&partition));
+        let memory = [("removable", "0\n"), ("device/type", "MMC\n")];
+        assert!(!is_removable_disk(&disk("soc/block/mmcblk0", &memory)));
+
+        disk("pci/ata2/block/sdb", &[("removable", "1\n")]);
+        let card = disk("pci/ata2/block/sdb/sdb1", &[("partition", "1\n")]);
+        assert!(is_removable_disk(&card));
+        let card = disk("pci/usb1/1-2/block/sdc", &[("removable", "0\n")]);
+        assert!(is_removable_disk(&card));
+        let card = [("removable", "0\n"), ("device/type", "SD\n")];
+        assert!(is_removable_disk(&disk("pci/block/mmcblk1", &card)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn test_the_disk_of_the_system_is_not_removable() {
+        assert!(!is_removable(Path::new("/")));
+        let info = "<key>Ejectable</key>\n\t<false/>\n\t<key>RemovableMedia</key>\n\t<true/>";
+        assert!(is_removable_disk(info));
     }
 
     /// A real volume, because macOS lets every user create one.
@@ -123,5 +255,12 @@ mod tests {
         SystemEjector.eject(&card).unwrap();
         assert!(!card.exists());
         assert_eq!(SystemEjector.card_of(&moved), None);
+        // Unmounting leaves the disk image attached.
+        let attached = run(Command::new("/usr/bin/hdiutil").arg("info")).unwrap();
+        let after = attached.split_once(image.to_str().unwrap()).unwrap().1;
+        let disk = after
+            .split_whitespace()
+            .find(|word| word.starts_with("/dev/disk"));
+        run(Command::new("/usr/bin/hdiutil").args(["detach", disk.unwrap()])).unwrap();
     }
 }
