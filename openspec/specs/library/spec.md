@@ -348,17 +348,23 @@ because of its perceptual hash without a decision of the user.
 - **THEN** the user SHALL be able to undo it if no file was moved to the trash
 
 #### Scenario: Similar photos before an import
-- **WHEN** the user turns on looking for similar photos in the import view
+- **WHEN** the import view looks for similar photos, which it does unless the user turned that off
 - **THEN** new photos that look like photos of the library SHALL be marked
 - **THEN** they SHALL be imported unless the user decides otherwise
 - **THEN** the system SHALL NOT offer one choice for all of them
 
 #### Scenario: Similar photos at the same source
-- **WHEN** the user turned on looking for similar photos, and new photos look like each other
+- **WHEN** the import view looks for similar photos, and new photos look like each other
 - **THEN** the import view SHALL offer to compare them side by side before the import
 - **THEN** each SHALL be imported unless the user skips it or it is identical to another one
 - **THEN** photos that the user keeps together SHALL NOT be found as similar to each other
   again, also if the import continues after an interruption
+
+#### Scenario: Similar photos on a camera
+- **WHEN** the source is a camera that is connected by USB
+- **THEN** similar photos SHALL be found with the small previews of the camera, without transferring the photos
+- **THEN** black bars around a preview SHALL NOT make photos similar
+- **THEN** no photo SHALL be marked as sharper, because small previews do not show that
 
 #### Scenario: Stacks before an import
 - **WHEN** the import view found groups of similar new photos

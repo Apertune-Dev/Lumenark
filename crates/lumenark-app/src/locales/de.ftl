@@ -2582,9 +2582,8 @@ import-combine-raw-jpeg-hint = Eine RAW- und eine JPEG- oder HEIC-Datei mit dems
 import-include-videos = Videos einschließen
 import-include-videos-hint = Videos erhalten Bewertungen, Stichwörter und Ordner wie Fotos. Sie öffnen sich im Standardplayer des Systems
 import-look-for-similar = Ähnliche Fotos suchen
-import-look-for-similar-hint = Vergleicht das Aussehen neuer Fotos mit denen der Bibliothek, um zum Beispiel kleinere Kopien zu finden. Dafür wird jedes Foto vollständig gelesen, was länger dauert. Ähnliche Fotos werden importiert, wenn Sie nichts anderes entscheiden
+import-find-similar-hint = Zeigt neue Fotos, die ähnlich aussehen, als einen Stapel und markiert Fotos, die denen der Bibliothek ähneln. Dafür wird jedes Foto gelesen, was länger dauert. Ähnliche Fotos werden importiert, wenn Sie nichts anderes entscheiden
 import-similar-library-hint = Ähnliche Fotos werden nur gefunden, wenn die Bibliothek schon verglichen wurde. Verwenden Sie dafür „Ähnliche Fotos suchen…“ in der Bibliothek
-import-similar-disabled-camera = Nicht für Kameras, weil ihre Vorschaubilder zu klein sind
 import-leave-files = An ihrem Platz lassen
 import-camera-copy-disabled-hint = Fotos auf einer Kamera oder Speicherkarte müssen kopiert werden, weil sie nicht immer verbunden ist
 import-copy-to-folder = In einen Ordner kopieren
@@ -2891,6 +2890,16 @@ import-stack-keep-all = Alle behalten
 import-stack-keep-all-hint = Alle importieren, auch identische Dateien, und nicht mehr zusammen finden
 import-stack-collapse = Zuklappen
 import-stack-collapse-hint = Wieder als einen Stapel anzeigen (Esc)
+
+import-open-large = Groß öffnen
+import-open-large-hint = Dieses Foto groß ansehen (Doppelklick)
+import-open-large-tip = Doppelklicken Sie auf ein Foto, um es groß zu sehen
+import-large-import = Importieren
+import-large-import-text = Dieses Foto importieren
+import-large-skip-text = Dieses Foto nicht importieren
+import-large-in-library-hint = Die Bibliothek verwendet diese Datei bereits
+import-large-copying = Wird von der Kamera kopiert, um es groß zu zeigen…
+import-large-video = Videos können nach dem Import abgespielt werden
 
 # Comparing the photos of a group with the best one so far. The best photo is on
 # the left, and the photo to decide about is on the right.

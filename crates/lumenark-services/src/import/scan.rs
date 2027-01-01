@@ -17,7 +17,7 @@ use lumenark_catalog::{Catalog, KeptPhotos};
 use lumenark_core::{
     EditGraph, ImageFormat, ImageId, ImageRef, MissingCodec, PerceptualHash, compute_file_hash,
 };
-use lumenark_image::{LinearImage, Renderer, Sharpness, perceptual_hash, photo_info};
+use lumenark_image::{LinearImage, Renderer, Sharpness, perceptual_hash, photo_info, without_bars};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -98,9 +98,8 @@ pub struct ScanOptions {
     pub combines_pairs: bool,
     /// Show videos as well. They are not counted otherwise.
     pub includes_videos: bool,
-    /// Compare how photos look with those of the library whose perceptual hash is known. This
-    /// decodes each new photo. Photos on a camera are not compared, because their previews are too
-    /// small.
+    /// Compare how photos look with each other, and with those of the library whose perceptual hash is
+    /// known. This decodes each new photo. For photos on a camera, it reads their small previews.
     pub finds_similar: bool,
 }
 
@@ -163,8 +162,27 @@ pub enum ScanUpdate {
         index: usize,
         result: ThumbnailResult,
     },
+    /// A complete copy of a photo on a camera. `None` if that failed.
+    Copied {
+        index: usize,
+        copy: Option<CameraCopy>,
+    },
     /// The source cannot be read. Nothing else follows.
     Failed(ServiceError),
+}
+
+/// A temporary copy of a photo on a camera, to show it large before the import. Dropping it deletes the
+/// file.
+#[derive(Debug)]
+pub struct CameraCopy {
+    path: PathBuf,
+    _folder: tempfile::TempDir,
+}
+
+impl CameraCopy {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 /// A list of photos that grows while the user looks at it. Dropping it ends the scan soon.
@@ -184,6 +202,10 @@ struct Shared {
 
 #[derive(Default)]
 struct Work {
+    /// Photos on a camera that the user wants to see large, the most important one first.
+    to_copy: Vec<usize>,
+    /// The one that is being copied.
+    copying: Option<usize>,
     /// Photos that need a thumbnail, the most important one first.
     wanted: Vec<usize>,
     /// Thumbnails that are being created.
@@ -214,6 +236,8 @@ struct Look {
 
 /// What a worker does next.
 enum Step {
+    /// Copy a photo from the camera.
+    Copy(usize),
     Thumbnail(usize),
     /// Compare the content of the next photo with the library.
     Check,
@@ -287,6 +311,17 @@ impl ImportScan {
         }
     }
 
+    /// Copy these photos from the camera next, instead of those that were requested before. Each comes
+    /// as [`ScanUpdate::Copied`]. Does nothing for folders, whose photos can be read where they are.
+    pub fn request_copies(&self, mut wanted: Vec<usize>) {
+        let mut work = self.shared.lock();
+        wanted.retain(|index| work.copying != Some(*index));
+        if work.to_copy != wanted {
+            work.to_copy = wanted;
+            self.shared.has_changed.notify_all();
+        }
+    }
+
     /// End the scan and wait until the camera can be used again. This can take a moment.
     pub fn stop(mut self) {
         self.shared.cancel();
@@ -333,6 +368,11 @@ impl Shared {
         loop {
             if self.progress.is_cancelled() {
                 return None;
+            }
+            if !work.to_copy.is_empty() {
+                let index = work.to_copy.remove(0);
+                work.copying = Some(index);
+                return Some(Step::Copy(index));
             }
             let Work {
                 wanted, running, ..
@@ -463,7 +503,7 @@ impl Scanner {
                                 worker.compare(&files[photo.index], photo, similar);
                             }
                             Step::Group => worker.group(similar, is_pair),
-                            Step::Check => {}
+                            Step::Check | Step::Copy(_) => {}
                         }
                     }
                 });
@@ -476,6 +516,7 @@ impl Scanner {
                         self.compare(&files[photo.index], photo, similar);
                     }
                     Step::Group => self.group(similar, is_pair),
+                    Step::Copy(_) => {}
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
                             let photo = &candidates[index];
@@ -645,7 +686,14 @@ impl Scanner {
             files.retain(|file| !is_video(Path::new(file.name())));
         }
         let count = files.len();
-        let known = KnownPhotos::new(Catalog::open(&self.catalog)?.list_images()?);
+        let catalog = Catalog::open(&self.catalog)?;
+        let images = catalog.list_images()?;
+        let similar = self
+            .finds_similar
+            .then(|| SimilarPhotos::new(&catalog, &images))
+            .transpose()?;
+        let similar = similar.as_ref();
+        let known = KnownPhotos::new(images);
         let photos = files.into_iter().filter_map(|file| {
             let format = library_format(Path::new(file.name())).ok()?;
             Some((file.display_path(camera), format, file))
@@ -683,24 +731,144 @@ impl Scanner {
                 matches,
             }
         });
-        let candidates = candidates.collect();
+        let candidates: Vec<ImportCandidate> = candidates.collect();
+        let is_compared = |photo: &ImportCandidate| {
+            similar.is_some() && photo.matches.is_empty() && !photo.format.is_video()
+        };
+        let compared: Vec<_> = (0..candidates.len())
+            .filter(|index| is_compared(&candidates[*index]))
+            .collect();
         self.send(ScanUpdate::Found {
             unsupported,
-            candidates,
+            candidates: candidates.clone(),
             failed: camera.unreadable_files(unreadable).into_iter().collect(),
             left_out: Vec::new(),
-            without_hash: 0,
+            without_hash: similar.map_or(0, |similar| similar.without_hash),
         });
+        for &index in &compared {
+            self.send(ScanUpdate::Checked {
+                index,
+                is_imported: false,
+                matches: Vec::new(),
+                is_compared_later: true,
+            });
+        }
+        {
+            let mut work = self.shared.lock();
+            work.uncompared = similar.map(|_| compared.len());
+            work.to_compare = (compared.into_iter())
+                .map(|index| ToCompare {
+                    index,
+                    // Nothing is known about the content, so no file counts as identical to another.
+                    file_hash: photos[index].0.to_string_lossy().into_owned(),
+                    captured_at: photos[index].2.time(),
+                })
+                .collect();
+        }
+        let paths: Vec<_> = photos.iter().map(|(path, ..)| path.clone()).collect();
+        // The RAW and JPEG files that the user does not want to combine.
+        let pairs = pair_files(&paths);
+        let is_pair = |a: usize, b: usize| {
+            let is_pair = |jpeg: usize, raw: usize| pairs.get(&paths[jpeg]) == Some(&paths[raw]);
+            is_pair(a, b) || is_pair(b, a)
+        };
+        let preview = |index: usize| {
+            let bytes = connection.thumbnail(&photos[index].2)?;
+            read_thumbnail(&bytes)
+        };
         // Only one thread can use the camera.
-        while let Some(Step::Thumbnail(index)) = self.shared.next_step(false) {
-            let image = connection.thumbnail(&photos[index].2);
-            if matches!(image, Err(ServiceError::CameraDisconnected)) {
-                return Err(ServiceError::CameraDisconnected);
+        while let Some(step) = self.shared.next_step(false) {
+            match step {
+                Step::Thumbnail(index) => {
+                    let image = preview(index);
+                    if matches!(image, Err(ServiceError::CameraDisconnected)) {
+                        return Err(ServiceError::CameraDisconnected);
+                    }
+                    if self.finds_similar
+                        && let Ok(image) = &image
+                    {
+                        let look = preview_look(image);
+                        self.shared.lock().looks.insert(index, look);
+                    }
+                    self.send_thumbnail(index, image);
+                }
+                Step::Compare(photo) => {
+                    let known = self.shared.lock().looks.remove(&photo.index);
+                    let look = match known {
+                        Some(look) => Some(look),
+                        None => match preview(photo.index) {
+                            Ok(image) => Some(preview_look(&image)),
+                            Err(ServiceError::CameraDisconnected) => {
+                                return Err(ServiceError::CameraDisconnected);
+                            }
+                            Err(e) => {
+                                warn!(error = %e, "Failed to compare how a photo looks");
+                                None
+                            }
+                        },
+                    };
+                    let (path, format, _) = &photos[photo.index];
+                    let hash = look.and_then(|look| look.hash);
+                    let matches = match (similar, hash) {
+                        (Some(similar), Some(hash)) => similar.find(path, &hash),
+                        _ => Vec::new(),
+                    };
+                    self.send(ScanUpdate::Compared {
+                        index: photo.index,
+                        matches,
+                        // The import does not store it, because that of the complete photo is better.
+                        look: None,
+                    });
+                    self.shared.finish_comparing(Some(NewPhoto {
+                        index: photo.index,
+                        file_hash: photo.file_hash,
+                        hash,
+                        is_raw: format.is_raw(),
+                        captured_at: photo.captured_at,
+                        // Small previews of blurred photos are sharp as well.
+                        sharpness: None,
+                    }));
+                }
+                Step::Group => self.group(similar, is_pair),
+                Step::Copy(index) => {
+                    let copy = self.copy_from(&connection, &photos[index].2);
+                    if matches!(copy, Err(ServiceError::CameraDisconnected)) {
+                        return Err(ServiceError::CameraDisconnected);
+                    }
+                    let copy = copy.inspect_err(|e| {
+                        warn!(error = %e, "Failed to copy a photo to show it");
+                    });
+                    self.send(ScanUpdate::Copied {
+                        index,
+                        copy: copy.ok(),
+                    });
+                    self.shared.lock().copying = None;
+                }
+                Step::Check => {}
             }
-            let image = image.and_then(|bytes| read_thumbnail(&bytes));
-            self.send_thumbnail(index, image);
         }
         Ok(())
+    }
+
+    fn copy_from(
+        &self,
+        connection: &CameraConnection,
+        file: &CameraFile,
+    ) -> Result<CameraCopy, ServiceError> {
+        let folder = tempfile::Builder::new().prefix("lumenark-").tempdir()?;
+        let path = connection.download(file, folder.path(), &self.shared.progress)?;
+        Ok(CameraCopy {
+            path,
+            _folder: folder,
+        })
+    }
+}
+
+/// What the small preview of a camera tells about a photo.
+fn preview_look(preview: &RgbaImage) -> Look {
+    Look {
+        hash: perceptual_hash(&without_bars(preview).into()),
+        sharpness: None,
     }
 }
 
@@ -1443,6 +1611,98 @@ mod tests {
             let found = known.named_like(Path::new(source)).count();
             assert_eq!(found == 1, is_same, "{library} {source}");
         }
+    }
+
+    #[test]
+    fn test_similar_photos_of_a_camera() {
+        let setup = Setup::new();
+        setup.finds_similar.set(true);
+        std::fs::create_dir_all(setup.path("old")).unwrap();
+        std::fs::create_dir_all(setup.path("camera/DCIM")).unwrap();
+        let old = setup.path("old/first.png");
+        picture(10).save(&old).unwrap();
+        setup.import(ImportSource::Folder(setup.path("old")), &[&old]);
+        let images = setup.catalog.list_images().unwrap();
+        let progress = ImportProgress::default();
+        crate::calculate_perceptual_hashes(&setup.catalog, &images, &progress).unwrap();
+
+        // Two photos of a burst, another one, and one that looks like a photo of the library.
+        let brighter = image::imageops::brighten(&picture(0), 8);
+        for (name, photo) in [
+            ("a.jpg", picture(0)),
+            ("b.jpg", brighter),
+            ("c.jpg", picture(20)),
+            ("d.jpg", image::imageops::thumbnail(&picture(10), 200, 133)),
+        ] {
+            photo.save(setup.path("camera/DCIM").join(name)).unwrap();
+        }
+        std::fs::write(setup.path("camera/DCIM/e.mp4"), "video").unwrap();
+        let name = format!(
+            "{} {}",
+            crate::import::usb_camera::WITH_PREVIEWS,
+            ImageId::new()
+        );
+        let camera = crate::import::usb_camera::connect(&name, setup.path("camera"));
+        let scan = setup.scan(ImportSource::Camera(camera), None);
+        assert_eq!(candidates(&scan).0.len(), 5);
+        // The preview of a photo is read only once, whoever needs it first.
+        scan.request_thumbnails(vec![1]);
+        let mut found = HashMap::new();
+        let groups = loop {
+            match next(&scan) {
+                ScanUpdate::Checked {
+                    index,
+                    is_compared_later,
+                    ..
+                } => assert!(is_compared_later && index < 4),
+                ScanUpdate::Compared {
+                    index,
+                    matches,
+                    look,
+                } => {
+                    assert_eq!(look, None, "the import reads the complete photo");
+                    found.insert(index, matches);
+                }
+                ScanUpdate::Grouped { groups } => break groups,
+                ScanUpdate::Thumbnail { .. } => {}
+                update => panic!("{update:?}"),
+            }
+        };
+        let groups: Vec<Vec<_>> = (groups.iter())
+            .map(|group| group.iter().map(|photo| photo.index).collect())
+            .collect();
+        assert_eq!(groups, [[0, 1]]);
+        let count = |index| found[&index].len();
+        assert_eq!([0, 1, 2, 3].map(count), [0, 0, 0, 1]);
+        assert_eq!(found[&3][0].kind, MatchKind::SimilarLook);
+        scan.stop();
+    }
+
+    #[test]
+    fn test_photos_of_a_camera_are_copied_to_show_them_large() {
+        let setup = Setup::new();
+        let file = setup.photo("camera/DCIM/a.png", 1);
+        setup.photo("camera/DCIM/b.png", 2);
+        let camera = crate::import::usb_camera::simulate_camera(setup.path("camera"));
+        let scan = setup.scan(ImportSource::Camera(camera), None);
+        candidates(&scan);
+        scan.request_copies(vec![0]);
+        let ScanUpdate::Copied {
+            index: 0,
+            copy: Some(copy),
+        } = next(&scan)
+        else {
+            panic!("nothing else was requested");
+        };
+        assert_eq!(copy.path().file_name(), file.file_name());
+        let content = |path: &Path| std::fs::read(path).unwrap();
+        assert_eq!(content(copy.path()), content(&file));
+        // The app deletes it, and not the end of the scan.
+        scan.stop();
+        let path = copy.path().to_path_buf();
+        assert!(path.exists());
+        drop(copy);
+        assert!(!path.parent().unwrap().exists() && file.exists());
     }
 
     #[test]

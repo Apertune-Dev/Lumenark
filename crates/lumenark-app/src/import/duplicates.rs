@@ -18,6 +18,7 @@ use crate::background::Background;
 use crate::backup_window::size_text;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::preview::PreviewTexture;
+use crate::import::large_view::LargeFile;
 use crate::import::view::{ImportView, Item, PhotoList, import_presence, import_task_error};
 use crate::library::view::{paint_badge, paint_no_preview_text, paint_texture};
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
@@ -77,7 +78,7 @@ impl Item {
         !self.candidate.matches.is_empty()
     }
 
-    fn is_same_content(&self) -> bool {
+    pub fn is_same_content(&self) -> bool {
         self.kind() == Some(MatchKind::SameContent)
     }
 
@@ -294,6 +295,11 @@ impl Side {
     pub fn forget_others(&mut self, source: &Source) {
         self.session.take_if(|(of, _)| of != source);
         self.failed.take_if(|(of, _)| of != source);
+    }
+
+    /// Show no photo.
+    pub fn forget_all(&mut self) {
+        (self.session, self.failed, self.running) = (None, None, None);
     }
 
     /// Whether a photo is being read.
@@ -680,6 +686,7 @@ impl LumenarkApp {
     fn ui_versions(&mut self, ui: &mut egui::Ui, view: &mut ImportView, review: &mut Review) {
         let localization = Arc::clone(&self.localization);
         let localization = localization.as_ref();
+        view.request_large(vec![review.index]);
         self.load_versions(ui.ctx(), view, review, localization);
         let ids: Vec<_> = review.versions.iter().map(|v| v.image.id).collect();
         self.request_thumbnails(ui.ctx(), &ids);
@@ -725,8 +732,9 @@ impl LumenarkApp {
             egui::UiBuilder::new().max_rect(side.with_min_y(top))
         };
 
-        self.ui_side(ui, photo(left), review, item, true, localization);
-        self.ui_side(ui, photo(right), review, item, false, localization);
+        let note = view.large_note(review.index, localization);
+        self.ui_side(ui, photo(left), review, item, Some(note), localization);
+        self.ui_side(ui, photo(right), review, item, None, localization);
         review.synchronize();
 
         ui.scope_builder(facts(left), |ui| {
@@ -759,12 +767,13 @@ impl LumenarkApp {
                 .library
                 .load_localized(&source, catalog, start, localization);
         }
-        // Photos on a camera can only be read completely by importing them.
-        if view.camera.is_some() {
-            return;
-        }
         let item = &view.photos.items[review.index];
-        let source = (item.candidate.path.clone(), None);
+        // A photo on a camera has to be copied first.
+        let LargeFile::Ready(path) = view.large_file(review.index) else {
+            review.new.forget_all();
+            return;
+        };
+        let source = (path, None);
         review
             .new
             .load_localized(&source, None, start, localization);
@@ -782,9 +791,11 @@ impl LumenarkApp {
         area: Rect,
         review: &mut Review,
         item: &Item,
-        is_new: bool,
+        // What to say about the new photo until it is there. `None` for the one of the library.
+        new_note: Option<String>,
         localization: &Localizer,
     ) {
+        let is_new = new_note.is_some();
         let version = review.versions.get(review.version).map(|v| v.image.id);
         // Permanent legacy scope salts, independent of the localized title.
         let (side, preview, legacy_id, side_key) = if is_new {
@@ -812,7 +823,7 @@ impl LumenarkApp {
             id: legacy_id,
             title: localization.format(MessageId::ImportReviewTitle, &args),
             texture,
-            note: localization.text(MessageId::ImportOnlySmallPreview),
+            note: new_note.unwrap_or_default(),
         };
         ui_compared_side_localized(
             ui,

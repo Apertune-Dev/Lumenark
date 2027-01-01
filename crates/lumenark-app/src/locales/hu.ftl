@@ -2474,11 +2474,7 @@ import-include-videos = Videók bevonása
 import-include-videos-hint = A videók értékeléseket, kulcsszavakat és mappákat kapnak, mint a fényképek. A rendszer alapértelmezett lejátszójában nyílnak meg
 
 import-look-for-similar = Hasonló fényképek keresése
-import-look-for-similar-hint = Összehasonlítja az új fényképek kinézetét a könyvtárbeliakkal, például kisebb másolatok kereséséhez. Minden fényképet teljesen beolvas, így tovább tart. A hasonló fényképek importálásra kerülnek, hacsak másképp nem dönt
-
 import-similar-library-hint = Hasonló fényképek csak akkor találhatók, ha a könyvtárat korábban összehasonlították. Használja a „Hasonló fényképek keresése…” lehetőséget a Könyvtárban ehhez
-
-import-similar-disabled-camera = Fényképezőgépekhez nem, mert előnézeteik túl kicsik
 
 import-leave-files = Ott hagyás, ahol vannak
 

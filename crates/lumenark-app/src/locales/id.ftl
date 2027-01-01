@@ -2477,11 +2477,7 @@ import-include-videos-hint = Video mendapat rating, kata kunci, dan folder seper
 
 import-look-for-similar = Cari foto serupa
 
-import-look-for-similar-hint = Membandingkan tampilan foto baru dengan foto pustaka, misalnya untuk menemukan salinan lebih kecil. Ini membaca setiap foto sepenuhnya, jadi lebih lama. Foto serupa diimpor kecuali Anda memutuskan lain
-
 import-similar-library-hint = Foto serupa hanya ditemukan jika pustaka sudah dibandingkan sebelumnya. Gunakan “Cari foto serupa…” di Pustaka untuk itu
-
-import-similar-disabled-camera = Tidak untuk kamera, karena pratinjaunya terlalu kecil
 
 import-leave-files = Biarkan di tempatnya
 

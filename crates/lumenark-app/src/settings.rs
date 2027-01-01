@@ -880,6 +880,20 @@ mod tests {
     }
 
     #[test]
+    fn test_looking_for_similar_photos_is_on_after_an_update() {
+        let load = |import: &str| -> Settings {
+            serde_json::from_str(&format!(r#"{{"import": {import}}}"#)).unwrap()
+        };
+        // It was off at first, so nobody chose this.
+        let mut settings = load(r#"{"finds_similar": false, "by_date": true}"#);
+        assert!(settings.import.finds_similar && settings.import.by_date);
+        // But a choice from now on stays.
+        settings.import.finds_similar = false;
+        let import = serde_json::to_string(&settings.import).unwrap();
+        assert!(!load(&import).import.finds_similar);
+    }
+
+    #[test]
     fn test_settings_are_restored() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("new folder/settings.json");

@@ -2233,11 +2233,7 @@ import-include-videos-hint = 動画にも写真と同様に評価、キーワー
 
 import-look-for-similar = 類似した写真を探す
 
-import-look-for-similar-hint = 新しい写真の見た目をライブラリの写真と比較します（小さいコピーを見つけるなど）。各写真を完全に読み込むため、時間がかかります。決定しない限り、類似した写真もインポートされます
-
 import-similar-library-hint = 類似した写真は、事前にライブラリと比較した場合にのみ見つかります。そのためにはライブラリで「類似した写真を探す…」を使用してください
-
-import-similar-disabled-camera = カメラには使用できません。プレビューが小さすぎるためです
 
 import-leave-files = その場に残す
 

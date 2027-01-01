@@ -1,0 +1,107 @@
+use lumenark_core::ImageFormat;
+use lumenark_services::{ImportCandidate, LibraryMatch, MatchKind, SimilarNewPhoto, UsbCamera};
+
+use super::*;
+
+/// Photos 1 and 3 are similar. The library has photo 4, and uses the very file of photo 5.
+fn list(only_new: bool) -> PhotoList {
+    let candidates = (0..6).map(|index| ImportCandidate {
+        path: index.to_string().into(),
+        companion: None,
+        format: ImageFormat::Jpeg,
+        is_imported: Some(index > 3),
+        matches: if index == 4 {
+            vec![LibraryMatch {
+                photo: "library/4".into(),
+                kind: MatchKind::SameContent,
+                can_replace: true,
+            }]
+        } else {
+            Vec::new()
+        },
+    });
+    let mut list = PhotoList::new(candidates.collect(), only_new);
+    let group = [1, 3].map(|index| SimilarNewPhoto {
+        index,
+        content: index,
+        has_same_content: false,
+        captured_at: None,
+        is_sharpest: false,
+    });
+    list.set_groups(vec![group.to_vec()]);
+    list.use_stacks(true);
+    list
+}
+
+fn is_imported(list: &PhotoList) -> Vec<bool> {
+    list.items.iter().map(|item| !item.is_skipped()).collect()
+}
+
+#[test]
+fn test_decide_about_one_photo_after_the_other() {
+    let mut list = list(false);
+    // Like in the grid, where both are in one stack.
+    assert_eq!(list.in_order(), [0, 1, 3, 2, 4, 5]);
+    let mut large = LargeView::new(0);
+    assert!(large.decide(&mut list, false));
+    assert_eq!(large.shown, 1);
+    assert!(large.decide(&mut list, true));
+    assert_eq!(large.shown, 3);
+    assert!(large.decide(&mut list, false));
+    assert_eq!(large.shown, 2);
+    assert_eq!(is_imported(&list), [false, true, true, false, false, false]);
+    // The user can change their mind.
+    large.show(&list, 0);
+    large.decide(&mut list, true);
+    assert!(is_imported(&list)[0]);
+}
+
+#[test]
+fn test_photos_that_the_library_has() {
+    let mut list = list(false);
+    let mut large = LargeView::new(4);
+    // The user wants a second one.
+    large.decide(&mut list, true);
+    assert!(is_imported(&list)[4]);
+    // There is nothing to import if the library uses this file. The last photo stays.
+    assert!(large.decide(&mut list, true));
+    assert_eq!(large.shown, 5);
+    assert!(!is_imported(&list)[5] && !list.items[5].can_choose());
+}
+
+#[test]
+fn test_a_decision_can_hide_the_photo() {
+    let mut list = list(true);
+    assert_eq!(list.in_order(), [0, 1, 3, 2]);
+    list.choose(4, Choice::KeepBoth, None);
+    let mut large = LargeView::new(4);
+    assert!(large.decide(&mut list, false));
+    assert_eq!((large.shown, list.in_order()), (2, vec![0, 1, 3, 2]));
+}
+
+#[test]
+fn test_copies_that_are_needed_stay() {
+    let mut copies = Copies::default();
+    for index in 0..MAX_COPIES {
+        assert_eq!(copies.file(index), LargeFile::Copying);
+        copies.add(index, None);
+        assert_eq!(copies.file(index), LargeFile::Missing);
+    }
+    assert_eq!(copies.need(&[0, 7, 2]), [7]);
+    copies.add(7, None);
+    copies.add(8, None);
+    assert!(copies.contains(0) && copies.contains(2) && copies.contains(7));
+    assert_eq!(copies.0.len(), MAX_COPIES);
+}
+
+#[test]
+fn test_photos_of_a_folder_need_no_copy() {
+    let mut view = ImportView::default();
+    view.photos = list(false);
+    assert_eq!(view.large_file(1), LargeFile::Ready("1".into()));
+    view.camera = Some(UsbCamera::default());
+    assert_eq!(view.large_file(1), LargeFile::Copying);
+    // Videos can be huge, and the app cannot show them.
+    view.photos.items[1].candidate.format = ImageFormat::Video;
+    assert_eq!(view.large_file(1), LargeFile::Missing);
+}
