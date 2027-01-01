@@ -190,6 +190,8 @@ content-credentials-list-date = Verwendete Liste, vom { $date }
 content-credentials-update-failed = Das Update ist fehlgeschlagen: { $error }. Die bisherige Liste wird weiter verwendet.
 # { $date } is the issue date of the new list, as YYYY-MM-DD.
 content-credentials-updated = Die Liste der Signierer wurde auf { $date } aktualisiert
+# { $date } is the issue date of the list in use, as YYYY-MM-DD.
+content-credentials-already-newest = Die verwendete Liste ist bereits die neueste (vom { $date }); es wurde nichts geändert
 
 # Content Credentials of a photo. Names, times, and edit labels come from the
 # file and stay raw values, shown as plain text. The app never says that

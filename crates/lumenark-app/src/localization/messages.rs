@@ -178,6 +178,8 @@ define_messages! {
     ContentCredentialsUpdateFailed => "content-credentials-update-failed" ["error"],
     /// Status message after a successful update.
     ContentCredentialsUpdated => "content-credentials-updated" ["date"],
+    /// Status message when the list in use is already the newest.
+    ContentCredentialsAlreadyNewest => "content-credentials-already-newest" ["date"],
     // Content Credentials of a photo: the mark in the info panel and the
     // window with the details. All names and texts come from the file and
     // stay raw values, shown as plain text.

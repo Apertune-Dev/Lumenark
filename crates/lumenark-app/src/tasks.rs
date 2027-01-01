@@ -110,9 +110,9 @@ pub enum TaskResult {
     SidecarsWritten(Result<SidecarReport, TaskError>),
     /// Sidecars that the user asked for.
     SidecarsSaved(Result<SavedSidecars, TaskError>),
-    /// The trust lists of Content Credentials were updated, with the issue
-    /// date of the new list, or not.
-    TrustListsUpdated(Result<String, TaskError>),
+    /// The trust lists of Content Credentials were updated, or the list in
+    /// use was already the newest.
+    TrustListsUpdated(Result<lumenark_services::TrustListUpdate, TaskError>),
     /// The Content Credentials of a photo were read, for the info panel.
     CredentialsRead {
         image: ImageId,

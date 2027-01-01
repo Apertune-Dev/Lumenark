@@ -19,8 +19,8 @@ use c2pa::{Context, DigitalSourceType, Error, Reader, Settings, ValidationState}
 mod update;
 
 pub use update::{
-    ContentCredentialsSettings, TRUST_LIST_BASE_URL, TrustListUpdateError, trust_lists,
-    update_trust_lists,
+    ContentCredentialsSettings, TRUST_LIST_BASE_URL, TrustListUpdate, TrustListUpdateError,
+    trust_lists, update_trust_lists,
 };
 
 /// The trust list of signers, built into the app (CC BY 4.0, see

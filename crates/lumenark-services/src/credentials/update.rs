@@ -9,8 +9,10 @@
 //! more. If something fails, the list that was used before stays.
 //!
 //! Downloaded lists are stored next to the settings of this computer. A
-//! settings profile contains neither them nor the setting that turns updates
-//! on, so that another person's profile does not cause connections.
+//! downloaded list that is not newer than the one in use is not stored, so
+//! that an older list never replaces a newer one. A settings profile contains
+//! neither them nor the setting that turns updates on, so that another
+//! person's profile does not cause connections.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -116,8 +118,19 @@ pub fn trust_lists(config_dir: &Path) -> TrustLists {
     }
 }
 
+/// The outcome of an update of the trust lists.
+#[derive(Debug, Clone)]
+pub enum TrustListUpdate {
+    /// A newer list was downloaded, checked, and stored; it is used now.
+    Updated(TrustLists),
+    /// The downloaded list is not newer than the one in use. Nothing was
+    /// stored, and the lists in use are unchanged.
+    NotNewer(TrustLists),
+}
+
 /// Downloads both lists from `base_url`, checks them, and stores them next to
-/// the settings of the computer. Returns the lists that are used now.
+/// the settings of the computer if they are newer than the lists in use.
+/// Returns what changed.
 ///
 /// `base_url` must be HTTPS. A plain HTTP address is accepted only on this
 /// computer (loopback), for the tests with a local server; production always
@@ -125,7 +138,7 @@ pub fn trust_lists(config_dir: &Path) -> TrustLists {
 pub async fn update_trust_lists(
     config_dir: &Path,
     base_url: &str,
-) -> Result<TrustLists, TrustListUpdateError> {
+) -> Result<TrustListUpdate, TrustListUpdateError> {
     if !is_allowed_address(base_url) {
         return Err(TrustListUpdateError::NotHttps);
     }
@@ -158,8 +171,15 @@ pub async fn update_trust_lists(
     // check that reading credentials does with them.
     super::context(&candidate).map_err(|_| TrustListUpdateError::NotCertificates)?;
 
+    // The app uses the newest list that it has. A downloaded list that is not
+    // newer than the one in use changes nothing and is not stored, so that an
+    // older list never replaces a newer one.
+    let in_use = trust_lists(config_dir);
+    if candidate.issue_date <= in_use.issue_date {
+        return Ok(TrustListUpdate::NotNewer(in_use));
+    }
     store(config_dir, &candidate)?;
-    Ok(candidate)
+    Ok(TrustListUpdate::Updated(candidate))
 }
 
 /// Whether the address is HTTPS, or plain HTTP on this computer for tests.
@@ -408,9 +428,12 @@ mod tests {
             .expect("test server lock")
             .serve_lists(&ca_pem, &ca_pem, "2027-06-01");
 
-        let lists = update_trust_lists(dir.path(), &base_url)
+        let update = update_trust_lists(dir.path(), &base_url)
             .await
             .expect("update succeeds");
+        let TrustListUpdate::Updated(lists) = update else {
+            panic!("expected a newer list, got {update:?}");
+        };
         assert_eq!(lists.issue_date, "2027-06-01");
         assert_eq!(lists.signers_pem, ca_pem);
         // The stored lists are the ones that are used now.
@@ -570,11 +593,51 @@ mod tests {
             .lock()
             .expect("test server lock")
             .serve_lists(&ca_pem, &ca_pem, "2020-01-01");
-        update_trust_lists(dir.path(), &base_url)
+        let update = update_trust_lists(dir.path(), &base_url)
             .await
             .expect("update succeeds");
-        // The list of the release is newer, so it stays in use.
+        // The list of the release is newer, so it stays in use, and the
+        // older list is not even stored.
+        assert!(matches!(update, TrustListUpdate::NotNewer(_)));
         assert_eq!(trust_lists(dir.path()).issue_date, BUNDLED_TRUST_LIST_DATE);
+        assert!(!store_path(dir.path()).exists());
+    }
+
+    #[tokio::test]
+    async fn an_older_list_does_not_replace_a_newer_downloaded_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (server, base_url) = start_server();
+        let (_chain, _key, ca_pem) = ca_and_cert("Signer");
+        // A first update stores a list that is newer than the release.
+        server
+            .lock()
+            .expect("test server lock")
+            .serve_lists(&ca_pem, &ca_pem, "2027-06-01");
+        let first = update_trust_lists(dir.path(), &base_url)
+            .await
+            .expect("first update succeeds");
+        assert!(matches!(first, TrustListUpdate::Updated(_)));
+
+        // The same date again is not newer; nothing changes.
+        let same = update_trust_lists(dir.path(), &base_url)
+            .await
+            .expect("update succeeds");
+        assert!(matches!(same, TrustListUpdate::NotNewer(_)));
+        assert_eq!(trust_lists(dir.path()).issue_date, "2027-06-01");
+
+        // An older list does not replace the newer downloaded one either.
+        server
+            .lock()
+            .expect("test server lock")
+            .serve_lists(&ca_pem, &ca_pem, "2027-05-01");
+        let older = update_trust_lists(dir.path(), &base_url)
+            .await
+            .expect("update succeeds");
+        assert!(matches!(older, TrustListUpdate::NotNewer(_)));
+        assert_eq!(trust_lists(dir.path()).issue_date, "2027-06-01");
+        // The stored list is still the newer one.
+        let stored = load_stored(dir.path()).expect("stored lists");
+        assert_eq!(stored.issue_date, "2027-06-01");
     }
 
     #[tokio::test]

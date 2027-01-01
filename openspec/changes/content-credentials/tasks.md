@@ -59,6 +59,14 @@
     `config_dir/c2pa/lists.json`; the remote list had the same issue date 2026-12-21 as the
     bundled one, so the display correctly stayed unchanged (only a newer list replaces the
     bundled one)
+  - Correction from that try, made a check: an update whose downloaded list is not newer than
+    the one in use now says so explicitly ("The list in use is already the newest", new message
+    `content-credentials-already-newest`, en + de), and such a list is not stored at all, so an
+    older list can never replace a newer downloaded one (before, the store was overwritten
+    unconditionally). `update_trust_lists` returns `TrustListUpdate::Updated` or `::NotNewer`.
+    Tests: `an_older_list_does_not_replace_a_newer_downloaded_one` (same date and older date
+    after a newer downloaded list), and `a_downloaded_list_that_is_not_newer_is_not_used` now
+    also checks that nothing is stored
 - [x] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
   interrupted lists, a signer that was taken off, and no request while the setting is off
   - `credentials/update.rs`: HTTPS only (plain HTTP accepted solely on loopback, for the tests;

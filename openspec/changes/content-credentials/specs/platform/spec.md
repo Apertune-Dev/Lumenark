@@ -41,6 +41,10 @@ background, and SHALL NOT depend on which photos are shown. Requests SHALL NOT c
 - **WHEN** updates are on, and the user asks for one
 - **THEN** the application SHALL download the list, and say if it worked
 
+#### Scenario: Already newest
+- **WHEN** the downloaded list is not newer than the one in use
+- **THEN** the application SHALL say that the list in use is already the newest, and SHALL NOT replace it
+
 #### Scenario: Signer was taken off
 - **WHEN** a new list does not contain a signer that an earlier one had
 - **THEN** photos of this signer SHALL be shown with an unknown signer

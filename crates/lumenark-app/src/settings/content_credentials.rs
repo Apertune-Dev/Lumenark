@@ -6,7 +6,7 @@
 //! connections.
 
 use eframe::egui;
-use lumenark_services::{TRUST_LIST_BASE_URL, trust_lists, update_trust_lists};
+use lumenark_services::{TRUST_LIST_BASE_URL, TrustListUpdate, trust_lists, update_trust_lists};
 
 use crate::app::LumenarkApp;
 use crate::app::paths::config_dir;
@@ -75,19 +75,28 @@ impl LumenarkApp {
         self.tasks.run_async(
             ctx,
             async move {
-                let lists = update_trust_lists(&dir, TRUST_LIST_BASE_URL).await?;
-                Ok(lists.issue_date)
+                update_trust_lists(&dir, TRUST_LIST_BASE_URL)
+                    .await
+                    .map_err(Into::into)
             },
             TaskResult::TrustListsUpdated,
         );
     }
 
-    pub(crate) fn finish_trust_list_update(&mut self, result: Result<String, TaskError>) {
+    pub(crate) fn finish_trust_list_update(&mut self, result: Result<TrustListUpdate, TaskError>) {
         match result {
-            Ok(date) => {
+            Ok(TrustListUpdate::Updated(lists)) => {
                 self.settings.content_credentials.last_update_error = None;
-                let args = MessageArgs::new().with("date", date.as_str());
+                let args = MessageArgs::new().with("date", lists.issue_date.as_str());
                 self.show_message(MessageId::ContentCredentialsUpdated, &args);
+                self.save_settings();
+            }
+            Ok(TrustListUpdate::NotNewer(lists)) => {
+                // Say so explicitly: nothing changes when the list in use is
+                // already the newest.
+                self.settings.content_credentials.last_update_error = None;
+                let args = MessageArgs::new().with("date", lists.issue_date.as_str());
+                self.show_message(MessageId::ContentCredentialsAlreadyNewest, &args);
                 self.save_settings();
             }
             Err(error) => {
