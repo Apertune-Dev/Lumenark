@@ -120,8 +120,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_FileSystem",
     "Win32_Storage_Xps", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_ColorSystem",
 ] }
-# Decodes HEIC photos on Windows, same version as in wgpu (ADR-040)
-windows = { version = "0.62", default-features = false, features = [
+# Decodes HEIC photos on Windows with WIC (ADR-048). wgpu-hal still uses windows 0.62
+# for DX12, but no types cross between the two, so the versions are independent.
+windows = { version = "0.101", default-features = false, features = [
     "std", "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com",
 ] }
 # Asks for the dynamic range of screens on Wayland, same versions as in winit (ADR-037)
