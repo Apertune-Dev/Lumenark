@@ -88,11 +88,14 @@
     not keep. DNG exports are unchanged copies and get no warning; publishing to a gallery alone
     gets none either. The check runs in the background and is keyed to the queue and the format.
     Texts in `en.ftl` and `de.ftl` (plural on the count). All automated checks pass.
-  - **Still owed:** the try in the running app (same blocker as the info panel: missing Fedora
-    packages, sudo needed), and the repetition in the export report. The report is a status
-    message with fixed variants (`summary` in `export/run.rs`); repeating the count there needs
-    new message variants — noted here so the owner can decide, since the delta spec only requires
-    the Export tab.
+  - The report repetition is implemented too: when the export finishes and the check found
+    credentials that were not kept, the status summary uses a new variant
+    (`export-status-summary-credentials-lost`) that appends "Content Credentials not kept (N)".
+    New message key, so other locales fall back to English; en.ftl and de.ftl are complete.
+    Formatting tested in `test_summary` and the messages tests.
+  - **Still owed:** the try in the running app (the owner declined installing the packages the
+    headless try-app needs; a manual try on the owner's Fedora/Wayland/GNOME desktop is in
+    progress — the app is running there from this branch).
 - [ ] Try files of real cameras and other programs, and note which ones
 
 ## 2. Certificate

@@ -435,14 +435,14 @@ pub(crate) fn describe(
 ///
 /// Formatting happens at the call site, so that a cached status renders again
 /// if the active catalog changes.
-fn summary(report: &BatchExportReport) -> (MessageId, OwnedMessageArgs) {
+fn summary(report: &BatchExportReport, credentials_lost: usize) -> (MessageId, OwnedMessageArgs) {
     match (&report.written[..], &report.skipped[..], &report.failed[..]) {
-        ([path], [], []) if report.remaining == 0 => {
+        ([path], [], []) if report.remaining == 0 && credentials_lost == 0 => {
             let path = path.display().to_string();
             let args = MessageArgs::new().with("path", path.as_str());
             return (MessageId::ExportStatusExportedFile, args.to_owned());
         }
-        ([], [path], []) if report.remaining == 0 => {
+        ([], [path], []) if report.remaining == 0 && credentials_lost == 0 => {
             let path = path.display().to_string();
             let args = MessageArgs::new().with("path", path.as_str());
             return (MessageId::ExportStatusSkippedFile, args.to_owned());
@@ -464,6 +464,16 @@ fn summary(report: &BatchExportReport) -> (MessageId, OwnedMessageArgs) {
         .with("failed", report.failed.len())
         .with("remaining-kind", kind(report.remaining))
         .with("remaining", report.remaining);
+    if credentials_lost > 0 {
+        // The report says again what the Export tab said before the export.
+        let args = args
+            .with("credentials-kind", kind(credentials_lost))
+            .with("credentials", credentials_lost);
+        return (
+            MessageId::ExportStatusSummaryCredentialsLost,
+            args.to_owned(),
+        );
+    }
     (MessageId::ExportStatusSummary, args.to_owned())
 }
 
@@ -639,10 +649,34 @@ impl LumenarkApp {
         self.export_state.finish(error.as_deref());
         match result {
             Ok(report) => {
-                let (id, args) = summary(&report);
+                let (id, args) = summary(&report, self.credentials_lost_in_export());
                 self.show_message(id, &args.as_args());
             }
             Err(e) => self.show_task_error(MessageId::ErrorExportFailed, e.as_ref()),
+        }
+    }
+
+    /// How many of the queued photos had Content Credentials that this
+    /// export did not keep, if the background check ran for the current
+    /// queue and format. DNG exports are unchanged copies and keep them.
+    fn credentials_lost_in_export(&self) -> usize {
+        let format = self.settings.export_format;
+        if format == ImageFormat::Dng {
+            return 0;
+        }
+        let ids: Vec<ImageId> = self
+            .export_state
+            .queue()
+            .iter()
+            .map(|photo| photo.id)
+            .collect();
+        match &self.export_state.credentials_check {
+            Some((checked, checked_format, with))
+                if *checked == ids && *checked_format == format =>
+            {
+                *with
+            }
+            _ => 0,
         }
     }
 
@@ -992,20 +1026,26 @@ mod tests {
     #[test]
     fn test_summary() {
         let localization = Localizer::bootstrap();
-        let text = |report: &BatchExportReport| {
-            let (id, args) = summary(report);
+        let text = |report: &BatchExportReport, credentials_lost: usize| {
+            let (id, args) = summary(report, credentials_lost);
             localization.format(id, &args.as_args())
         };
         let mut report = BatchExportReport {
             written: vec!["a.jpg".into()],
             ..Default::default()
         };
-        assert_eq!(text(&report), "Exported: a.jpg");
+        assert_eq!(text(&report, 0), "Exported: a.jpg");
+        // A single exported file whose credentials were not kept says so
+        // instead of naming the file.
+        assert_eq!(
+            text(&report, 1),
+            "Export finished: 1 exported, Content Credentials not kept (1)"
+        );
         report.failed = vec!["Disk full".into()];
-        assert_eq!(text(&report), "Export finished: 1 exported, 1 failed");
+        assert_eq!(text(&report, 0), "Export finished: 1 exported, 1 failed");
         report.remaining = 3;
         let expected = "Export stopped: 1 exported, 1 failed, 3 not exported";
-        assert_eq!(text(&report), expected);
+        assert_eq!(text(&report, 0), expected);
     }
 
     #[test]

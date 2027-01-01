@@ -2840,6 +2840,10 @@ define_messages! {
     /// `start` is stopped/finished; the `*-kind` arguments are zero/nonzero
     /// and gate their raw count argument.
     ExportStatusSummary => "export-status-summary" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining"],
+    /// The same summary, repeated with how many exported photos had Content
+    /// Credentials that the export did not keep. Used only when that number
+    /// is above zero; `credentials-kind` gates the raw `credentials` count.
+    ExportStatusSummaryCredentialsLost => "export-status-summary-credentials-lost" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining", "credentials-kind", "credentials"],
     ExportProgressPhotos => "export-progress-photos" ["done", "total"],
     /// `percent` is the raw formatted enlargement percentage.
     ExportProgressEnlarging => "export-progress-enlarging" ["done", "total", "percent"],
@@ -4333,6 +4337,29 @@ mod tests {
         assert_eq!(
             summary("finished", 2, 1, 0, 0),
             "Export finished: 2 exported, 1 skipped"
+        );
+        let summary_lost = |start: &str, written: usize, credentials: usize| {
+            let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+            let args = MessageArgs::new()
+                .with("start", start)
+                .with("written", written)
+                .with("skipped-kind", "zero")
+                .with("skipped", 0_usize)
+                .with("failed-kind", "zero")
+                .with("failed", 0_usize)
+                .with("remaining-kind", "zero")
+                .with("remaining", 0_usize)
+                .with("credentials-kind", kind(credentials))
+                .with("credentials", credentials);
+            localization.format(MessageId::ExportStatusSummaryCredentialsLost, &args)
+        };
+        assert_eq!(
+            summary_lost("finished", 2, 1),
+            "Export finished: 2 exported, Content Credentials not kept (1)"
+        );
+        assert_eq!(
+            summary_lost("stopped", 1, 3),
+            "Export stopped: 1 exported, Content Credentials not kept (3)"
         );
         let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk full");
         assert_eq!(

@@ -4697,6 +4697,26 @@ export-status-summary = { $start ->
     [zero] { "" }
    *[nonzero] , { $remaining } not exported
 }
+# Like export-status-summary, repeated with the Content Credentials that the
+# export did not keep. { $credentials } is how many photos had them; the
+# parenthetical count needs no plural.
+# { $credentials-kind } is zero or nonzero and gates the clause.
+export-status-summary-credentials-lost = { $start ->
+    [stopped] Export stopped
+   *[finished] Export finished
+}: { $written } exported{ $skipped-kind ->
+    [zero] { "" }
+   *[nonzero] , { $skipped } skipped
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] , { $failed } failed
+}{ $remaining-kind ->
+    [zero] { "" }
+   *[nonzero] , { $remaining } not exported
+}{ $credentials-kind ->
+    [zero] { "" }
+   *[nonzero] , Content Credentials not kept ({ $credentials })
+}
 export-progress-photos = { $done } of { $total }
 export-progress-enlarging = { $done } of { $total }, enlarging { $percent }%
 error-export-failed = Export failed: { $technical-details }
