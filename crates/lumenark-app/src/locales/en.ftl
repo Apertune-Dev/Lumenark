@@ -4387,6 +4387,10 @@ develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
 print-no-photos = Select photos in the Library or open one in Develop to print.
 print-photos-not-loaded = Could not load the selected photos.
 print-photos-to-print = Photos to print:
+print-photos-missing = { $count ->
+    [one] { $count } photo could not be loaded and will not be printed
+   *[other] { $count } photos could not be loaded and will not be printed
+}
 print-photo-number = Photo { $number }
 print-save-as-pdf = Save as PDF…
 print-print = Print
@@ -4427,6 +4431,10 @@ print-caption-size-prefix = { "Size: " }
 print-caption-missing = { $count ->
     [one] { $count } photo does not have this text
    *[other] { $count } photos do not have this text
+}
+print-caption-no-room = { $count ->
+    [one] The text of { $count } photo is too large for the page and is left out
+   *[other] The texts of { $count } photos are too large for the page and are left out
 }
 print-caption-unknown-characters = { $count ->
     [one] The text of { $count } photo has characters that cannot be printed. They are left out.

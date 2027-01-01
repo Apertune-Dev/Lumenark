@@ -114,41 +114,17 @@ pub struct RenderedPage {
 
 /// Convert a rendered page to 8-bit RGB pixels in the output color space.
 ///
-/// Encodes through PNG (lossless) to apply the color transform, then
-/// decodes back to raw pixels. The result is ready for any print backend:
-/// the IPP backend embeds it in a PDF, the GDI backend sends it as a DIB.
+/// The result is ready for any print backend: the IPP backend embeds it in a PDF, the GDI backend
+/// sends it as a DIB.
 pub fn page_to_print_page(
     page: &RenderedPage,
     color: &ExportColor,
 ) -> Result<crate::print::backend::PrintPage, ServiceError> {
-    use lumenark_core::ImageFormat;
-    use lumenark_image::{BitDepth, EncodeOptions, Metadata, OutputColor, encode_image_to_memory};
-
-    let output_color = OutputColor::new(color)?;
-    let options = EncodeOptions {
-        color: output_color,
-        jpeg_quality: 100,
-        is_lossless: true,
-        bit_depth: BitDepth::Eight,
-        is_hdr: false,
-    };
-    // PNG is lossless: the decoded pixels are exactly what the color
-    // transform produced.
-    let png = encode_image_to_memory(&page.image, &Metadata::default(), ImageFormat::Png, options)?;
-    let decoded = image::load_from_memory(&png)
-        .map_err(|e| ServiceError::PrintPdf(format!("PNG decode: {e}")))?
-        .to_rgba8();
-
-    // Drop the alpha channel: print pages are fully opaque.
-    let mut pixels = Vec::with_capacity((decoded.width() * decoded.height() * 3) as usize);
-    for pixel in decoded.pixels() {
-        pixels.extend_from_slice(&pixel.0[..3]);
-    }
-
+    let color = lumenark_image::OutputColor::new(color)?;
     Ok(crate::print::backend::PrintPage {
-        pixels,
-        width: decoded.width(),
-        height: decoded.height(),
+        pixels: lumenark_image::encode_rgb_pixels(&page.image, &color)?,
+        width: page.image.width(),
+        height: page.image.height(),
         width_mm: page.width_mm,
         height_mm: page.height_mm,
         dpi: page.dpi,
@@ -236,6 +212,8 @@ pub struct CaptionCheck {
     pub without_text: usize,
     /// How many have characters that the font does not have, so that they are left out.
     pub with_unknown_characters: usize,
+    /// How many have a text of which not even one line fits on the page.
+    pub without_room: usize,
 }
 
 /// Check the texts below photos. Nothing is wrong if the layout has none.
@@ -247,7 +225,15 @@ pub fn check_captions(settings: &PrintSettings, photos: &[PrintPhoto]) -> Captio
         let texts = photos.iter().map(|photo| photo.texts.get(options.text));
         texts.filter(|text| is_counted(text)).count()
     };
+    let placements = print_placements(settings, photos);
+    let is_left_out = |placement: &&Placement| {
+        let photo = photos.get(placement.photo_index);
+        let size = [f64::MAX, f64::from(u16::MAX)];
+        let block = photo.and_then(|photo| caption_block(photo, options, size).ok());
+        placement.caption_mm.is_none() && block.is_some_and(|block| !block.is_empty())
+    };
     CaptionCheck {
+        without_room: placements.iter().flatten().filter(is_left_out).count(),
         without_text: count(|text| text.trim().is_empty()),
         with_unknown_characters: count(has_unknown_characters),
     }
@@ -373,7 +359,7 @@ impl Composer<'_> {
         let dpi = self.settings.dpi;
         let photo = &self.photos[placement.photo_index];
         let image = caption_block(photo, options, [width, height])?.draw(
-            [mm_to_px(width, dpi), mm_to_px(height, dpi)],
+            [mm_to_px(width, dpi).max(1), mm_to_px(height, dpi).max(1)],
             CAPTION_GAP_MM as f32,
             (dpi / MM_PER_INCH) as f32,
             alignment == Alignment::Center,
@@ -799,5 +785,32 @@ mod tests {
             "{printed:?} {expected:?}"
         );
         assert!(printed[0].abs_diff(pixel(&ExportColor::default())[0]) > 20);
+    }
+
+    #[test]
+    fn test_captions_without_room() {
+        let mut settings = small_page();
+        let caption = CaptionOptions {
+            text: CaptionText::Title,
+            size_pt: 48.0,
+        };
+        settings.template = LayoutTemplate::SingleImage(SingleImageOptions {
+            caption: Some(caption),
+            ..SingleImageOptions::default()
+        });
+        let mut photo = grey(40, 60);
+        photo.texts.title = "Boat".to_string();
+        let photos = [photo, grey(40, 60)];
+        assert_eq!(check_captions(&settings, &photos).without_room, 0);
+        // A third of the height is too little for one line.
+        settings.setup.paper.width_mm = 40.0;
+        settings.setup.paper.height_mm = 50.0;
+        assert_eq!(check_captions(&settings, &photos).without_room, 1);
+        // Only a tenth of a millimeter is between the margins.
+        settings.setup.paper.width_mm = 40.1;
+        settings.setup.paper.height_mm = 200.0;
+        settings.setup.margins_mm = [0.0, 20.0, 0.0, 20.0];
+        settings.dpi = 72.0;
+        assert!(render_preview(&settings, &photos, &Renderer::cpu()).is_ok());
     }
 }

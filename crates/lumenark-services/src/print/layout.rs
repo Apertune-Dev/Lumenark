@@ -73,11 +73,17 @@ impl Default for PageSetup {
 }
 
 impl PageSetup {
-    /// The paper dimensions after orientation, in millimeters.
+    /// The paper dimensions after orientation, in millimeters. The orientation decides which side is
+    /// longer, also for paper that is wider than high.
     pub fn page_mm(&self) -> (f64, f64) {
+        let PaperSize {
+            width_mm,
+            height_mm,
+        } = self.paper;
+        let (short, long) = (width_mm.min(height_mm), width_mm.max(height_mm));
         match self.orientation {
-            Orientation::Portrait => (self.paper.width_mm, self.paper.height_mm),
-            Orientation::Landscape => (self.paper.height_mm, self.paper.width_mm),
+            Orientation::Portrait => (short, long),
+            Orientation::Landscape => (long, short),
         }
     }
 
@@ -593,6 +599,16 @@ mod tests {
         assert_eq!(landscape.page_mm(), (297.0, 210.0));
         let (_, _, w, h) = landscape.printable_mm().unwrap();
         assert_eq!((w, h), (277.0, 190.0));
+
+        // Somebody entered the longer side as the width.
+        let mut wide = landscape;
+        wide.paper = PaperSize {
+            width_mm: 200.0,
+            height_mm: 150.0,
+        };
+        assert_eq!(wide.page_mm(), (200.0, 150.0));
+        wide.orientation = Orientation::Portrait;
+        assert_eq!(wide.page_mm(), (150.0, 200.0));
     }
 
     #[test]

@@ -2582,6 +2582,7 @@ define_messages! {
     PrintNoPhotos => "print-no-photos" [],
     PrintPhotosNotLoaded => "print-photos-not-loaded" [],
     PrintPhotosToPrint => "print-photos-to-print" [],
+    PrintPhotosMissing => "print-photos-missing" ["count"],
     /// `number` is the 1-based position of the photo in the filmstrip.
     PrintPhotoNumber => "print-photo-number" ["number"],
     PrintSaveAsPdf => "print-save-as-pdf" [],
@@ -2617,6 +2618,7 @@ define_messages! {
     PrintCaptionValue => "print-caption-value" ["text"],
     PrintCaptionSizePrefix => "print-caption-size-prefix" [],
     PrintCaptionMissing => "print-caption-missing" ["count"],
+    PrintCaptionNoRoom => "print-caption-no-room" ["count"],
     PrintCaptionUnknownCharacters => "print-caption-unknown-characters" ["count"],
     PrintRowsPrefix => "print-rows-prefix" [],
     PrintColumnsPrefix => "print-columns-prefix" [],

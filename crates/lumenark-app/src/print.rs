@@ -14,11 +14,11 @@ use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use lumenark_core::{EditGraph, ExportColor, ImageId, OutputSharpening, SharpenPreset};
 use lumenark_image::OutputColor;
 use lumenark_services::{
-    Alignment, CaptionOptions, CaptionText, ContactSheetOptions, LayoutTemplate, Orientation,
-    PaperSize, PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintPhoto, PrintPreset,
-    PrintProgress, PrintRun, PrintSettings, PrintTarget, PrintTexts, PrinterInfo, RenderedPage,
-    SingleImageOptions, builtin_print_presets, check_captions, find_print_preset, load_photo,
-    open_loaded, photos_to_enlarge, platform_backend, print_placements, render_preview,
+    Alignment, CaptionCheck, CaptionOptions, CaptionText, ContactSheetOptions, LayoutTemplate,
+    Orientation, PaperSize, PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintPhoto,
+    PrintPreset, PrintProgress, PrintRun, PrintSettings, PrintTarget, PrintTexts, PrinterInfo,
+    RenderedPage, SingleImageOptions, builtin_print_presets, check_captions, find_print_preset,
+    load_photo, open_loaded, photos_to_enlarge, platform_backend, print_placements, render_preview,
 };
 use tracing::error;
 
@@ -82,6 +82,8 @@ pub(crate) struct PrintState {
     dirty: bool,
     /// Where the photos are on the pages of the preview.
     placements: Vec<Vec<Placement>>,
+    /// What to tell about the texts on them.
+    caption_check: CaptionCheck,
     /// The page shown in the preview.
     current_page: usize,
     /// Status message after saving or printing.
@@ -232,6 +234,7 @@ impl PrintState {
             settings: PrintSettings::default(),
             preview_textures: Vec::new(),
             placements: Vec::new(),
+            caption_check: CaptionCheck::default(),
             dirty: true,
             current_page: 0,
             status: None,
@@ -260,10 +263,15 @@ impl PrintState {
         self.dirty = true;
     }
 
+    /// Load the photos again, because their edits or texts changed. Those without new edits stay.
+    pub(crate) fn reload_photos(&mut self) {
+        self.photos_current = false;
+    }
+
     /// Set the photos to print and mark them as needing loading. Also if they are the same as before,
     /// because their edits and texts can be new.
     pub(crate) fn set_photo_ids(&mut self, ids: Vec<ImageId>) {
-        self.photos_current = false;
+        self.reload_photos();
         if self.photo_ids != ids {
             self.photo_ids = ids;
             self.dirty = true;
@@ -386,14 +394,20 @@ impl LumenarkApp {
 
     /// Filmstrip of the photos to print, with thumbnails.
     fn ui_print_filmstrip(&mut self, ui: &mut egui::Ui) {
-        let ids = self.print_state.photo_ids.clone();
-        if ids.is_empty() {
-            return;
-        }
+        let loaded = &self.print_state.loaded_photos;
+        let ids: Vec<_> = loaded.iter().map(|it| it.id).collect();
+        let missing = self.print_state.photo_ids.len().saturating_sub(ids.len());
 
         ui.horizontal(|ui| {
             ui.strong(self.localization.text(MessageId::PrintPhotosToPrint));
             ui.label(format!("{}", ids.len()));
+            if missing > 0 {
+                let args = MessageArgs::new().with("count", missing);
+                let text = self
+                    .localization
+                    .format(MessageId::PrintPhotosMissing, &args);
+                ui.colored_label(ui.visuals().warn_fg_color, text);
+            }
         });
         ui.add_space(4.0);
 
@@ -473,7 +487,7 @@ impl LumenarkApp {
         ui.separator();
         ui.add_space(4.0);
         changed |= self.ui_print_layout(ui);
-        changed |= self.ui_print_caption(ui, photos);
+        changed |= self.ui_print_caption(ui);
         changed |= self.ui_print_page_setup(ui);
         changed |= self.ui_print_output(ui);
         self.ui_print_enlargement(ui, photos);
@@ -500,13 +514,12 @@ impl LumenarkApp {
 
     fn ui_print_buttons(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
         ui.horizontal(|ui| {
-            if ui
-                .button(self.localization.text(MessageId::PrintSaveAsPdf))
-                .clicked()
-            {
+            let has_pages = !self.print_state.placements.is_empty();
+            let save = egui::Button::new(self.localization.text(MessageId::PrintSaveAsPdf));
+            if ui.add_enabled(has_pages, save).clicked() {
                 self.save_print_pdf(ui.ctx(), photos);
             }
-            let can_print = self.print_state.selected_printer.is_some();
+            let can_print = has_pages && self.print_state.selected_printer.is_some();
             if ui
                 .add_enabled(
                     can_print,
@@ -962,7 +975,7 @@ impl LumenarkApp {
     }
 
     /// The text below the photos. Returns whether anything changed.
-    fn ui_print_caption(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) -> bool {
+    fn ui_print_caption(&mut self, ui: &mut egui::Ui) -> bool {
         let localization = &self.localization;
         let settings = &mut self.print_state.settings;
         let LayoutTemplate::SingleImage(options) = &mut settings.template else {
@@ -994,9 +1007,10 @@ impl LumenarkApp {
                 .suffix(" pt");
             changed |= ui.add(size).changed();
         }
-        let check = check_captions(settings, photos);
+        let check = self.print_state.caption_check;
         for (count, message) in [
             (check.without_text, MessageId::PrintCaptionMissing),
+            (check.without_room, MessageId::PrintCaptionNoRoom),
             (
                 check.with_unknown_characters,
                 MessageId::PrintCaptionUnknownCharacters,
@@ -1374,7 +1388,11 @@ impl LumenarkApp {
     fn render_print_preview(&mut self, photos: &[PrintPhoto], ctx: &egui::Context) {
         self.print_state.dirty = false;
         self.print_state.preview_textures.clear();
-        self.print_state.placements = print_placements(&self.print_state.settings, photos);
+        let settings = &self.print_state.settings;
+        self.print_state.placements = print_placements(settings, photos);
+        self.print_state.caption_check = check_captions(settings, photos);
+        // The settings beside the preview show what was just found.
+        ctx.request_repaint();
 
         let mut preview_settings = self.print_state.settings.clone();
         preview_settings.dpi = PREVIEW_DPI;

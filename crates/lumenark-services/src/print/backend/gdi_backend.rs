@@ -172,7 +172,10 @@ impl PrintBackend for GdiBackend {
         // SAFETY: `dc` is a valid printer DC. All GDI calls below are
         // paired correctly (StartDoc/EndDoc, StartPage/EndPage) and
         // DeleteDC is called on every path via the guard.
-        let result = unsafe { submit_to_dc(dc, &job, &job_name_wide) };
+        // Each copy is a document of its own, because not all drivers can repeat pages, and a printer
+        // for two-sided printing would put the next copy on the back of the one before.
+        let submit = || unsafe { submit_to_dc(dc, &job, &job_name_wide) };
+        let result = (0..job.copies.max(1)).try_for_each(|_| submit());
 
         // SAFETY: `dc` was created by CreateDCW and not yet deleted.
         unsafe {
@@ -182,7 +185,7 @@ impl PrintBackend for GdiBackend {
     }
 }
 
-/// Submit all pages to an open printer DC.
+/// Submit all pages once to an open printer DC.
 ///
 /// # Safety
 /// `dc` must be a valid printer DC from `CreateDCW`. The caller must
@@ -202,8 +205,7 @@ unsafe fn submit_to_dc(dc: HDC, job: &PrintJob, job_name_wide: &[u16]) -> Result
         return Err(PrintError::JobRejected("StartDocW failed".to_string()));
     }
 
-    // Whole copies one after the other. Not all drivers can repeat pages themselves.
-    for page in (0..job.copies.max(1)).flat_map(|_| &job.pages) {
+    for page in &job.pages {
         // SAFETY: `dc` is valid and inside a StartDocW/EndDoc pair.
         let result = unsafe { print_page(dc, page) };
         if result.is_err() {
@@ -278,8 +280,7 @@ fn printer_settings(wide_name: &[u16], page: &PrintPage) -> Option<Vec<u64>> {
     settings.flatten()
 }
 
-/// Ask for the paper of a page. Each page is sent as often as there are copies, so the driver must not
-/// repeat them.
+/// Ask for the paper of a page. Each copy is sent on its own, so the driver must not repeat them.
 fn choose_paper(settings: &mut DEVMODEW, page: &PrintPage) {
     let tenths = |mm: f64| (mm * 10.0).round() as i16;
     let (width, height) = (tenths(page.width_mm), tenths(page.height_mm));

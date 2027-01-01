@@ -92,7 +92,7 @@ pub use display::Display;
 pub use edge_region::{EdgeLimits, EdgeMap};
 pub use encode::{
     BitDepth, EncodeOptions, copy_file, encode_hdr_image, encode_image, encode_image_to_memory,
-    supports_hdr,
+    encode_rgb_pixels, supports_hdr,
 };
 pub use enlarge::{add_details, enlarge_smoothly, enlarge_square};
 pub use error::ImageError;

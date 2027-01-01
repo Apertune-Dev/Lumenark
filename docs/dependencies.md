@@ -167,6 +167,7 @@ OS language detection adds no packages. Linux reads the process locale directly.
 | Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/lumenark.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
 | PDF writing (Print module) | `printpdf` 0.14 (`jpeg` feature only) | MIT AND BSD-3-Clause | Pure-Rust PDF writer. Page rasters are embedded as JPEG at their physical size. Default features disabled (avoids the html layout engine) |
+| ICC profiles in PDF files | `lopdf` 0.48 | MIT | Pure Rust, and already a part of `printpdf`, which cannot store profiles of pictures. Update both together |
 | IPP printing (Print module, Linux/macOS) | `ipp` 8 (`client` feature only) | MIT/Apache-2.0 | Pure-Rust IPP protocol client. Talks to the local CUPS server for printer discovery and job submission. No libcups linked. Blocking client uses `ureq` 3 (MIT OR Apache-2.0); default features disabled (avoids the async client and its reqwest 0.13) |
 
 ## Reviewed for planned features

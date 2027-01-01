@@ -34,6 +34,10 @@ as named presets, stored like export presets.
 - **WHEN** a user opens the Print module from Develop with a photo open
 - **THEN** the open photo SHALL be the one composed on the page
 
+#### Scenario: Missing photo
+- **WHEN** the original of one of two photos was moved
+- **THEN** the Print module SHALL say that one photo could not be loaded and will not be printed
+
 #### Scenario: Back from Develop
 - **WHEN** a user opens the Print module, changes the photo in Develop, and opens the Print module again
 - **THEN** the preview and the print SHALL have the new edits

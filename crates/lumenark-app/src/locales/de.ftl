@@ -4639,6 +4639,11 @@ develop-tool-mask-help-no-shortcut =
 print-no-photos = Wählen Sie zum Drucken Fotos in der Bibliothek aus, oder öffnen Sie eines unter „Entwickeln“.
 print-photos-not-loaded = Die ausgewählten Fotos konnten nicht geladen werden.
 print-photos-to-print = Zu druckende Fotos:
+print-photos-missing =
+    { $count ->
+        [one] { $count } Foto konnte nicht geladen werden und wird nicht gedruckt
+       *[other] { $count } Fotos konnten nicht geladen werden und werden nicht gedruckt
+    }
 print-photo-number = Foto { $number }
 print-save-as-pdf = Als PDF speichern…
 print-print = Drucken
@@ -4683,6 +4688,11 @@ print-caption-missing =
     { $count ->
         [one] { $count } Foto hat diesen Text nicht
        *[other] { $count } Fotos haben diesen Text nicht
+    }
+print-caption-no-room =
+    { $count ->
+        [one] Der Text von { $count } Foto ist zu groß für die Seite und fehlt im Druck
+       *[other] Die Texte von { $count } Fotos sind zu groß für die Seite und fehlen im Druck
     }
 print-caption-unknown-characters =
     { $count ->

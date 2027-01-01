@@ -62,6 +62,9 @@ pub enum PrintError {
     #[error("No printers were found. Add a printer in the system settings")]
     NoPrinters,
 
+    #[error("There is nothing to print. The margins may leave no room on the paper")]
+    NoPages,
+
     #[error("The printer \"{0}\" was not found")]
     PrinterNotFound(String),
 

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use lumenark_image::Renderer;
 
 use crate::error::ServiceError;
-use crate::print::backend::{PrintBackend, PrintJob, platform_backend};
+use crate::print::backend::{PrintBackend, PrintError, PrintJob, platform_backend};
 use crate::print::pdf::write_pdf;
 use crate::print::render::{PrintPhoto, PrintSettings, page_to_print_page, render_pages};
 
@@ -87,6 +87,9 @@ impl PrintRun {
             false => Ok(()),
         };
         check()?;
+        if rendered.is_empty() {
+            return Err(PrintError::NoPages.into());
+        }
         match self.target {
             PrintTarget::Pdf(path) => write_pdf(&rendered, color, &path),
             PrintTarget::Printer { name, uri, copies } => {
@@ -155,5 +158,19 @@ mod tests {
         let result = run(path.clone()).run(&Renderer::cpu(), &progress);
         assert!(matches!(result, Err(ServiceError::Cancelled)));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "before");
+    }
+
+    #[test]
+    fn test_no_file_without_pages() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("print.pdf");
+        let mut run = run(path.clone());
+        run.settings.setup.margins_mm = [200.0; 4];
+        let result = run.run(&Renderer::cpu(), &PrintProgress::default());
+        assert!(matches!(
+            result,
+            Err(ServiceError::Print(PrintError::NoPages))
+        ));
+        assert!(!path.exists());
     }
 }

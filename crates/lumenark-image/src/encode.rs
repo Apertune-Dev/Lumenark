@@ -165,6 +165,17 @@ fn validate_export_format(format: ImageFormat, path: &Path) -> Result<(), ImageE
     Ok(())
 }
 
+/// The numbers for red, green, and blue with 8 bits that a printer gets, row by row. Fails for CMYK.
+pub fn encode_rgb_pixels(image: &LinearImage, color: &OutputColor) -> Result<Vec<u8>, ImageError> {
+    color.check_format(ImageFormat::Png)?;
+    let pixels = image.encode_file_8(&color.encoder());
+    let (pixels, _) = pixels.as_raw().as_chunks::<4>();
+    Ok(pixels
+        .iter()
+        .flat_map(|[r, g, b, _]| [*r, *g, *b])
+        .collect())
+}
+
 /// Encode an image into memory without creating a temporary or destination file.
 ///
 /// The explicit format uses the same color conversion, metadata, and codec

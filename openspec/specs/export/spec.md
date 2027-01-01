@@ -95,7 +95,8 @@ printable area, with alignment and rotate-to-fit options), Contact Sheet
 (a rows × columns grid of photos with configurable spacing), and Picture
 Package (one photo repeated in several standard sizes on one page). The
 layout computation SHALL be pure geometry, independent of rendering. Custom
-dimensions SHALL be from 50 to 610 mm.
+dimensions SHALL be from 50 to 610 mm, and the orientation SHALL decide which side
+is the width. If the margins leave no room, nothing SHALL be saved or printed.
 
 #### Scenario: Single image on A4
 - **WHEN** a user prints one landscape photo on A4 portrait with default margins
@@ -126,7 +127,7 @@ default, and print presets SHALL keep the choice. The photo SHALL be made smalle
 so that both fit into the printable area. Long text SHALL be broken into lines,
 and end with "…" if it needs more than a third of the height. A photo without the
 chosen text SHALL be printed like without captions. The Print module SHALL show
-how many photos do not have the text, and how many have characters that the font
+how many photos do not have the text, for how many it is too large, and how many have characters that the font
 cannot print, which are left out.
 
 #### Scenario: Title below a photo
@@ -167,7 +168,8 @@ scaling.
 
 The system SHALL write composed pages to a PDF file on every platform,
 with one PDF page per print page at the correct physical size. This SHALL
-work without any printer installed.
+work without any printer installed. If the pages have the colors of an ICC
+profile, the file SHALL contain it.
 
 #### Scenario: Save as PDF
 - **WHEN** a user chooses "Save as PDF" in the Print module

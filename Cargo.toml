@@ -83,6 +83,8 @@ directories = "6"
 # PDF writing for the Print module. MIT AND BSD-3-Clause, pure Rust.
 # Only the jpeg feature: page rasters are embedded as JPEG. No default
 # features (avoids the heavy html layout engine).
+# Adds ICC profiles to PDF files. Same version as in printpdf. MIT, pure Rust.
+lopdf = { version = "0.48", default-features = false }
 printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
 # IPP client for printing on Linux/macOS (CUPS). MIT/Apache-2.0, pure Rust.
 # Only the blocking client feature (uses ureq, not reqwest). No default

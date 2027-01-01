@@ -45,7 +45,7 @@ impl OutputColor {
     }
 
     /// The ICC profile to store in the file.
-    pub(crate) fn icc_data(&self) -> Option<Vec<u8>> {
+    pub fn icc_data(&self) -> Option<Vec<u8>> {
         match self {
             Self::Standard(color_space) => icc_data(*color_space),
             Self::Profile(profile) => Some(profile.data.clone()),
