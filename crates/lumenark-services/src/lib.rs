@@ -40,8 +40,9 @@ pub use add_ons::{
     MissingAddOn, Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
 };
 pub use ai::{
-    AiSettings, BuiltinDenoiseProvider, MAX_AI_FAILURES, OnnxProvider, photo_for_ai,
-    suggest_keywords,
+    AiSettings, BuiltinDenoiseProvider, DownloadedModel, MAX_AI_FAILURES, ModelDownloadHandle,
+    OnnxProvider, available_models, build_consent, download_model_with_handle, model_by_id,
+    photo_for_ai, suggest_keywords,
 };
 pub use api_keys::{ApiKeyStore, SavedKey};
 pub use app_folders::{IS_DEVELOPMENT, app_folders};

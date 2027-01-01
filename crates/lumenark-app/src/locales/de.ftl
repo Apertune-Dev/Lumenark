@@ -5999,6 +5999,35 @@ ai-keyword-progress-count = { $done } von { $total }
 ai-keyword-cloud-provider = ☁ { $provider }
 ai-keyword-cloud-hint = Fotos werden an { $server } gesendet
 
+# AI model downloads: curated catalog, explicit consent, verified storage.
+ai-models-heading = KI-Modelle
+ai-models-explanation = Laden Sie geprüfte KI-Modelle für lokale Funktionen herunter. Jedes Modell wird vor dem Angebot auf Lizenz und Sicherheit geprüft.
+ai-models-empty = Noch keine Modelle zum Herunterladen verfügbar.
+ai-model-downloaded = ✓ Heruntergeladen
+ai-model-capability = Für:
+ai-model-size = Größe:
+ai-model-license = Lizenz:
+ai-model-disabled = Noch nicht verfügbar
+ai-model-download = Herunterladen…
+ai-model-consent-title = KI-Modell herunterladen
+ai-model-consent-source = Quelle:
+ai-model-consent-license = Lizenz:
+ai-model-consent-size = Downloadgröße:
+ai-model-consent-verified = per Hash verifiziert
+ai-model-consent-destination = Speichern in Ordner:
+ai-model-consent-privacy = Nur die Modelldatei wird heruntergeladen. Keine Fotos oder Katalogdaten verlassen diesen Computer.
+ai-model-consent-confirm = Herunterladen
+ai-model-consent-cancel = Abbrechen
+ai-model-state-validating = Wird validiert…
+ai-model-state-downloading = Wird heruntergeladen…
+ai-model-state-verifying = Hash wird verifiziert…
+ai-model-state-checking-health = Modell wird geprüft…
+ai-model-state-finalizing = Wird abgeschlossen…
+ai-model-state-complete = Download abgeschlossen
+ai-model-state-failed = Download fehlgeschlagen
+ai-model-state-cancelled = Download abgebrochen
+ai-model-cancel-download = Abbrechen
+
 # The assistant audit-log window. Known tool and outcome keys are app-owned;
 # unknown tool names and detail payloads stay raw MCP/audit contract data.
 assistant-log-window-title = Änderungen durch Assistenten

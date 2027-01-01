@@ -40,6 +40,7 @@ use crate::settings::collaboration::CollaborationSettings;
 use crate::tether::TetherSettings;
 use crate::toggle::ToggleUi;
 
+pub mod ai_model_downloads;
 pub mod ai_settings;
 pub mod codecs;
 pub mod collaboration;

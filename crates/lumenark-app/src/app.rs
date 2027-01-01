@@ -1699,6 +1699,7 @@ pub struct LumenarkApp {
     pub(crate) settings_window: crate::settings::window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
     pub(crate) key_entry: KeyEntry,
+    pub(crate) model_download_ui: crate::settings::ai_model_downloads::ModelDownloadUi,
     pub(crate) hub: HubPage,
     pub(crate) galleries: Galleries,
     /// AI providers get one photo at a time.
@@ -1870,6 +1871,7 @@ impl LumenarkApp {
             settings_window: Default::default(),
             ai_check: AiCheck::default(),
             key_entry: KeyEntry::default(),
+            model_download_ui: Default::default(),
             hub: HubPage::default(),
             galleries: Galleries::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
@@ -2140,6 +2142,9 @@ impl LumenarkApp {
                 TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
                 TaskResult::AiChecked { id, config, result } => {
                     self.finish_ai_check(&id, &config, result);
+                }
+                TaskResult::ModelDownloaded { catalog_id, result } => {
+                    self.finish_model_download(&catalog_id, result);
                 }
             }
         }

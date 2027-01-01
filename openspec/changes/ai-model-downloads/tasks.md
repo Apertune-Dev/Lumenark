@@ -26,6 +26,7 @@
 - [x] Use descriptor-relative Unix creation, no-replace persistence, and identity-checked directory cleanup; clean up staging and finalized files before resuming staged-validation panics
 - [x] Integrate parse and executable health checks before provider selection
 - [x] Keep the download API crate-private until a compiled curated registry exists
+- [x] Expose the public application boundary now that a compiled curated registry exists
 - [x] Cover metadata/destination consent, pathname replacement, stalls, privacy, and terminal progress with regression tests
 - [x] Add or update dependencies and `docs/dependencies.md` when implementing
 - [ ] Resolve or explicitly accept the residual pathname check/use and check/remove hardening before enabling a real entry
@@ -35,11 +36,11 @@
 
 ## Settings and application boundary
 
-- [ ] Add a compiled curated catalog and a reviewed public application boundary
-- [ ] Add model source/license/destination consent UI
-- [ ] Add asynchronous progress, error, and cancellation UI
-- [ ] Persist selected path and acknowledged fingerprint/hash without storing weights
-- [ ] Preserve the previous working selection on every failure
+- [x] Add a compiled curated catalog and a reviewed public application boundary
+- [x] Add model source/license/destination consent UI
+- [x] Add asynchronous progress, error, and cancellation UI
+- [x] Persist selected path and acknowledged fingerprint/hash without storing weights
+- [x] Preserve the previous working selection on every failure
 - [ ] Enable a real catalog entry only after all dependencies above pass
 
 ## Verification and documentation

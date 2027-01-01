@@ -23,10 +23,10 @@ use tempfile::NamedTempFile;
 use tempfile::TempPath;
 use tokio_util::sync::CancellationToken;
 
-mod health;
+pub(crate) mod health;
 #[cfg(test)]
 mod tests;
-mod transport;
+pub(crate) mod transport;
 #[cfg(unix)]
 mod unix;
 #[cfg(test)]
@@ -269,6 +269,7 @@ pub(crate) fn with_cleanup<T>(
     }
 }
 
+#[cfg(not(unix))]
 fn cleanup_io(result: std::io::Result<()>) -> Result<(), ModelDownloadError> {
     match result {
         Ok(()) => Ok(()),

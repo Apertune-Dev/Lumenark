@@ -3433,6 +3433,35 @@ define_messages! {
     /// `server` is the raw provider origin.
     AiKeywordCloudHint => "ai-keyword-cloud-hint" ["server"],
 
+    // AI model downloads: curated catalog, consent, progress, and cancellation.
+    AiModelsHeading => "ai-models-heading" [],
+    AiModelsExplanation => "ai-models-explanation" [],
+    AiModelsEmpty => "ai-models-empty" [],
+    AiModelDownloaded => "ai-model-downloaded" [],
+    AiModelCapability => "ai-model-capability" [],
+    AiModelSize => "ai-model-size" [],
+    AiModelLicense => "ai-model-license" [],
+    AiModelDisabled => "ai-model-disabled" [],
+    AiModelDownload => "ai-model-download" [],
+    AiModelConsentTitle => "ai-model-consent-title" [],
+    AiModelConsentSource => "ai-model-consent-source" [],
+    AiModelConsentLicense => "ai-model-consent-license" [],
+    AiModelConsentSize => "ai-model-consent-size" [],
+    AiModelConsentVerified => "ai-model-consent-verified" [],
+    AiModelConsentDestination => "ai-model-consent-destination" [],
+    AiModelConsentPrivacy => "ai-model-consent-privacy" [],
+    AiModelConsentConfirm => "ai-model-consent-confirm" [],
+    AiModelConsentCancel => "ai-model-consent-cancel" [],
+    AiModelStateValidating => "ai-model-state-validating" [],
+    AiModelStateDownloading => "ai-model-state-downloading" [],
+    AiModelStateVerifying => "ai-model-state-verifying" [],
+    AiModelStateCheckingHealth => "ai-model-state-checking-health" [],
+    AiModelStateFinalizing => "ai-model-state-finalizing" [],
+    AiModelStateComplete => "ai-model-state-complete" [],
+    AiModelStateFailed => "ai-model-state-failed" [],
+    AiModelStateCancelled => "ai-model-state-cancelled" [],
+    AiModelCancelDownload => "ai-model-cancel-download" [],
+
     // The assistant audit-log window. Known tools and outcomes use stable
     // keys; unknown tool/detail values remain raw MCP/audit contract data.
     AssistantLogWindowTitle => "assistant-log-window-title" [],

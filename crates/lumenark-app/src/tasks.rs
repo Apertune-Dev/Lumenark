@@ -207,6 +207,11 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Vec<String>, TaskError>,
     },
+    /// An AI model download finished, for any reason.
+    ModelDownloaded {
+        catalog_id: String,
+        result: Result<lumenark_ai::ModelDownloadResult, TaskError>,
+    },
 }
 
 /// Runs tasks and collects their results.

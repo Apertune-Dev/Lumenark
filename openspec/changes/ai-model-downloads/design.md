@@ -4,23 +4,63 @@
 
 | Crate | Responsibility |
 |---|---|
-| `lumenark-ai` | Domain types: catalog metadata, download request/progress/result, license acknowledgment, and adapter metadata |
-| `lumenark-services` | HTTPS streaming, filesystem identity and safety, hashing, cleanup, and executable health-check workflow |
-| `lumenark-app` | Future settings widgets, destination choice, consent, progress display, cancellation, and persisted selection |
+| `lumenark-ai` | Domain types, compiled curated catalog, catalog metadata, download request/progress/result, license acknowledgment, and adapter metadata |
+| `lumenark-services` | HTTPS streaming, filesystem identity and safety, hashing, cleanup, executable health-check workflow, and the public download API |
+| `lumenark-app` | Settings widgets, destination choice, consent dialog, progress display, cancellation, and persisted selection |
 
 Workflow logic SHALL NOT live in `lumenark-app`. The UI SHALL NOT implement
 HTTP, hashing, model parsing, or file finalization itself.
 
-The current increment contains only generic domain/service code and offline
-tests. The download function, transport, and health-check traits are
-`pub(crate)` and have no public service re-export. A compiled curated registry
-and a public application boundary are separate follow-up tasks; arbitrary
-callers therefore cannot invoke this workflow yet. No settings UI or real
-catalog entry is enabled. Unix staging is explicitly restricted to mode 0700
-and read back for verification. Following the user's decision, Windows and
-other non-Unix targets fail with `UnsupportedPlatform` before creating staging
-data; a native Windows ACL implementation and Windows validation remain a
-checked follow-up before any public download boundary.
+### Current state
+
+The compiled curated catalog (`lumenark-ai/src/model_catalog.rs`) provides
+`curated_catalog()` and `catalog_entry(id)`. Entries have an `enabled` flag;
+disabled entries are visible in the UI but cannot be downloaded. The initial
+RealPLKSR ×2 entry is disabled pending real-model validation.
+
+The public application boundary (`lumenark-services/src/ai/model_download_api.rs`)
+exposes:
+- `available_models()` — the compiled catalog
+- `model_by_id(id)` — lookup by stable ID
+- `ModelDownloadHandle` — cancellation handle created before download
+- `download_model_with_handle()` — runs the verified download
+- `build_consent()` — builds the license acknowledgment
+
+The settings UI (`lumenark-app/src/settings/ai_model_downloads.rs`) provides:
+- Catalog listing with model details (name, version, capability, size, license)
+- Consent dialog showing source, license, size, and destination
+- Progress bar with state labels and cancellation button
+- Downloaded model persistence in `AiSettings.downloaded_models`
+
+Unix staging is explicitly restricted to mode 0700 and read back for
+verification. Windows and other non-Unix targets fail with
+`UnsupportedPlatform` before creating staging data; a native Windows ACL
+implementation and Windows validation remain a checked follow-up before
+enabling Windows downloads.
+
+### Accepted residual risks
+
+The following hardening tasks are explicitly accepted as residual risks until
+a real catalog entry is enabled:
+
+- **Pathname check/use (TOCTOU):** The destination path is validated before
+  the download and re-verified before finalization. A determined local
+  attacker could swap the destination directory between check and use. This
+  is mitigated by identity-checked finalization (the file handle is compared
+  before and after) but not fully eliminated. Accepted because no real entry
+  is enabled and the threat requires local access.
+
+- **Worker-process forcible termination:** Blocked filesystem or native ONNX
+  calls cannot be forcibly interrupted. Cancellation is observed at I/O
+  boundaries. A worker-process design is deferred until a real model requires
+  it.
+
+- **Windows ACL:** Windows fails closed before staging. A native owner-only
+  ACL implementation is required before Windows downloads are enabled.
+
+- **renameat_with(NOREPLACE) validation:** Atomicity must be validated on
+  every supported kernel/filesystem before enabling a real entry. Unsupported
+  operations fail closed.
 
 ## 2. Curated catalog entries
 

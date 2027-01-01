@@ -1,6 +1,7 @@
 //! Which providers the user chose for AI features. The app and the MCP server use the same choices.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumenark_ai::{
@@ -12,6 +13,25 @@ use crate::api_keys::ApiKeyStore;
 
 /// The capabilities that need a provider and that something uses.
 const USED: [AiCapability; 1] = [AiCapability::AutoTagging];
+
+/// A locally downloaded AI model that the user acknowledged.
+///
+/// Only the path and the acknowledged content hash are persisted — never
+/// the model weights themselves. The hash lets the app detect when the
+/// file changed on disk and require re-consent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadedModel {
+    /// Stable catalog ID of the model.
+    pub catalog_id: String,
+    /// Version string from the catalog entry at download time.
+    pub version: String,
+    /// Absolute path to the downloaded model file.
+    pub path: PathBuf,
+    /// BLAKE3 hash the user acknowledged at download time.
+    pub blake3: [u8; 32],
+    /// Fingerprint of the reviewed metadata the user acknowledged.
+    pub review_fingerprint: [u8; 32],
+}
 
 /// AI integration settings: provider routing and configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -29,6 +49,9 @@ pub struct AiSettings {
     /// Like `allowed_servers`, but for photos that an assistant chooses through the MCP server. The user has to allow
     /// both.
     pub servers_for_assistants: HashMap<String, String>,
+    /// Locally downloaded AI models, keyed by catalog ID. Only paths and
+    /// acknowledged hashes are stored, never model weights.
+    pub downloaded_models: HashMap<String, DownloadedModel>,
 }
 
 impl AiSettings {
