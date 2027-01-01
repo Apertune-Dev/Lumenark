@@ -31,6 +31,16 @@ pub fn strength(mask: &Mask, prepared: &[Prepared], input: MaskInput) -> f32 {
             Prepared::Colors(colors) => {
                 color_strength(&component.shape, colors, mask.feather, input.original)
             }
+            Prepared::ColorBrush(pieces, colors) => {
+                let painted = brush_strength(pieces, mask.feather, input);
+                // Finding the color is slow, and most of the photo is not painted.
+                if painted > 0.0 {
+                    let shape = &component.shape;
+                    painted * color_strength(shape, colors, mask.feather, input.original)
+                } else {
+                    0.0
+                }
+            }
             Prepared::Nothing => shape_strength(&component.shape, mask.feather, input),
         };
         selected = match component.combine {
@@ -115,6 +125,7 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
         MaskShape::ColorRange { .. }
         | MaskShape::Brush { .. }
         | MaskShape::EdgeBrush { .. }
+        | MaskShape::ColorBrush { .. }
         | MaskShape::Subject { .. }
         | MaskShape::People { .. }
         | MaskShape::Sky { .. }
@@ -125,21 +136,32 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
 
 /// How similar a color is to the nearest one of `colors`.
 fn color_strength(shape: &MaskShape, colors: &[Rgb], feather: f32, original: Rgb) -> f32 {
-    let MaskShape::ColorRange {
+    let (MaskShape::ColorRange {
         tolerance,
         smoothness,
         ..
-    } = shape
+    }
+    | MaskShape::ColorBrush {
+        tolerance,
+        smoothness,
+        ..
+    }) = shape
     else {
         return 0.0;
     };
-    let place = range_position(original);
+    let end = tolerance + smoothness + feather;
+    similarity(colors, *tolerance, end, range_position(original))
+}
+
+/// 1.0 if `place` is not further than `tolerance` from one of `colors`, and 0.0 from `end` on. All of
+/// them are positions of [`range_position`].
+pub fn similarity(colors: &[Rgb], tolerance: f32, end: f32, place: Rgb) -> f32 {
     let distances = colors.iter().map(|color| {
         let squares = place.iter().zip(color).map(|(a, b)| (a - b).powi(2));
         squares.sum::<f32>().sqrt()
     });
     let nearest = distances.fold(f32::MAX, f32::min);
-    fade(*tolerance, tolerance + smoothness + feather, nearest)
+    fade(tolerance, end, nearest)
 }
 
 /// Paint the strokes one after another. Erasing only affects earlier strokes.
@@ -353,6 +375,34 @@ mod tests {
         for other in [[0.0, 0.0, 1.0], [0.3; 3], [0.9, 0.5, 0.0], [0.0; 3]] {
             assert_close(of(other), 0.0);
         }
+    }
+
+    #[test]
+    fn test_color_brush_selects_similar_colors_below_its_strokes() {
+        let of = |tolerance| {
+            let shape = MaskShape::ColorBrush {
+                strokes: vec![stroke(vec![[0.2, 0.5], [0.5, 0.5]], false)],
+                colors: vec![[0.8, 0.1, 0.1]],
+                tolerance,
+                smoothness: 0.0,
+            };
+            mask(vec![(MaskCombine::Add, shape)])
+        };
+        let (red, grey) = ([0.8, 0.1, 0.1].map(crate::color::decode), [0.3; 3]);
+        let usual = of(0.2);
+        assert_close(with_color(&usual, 0.4, 0.5, red), 1.0);
+        assert_close(with_color(&usual, 0.4, 0.5, grey), 0.0);
+        // In the shadow, but not if it is nearly black.
+        assert_close(with_color(&usual, 0.4, 0.5, red.map(|c| c * 0.3)), 1.0);
+        assert_close(with_color(&usual, 0.4, 0.5, red.map(|c| c * 0.001)), 0.0);
+        assert_close(with_color(&usual, 0.9, 0.5, red), 0.0);
+        // The soft edge of the brush.
+        assert_close(with_color(&usual, 0.4, 0.65, red), 0.5);
+
+        let orange = [0.8, 0.35, 0.1].map(crate::color::decode);
+        assert_close(with_color(&of(0.05), 0.4, 0.5, orange), 0.0);
+        assert_close(with_color(&of(0.6), 0.4, 0.5, orange), 1.0);
+        assert_close(with_color(&of(0.6), 0.9, 0.5, orange), 0.0);
     }
 
     #[test]

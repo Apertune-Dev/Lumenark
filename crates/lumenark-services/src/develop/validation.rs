@@ -355,13 +355,16 @@ fn validate_component(
             tolerance,
             smoothness,
         } => {
-            for color in colors {
-                for channel in color {
-                    validate_unit(&format!("component {index} color channel"), *channel)?;
-                }
-            }
-            validate_unit(&format!("component {index} color tolerance"), *tolerance)?;
-            validate_unit(&format!("component {index} color smoothness"), *smoothness)?;
+            validate_colors(colors, *tolerance, *smoothness, index)?;
+        }
+        MaskShape::ColorBrush {
+            strokes,
+            colors,
+            tolerance,
+            smoothness,
+        } => {
+            validate_strokes(strokes, index, &places, &sizes)?;
+            validate_colors(colors, *tolerance, *smoothness, index)?;
         }
         MaskShape::HueRange {
             hue,
@@ -425,6 +428,19 @@ fn validate_component(
         }
     }
     Ok(())
+}
+
+fn validate_colors(
+    colors: &[[f32; 3]],
+    tolerance: f32,
+    smoothness: f32,
+    index: usize,
+) -> Result<(), ServiceError> {
+    for channel in colors.iter().flatten() {
+        validate_unit(&format!("component {index} color channel"), *channel)?;
+    }
+    validate_unit(&format!("component {index} color tolerance"), tolerance)?;
+    validate_unit(&format!("component {index} color smoothness"), smoothness)
 }
 
 fn validate_strokes(

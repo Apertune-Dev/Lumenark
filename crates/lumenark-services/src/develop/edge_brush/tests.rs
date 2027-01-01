@@ -322,7 +322,8 @@ fn test_places_for_strokes() {
         (vec![round(), edge(Intersect)], 1, true, Place::Existing(1)),
         (vec![round(), edge(Intersect)], 1, false, Place::Existing(1)),
     ] {
-        assert_eq!(place_for(&components, edited, erase), expected);
+        let place = place_for(&components, edited, erase, &|c| is_edge_brush(&c.shape));
+        assert_eq!(place, expected);
     }
 }
 

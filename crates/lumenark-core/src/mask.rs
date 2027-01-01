@@ -18,7 +18,7 @@ pub struct Mask {
     pub inverted: bool,
     /// Edge softness (0.0 to 1.0). Widens the transition of every shape.
     pub feather: f32,
-    /// How much noise and fine texture brightness and color ranges ignore (0.0 to 1.0).
+    /// How much noise and fine texture is ignored by what selects brightness or colors (0.0 to 1.0).
     /// Has no effect on other shapes, whose edges are always smooth.
     pub edge_smoothness: f32,
     /// Overall strength (0.0 to 1.0).
@@ -26,10 +26,12 @@ pub struct Mask {
 }
 
 impl MaskShape {
-    /// The strokes of both kinds of brushes.
+    /// The strokes of all kinds of brushes.
     pub fn strokes(&self) -> Option<&[BrushStroke]> {
         match self {
-            Self::Brush { strokes } | Self::EdgeBrush { strokes, .. } => Some(strokes),
+            Self::Brush { strokes }
+            | Self::EdgeBrush { strokes, .. }
+            | Self::ColorBrush { strokes, .. } => Some(strokes),
             _ => None,
         }
     }
@@ -44,6 +46,7 @@ impl Mask {
                 MaskShape::LuminanceRange { .. }
                     | MaskShape::ColorRange { .. }
                     | MaskShape::HueRange { .. }
+                    | MaskShape::ColorBrush { .. }
             )
         })
     }
@@ -122,6 +125,17 @@ pub enum MaskShape {
         softness: f32,
         /// How strongly each part of the photo is selected. Renderers only need this.
         image: Arc<MaskImage>,
+    },
+    /// Brush strokes that only select similar colors (ADR-069).
+    ColorBrush {
+        strokes: Vec<BrushStroke>,
+        /// Colors of the unedited photo where strokes started, and others that the user chose.
+        /// sRGB-encoded.
+        colors: Vec<[f32; 3]>,
+        /// As in [`Self::ColorRange`].
+        tolerance: f32,
+        /// As in [`Self::ColorRange`].
+        smoothness: f32,
     },
     /// A subject that the app found inside an area that the user marked.
     Subject {

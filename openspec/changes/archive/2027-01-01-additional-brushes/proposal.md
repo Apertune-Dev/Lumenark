@@ -5,7 +5,7 @@
 Two new brush types for masks, next to the round brush: a brush whose painted
 region stops at edges in the photo, and a brush that selects pixels by how similar
 their color is to what is under the stroke. The first one, the edge-aware brush, is
-[finished](../archive/2027-01-01-edge-aware-brush/proposal.md). This change is about the
+[finished](../2027-01-01-edge-aware-brush/proposal.md). This change is about the
 similarity brush that is left.
 
 ## Why
@@ -19,8 +19,8 @@ similarity brush that is left.
 
 ## What changes
 
-1. **Similarity brush:** the brush samples the colors under the stroke and selects the
-   pixels within the painted area that are similar to them. Tolerance, smoothness, and
+1. **Similarity brush:** the brush samples the color where a stroke starts and selects the
+   pixels within the painted area that are similar to it. Tolerance, smoothness, and
    the sampled colors stay adjustable after painting.
 2. **Everywhere masks live:** it paints components of the mask of any layer,
    with add and erase, pen pressure, and the mask overlay, like the brush of today.

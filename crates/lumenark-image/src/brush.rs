@@ -69,6 +69,8 @@ pub enum Prepared {
     Brush(Vec<Piece>),
     /// Colors to select, see [`grade::range_position`].
     Colors(Vec<Rgb>),
+    /// Strokes that only select these colors.
+    ColorBrush(Vec<Piece>, Vec<Rgb>),
     Picture(Picture),
 }
 
@@ -121,6 +123,11 @@ impl Picture {
     }
 }
 
+fn places(colors: &[Rgb]) -> Vec<Rgb> {
+    let place = |color: &Rgb| grade::range_position(color.map(decode));
+    colors.iter().map(place).collect()
+}
+
 /// Prepare every component of a mask.
 pub fn prepare(mask: &Mask) -> Vec<Prepared> {
     mask.components
@@ -133,13 +140,20 @@ pub fn prepare(mask: &Mask) -> Vec<Prepared> {
             | MaskShape::Subject { image, .. }
             | MaskShape::People { image, .. }
             | MaskShape::Sky { image } => Prepared::Picture(Picture::new(image, mask.feather)),
-            MaskShape::ColorRange { colors, .. } => {
-                let place = |color: &Rgb| grade::range_position(color.map(decode));
-                Prepared::Colors(colors.iter().map(place).collect())
-            }
+            MaskShape::ColorRange { colors, .. } => Prepared::Colors(places(colors)),
+            MaskShape::ColorBrush {
+                strokes, colors, ..
+            } => Prepared::ColorBrush(strokes.iter().flat_map(split).collect(), places(colors)),
             _ => Prepared::Nothing,
         })
         .collect()
+}
+
+/// How strongly a color range with these settings selects `color` (0.0 to 1.0). All colors are
+/// sRGB-encoded.
+pub fn color_similarity(colors: &[Rgb], tolerance: f32, smoothness: f32, color: Rgb) -> f32 {
+    let place = grade::range_position(color.map(decode));
+    crate::cpu::similarity(&places(colors), tolerance, tolerance + smoothness, place)
 }
 
 /// Nothing for strokes without points.
