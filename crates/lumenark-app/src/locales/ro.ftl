@@ -2554,11 +2554,7 @@ import-include-videos-hint = Videoclipurile primesc evaluări, cuvinte cheie și
 
 import-look-for-similar = Caută fotografii similare
 
-import-look-for-similar-hint = Compară aspectul fotografiilor noi cu cele din bibliotecă, de exemplu pentru a găsi copii mai mici. Citește fiecare fotografie complet, așa că durează mai mult. Fotografiile similare sunt importate dacă nu decizi altfel
-
 import-similar-library-hint = Fotografiile similare se găsesc doar dacă biblioteca a fost comparată înainte. Folosește „Găsește fotografii similare…” din Bibliotecă pentru asta
-
-import-similar-disabled-camera = Nu pentru camere, deoarece previzualizările lor sunt prea mici
 
 import-leave-files = Lasă-le unde sunt
 

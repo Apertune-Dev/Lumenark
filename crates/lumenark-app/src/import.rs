@@ -1,7 +1,7 @@
 //! Importing photos. Settings, progress, and the result are here.
 //!
 //! In [`view`], the user chooses the photos, and in [`presets`] their first edits. [`duplicates`] and
-//! [`group_review`] replace its grid to compare photos, and [`stacks`] shows similar ones as one in it. [`history`] lists earlier imports, and [`watch`]
+//! [`group_review`] replace its grid to compare photos, and [`large_view`] to look at one. [`stacks`] shows similar ones as one in it. [`history`] lists earlier imports, and [`watch`]
 //! imports from a folder while the user takes photos.
 
 use std::collections::BTreeMap;
@@ -32,6 +32,7 @@ pub mod duplicates;
 pub mod file_drop;
 pub mod group_review;
 pub mod history;
+pub mod large_view;
 pub mod presets;
 pub mod project_files;
 pub mod similar;
@@ -60,7 +61,9 @@ pub struct ImportSettings {
     pub combines_pairs: bool,
     /// Offer videos as well.
     pub includes_videos: bool,
-    /// Compare how photos look with those of the library.
+    /// Compare how photos look with each other, and with those of the library. This was off at first under
+    /// its own name, so most settings have a `false` that nobody chose.
+    #[serde(rename = "groups_similar")]
     pub finds_similar: bool,
     /// Show new photos that look similar as one stack.
     pub stacks_similar: bool,
@@ -90,7 +93,7 @@ impl Default for ImportSettings {
             only_new: false,
             combines_pairs: true,
             includes_videos: true,
-            finds_similar: false,
+            finds_similar: true,
             stacks_similar: true,
         }
     }

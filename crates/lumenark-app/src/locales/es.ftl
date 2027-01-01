@@ -2470,11 +2470,7 @@ import-include-videos-hint = Los videos reciben valoraciones, palabras clave y c
 
 import-look-for-similar = Buscar fotos similares
 
-import-look-for-similar-hint = Compara el aspecto de las fotos nuevas con las de la biblioteca, por ejemplo para encontrar copias más pequeñas. Lee cada foto por completo, así que tarda más. Las fotos similares se importan salvo que decidas lo contrario
-
 import-similar-library-hint = Las fotos similares solo se encuentran si la biblioteca ya se comparó. Usa «Buscar fotos similares…» en la Biblioteca para eso
-
-import-similar-disabled-camera = No para cámaras, porque sus vistas previas son demasiado pequeñas
 
 import-leave-files = Dejarlas donde están
 

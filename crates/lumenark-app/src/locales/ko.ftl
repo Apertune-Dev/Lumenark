@@ -2143,11 +2143,7 @@ import-include-videos-hint = 동영상도 사진처럼 평가, 키워드 및 폴
 
 import-look-for-similar = 비슷한 사진 찾기
 
-import-look-for-similar-hint = 새 사진이 라이브러리의 사진과 어떻게 보이는지 비교합니다(예: 더 작은 사본 찾기). 각 사진을 완전히 읽으므로 더 오래 걸립니다. 결정하지 않는 한 비슷한 사진도 가져옵니다
-
 import-similar-library-hint = 라이브러리를 먼저 비교한 경우에만 비슷한 사진을 찾습니다. 그러려면 라이브러리에서 "비슷한 사진 찾기…"를 사용하세요
-
-import-similar-disabled-camera = 미리 보기이 너무 작아서 카메라에는 사용할 수 없습니다
 
 import-leave-files = 원래 위치에 유지
 

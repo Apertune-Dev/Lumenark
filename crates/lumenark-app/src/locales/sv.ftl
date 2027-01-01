@@ -2299,11 +2299,7 @@ import-include-videos-hint = Videor får betyg, nyckelord och mappar som foton. 
 
 import-look-for-similar = Leta efter liknande foton
 
-import-look-for-similar-hint = Jämför hur nya foton ser ut med dem i biblioteket, till exempel för att hitta mindre kopior. Detta läser varje foto fullständigt, så det tar längre tid. Liknande foton importeras om du inte bestämmer annat
-
 import-similar-library-hint = Liknande foton hittas bara om biblioteket jämfördes innan. Använd ”Hitta liknande foton…” i Biblioteket för det
-
-import-similar-disabled-camera = Inte för kameror, eftersom deras förhandsvisningar är för små
 
 import-leave-files = Lämna dem där de är
 

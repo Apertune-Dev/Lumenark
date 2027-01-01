@@ -89,15 +89,16 @@ pub use hub::{
     find_own_key, load_preview, preview_path, publish_estimate, shared_settings, sync_project,
 };
 pub use import::{
-    AddedByImport, CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
-    ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,
-    ImportJobStore, ImportOptions, ImportOutcome, ImportPreset, ImportProgress, ImportReport,
-    ImportScan, ImportSource, ImportStep, ImportedPhoto, LibraryMatch, LoadedImportJobs, MatchKind,
-    NewPhotoOptions, PhotoLook, RemovingStep, ScanOptions, ScanUpdate, StartingEdits, StoredCamera,
-    StoredDestination, StoredDuplicate, StoredImportFile, StoredImportJob, StoredImportOptions,
-    StoredImportSource, StoredPath, StoredProblem, StoringStep, SystemEjector, ThumbnailResult,
-    UsbCamera, VolumeEjector, WatchOptions, WatchUpdate, WatchedFolder, cards_of, find_devices,
-    is_on_camera, parse_keywords, read_missing_descriptions,
+    AddedByImport, CameraCopy, CameraFileIdentity, Destination, DuplicateAction, FailedFile,
+    ImportCandidate, ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun,
+    ImportJobState, ImportJobStore, ImportOptions, ImportOutcome, ImportPreset, ImportProgress,
+    ImportReport, ImportScan, ImportSource, ImportStep, ImportedPhoto, LibraryMatch,
+    LoadedImportJobs, MatchKind, NewPhotoOptions, PhotoLook, RemovingStep, ScanOptions, ScanUpdate,
+    StartingEdits, StoredCamera, StoredDestination, StoredDuplicate, StoredImportFile,
+    StoredImportJob, StoredImportOptions, StoredImportSource, StoredPath, StoredProblem,
+    StoringStep, SystemEjector, ThumbnailResult, UsbCamera, VolumeEjector, WatchOptions,
+    WatchUpdate, WatchedFolder, cards_of, find_devices, is_on_camera, parse_keywords,
+    read_missing_descriptions,
 };
 pub use library::camera_jpeg::open_camera_jpeg;
 pub use library::{

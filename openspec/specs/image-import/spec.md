@@ -447,7 +447,8 @@ photos in the library before choosing what to do with it.
 
 #### Scenario: Photos on a camera
 - **WHEN** the new file is on a camera
-- **THEN** its small preview SHALL be shown, with a note about it
+- **THEN** its small preview SHALL be shown, with a note about it, until the photo was copied from the camera
+- **THEN** the copy SHALL be temporary, and it SHALL NOT count as an import
 
 ### Requirement: Photos with a High Dynamic Range
 

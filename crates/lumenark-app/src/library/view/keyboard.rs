@@ -22,6 +22,7 @@ impl LumenarkApp {
                 // The next press closes an open stack.
                 if view.review.take().is_none()
                     && view.new_review.take().is_none()
+                    && view.large.take().is_none()
                     && !view.photos.close_stack()
                 {
                     self.import.view = None;

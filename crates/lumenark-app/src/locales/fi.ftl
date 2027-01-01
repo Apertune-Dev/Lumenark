@@ -2470,11 +2470,7 @@ import-include-videos-hint = Videot saavat arvostelut, avainsanat ja kansiot kut
 
 import-look-for-similar = Etsi samankaltaisia valokuvia
 
-import-look-for-similar-hint = Vertaa uusien valokuvien ulkonäköä kirjaston valokuviin, esimerkiksi pienempien kopioiden löytämiseksi. Jokainen valokuva luetaan kokonaan, joten se kestää kauemmin. Samankaltaiset valokuvat tuodaan, ellet toisin päätä
-
 import-similar-library-hint = Samankaltaisia valokuvia löydetään vain, jos kirjasto on verrattu aiemmin. Käytä siihen Kirjaston toimintoa “Etsi samankaltaisia valokuvia…”
-
-import-similar-disabled-camera = Ei kameroille, koska niiden esikatselukuvat ovat liian pieniä
 
 import-leave-files = Jätä ne paikoilleen
 

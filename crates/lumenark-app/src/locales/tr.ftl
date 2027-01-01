@@ -2477,11 +2477,7 @@ import-include-videos-hint = Videolar fotoğraflar gibi derecelendirmeler, anaht
 
 import-look-for-similar = Benzer fotoğraflara bak
 
-import-look-for-similar-hint = Yeni fotoğrafların görünümünü kitaplıktakilerle karşılaştırır; örneğin daha küçük kopyaları bulmak için. Her fotoğrafı tamamen okur, bu nedenle daha uzun sürer. Aksi yönde karar vermediğiniz sürece benzer fotoğraflar içe aktarılır
-
 import-similar-library-hint = Benzer fotoğraflar yalnızca kitaplık daha önce karşılaştırıldıysa bulunur. Bunun için Kitaplık'ta “Benzer fotoğrafları bul…” kullanın
-
-import-similar-disabled-camera = Kameralar için değil, çünkü önizlemeleri çok küçük
 
 import-leave-files = Oldukları yerde bırak
 

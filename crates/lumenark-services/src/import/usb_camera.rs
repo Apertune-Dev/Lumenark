@@ -23,7 +23,7 @@ use crate::import::photo_import::{Reached, reached};
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A camera or phone that is connected by USB.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsbCamera {
     pub name: String,
     /// Where it is plugged in.
@@ -152,6 +152,8 @@ impl CameraFile {
 
 /// An open connection to a camera. Other programs cannot use it meanwhile.
 pub(crate) struct CameraConnection {
+    #[cfg(test)]
+    name: String,
     storages: Vec<Storage>,
     /// Closes the connection when it is dropped.
     _device: MtpDevice,
@@ -165,6 +167,8 @@ impl CameraConnection {
             return Err(ServiceError::CameraLocked);
         }
         Ok(Self {
+            #[cfg(test)]
+            name: camera.name.clone(),
             storages,
             _device: device,
         })
@@ -242,7 +246,10 @@ impl CameraConnection {
     /// Get the small picture that the camera has made for a photo.
     pub fn thumbnail(&self, file: &CameraFile) -> Result<Vec<u8>, ServiceError> {
         let storage = &self.storages[file.storage];
-        Ok(block_on(storage.thumbnail(file.object.handle))?)
+        let preview = block_on(storage.thumbnail(file.object.handle));
+        #[cfg(test)]
+        let preview = preview.or_else(|e| self.simulated_preview(file).ok_or(e));
+        Ok(preview?)
     }
 
     /// Copy a file from the camera to a new file in `folder`.
@@ -314,6 +321,34 @@ impl CameraConnection {
     pub fn delete(&self, file: &CameraFile) -> Result<(), ServiceError> {
         let storage = &self.storages[file.storage];
         Ok(block_on(storage.delete(file.object.handle))?)
+    }
+}
+
+/// Simulated cameras whose name starts like this have small previews, like real ones.
+#[cfg(test)]
+pub(crate) const WITH_PREVIEWS: &str = "Previews";
+
+#[cfg(test)]
+impl CameraConnection {
+    /// 160 × 120 pixels with black bars, like in nearly all cameras.
+    fn simulated_preview(&self, file: &CameraFile) -> Option<Vec<u8>> {
+        if !self.name.starts_with(WITH_PREVIEWS) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        let progress = ImportProgress::default();
+        let read = self.read(file, &progress, |part| bytes.write_all(part));
+        read.ok()?;
+        let photo = image::load_from_memory(&bytes).ok()?.to_rgb8();
+        let small = image::DynamicImage::from(photo)
+            .thumbnail(160, 120)
+            .to_rgb8();
+        let mut preview = image::RgbImage::new(160, 120);
+        let [x, y] = [160 - small.width(), 120 - small.height()].map(|bar| i64::from(bar / 2));
+        image::imageops::overlay(&mut preview, &small, x, y);
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        preview.write_to(&mut jpeg, image::ImageFormat::Jpeg).ok()?;
+        Some(jpeg.into_inner())
     }
 }
 

@@ -2557,11 +2557,7 @@ import-include-videos-hint = Videa dostanou hodnocení, klíčová slova a slož
 
 import-look-for-similar = Hledat podobné fotky
 
-import-look-for-similar-hint = Porovná vzhled nových fotek s fotkami v knihovně, například pro nalezení menších kopií. Každou fotku přečte celou, takže to trvá déle. Podobné fotky se importují, pokud nerozhodnete jinak
-
 import-similar-library-hint = Podobné fotky se najdou jen tehdy, když byla knihovna předtím porovnána. K tomu použijte „Najít podobné fotky…“ v Knihovně
-
-import-similar-disabled-camera = Ne pro fotoaparáty, protože jejich náhledy jsou příliš malé
 
 import-leave-files = Ponechat je na místě
 

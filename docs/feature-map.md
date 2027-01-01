@@ -18,6 +18,8 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Import a folder | **Import photos…** in the Library | Thumbnails to choose from, then the photos in the grid, also after a restart. The files are unchanged | `image-import`: Import from Disk, Non-Destructive Guarantee; `ui-framework`: Import View |
+| Look at a photo before the import | Double-click it in the import view, or click the magnifying glass on it | The photo large. **Skip** and **Import** go on to the next one, and Esc back to the grid, which has the same choices | `ui-framework`: Import View |
+| Find bursts before the import | **Import photos…** with a folder that has a burst | One stack for the burst, without turning anything on | `library`: Duplicate Photo Detection |
 | Drag files in | A file browser, dropped on a folder of the Library | The import view with exactly these files and that folder | `image-import`: Drag and Drop Import |
 | Not import a photo twice | Importing the same folder again | The photos are recognized, and the user decides | `image-import`: Duplicate Detection on Import, Comparing Duplicates |
 | Eject the memory card | **Eject the memory card after the import** in the import view, with a card as source | The summary says that the card can be removed, and it is gone from the file browser. The reader stays | `image-import`: Import from Camera |
