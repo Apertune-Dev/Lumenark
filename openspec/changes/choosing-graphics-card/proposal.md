@@ -9,9 +9,9 @@ discrete card, automatic selection can choose a card that the user does not
 want Lumenark to use. The user may want a particular discrete card for photo
 processing, or may want to leave it free for another application. The
 `gpu-compute` spec already says that the user can select a specific GPU in
-settings, but the desktop has no such control: window creation requests a
-high-performance adapter, and the image renderer shares that adapter's
-device.
+settings, but the desktop has no such control: window creation by default
+requests a high-performance adapter, and the image renderer shares that
+adapter's device.
 
 ## What Changes
 

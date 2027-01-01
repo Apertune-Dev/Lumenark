@@ -53,6 +53,14 @@ when it becomes available and identifiable.
 - **THEN** Settings SHALL distinguish the entries by backend
 - **THEN** choosing an entry SHALL select both that card and that backend
 
+#### Scenario: Similar card names
+- **WHEN** adapters have the same or similar names, including on the same
+  backend
+- **THEN** Settings SHALL use available backend, device type, and PCI bus ID
+  information to distinguish them
+- **THEN** if no unique stable identity exists, the identical-adapter fallback
+  scenario applies
+
 #### Scenario: Choice waits for restart
 - **WHEN** a user changes the graphics-card choice while the app is running
 - **THEN** the new choice SHALL be saved
@@ -64,6 +72,11 @@ when it becomes available and identifiable.
 #### Scenario: Older settings
 - **WHEN** settings from an older version contain no graphics-card choice
 - **THEN** **Automatic** SHALL be used
+
+#### Scenario: Damaged graphics-card settings
+- **WHEN** settings contain a damaged graphics-card section
+- **THEN** **Automatic** SHALL be used
+- **THEN** unrelated settings SHALL be preserved
 
 #### Scenario: Selected card is unavailable
 - **WHEN** the saved card is not present at startup

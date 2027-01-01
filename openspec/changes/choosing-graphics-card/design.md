@@ -6,7 +6,8 @@
   `eframe::run_native`, so the saved card can be passed to
   `graphics_setup()` in `crates/lumenark-app/src/main.rs` without a second
   settings load.
-- The default `WgpuSetupCreateNew` currently uses
+- The default `WgpuSetupCreateNew` currently reads
+  `wgpu::PowerPreference::from_env()` and falls back to
   `wgpu::PowerPreference::HighPerformance`. Its
   `native_adapter_selector` receives the enumerated adapters and the
   compatible window surface, which is the existing extension point for an
@@ -97,8 +98,9 @@ usable.
 ## Settings scope and restoration
 
 The choice belongs to the computer. New settings profiles exclude it, and the
-profile apply/check paths filter legacy or hand-edited copies before
-deserialization, as they already do for the local language preference. Undo of
+profile apply/check paths remove legacy or hand-edited copies from the settings
+map before deserializing that map into `Settings`, as they already do for the
+local language preference. Undo of
 a profile switch preserves the current card choice. Profile import and
 export therefore cannot move a hardware choice to another computer.
 

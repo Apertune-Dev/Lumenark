@@ -19,8 +19,7 @@
   falls back to automatic selection with a user notice; the saved choice is
   retained for a later restart.
 - [x] Identical adapters for which `wgpu` exposes no unique stable identity
-  cannot be selected reliably. The design falls back instead of guessing; review
-  this limitation with the user.
+  cannot be selected reliably. The design falls back instead of guessing.
 - [x] Headless MCP rendering and the independent ONNX AI runtime are out of
   scope and keep their current device selection.
 - [x] Existing `wgpu` enumeration and `egui-wgpu` native adapter selection should
