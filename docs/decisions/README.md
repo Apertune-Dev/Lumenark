@@ -102,7 +102,8 @@ change something that it covers, because it also has the reasons and what was tr
 | [055](055-the-app-and-the-mcp-server-share-the-catalog.md) | The app and the MCP server (`lumenark mcp`) use the catalog at the same time. Edits are saved with `History::save`, which never replaces unknown ones |
 | [062](062-releases-contain-the-mcp-server-only-in-the-app.md) | Releases contain the MCP server only as `lumenark mcp` in the app. The program `lumenark-mcp` is for development and tests |
 | [009](009-rmcp-for-mcp-server.md) | `rmcp` for the MCP server |
-| [056](056-sharing-through-a-lumenark-hub.md) | Photos can be shared through a Lumenark Hub that the user chose. Off by default, only what the user shared, and conflicts are decided by the user |
+| [056](056-sharing-through-a-lumenark-hub.md) | Photos can be shared through a Lumenark Hub that the user chose. Off by default, only what the user shared, and conflicts are decided by the user (changed by ADR-070) |
+| [070](070-trusting-the-certificate-of-a-hub-by-its-fingerprint.md) | The user can trust the certificate of a Hub by its fingerprint, shown before connecting and saved per server. The operating system trust store stays the first check (amends ADR-056) |
 
 ## New decisions
 
