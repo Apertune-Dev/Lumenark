@@ -3444,6 +3444,7 @@ define_messages! {
     HubCertificateDescription => "hub-certificate-description" ["server"],
     HubCertificateSubject => "hub-certificate-subject" [],
     HubCertificateIssuer => "hub-certificate-issuer" [],
+    HubCertificateValidity => "hub-certificate-validity" [],
     /// `from` and `until` are the pre-formatted raw validity dates.
     HubCertificateValid => "hub-certificate-valid" ["from", "until"],
     HubCertificateFingerprint => "hub-certificate-fingerprint" [],

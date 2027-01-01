@@ -237,6 +237,13 @@ impl Localizer {
 
     /// Format a registered message without arguments.
     pub fn text(&self, id: MessageId) -> String {
+        // A message that needs arguments renders as its raw key otherwise, which nobody sees
+        // in a log alone. A debug build stops here, where the call site is.
+        debug_assert!(
+            id.argument_names().is_empty(),
+            "text() formats without arguments, but {id:?} needs {:?}",
+            id.argument_names()
+        );
         self.format(id, &MessageArgs::new())
     }
 
@@ -539,6 +546,15 @@ mod tests {
             localization.format_registered("fixture-hello", &MessageArgs::new()),
             "Hello"
         );
+    }
+
+    #[test]
+    #[should_panic]
+    fn text_refuses_a_message_that_needs_arguments() {
+        // Found by trying the app: the validity row of the certificate dialog called text()
+        // on a message with arguments, and the raw key leaked into the dialog.
+        let localization = Localizer::bootstrap();
+        let _ = localization.text(MessageId::HubCertificateValid);
     }
 
     #[test]

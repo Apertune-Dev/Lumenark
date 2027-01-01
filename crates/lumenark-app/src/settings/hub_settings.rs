@@ -792,7 +792,7 @@ impl LumenarkApp {
                         .with("until", offered.info.valid_until.as_str());
                     row(
                         ui,
-                        localization.text(MessageId::HubCertificateValid),
+                        localization.text(MessageId::HubCertificateValidity),
                         localization.format(MessageId::HubCertificateValid, &args),
                     );
                 });

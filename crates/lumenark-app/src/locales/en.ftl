@@ -5650,6 +5650,7 @@ hub-certificate-title = The Hub offered a certificate that this computer does no
 hub-certificate-description = { $server } offered the certificate below. Nothing has been sent yet. Check that it is the certificate of your Hub, for example by comparing the fingerprint with the one shown on the Hub or with the person who runs it.
 hub-certificate-subject = Issued to
 hub-certificate-issuer = Issued by
+hub-certificate-validity = Validity
 hub-certificate-valid = Valid from { $from } to { $until }
 hub-certificate-fingerprint = Fingerprint (SHA-256):
 hub-certificate-changed = This certificate is different from the one you trusted before for this server.

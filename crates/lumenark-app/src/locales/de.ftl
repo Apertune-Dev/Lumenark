@@ -6028,6 +6028,7 @@ hub-certificate-title = Der Hub hat ein Zertifikat angeboten, dem dieser Compute
 hub-certificate-description = { $server } hat das unten stehende Zertifikat angeboten. Es wurde noch nichts gesendet. Prüfen Sie, ob es das Zertifikat Ihres Hubs ist, zum Beispiel indem Sie den Fingerabdruck mit dem auf dem Hub angezeigten oder mit dem der Person vergleichen, die ihn betreibt.
 hub-certificate-subject = Ausgestellt für
 hub-certificate-issuer = Ausgestellt von
+hub-certificate-validity = Gültigkeit
 hub-certificate-valid = Gültig von { $from } bis { $until }
 hub-certificate-fingerprint = Fingerabdruck (SHA-256):
 hub-certificate-changed = Dieses Zertifikat unterscheidet sich von dem, dem Sie zuvor für diesen Server vertraut haben.
