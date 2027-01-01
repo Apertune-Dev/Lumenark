@@ -69,19 +69,20 @@
     missing issue date, not-newer list, damaged store, HTTPS enforcement, no store without an
     update
 - [ ] The states of `design.md`, also for credentials of earlier versions
-- [ ] Info panel and window with the details, in the background
+- [x] Info panel and window with the details, in the background
   - Implemented in `develop/credentials.rs`: the mark in the info of the Develop module (History
     tab), read in the background when the info is shown, and a window with the details (state,
     signer, issuer, time, device or program, edits, AI use, earlier versions with their states,
     date of the trust list). Texts in `en.ftl` and `de.ftl`; all names from the file stay raw
     values shown as plain text. All automated checks pass (643 app tests, 21 credentials tests,
     clippy, fmt, check_docs)
-  - **Still owed:** the try in the running app (try-app skill). Blocked on the missing Fedora
-    packages `xorg-x11-server-Xvfb`, `xdotool`, `mutter-devkit` (sudo needed). A signed test
-    photo was made and reads back correctly through the service (`UnknownSigner`, signer
-    "Try App Signer"); the photos are in `target/try-app/photos/`
+  - Tried in the running app on the owner's Fedora/Wayland/GNOME desktop on 2027-01-01, with the
+    signed test photo from `target/try-app/photos/` (unknown signer): the mark "Signed by an
+    unknown signer" shows in the info of the History tab after the background read, and clicking
+    it opens the "Content Credentials" window with the details. The other states have their
+    service tests; trying each of them in the app is the separate task below
 - [ ] Damaged, very large, and misleading credentials as tests
-- [ ] Export tab and report: number of photos whose credentials are not kept
+- [x] Export tab and report: number of photos whose credentials are not kept
   - The Export tab warning is implemented: `has_credentials` in `lumenark-services` reads the
     manifest without verifying it (cheap enough for every queued photo), and the export settings
     panel warns above the export button when queued photos have credentials that the export does
@@ -93,9 +94,11 @@
     (`export-status-summary-credentials-lost`) that appends "Content Credentials not kept (N)".
     New message key, so other locales fall back to English; en.ftl and de.ftl are complete.
     Formatting tested in `test_summary` and the messages tests.
-  - **Still owed:** the try in the running app (the owner declined installing the packages the
-    headless try-app needs; a manual try on the owner's Fedora/Wayland/GNOME desktop is in
-    progress — the app is running there from this branch).
+  - Tried in the running app on the owner's Fedora/Wayland/GNOME desktop on 2027-01-01: with the
+    signed test photo in the queue, the warning shows above the Export button, and after the
+    export the status summary carries "Content Credentials not kept (N)". The headless try-app
+    route stays blocked (the owner declined installing the packages it needs); the DNG exemption
+    and the plural forms are covered by the automated tests
 - [ ] Try files of real cameras and other programs, and note which ones
 
 ## 2. Certificate
