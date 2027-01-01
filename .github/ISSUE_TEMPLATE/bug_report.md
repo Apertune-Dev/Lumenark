@@ -38,7 +38,7 @@ If Lumenark does not start, write down the version, system, and graphics card. T
 
 - **Install method:** <!-- e.g. RPM, .deb, downloaded archive, built from source -->
 
-## Photo details (if applicable)
+## Photo details (if applicable, and not in the report)
 
 - **Format:** <!-- e.g. CR3, NEF, ARW, DNG, JPEG, TIFF -->
 - **Camera:** <!-- e.g. Canon EOS R5, Nikon Z6, Sony A7 IV -->

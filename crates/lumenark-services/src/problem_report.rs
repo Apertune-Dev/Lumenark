@@ -22,6 +22,9 @@ const LEFT_OUT: &str = "[… some lines were left out …]\n";
 const REPORT_START: usize = 4_000;
 const REPORT_END: usize = 40_000;
 
+/// The line in a log with the photo that was opened, which reports about a crash need.
+const OPENED: &str = "Opened a photo: ";
+
 /// What only the frontend knows.
 #[derive(Debug, Clone, Default)]
 pub struct ProblemFacts {
@@ -67,13 +70,29 @@ fn desktop() -> Option<String> {
     (!values.is_empty()).then(|| values.join(", "))
 }
 
+/// Logs what is known about the photo that was opened: the same as in [`ProblemFacts::photo`].
+pub fn log_opened_photo(photo: &str) {
+    tracing::info!("{OPENED}{photo}");
+}
+
+/// The photo that a session opened last, according to its log.
+fn last_opened(log: &str) -> Option<&str> {
+    let (_, rest) = log.rsplit_once(OPENED)?;
+    rest.lines().next()
+}
+
 /// The text for a bug report. `log` is the whole log of the session, if there is one.
 pub fn problem_report(facts: &ProblemFacts, session: ReportedSession, log: Option<&str>) -> String {
     let mut rows = version_and_system().to_vec();
     rows.extend(desktop().map(|desktop| ("Desktop", desktop)));
     rows.push(("Graphics card", facts.graphics.clone()));
     rows.push(("Language", facts.language.clone()));
-    rows.extend(facts.photo.clone().map(|photo| ("Open photo", photo)));
+    rows.extend(match session {
+        ReportedSession::Current => facts.photo.clone().map(|photo| ("Open photo", photo)),
+        ReportedSession::Crashed(_) => log
+            .and_then(last_opened)
+            .map(|photo| ("Last opened photo", photo.to_string())),
+    });
     rows.push((
         "Session",
         match session {
@@ -181,6 +200,24 @@ mod tests {
         let report = problem_report(&ProblemFacts::default(), session, None);
         assert!(report.contains("did not end normally, started 2027-01-01 08:33 UTC"));
         assert!(report.contains("There is no log"));
+        assert!(!report.contains("photo"));
+    }
+
+    #[test]
+    fn a_report_about_a_crash_has_its_photo_and_not_the_current_one() {
+        let facts = ProblemFacts {
+            photo: Some("jpg, 10 × 10".into()),
+            ..Default::default()
+        };
+        // Also if the line itself is left out
+        let log = format!(
+            "{OPENED}nef, 1 × 1\n{OPENED}cr3, Canon EOS R5, 8192 × 5464\n{}",
+            "a line\n".repeat(20_000)
+        );
+        let session = ReportedSession::Crashed(Utc::now());
+        let report = problem_report(&facts, session, Some(&log));
+        assert!(report.contains("- **Last opened photo:** cr3, Canon EOS R5, 8192 × 5464\n"));
+        assert!(!report.contains("10 × 10"));
     }
 
     #[test]

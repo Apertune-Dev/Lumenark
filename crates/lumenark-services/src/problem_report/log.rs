@@ -154,7 +154,9 @@ impl Write for &ProblemLog {
 
 impl CrashedSession {
     pub fn text(&self) -> io::Result<String> {
-        read_log(&self.path)
+        let text = read_log(&self.path)?;
+        // It means nothing to those who read the log.
+        Ok(text.strip_suffix(ASKED).unwrap_or(&text).to_string())
     }
 
     /// Do not ask about it again. Its log stays until it is too old.
@@ -321,7 +323,7 @@ mod tests {
         let third = ProblemLog::start_at(folder.path(), time(2)).unwrap();
         let crash = third.last_crash().unwrap();
         assert!(!crash.is_new);
-        assert!(crash.text().unwrap().contains("The last wor\n"));
+        assert!(crash.text().unwrap().ends_with("The last wor\n"));
     }
 
     #[test]

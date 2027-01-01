@@ -22,7 +22,7 @@ for a log, so the report goes into the clipboard.
 ## Privacy
 
 The home folder becomes `~`, and the name of the user is hidden in paths. Names of photos and folders can stay, because
-errors need them, and the window says so. Opening a photo logs only its format.
+errors need them, and the window says so. Opening a photo logs its format, camera, and size, but not its name.
 
 ## Dependencies
 

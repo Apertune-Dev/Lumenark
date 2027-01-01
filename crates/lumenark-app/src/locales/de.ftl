@@ -64,7 +64,7 @@ crash-text = Falls es abgestürzt ist, hilft uns ein Bericht, das zu beheben. Si
 crash-show-report = Bericht anzeigen
 crash-not-now = Nicht jetzt
 report-title = Problem melden
-report-introduction = Lumenark sendet nichts von selbst. Lesen Sie den Bericht, und löschen Sie, was andere nicht sehen sollen, zum Beispiel Namen von Fotos und Ordnern.
+report-introduction = Lumenark sendet nichts von selbst. Lesen Sie den Bericht, der für die Entwickler auf Englisch ist, und löschen Sie, was andere nicht sehen sollen, zum Beispiel Namen von Fotos und Ordnern.
 # What the report is about.
 report-current-session = Diese Sitzung
 # { $time } is when Lumenark was started.

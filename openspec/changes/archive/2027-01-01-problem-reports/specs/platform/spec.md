@@ -49,7 +49,7 @@ the cause was a driver or a library of the system. It SHALL ask once for each su
 ### Requirement: Problem Report
 
 The application menu SHALL have an entry to report a problem. It SHALL show a report with the version, the system, the
-graphics card with its driver, the language, the format, camera, and size of the open photo, and the log. The user SHALL be
+graphics card with its driver, the language, the format, camera, and size of the photo that is or was open, and the log. The user SHALL be
 able to read and change the report before copying it. The application SHALL NOT send it, and SHALL NOT put any of it into
 the address of the form that it opens.
 
@@ -57,6 +57,14 @@ the address of the form that it opens.
 - **WHEN** the user chooses to copy the report and open the form
 - **THEN** the report with the changes of the user SHALL be in the clipboard
 - **THEN** the form for bugs on GitHub SHALL open in the browser, without data of the report
+
+#### Scenario: Photo before a crash
+- **WHEN** a photo was opened before the crash
+- **THEN** the report about it SHALL have the format, camera, and size of that photo
+
+#### Scenario: Report about the other session
+- **WHEN** the user changes a report, shows the one about the other session, and comes back
+- **THEN** the report SHALL still have the changes
 
 #### Scenario: Private names
 - **WHEN** the log contains paths in the home folder or on a drive of the user

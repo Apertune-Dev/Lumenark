@@ -34,16 +34,18 @@ struct ReportWindow {
     is_about_crash: bool,
     /// The user can change it.
     text: String,
+    /// The report about the other session, with the changes of the user, if it was shown already.
+    other: Option<String>,
     is_copied: bool,
+    /// Whether it is shown for the first time, and so at its start.
+    is_new: bool,
 }
 
 /// What the user chose in the window.
 #[derive(Debug, PartialEq)]
 enum Action {
-    /// Show the report about the crash, or about the current session.
-    Show {
-        is_about_crash: bool,
-    },
+    /// Show the report about the other session.
+    Switch,
     Copy,
     CopyAndOpenForm,
 }
@@ -103,8 +105,24 @@ impl ProblemReports {
         self.window = Some(ReportWindow {
             is_about_crash: crash.is_some(),
             text: problem_report(&facts, session, log.as_deref()),
+            other: None,
             is_copied: false,
+            is_new: true,
         });
+    }
+
+    /// Show the report about the other session. What the user deleted in this one stays deleted.
+    fn switch(&mut self, facts: ProblemFacts) {
+        let Some(shown) = self.window.take() else {
+            return;
+        };
+        self.show(facts, !shown.is_about_crash);
+        if let Some(window) = &mut self.window {
+            if let Some(changed) = shown.other {
+                window.text = changed;
+            }
+            window.other = Some(shown.text);
+        }
     }
 }
 
@@ -125,7 +143,7 @@ fn graphics_text(info: &wgpu::AdapterInfo) -> String {
 }
 
 /// What is known about the open photo, without its name and place.
-fn photo_text(session: &ImageSession) -> String {
+pub(crate) fn photo_text(session: &ImageSession) -> String {
     let path = &session.image_ref().path;
     let format = path.extension().unwrap_or_default().to_string_lossy();
     let shot = session.shot();
@@ -193,25 +211,27 @@ fn ui_report(
             for (is_about_crash, name) in sessions {
                 let is_shown = window.is_about_crash == is_about_crash;
                 if ui.radio(is_shown, name).clicked() && !is_shown {
-                    action = Some(Action::Show { is_about_crash });
+                    action = Some(Action::Switch);
                 }
             }
         });
     }
     ui.add_space(4.0);
-    egui::ScrollArea::vertical()
-        // Another report starts at its top.
-        .id_salt(("problem report", window.is_about_crash))
+    let mut area = egui::ScrollArea::vertical()
+        .id_salt("problem report")
         .max_height(SIZE.y)
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            let text = egui::TextEdit::multiline(&mut window.text)
-                .font(egui::TextStyle::Monospace)
-                .desired_width(f32::INFINITY);
-            if ui.add(text).changed() {
-                window.is_copied = false;
-            }
-        });
+        .auto_shrink(false);
+    if std::mem::take(&mut window.is_new) {
+        area = area.vertical_scroll_offset(0.0);
+    }
+    area.show(ui, |ui| {
+        let text = egui::TextEdit::multiline(&mut window.text)
+            .font(egui::TextStyle::Monospace)
+            .desired_width(f32::INFINITY);
+        if ui.add(text).changed() {
+            window.is_copied = false;
+        }
+    });
     ui.add_space(4.0);
     ui.label(localization.text(MessageId::ReportFormHint));
     ui.horizontal(|ui| {
@@ -239,17 +259,16 @@ impl LumenarkApp {
     }
 
     fn show_problem_report(&mut self, is_about_crash: bool) {
-        let facts = ProblemFacts {
+        let facts = self.problem_facts();
+        self.problem_reports.show(facts, is_about_crash);
+    }
+
+    fn problem_facts(&self) -> ProblemFacts {
+        ProblemFacts {
             graphics: self.problem_reports.graphics.clone(),
             language: self.localization.active_tag().to_string(),
-            // The open photo has nothing to do with an earlier session.
-            photo: self
-                .session
-                .as_ref()
-                .filter(|_| !is_about_crash)
-                .map(photo_text),
-        };
-        self.problem_reports.show(facts, is_about_crash);
+            photo: self.session.as_ref().map(photo_text),
+        }
     }
 
     /// Render the question about a crash, and the report.
@@ -282,7 +301,10 @@ impl LumenarkApp {
             })
             .and_then(|response| response.inner.flatten());
         match action {
-            Some(Action::Show { is_about_crash }) => self.show_problem_report(is_about_crash),
+            Some(Action::Switch) => {
+                let facts = self.problem_facts();
+                self.problem_reports.switch(facts);
+            }
             Some(action) => {
                 report.is_copied = true;
                 ctx.copy_text(report.text.clone());
@@ -324,6 +346,26 @@ mod tests {
         let window = reports.window.as_ref().unwrap();
         assert!(window.is_about_crash);
         assert!(window.text.contains("did not end normally"));
+    }
+
+    #[test]
+    fn switching_the_session_keeps_what_the_user_changed() {
+        let folder = tempfile::tempdir().unwrap();
+        drop(ProblemLog::start(folder.path()).unwrap());
+        let mut reports = ProblemReports::new(log(folder.path()));
+        reports.show(ProblemFacts::default(), true);
+        reports.window.as_mut().unwrap().text = "Without a name".into();
+        reports.switch(ProblemFacts::default());
+        let window = reports.window.as_mut().unwrap();
+        assert!(!window.is_about_crash);
+        assert!(window.text.contains("the current one"));
+        window.text = "Changed, too".into();
+        reports.switch(ProblemFacts::default());
+        let window = reports.window.as_ref().unwrap();
+        assert!(window.is_about_crash);
+        assert_eq!(window.text, "Without a name");
+        reports.switch(ProblemFacts::default());
+        assert_eq!(reports.window.unwrap().text, "Changed, too");
     }
 
     #[test]

@@ -4,11 +4,14 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use lumenark_core::{ImageFormat, ImageId};
-use lumenark_services::{ImageSession, ImportReport, LoadedPhoto, open_loaded, photo_path};
+use lumenark_services::{
+    ImageSession, ImportReport, LoadedPhoto, log_opened_photo, open_loaded, photo_path,
+};
 use tracing::{error, info};
 
 use crate::app::{LumenarkApp, Module};
 use crate::localization::{LoadedPhotoStatus, Localizer, MessageArgs, MessageId, StatusMessage};
+use crate::problem_reports::photo_text;
 use crate::tasks::{TaskError, TaskResult};
 
 /// A photo that the user wants to open.
@@ -303,6 +306,7 @@ impl LumenarkApp {
 
     /// Replace the open image.
     fn show_session(&mut self, session: ImageSession) {
+        log_opened_photo(&photo_text(&session));
         self.canvas.reset_view();
         if !self.follows_latest_capture() {
             self.second_window.canvas.reset_view();

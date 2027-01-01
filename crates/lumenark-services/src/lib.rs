@@ -156,7 +156,7 @@ pub use print::{
     write_pdf,
 };
 pub use problem_report::{
-    CrashedSession, ProblemFacts, ProblemLog, ReportedSession, problem_report,
+    CrashedSession, ProblemFacts, ProblemLog, ReportedSession, log_opened_photo, problem_report,
 };
 pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};

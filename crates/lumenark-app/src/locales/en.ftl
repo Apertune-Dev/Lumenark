@@ -63,7 +63,7 @@ crash-text = If it crashed, a report helps us to fix that. You see it before you
 crash-show-report = Show report
 crash-not-now = Not now
 report-title = Report a problem
-report-introduction = Lumenark sends nothing by itself. Read the report, and delete what others should not see, such as names of photos and folders.
+report-introduction = Lumenark sends nothing by itself. Read the report, which is in English for the developers, and delete what others should not see, such as names of photos and folders.
 # What the report is about.
 report-current-session = This session
 # { $time } is when Lumenark was started.
