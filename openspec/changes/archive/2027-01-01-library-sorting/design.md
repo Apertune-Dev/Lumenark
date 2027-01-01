@@ -4,6 +4,8 @@
   same menu shows something else after each click in the sidebar. It can be added later without changing what is saved now
 - **Both directions are in the same menu, with words.** An arrow does not say whether "up" means the best or the worst photo
   first. Choosing another property starts with its usual direction: the latest, A, the highest, and red
+- **The menu has a fixed width and is in the first row of the filter bar.** Beside the number of photos, it pushed the buttons
+  for the views into a row of their own, and the grid moved with each other order
 - **Equal photos have the latest first**, in both directions. Most photos have no rating, and would be in a random order
   otherwise. Photos taken in the same second stay in the order of their files, so that bursts are not reversed
 - **Photos without a color label are always last**, because who sorts by labels looks for those with one

@@ -20,6 +20,9 @@ const VIEW_BUTTONS_WIDTH: f32 = 300.0;
 /// Width of the menus for cameras and lenses.
 const NAMES_WIDTH: f32 = 110.0;
 
+/// Width of the menu for the order. With it, the first row fits into the window at its first size.
+const ORDER_WIDTH: f32 = 190.0;
+
 /// Something to do with the rule of a smart folder.
 enum RuleAction {
     Create,
@@ -61,6 +64,7 @@ impl LumenarkApp {
         let mut is_saving = false;
         let mut travel = None;
         let mut filter = view.filter.clone();
+        let mut order = self.settings.library_order;
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut filter.text)
@@ -85,10 +89,13 @@ impl LumenarkApp {
                 }
             }
             ui.separator();
+            ui_order(ui, &mut order, &localization);
             let [from, to] = &mut view.dates;
             // Keep the dates in one line.
             if ui.available_size_before_wrap().x < 260.0 {
                 ui.end_row();
+            } else {
+                ui.separator();
             }
             ui.horizontal(|ui| {
                 ui.label(localization.text(MessageId::LibraryDateFrom));
@@ -124,7 +131,6 @@ impl LumenarkApp {
                 view.dates = Default::default();
             }
         });
-        let mut order = self.settings.library_order;
         let mut has_space = true;
         ui.horizontal(|ui| {
             travel = view.ui_undo(ui, &self.settings.shortcuts, &localization);
@@ -148,7 +154,6 @@ impl LumenarkApp {
             {
                 view.selection = PhotoSelection::default();
             }
-            ui_order(ui, &mut order, &localization);
             let is_smart_place = view.library.rule_of(view.place).is_some();
             if filter.is_active() && !is_smart_place && view.edited_rule.is_none() {
                 let hint = localization.text(MessageId::LibrarySaveAsSmartFolderHint);
@@ -354,9 +359,16 @@ fn ui_order(ui: &mut egui::Ui, order: &mut PhotoOrder, localization: &Localizer)
     let args = MessageArgs::new()
         .with("key", key.as_str())
         .with("direction", direction.as_str());
-    egui::ComboBox::from_id_salt("library_order")
-        .selected_text(localization.format(MessageId::LibrarySortChosen, &args))
-        .show_ui(ui, |ui| {
+    let text = localization.format(MessageId::LibrarySortChosen, &args);
+    // Another order must not move the other controls and the grid.
+    let size = Vec2::new(ORDER_WIDTH, ui.spacing().interact_size.y);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let menu = ui.allocate_ui_with_layout(size, layout, |ui| {
+        let menu = egui::ComboBox::from_id_salt("library_order")
+            .selected_text(text.clone())
+            .width(ORDER_WIDTH)
+            .truncate();
+        menu.show_ui(ui, |ui| {
             for key in SortKey::ALL {
                 let is_chosen = order.key == key;
                 if ui.selectable_label(is_chosen, key_name(key)).clicked() && !is_chosen {
@@ -376,8 +388,9 @@ fn ui_order(ui: &mut egui::Ui, order: &mut PhotoOrder, localization: &Localizer)
                 ui.selectable_value(&mut order.is_reversed, is_reversed, name);
             }
         })
-        .response
-        .on_hover_text(localization.text(MessageId::LibrarySortHint));
+    });
+    let hint = localization.text(MessageId::LibrarySortHint);
+    menu.inner.response.on_hover_text(format!("{text}\n{hint}"));
 }
 
 /// Render the choice of cameras or lenses. `salt` keeps the combo box identity

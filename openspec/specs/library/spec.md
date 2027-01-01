@@ -673,7 +673,8 @@ equal in the chosen order SHALL have the latest first. A photo without a capture
 
 #### Scenario: Selected photos
 - **WHEN** photos are selected and the user chooses another order
-- **THEN** they SHALL stay selected, and the grid SHALL scroll to the one that was clicked last
+- **THEN** they SHALL stay selected, and the grid SHALL scroll to the one that was clicked last without Shift
+- **THEN** the controls above the grid SHALL stay where they are
 
 #### Scenario: Numbers in file names
 - **WHEN** photos named "IMG_2.jpg" and "img_10.jpg" are sorted by file name
