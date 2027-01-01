@@ -6,6 +6,7 @@
 //! begin with [`starting_detail`] and [`starting_lens`]. Pixels are calculated in `lumenark-image`.
 
 mod ai_denoise;
+mod color_brush;
 mod color_chart;
 mod commands;
 mod dodge_burn;
@@ -32,6 +33,7 @@ mod upright;
 mod validation;
 
 pub use ai_denoise::{DenoiseJob, DenoiseProgress, DenoisedPhoto};
+pub use color_brush::{SimilaritySettings, start_color_stroke};
 pub use color_chart::{ChartSearch, ChartUse};
 pub use commands::{
     DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,

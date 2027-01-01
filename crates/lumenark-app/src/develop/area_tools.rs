@@ -9,9 +9,9 @@ use lumenark_services::{LightChange, add_layer, add_mask_component, set_mask_com
 use crate::app::{LumenarkApp, Module};
 use crate::develop::hue_wheel::HueRange;
 use crate::develop::layers_panel::{shape_name, slider_localized};
-use crate::develop::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
+use crate::develop::mask_tools::{BrushKind, CanvasTool, DragLine, MIN_RADIUS};
 use crate::develop::tabs::DevelopTab;
-use crate::localization::{MessageArgs, MessageId};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -134,10 +134,9 @@ impl LumenarkApp {
         }
     }
 
-    /// Paint with the round brush, or with the one that stops at edges. They have parts of their own
-    /// in the mask.
-    pub(crate) fn choose_brush(&mut self, is_edge_aware: bool) {
-        self.mask_tools.is_edge_aware = is_edge_aware;
+    /// Paint with another kind of brush. Each has parts of its own in the mask.
+    pub(crate) fn choose_brush(&mut self, kind: BrushKind) {
+        self.mask_tools.brush_kind = kind;
         let shape = self.mask_tools.brush_shape();
         let edited = self.edited_shape().and_then(MaskShape::strokes);
         let is_unused = edited.is_some_and(<[_]>::is_empty);
@@ -181,8 +180,8 @@ impl LumenarkApp {
         }
     }
 
-    /// Select the color at a position in the edited color range, or in a new one. `is_added`
-    /// keeps the other colors.
+    /// Select the color at a position in the edited part of the mask, or in a new color range.
+    /// `is_added` keeps the other colors.
     pub(crate) fn pick_range_color(&mut self, position: [f32; 2], is_added: bool) {
         let Some(session) = &self.session else { return };
         let color = match session.range_color_at(position) {
@@ -193,27 +192,25 @@ impl LumenarkApp {
             }
         };
         let layer = self.selection.primary();
-        let edited = layer.and_then(|id| {
+        let mut edited = layer.and_then(|id| {
             let mask = session.graph().layer(id)?.mask.as_ref()?;
             let component = mask.components.get(self.mask_tools.component)?;
             Some((id, component.shape.clone()))
         });
-        if let Some((id, mut shape)) = edited
-            && let MaskShape::ColorRange { colors, .. } = &mut shape
+        let tool = self.mask_tools.tool;
+        if let Some((id, shape)) = &mut edited
+            && let Some(colors) = picked_colors(shape, tool)
         {
-            if !is_added {
-                colors.clear();
-            }
-            colors.push(color);
-            self.change_component(id, shape);
-        } else {
+            pick_color(colors, color, is_added);
+            self.change_component(*id, shape.clone());
+        } else if tool != CanvasTool::PickBrushColor {
             self.add_mask(layer, color_range(vec![color]));
         }
-        // More colors can follow.
-        self.mask_tools.tool = if is_added {
-            CanvasTool::PickRangeColor
-        } else {
-            CanvasTool::None
+        self.mask_tools.tool = match tool {
+            // More colors can follow.
+            _ if is_added => tool,
+            CanvasTool::PickBrushColor => CanvasTool::Brush,
+            _ => CanvasTool::None,
         };
     }
 
@@ -224,27 +221,31 @@ impl LumenarkApp {
         });
     }
 
-    /// Render the settings of a color range.
+    /// Render the settings of a color range, or the colors of a similarity brush.
     pub(crate) fn ui_color_range(&mut self, ui: &mut egui::Ui, layer: LayerId, shape: &MaskShape) {
         let localization = self.localization.clone();
         let mut changed = shape.clone();
-        let MaskShape::ColorRange {
-            colors,
-            tolerance,
-            smoothness,
-        } = &mut changed
-        else {
-            return;
+        let (tool, colors, tolerance, smoothness) = match &mut changed {
+            MaskShape::ColorRange {
+                colors,
+                tolerance,
+                smoothness,
+            } => (CanvasTool::PickRangeColor, colors, tolerance, smoothness),
+            MaskShape::ColorBrush {
+                colors,
+                tolerance,
+                smoothness,
+                ..
+            } => (CanvasTool::PickBrushColor, colors, tolerance, smoothness),
+            _ => return,
         };
         let mut removed = None;
-        ui.horizontal_wrapped(|ui| {
+        // The first stroke brings its color.
+        let has_colors = tool == CanvasTool::PickRangeColor || !colors.is_empty();
+        let mut show_colors = |ui: &mut egui::Ui| {
             let can_remove = colors.len() > 1;
             for (index, color) in colors.iter().enumerate() {
-                let [r, g, b] = color.map(|value| (value * 255.0).round() as u8);
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::Vec2::splat(SWATCH), egui::Sense::click());
-                ui.painter()
-                    .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
+                let response = show_swatch(ui, *color, egui::Sense::click());
                 if can_remove
                     && response
                         .on_hover_text(localization.text(MessageId::DevelopAreasRemoveColorHint))
@@ -253,7 +254,7 @@ impl LumenarkApp {
                     removed = Some(index);
                 }
             }
-            let is_picking = self.mask_tools.tool == CanvasTool::PickRangeColor;
+            let is_picking = self.mask_tools.tool == tool;
             if ui
                 .selectable_label(
                     is_picking,
@@ -262,13 +263,12 @@ impl LumenarkApp {
                 .on_hover_text(localization.text(MessageId::DevelopAreasPickColorHint))
                 .clicked()
             {
-                self.mask_tools.tool = if is_picking {
-                    CanvasTool::None
-                } else {
-                    CanvasTool::PickRangeColor
-                };
+                self.mask_tools.tool = if is_picking { CanvasTool::None } else { tool };
             }
-        });
+        };
+        if has_colors {
+            ui.horizontal_wrapped(&mut show_colors);
+        }
         if let Some(index) = removed {
             colors.remove(index);
         }
@@ -517,13 +517,16 @@ impl LumenarkApp {
                 CanvasTool::Brush => Some(match self.mask_tools.dodge_burn() {
                     Some(kind) if kind.change == LightChange::Dodge => "brush-dodge",
                     Some(_) => "brush-burn",
-                    None if self.mask_tools.is_edge_aware => "edge-brush",
-                    None => "brush",
+                    None => match self.mask_tools.brush_kind {
+                        BrushKind::Round => "brush",
+                        BrushKind::EdgeAware => "edge-brush",
+                        BrushKind::Similarity => "color-brush",
+                    },
                 }),
                 CanvasTool::DrawLinear => Some("linear"),
                 CanvasTool::DrawRadial => Some("radial"),
                 CanvasTool::PickLuminance => Some("luminance"),
-                CanvasTool::PickRangeColor => Some("range-color"),
+                CanvasTool::PickRangeColor | CanvasTool::PickBrushColor => Some("range-color"),
                 CanvasTool::PickHue => Some("hue"),
                 CanvasTool::DrawSubject => Some("subject"),
                 CanvasTool::PickMixerColor => Some("mixer-color"),
@@ -532,8 +535,7 @@ impl LumenarkApp {
             }
         };
         let Some(note_key) = note_key else { return };
-        let args = MessageArgs::new().with("note", note_key);
-        let note = localization.format(MessageId::DevelopCanvasNote, &args);
+        let note = canvas_note(&localization, note_key);
         let painter = ui.painter_at(area);
         let font = FontId::proportional(13.0);
         let text = painter.layout_no_wrap(note, font, Color32::WHITE);
@@ -541,6 +543,48 @@ impl LumenarkApp {
         let place = Align2::LEFT_BOTTOM.anchor_size(corner, text.size() + vec2(16.0, 10.0));
         painter.rect_filled(place, 4.0, Color32::from_black_alpha(190));
         painter.galley(place.min + vec2(8.0, 5.0), text, Color32::WHITE);
+    }
+}
+
+/// Show a color that a part of a mask selects.
+pub(super) fn show_swatch(
+    ui: &mut egui::Ui,
+    color: [f32; 3],
+    sense: egui::Sense,
+) -> egui::Response {
+    let [r, g, b] = color.map(|value| (value * 255.0).round() as u8);
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(SWATCH), sense);
+    ui.painter()
+        .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
+    response
+}
+
+/// What a tool does, by the stable key of its note.
+fn canvas_note(localization: &Localizer, key: &str) -> String {
+    match key {
+        // These are not in the list, because languages without them would show its last entry.
+        "edge-brush" => localization.text(MessageId::DevelopCanvasNoteEdgeBrush),
+        "color-brush" => localization.text(MessageId::DevelopCanvasNoteColorBrush),
+        _ => {
+            let args = MessageArgs::new().with("note", key);
+            localization.format(MessageId::DevelopCanvasNote, &args)
+        }
+    }
+}
+
+fn pick_color(colors: &mut Vec<[f32; 3]>, color: [f32; 3], is_added: bool) {
+    if !is_added {
+        colors.clear();
+    }
+    colors.push(color);
+}
+
+/// The colors that a tool for picking changes, if the shape belongs to it.
+fn picked_colors(shape: &mut MaskShape, tool: CanvasTool) -> Option<&mut Vec<[f32; 3]>> {
+    match (shape, tool) {
+        (MaskShape::ColorRange { colors, .. }, CanvasTool::PickRangeColor)
+        | (MaskShape::ColorBrush { colors, .. }, CanvasTool::PickBrushColor) => Some(colors),
+        _ => None,
     }
 }
 
@@ -580,7 +624,6 @@ fn gradient(tool: CanvasTool, line: &DragLine, map: &ScreenMap) -> MaskShape {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::localization::Localizer;
 
     #[test]
     fn canvas_note_keys_match_the_previous_english() {
@@ -598,6 +641,7 @@ mod tests {
             ("brush-burn", "Paint to make it darker. Alt takes it back"),
             ("brush", "Paint. Alt erases"),
             ("edge-brush", "Start on what you want to select. Alt erases"),
+            ("color-brush", "Start on the color to select. Alt erases"),
             ("linear", "Drag from the full effect to where it ends"),
             ("radial", "Drag from the center to the edge"),
             ("luminance", "Click on the brightness to select"),
@@ -614,12 +658,7 @@ mod tests {
                 "Move the corners to those of the 24 color patches",
             ),
         ] {
-            let args = MessageArgs::new().with("note", key);
-            assert_eq!(
-                localization.format(MessageId::DevelopCanvasNote, &args),
-                expected,
-                "{key}"
-            );
+            assert_eq!(canvas_note(&localization, key), expected, "{key}");
         }
     }
 
@@ -637,6 +676,25 @@ mod tests {
         assert_eq!(painted_component(&mask, 1), Some(0));
         assert_eq!(painted_component(&mask, 2), Some(0));
         assert_eq!(painted_component(&Mask::new(vec![color()]), 1), None);
+    }
+
+    /// The tool for color ranges must not change what a brush selects.
+    #[test]
+    fn test_picking_changes_only_colors_of_the_same_kind() {
+        let mut range = color_range(Vec::new());
+        let mut brush = lumenark_services::SimilaritySettings::default().shape();
+        assert!(picked_colors(&mut range, CanvasTool::PickRangeColor).is_some());
+        assert!(picked_colors(&mut brush, CanvasTool::PickBrushColor).is_some());
+        assert!(picked_colors(&mut range, CanvasTool::PickBrushColor).is_none());
+        assert!(picked_colors(&mut brush, CanvasTool::PickRangeColor).is_none());
+
+        let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let colors = picked_colors(&mut brush, CanvasTool::PickBrushColor).unwrap();
+        pick_color(colors, red, false);
+        pick_color(colors, blue, true);
+        assert_eq!(*colors, [red, blue]);
+        pick_color(colors, blue, false);
+        assert_eq!(*colors, [blue]);
     }
 
     #[test]

@@ -91,7 +91,7 @@ fn move_shape(shape: &mut MaskShape, lens: &LensMove, photo: [u32; 2]) {
             (*center, *radius, *rotation_degrees) =
                 moved_ellipse(*center, *radius, *rotation_degrees, lens, photo);
         }
-        MaskShape::Brush { strokes } => {
+        MaskShape::Brush { strokes } | MaskShape::ColorBrush { strokes, .. } => {
             for stroke in strokes {
                 move_stroke(stroke, lens, photo);
             }
@@ -336,6 +336,15 @@ mod tests {
             softness: 0.0,
             image: Arc::new(MaskImage::new(3, 2, vec![255, 100, 0, 0, 0, 0]).unwrap()),
         };
+        let colors = MaskShape::ColorBrush {
+            strokes: line(vec![[0.1, 0.1], [0.3, 0.1]])
+                .strokes()
+                .unwrap()
+                .to_vec(),
+            colors: vec![[0.5; 3]],
+            tolerance: 0.2,
+            smoothness: 0.2,
+        };
         let start = vec![
             layer(people),
             layer(MaskShape::LinearGradient {
@@ -345,6 +354,7 @@ mod tests {
             Layer::group("Group", vec![layer(subject), Layer::exposure(0.0)]),
             layer(sky),
             layer(edges),
+            layer(colors),
         ];
         let mut at_once = start.clone();
         MasksBefore::default()
@@ -355,6 +365,7 @@ mod tests {
         assert_ne!(at_once[2], start[2]);
         assert_ne!(at_once[3], start[3]);
         assert_ne!(at_once[4], start[4]);
+        assert_ne!(at_once[5], start[5]);
 
         let mut layers = start.clone();
         let mut before = MasksBefore::default();

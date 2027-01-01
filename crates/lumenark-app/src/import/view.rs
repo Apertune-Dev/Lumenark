@@ -228,8 +228,8 @@ impl PhotoList {
         self.last_click = Some(index);
     }
 
-    /// Follow a click that can be the second one of a double click. Returns the photo to open large, if the first click was
-    /// on one, and takes back what that click changed.
+    /// Follow a click that can be the second one of a double click. Returns the photo to open large, if
+    /// the first click was on one, and takes back what that click changed.
     ///
     /// The first click can move the grid, so the second one can be on another photo, or on a button.
     pub fn follow_double_click(&mut self, at: Click) -> Option<usize> {
@@ -1607,6 +1607,7 @@ impl LumenarkApp {
         view.photos = PhotoList::default();
         (view.review, view.new_review) = (None, None);
         (view.large, view.copies) = (None, Copies::default());
+        view.file_sizes = FileSizes::default();
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
         view.left_out.clear();

@@ -1,6 +1,6 @@
 # ADR-056: Photos Can Be Shared Through a Lumenark Hub That the User Chose
 
-**Status:** Accepted
+**Status:** Accepted, amended by ADR-070 (the user can trust the certificate of a Hub by its fingerprint)
 **Date:** 2026-12
 
 ## Context

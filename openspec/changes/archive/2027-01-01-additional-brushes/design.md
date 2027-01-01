@@ -21,7 +21,7 @@ A new shape, sketched as
 `MaskShape::ColorBrush { strokes: Vec<BrushStroke>, colors: Vec<[f32; 3]>, tolerance: f32, smoothness: f32 }`:
 
 - `strokes` are the painted area, with the pressure factors of ADR-044.
-- `colors` are sampled from the unedited photo under the stroke while painting. They
+- `colors` are sampled from the unedited photo where strokes start (ADR-069). They
   are listed like the colors of a color range mask: the user can remove them and add
   others with the eyedropper.
 - `tolerance` and `smoothness` have the same meaning as in the color range mask.

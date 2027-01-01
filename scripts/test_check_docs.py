@@ -271,5 +271,13 @@ class CheckDocs(unittest.TestCase):
             self.assert_problem()
 
 
+class BranchTest(unittest.TestCase):
+    def test_names(self):
+        for name in ("", "feat/choose-photos", "fix/alpha5", "dependabot/cargo/wgpu-31.0.1"):
+            self.assertEqual(list(check_docs.branch_problems(name)), [], name)
+        for name in ("claude/project-thread-1", "feat/", "feat/Two_Words", "feat/a/b", "feature/a", "a"):
+            self.assertEqual(len(list(check_docs.branch_problems(name))), 1, name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ Run it from anywhere: python3 scripts/check_docs.py
 It needs only the standard library of Python 3.11 or newer.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DELTAS = ("ADDED", "MODIFIED", "REMOVED", "RENAMED")
 NOT_USED = "Reviewed for planned features"
+# From "Branches" in AGENTS.md. Dependabot chooses its own names.
+BRANCH = r"(feat|fix|docs|refactor|perf|test|chore|spec)/[a-z0-9]+(-[a-z0-9]+)*|dependabot/.+"
 
 
 def without_code(text):
@@ -380,8 +383,16 @@ def problems(root):
     yield from check_ci(root)
 
 
+def branch_problems(branch):
+    """Checks the name of a branch. It is empty if there is no pull request."""
+    if branch and not re.fullmatch(BRANCH, branch):
+        yield f"The branch {branch!r} needs a name like feat/short-description, see Branches in AGENTS.md"
+
+
 def main():
-    found = list(problems(ROOT))
+    # GitHub sets this for pull requests.
+    branch = os.environ.get("GITHUB_HEAD_REF", "")
+    found = [*problems(ROOT), *branch_problems(branch)]
     for problem in found:
         print(problem)
     print(f"{len(found)} problems in the documents" if found else "The documents are fine")

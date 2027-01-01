@@ -431,6 +431,45 @@ fn test_edges_are_searched_for_again() {
 }
 
 #[test]
+fn test_similarity_brush_keeps_its_colors_in_other_photos() {
+    use crate::develop::color_brush::{SimilaritySettings, start_color_stroke};
+
+    let photo = || RgbaImage::from_pixel(120, 80, Rgba([200, 30, 35, 255]));
+    let mut source = session_with(photo(), Geometry::default());
+    let id = add_layer(&mut source, Layer::exposure(1.0));
+    let stroke = BrushStroke {
+        points: vec![[0.25, 0.4]],
+        radius: 0.1,
+        hardness: 1.0,
+        strength: 1.0,
+        erase: false,
+        builds_up: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
+    };
+    start_color_stroke(&mut source, id, 0, stroke, SimilaritySettings::default()).unwrap();
+    let painted = shape(source.graph.layer(id).unwrap()).clone();
+
+    // Flipped, so that the stroke is on the other side.
+    let flipped = Geometry {
+        flipped: true,
+        ..Geometry::default()
+    };
+    let mut target = session_with(photo(), flipped);
+    let doubts = apply(&template(&source, &[]), &mut target);
+    let layer = &target.graph.layers[0];
+    assert_eq!(doubts, [(layer.id, MaskDoubt::Painted)]);
+    let [before, after] = [&painted, shape(layer)].map(|shape| match shape {
+        MaskShape::ColorBrush {
+            strokes, colors, ..
+        } => (strokes[0].points[0], colors.clone()),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(after.1, before.1);
+    assert!((after.0[0] - 0.75).abs() < 1e-3, "{:?}", after.0);
+}
+
+#[test]
 fn test_layer_without_subject_is_hidden() {
     let source = session_with_subject();
     let mut target = session([120, 80], Geometry::default(), false);

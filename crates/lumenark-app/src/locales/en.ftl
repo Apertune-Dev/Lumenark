@@ -3831,6 +3831,8 @@ develop-layers-brush-round = Round
 develop-layers-brush-round-hint = Paint everything below the brush
 develop-layers-brush-edge-aware = Edge-aware
 develop-layers-brush-edge-aware-hint = Stop at edges, such as a roof against the sky. Start a stroke with the cross on what you want to select.
+develop-layers-brush-similarity = Similarity
+develop-layers-brush-similarity-hint = Select only similar colors below the brush, such as a red jacket. Start a stroke with the cross on the color to select.
 develop-layers-brush-edge-strength = Edge strength
 develop-layers-brush-edge-strength-hint = How strong an edge must be to stop the brush. Lower it if the brush paints across an edge, and raise it if the brush stops too early.
 develop-layers-brush-edge-softness = Edge softness
@@ -3871,7 +3873,6 @@ develop-canvas-note = { $note ->
     [brush-dodge] Paint to make it lighter. Alt takes it back
     [brush-burn] Paint to make it darker. Alt takes it back
     [brush] Paint. Alt erases
-    [edge-brush] Start on what you want to select. Alt erases
     [linear] Drag from the full effect to where it ends
     [radial] Drag from the center to the edge
     [luminance] Click on the brightness to select
@@ -3882,6 +3883,8 @@ develop-canvas-note = { $note ->
     [grey] Click on something that should be gray
    *[color-chart] Move the corners to those of the 24 color patches
 }
+develop-canvas-note-edge-brush = Start on what you want to select. Alt erases
+develop-canvas-note-color-brush = Start on the color to select. Alt erases
 
 # The people tool and the retouch menu. The part and retouch names that are
 # stored as layer names stay raw through parts_name and Retouch::name; these
@@ -4003,13 +4006,14 @@ develop-mask-shape-name = { $shape ->
     [color-range] Color range
     [color-wheel] Color wheel
     [brush] Brush
-    [edge-brush] Edge-aware brush
     [subject] Subject
     [people] { $parts }
     [sky] Sky
     [ai-subject] AI Subject
    *[ai-sky] AI Sky
 }
+develop-mask-shape-edge-brush = Edge-aware brush
+develop-mask-shape-color-brush = Similarity brush
 
 # Statuses of the layers, areas, people, and nodes. Counts are numeric
 # arguments with plurals or stable select keys; names are raw values.

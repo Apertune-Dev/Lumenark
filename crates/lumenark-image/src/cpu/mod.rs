@@ -20,6 +20,7 @@ use crate::plugin::EffectPart;
 use crate::source::Source;
 use crate::view::{Sampling, View};
 use mask::MaskInput;
+pub(crate) use mask::similarity;
 
 /// What a pixel needs besides its color.
 #[derive(Clone, Copy)]
