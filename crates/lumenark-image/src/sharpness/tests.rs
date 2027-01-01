@@ -125,7 +125,10 @@ fn test_areas_are_compared_without_the_rest() {
         };
         let surroundings = of_area(&paste(&blurred, &scene), center, side).unwrap();
         let difference = area.compared_to(&surroundings).unwrap();
-        assert!(difference.abs() < 0.1, "{difference}");
+        assert!(
+            difference.abs() < Sharpness::CLEAR_DIFFERENCE,
+            "{difference}"
+        );
         let less = of_area(&paste(&scene, &blurred), center, side).unwrap();
         let difference = area.compared_to(&less).unwrap();
         assert!(difference > Sharpness::CLEAR_DIFFERENCE, "{difference}");
