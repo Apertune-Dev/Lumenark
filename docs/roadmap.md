@@ -58,10 +58,10 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments, the look, and the camera profile between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
-- **Languages:** all texts can be translated in files, also by users. English and complete drafts in German, Finnish, French, Polish, European Portuguese, Spanish, Simplified Chinese, and Traditional Chinese are included
+- **Languages:** all texts can be translated in files, also by users. English, a complete draft in German, and drafts in 28 other languages are included. Texts that a draft does not have yet are in English
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
-fallback. The first version for testing is 1.0.0-alpha5.
+fallback. The current version for testing is 1.0.0-alpha5.
 
 ## Milestones
 
