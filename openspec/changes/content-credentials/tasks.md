@@ -67,6 +67,9 @@
     Tests: `an_older_list_does_not_replace_a_newer_downloaded_one` (same date and older date
     after a newer downloaded list), and `a_downloaded_list_that_is_not_newer_is_not_used` now
     also checks that nothing is stored
+  - Tried in the running app on the owner's desktop on 2027-01-01: after "Update now", the app
+    says explicitly that the list in use is already the newest (from 2026-12-21) and that
+    nothing was changed
 - [x] Download with HTTPS only, limits, and a check before a list is used. Tests with a local server: damaged, too large, and
   interrupted lists, a signer that was taken off, and no request while the setting is off
   - `credentials/update.rs`: HTTPS only (plain HTTP accepted solely on loopback, for the tests;
