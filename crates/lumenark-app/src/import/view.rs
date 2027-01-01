@@ -146,8 +146,9 @@ pub(crate) struct Click {
     pub position: Pos2,
 }
 
-/// More than the time between both clicks of a double click.
-const DOUBLE_CLICK_SECONDS: f64 = 1.0;
+/// The longest time between both clicks of a double click, as on Windows and macOS. egui only waits 0.3
+/// seconds, but a slower second click would change the photo that moved there.
+const DOUBLE_CLICK_SECONDS: f64 = 0.5;
 /// How far the pointer can move between both clicks.
 const DOUBLE_CLICK_DISTANCE: f32 = 8.0;
 
@@ -227,7 +228,7 @@ impl PhotoList {
         self.last_click = Some(index);
     }
 
-    /// Follow the second click of a double click. Returns the photo to open large, if the first click was
+    /// Follow a click that can be the second one of a double click. Returns the photo to open large, if the first click was
     /// on one, and takes back what that click changed.
     ///
     /// The first click can move the grid, so the second one can be on another photo, or on a button.
@@ -917,20 +918,15 @@ impl ImportView {
         let photos = &mut self.photos;
         let (actions, shown) = ui_stacks(ui, photos, cell_width, localization);
         let compared = actions.compared;
-        let (at, is_double, is_range) = ui.input(|i| {
+        let (at, is_click, is_range) = ui.input(|i| {
             let at = Click {
                 time: i.time,
                 position: i.pointer.interact_pos().unwrap_or_default(),
             };
-            let button = egui::PointerButton::Primary;
-            (
-                at,
-                i.pointer.button_double_clicked(button),
-                i.modifiers.shift,
-            )
+            (at, i.pointer.primary_clicked(), i.modifiers.shift)
         });
         // Instead of what is under the pointer now.
-        if is_double && let Some(photo) = photos.follow_double_click(at) {
+        if is_click && let Some(photo) = photos.follow_double_click(at) {
             self.request_thumbnails(&shown);
             return Some(Comparison::Large(photo));
         }

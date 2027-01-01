@@ -166,6 +166,18 @@ fn show(
     at: egui::Pos2,
     clicks: bool,
 ) -> Option<Comparison> {
+    show_after(ctx, view, at, clicks, 0.02)
+}
+
+/// The same after a pause in seconds.
+fn show_after(
+    ctx: &egui::Context,
+    view: &mut ImportView,
+    at: egui::Pos2,
+    clicks: bool,
+    pause: f64,
+) -> Option<Comparison> {
+    let mut time = ctx.input(|i| i.time) + pause;
     let button = |pressed| egui::Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,
@@ -181,8 +193,10 @@ fn show(
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(850.0, 900.0))),
             events,
+            time: Some(time),
             ..Default::default()
         };
+        time += 0.02;
         let mut output = ctx.run_ui(input, |ui| {
             compared = view
                 .ui_grid(ui, 200.0, &Localizer::bootstrap())
@@ -279,4 +293,23 @@ fn test_second_click_on_a_button_opens_the_photo_large() {
     assert!(matches!(opened, Some(Comparison::Large(7))));
     assert!(view.photos.items[7].is_selected);
     assert_eq!(view.photos.items[1].is_selected, is_selected);
+}
+
+#[test]
+fn test_slow_double_clicks() {
+    let mut view = ImportView::default();
+    view.photos = list();
+    let layout = StackLayout::new(&view.photos, 850.0, 200.0);
+    let stack = layout.rect(egui::Pos2::ZERO, 1).center();
+    let ctx = egui::Context::default();
+    // Slower than egui waits, but not slower than many people click.
+    show(&ctx, &mut view, stack, true);
+    let opened = show_after(&ctx, &mut view, stack, true, 0.35);
+    assert!(matches!(opened, Some(Comparison::Large(1))));
+    assert_eq!(view.photos.stacks.open, None);
+    // Two clicks open the stack and close it again.
+    show_after(&ctx, &mut view, stack, true, 1.0);
+    assert_eq!(view.photos.stacks.open, Some(0));
+    assert!(show_after(&ctx, &mut view, stack, true, 1.0).is_none());
+    assert_eq!(view.photos.stacks.open, None);
 }
