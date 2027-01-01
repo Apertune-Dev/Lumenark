@@ -44,7 +44,7 @@ The app and one server can use a catalog at the same time, and either can start 
   the user was faster, the assistant gets the error "The photo was edited somewhere else at the same time" and can try again
 - After a restored backup, the server uses the restored catalog
 - If the catalog is from an older version, the server backs it up in the `backups` folder next to it before it changes
-  the format, and does not start if that fails
+  the format, also if only the format of saved edits is newer, and does not start if that fails
 
 Before opening or migrating the catalog, the process canonicalizes
 existing paths (or canonical parents plus filenames for new files) and acquires

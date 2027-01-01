@@ -237,8 +237,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 ## Closing
 
-- [ ] The first start with a library from the previous release creates a backup "Before an update", and the previous
-      release can open that backup
+- [ ] The first start with a library from the previous release creates a backup "Before an update", also if only the format
+      of saved edits is newer. The previous release can open that backup, and its photos
 - [ ] **Custom fields…** below the metadata of a photo: add a field, fill it in for several photos, find them with the
       search, and undo it
 - [ ] A template for custom fields fills in only fields without a value, with **Fill in** below the metadata and at import

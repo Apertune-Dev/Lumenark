@@ -77,6 +77,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Use another language | **Language** in the settings | All texts in it, and no cut or missing letters | `ui-framework`: Settings Window |
 | Work with the keyboard | A shortcut from the settings, also while a text field has the focus | The action, or the letter in the text field, but never both | `ui-framework`: Keyboard Shortcut System, Shortcuts and Text Input |
 | Go back to a backup | **Catalog backup…**, then **Restore…** | The library as it was | `library`: Catalog Backup and Restore |
+| Update Lumenark | The first start of a new version, with the library of the version before | The library as it was, and a backup “Before an update” in **Catalog backup…** if the catalog or the format of saved edits changed. None at the second start | `library`: Catalog Backup and Restore |
 | Get keywords from an AI | **Suggest keywords** | Fitting keywords on the photos, and nothing sent to another computer without permission | `ai-integration`: Auto-Tagging UI, Remote Operation Warning |
 | Let an assistant work | The settings from **Assistants**, in an MCP client | The changes in the open app, and in **Changes by assistants…** | `mcp-server`: Simultaneous Use, Changes by Assistants in the Application |
 | Install a plugin | **Plugins…** | A new effect for layers, and a plugin with an error does not stop the app | `plugins`: Managing Plugins, Isolation |
