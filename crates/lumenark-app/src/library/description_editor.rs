@@ -380,6 +380,7 @@ impl LumenarkApp {
             }),
         };
         if result.is_some() {
+            self.print_state.reload_photos();
             for entry in &mut self.library.descriptions.entries {
                 if entry.field == *field {
                     // Until it is read again.

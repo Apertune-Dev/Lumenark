@@ -323,6 +323,44 @@ fn test_camera_and_lens_filters() {
 }
 
 #[test]
+fn test_search_finds_cameras_and_lenses() {
+    let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "Canon.jpg"]);
+    let cameras = [
+        ("Canon", "EOS R5", Some("RF 50mm f/1.2L")),
+        ("SONY", "ILCE-7M5", None),
+    ];
+    // The camera of the last photo is unknown, but its name contains one.
+    for (id, (maker, model, lens)) in ids.iter().zip(cameras) {
+        let image = library.images.iter_mut().find(|image| image.id == *id);
+        image.unwrap().camera = Some(CameraInfo {
+            maker: Some(maker.into()),
+            model: Some(model.into()),
+            lens: lens.map(Into::into),
+        });
+    }
+    let search = |text: &str| PhotoFilter {
+        text: text.into(),
+        ..PhotoFilter::default()
+    };
+    let shown = |text| library.photos(Place::AllPhotos, &search(text));
+    assert_eq!(shown("EOS R5"), [ids[0]]);
+    assert_eq!(shown("sony"), [ids[1]]);
+    assert_eq!(shown("rf 50MM"), [ids[0]]);
+    assert_eq!(shown("canon"), [ids[2], ids[0]]);
+    // Words can be from different places, but all must be found.
+    assert_eq!(shown("a.jpg canon 50mm"), [ids[0]]);
+    assert!(shown("sony 50mm").is_empty());
+
+    let rule = SmartRule {
+        place: Place::AllPhotos,
+        filter: search("eos r5"),
+    };
+    let folder = library.create_smart_folder(&catalog, "R5", &rule).unwrap();
+    let found = library.photos(Place::Folder(folder), &PhotoFilter::default());
+    assert_eq!(found, [ids[0]]);
+}
+
+#[test]
 fn test_chosen_cameras_and_lenses() {
     let (_catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let cameras = [("EOS R5", "RF 50mm"), ("EOS R", "RF 24mm"), ("eos m", " ")];

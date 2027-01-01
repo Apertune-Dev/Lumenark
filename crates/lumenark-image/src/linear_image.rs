@@ -89,7 +89,7 @@ impl LinearImage {
 
     /// Copy `tile` to the position `[x, y]`, without the part that does not fit.
     pub fn copy_tile(&mut self, tile: &Self, [x, y]: [u32; 2]) {
-        if x >= self.width || y >= self.height {
+        if x >= self.width || y >= self.height || tile.width == 0 {
             return;
         }
         let start = x as usize;

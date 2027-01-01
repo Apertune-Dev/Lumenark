@@ -302,6 +302,21 @@ fn test_older_catalogs_are_repaired_and_updated() {
 }
 
 #[test]
+fn test_damage_is_found_before_the_format_of_edits_is_updated() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.lumcat");
+    let catalog = Catalog::create(&path).unwrap();
+    let image = ImageRef::new("/a.jpg".into(), 1, 1, ImageFormat::Jpeg, "a".into());
+    catalog.insert_image(&image).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    conn.pragma_update(None, "user_version", 0).unwrap();
+    assert!(find_damage(&path).unwrap().is_none());
+    conn.execute("UPDATE images SET imported_at = 'x'", [])
+        .unwrap();
+    assert!(find_damage(&path).unwrap().is_some());
+}
+
+#[test]
 fn test_hopeless_files() {
     let damaged = Damaged::new();
     damaged.destroy(&[1], 0);
