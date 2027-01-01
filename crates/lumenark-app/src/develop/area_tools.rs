@@ -248,11 +248,7 @@ impl LumenarkApp {
         let mut show_colors = |ui: &mut egui::Ui| {
             let can_remove = colors.len() > 1;
             for (index, color) in colors.iter().enumerate() {
-                let [r, g, b] = color.map(|value| (value * 255.0).round() as u8);
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::Vec2::splat(SWATCH), egui::Sense::click());
-                ui.painter()
-                    .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
+                let response = show_swatch(ui, *color, egui::Sense::click());
                 if can_remove
                     && response
                         .on_hover_text(localization.text(MessageId::DevelopAreasRemoveColorHint))
@@ -551,6 +547,19 @@ impl LumenarkApp {
         painter.rect_filled(place, 4.0, Color32::from_black_alpha(190));
         painter.galley(place.min + vec2(8.0, 5.0), text, Color32::WHITE);
     }
+}
+
+/// Show a color that a part of a mask selects.
+pub(super) fn show_swatch(
+    ui: &mut egui::Ui,
+    color: [f32; 3],
+    sense: egui::Sense,
+) -> egui::Response {
+    let [r, g, b] = color.map(|value| (value * 255.0).round() as u8);
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(SWATCH), sense);
+    ui.painter()
+        .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
+    response
 }
 
 /// What a tool does, by the stable key of its note.

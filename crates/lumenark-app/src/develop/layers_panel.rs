@@ -17,6 +17,7 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::controls::rail;
+use crate::develop::area_tools::show_swatch;
 use crate::develop::mask_tools::{BrushKind, BrushSettings, CanvasTool};
 use crate::develop::people_tool::{parts_display_name, parts_name};
 use crate::develop::tabs::DevelopTab;
@@ -1014,6 +1015,12 @@ impl LumenarkApp {
                 {
                     self.mask_tools.select(index);
                 }
+                // Several of them only differ in their colors.
+                if let MaskShape::ColorBrush { colors, .. } = &component.shape
+                    && let Some(color) = colors.first()
+                {
+                    show_swatch(ui, *color, egui::Sense::hover());
+                }
                 let combine = component.combine;
                 let modes = [
                     MaskCombine::Add,
@@ -1214,6 +1221,10 @@ impl LumenarkApp {
                 self.edit_localized(MessageId::DevelopErrorMaskClearStrokes, |session| {
                     clear_brush_strokes(session, layer, index)
                 });
+                if self.mask_tools.tool == CanvasTool::PickBrushColor {
+                    // The colors are gone, too.
+                    self.mask_tools.tool = CanvasTool::Brush;
+                }
             }
         });
         if let Some(settings) = EdgeSettings::of(shape) {
@@ -1595,6 +1606,40 @@ mod tests {
     }
 
     #[test]
+    fn exact_english_for_the_kinds_of_brushes() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopLayersBrushRound, "Round"),
+            (
+                MessageId::DevelopLayersBrushRoundHint,
+                "Paint everything below the brush",
+            ),
+            (MessageId::DevelopLayersBrushEdgeAware, "Edge-aware"),
+            (
+                MessageId::DevelopLayersBrushEdgeAwareHint,
+                "Stop at edges, such as a roof against the sky. Start a stroke with the cross on what you want to select.",
+            ),
+            (MessageId::DevelopLayersBrushSimilarity, "Similarity"),
+            (
+                MessageId::DevelopLayersBrushSimilarityHint,
+                "Select only similar colors below the brush, such as a red jacket. Start a stroke with the cross on the color to select.",
+            ),
+            (MessageId::DevelopLayersBrushEdgeStrength, "Edge strength"),
+            (
+                MessageId::DevelopLayersBrushEdgeStrengthHint,
+                "How strong an edge must be to stop the brush. Lower it if the brush paints across an edge, and raise it if the brush stops too early.",
+            ),
+            (MessageId::DevelopLayersBrushEdgeSoftness, "Edge softness"),
+            (
+                MessageId::DevelopLayersBrushEdgeSoftnessHint,
+                "How gradually the mask ends at edges",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
     fn exact_english_for_the_layer_hints() {
         let localization = Localizer::bootstrap();
         // The newline and the raw modifier stay byte-identical.
@@ -1691,31 +1736,6 @@ mod tests {
             (
                 MessageId::DevelopLayersRadialGradientNote,
                 "Drag the handles on the photo: green moves, red resizes, blue rotates.",
-            ),
-            (MessageId::DevelopLayersBrushRound, "Round"),
-            (
-                MessageId::DevelopLayersBrushRoundHint,
-                "Paint everything below the brush",
-            ),
-            (MessageId::DevelopLayersBrushEdgeAware, "Edge-aware"),
-            (
-                MessageId::DevelopLayersBrushEdgeAwareHint,
-                "Stop at edges, such as a roof against the sky. Start a stroke with the cross on what you want to select.",
-            ),
-            (MessageId::DevelopLayersBrushSimilarity, "Similarity"),
-            (
-                MessageId::DevelopLayersBrushSimilarityHint,
-                "Select only similar colors below the brush, such as a red jacket. Start a stroke with the cross on the color to select.",
-            ),
-            (MessageId::DevelopLayersBrushEdgeStrength, "Edge strength"),
-            (
-                MessageId::DevelopLayersBrushEdgeStrengthHint,
-                "How strong an edge must be to stop the brush. Lower it if the brush paints across an edge, and raise it if the brush stops too early.",
-            ),
-            (MessageId::DevelopLayersBrushEdgeSoftness, "Edge softness"),
-            (
-                MessageId::DevelopLayersBrushEdgeSoftnessHint,
-                "How gradually the mask ends at edges",
             ),
             (MessageId::DevelopLayersBrushPaint, "Paint"),
             (MessageId::DevelopLayersBrushPaintHint, "Add to the mask"),

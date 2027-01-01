@@ -119,9 +119,8 @@ fn place_for(components: &[MaskComponent], edited: usize, color: [f32; 3], erase
         return Place::Existing(edited);
     }
     if erase {
-        if last == 0 && components[0].combine == MaskCombine::Add && has_only(&components[0], color)
-        {
-            return Place::Existing(0);
+        if let Some(index) = only_one_with(components, color) {
+            return Place::Existing(index);
         }
         let is_empty = |c: &MaskComponent| c.shape.strokes().is_some_and(<[_]>::is_empty);
         if SimilaritySettings::of(&components[last].shape).is_some() && is_empty(&components[last])
@@ -145,6 +144,30 @@ fn place_for(components: &[MaskComponent], edited: usize, color: [f32; 3], erase
         Some(index) => Place::Existing(index),
         None => Place::New(combine),
     }
+}
+
+/// The component that alone selects `color`, if the whole mask was painted with this brush. Erasing
+/// inside of it removes the color from the mask, and later strokes can still paint it again there.
+fn only_one_with(components: &[MaskComponent], color: [f32; 3]) -> Option<usize> {
+    let mut found = None;
+    for (index, component) in components.iter().enumerate() {
+        let settings = SimilaritySettings::of(&component.shape)?;
+        let MaskShape::ColorBrush { colors, .. } = &component.shape else {
+            return None;
+        };
+        if component.combine != MaskCombine::Add {
+            return None;
+        }
+        let similar = color_similarity(colors, settings.tolerance, settings.smoothness, color);
+        // One without colors is unused.
+        if similar > 0.0 || components.len() == 1 {
+            if found.is_some() || !has_only(component, color) {
+                return None;
+            }
+            found = Some(index);
+        }
+    }
+    found
 }
 
 /// Whether a component can take a stroke that starts on `color`, and hardly change what its other

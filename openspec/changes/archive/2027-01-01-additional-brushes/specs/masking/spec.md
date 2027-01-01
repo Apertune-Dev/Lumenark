@@ -23,7 +23,11 @@ the sampled colors SHALL be editable like the colors of a color range mask.
 
 #### Scenario: Back to an earlier color
 - **WHEN** a user starts a stroke on a color that has a component already, after painting on others
-- **THEN** the stroke SHALL belong to that component
+- **THEN** the stroke SHALL belong to that component, unless a later component removes from it
+
+#### Scenario: Paint and erase in turns
+- **WHEN** a mask was painted only with the similarity brush, and a user erases a color that one component selects, and paints it again
+- **THEN** both strokes SHALL belong to that component
 
 #### Scenario: Light and shadow
 - **WHEN** a user paints over the bright and the shaded side of the same colored object

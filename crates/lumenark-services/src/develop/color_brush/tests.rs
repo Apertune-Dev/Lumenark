@@ -271,12 +271,39 @@ fn test_going_back_to_earlier_colors_adds_no_components() {
         assert_eq!(edited, expected);
     }
     // The same for erasing.
-    for (start, expected) in [(CAR, 3), (WALL, 4), (CAR, 3)] {
+    let places = [BRIGHT_JACKET, CAR, WALL, SKY];
+    for (start, expected, erase) in [
+        (CAR, 0, true),
+        (WALL, 1, true),
+        (CAR, 0, false),
+        (CAR, 0, true),
+    ] {
+        edited = paint_in(&mut session, layer, edited, [start; 2], erase);
+        assert_eq!(edited, expected);
+    }
+    assert_eq!(
+        selected(&session, layer, places),
+        [true, false, false, true]
+    );
+
+    // Other shapes select these colors, too, so erasing needs components of its own.
+    mask(&mut session, layer).components.insert(
+        0,
+        MaskComponent {
+            combine: MaskCombine::Add,
+            shape: MaskShape::RadialGradient {
+                center: [0.5; 2],
+                radius: [5.0; 2],
+                rotation_degrees: 0.0,
+            },
+        },
+    );
+    for (start, expected) in [(CAR, 4), (WALL, 5), (CAR, 4)] {
         edited = paint_in(&mut session, layer, edited, [start; 2], true);
         assert_eq!(edited, expected);
     }
     assert_eq!(
-        selected(&session, layer, [BRIGHT_JACKET, CAR, WALL, SKY]),
+        selected(&session, layer, places),
         [true, false, false, true]
     );
 }

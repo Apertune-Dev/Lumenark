@@ -17,7 +17,8 @@ ranges already decide for each pixel how similar its color is, and round strokes
 4. **A color that is selected by at least half, but not completely, is added to the component.** So the shades of a sky can be
    collected with a few strokes
 5. **Strokes erase the color where they start from the whole mask,** with a component that is subtracted, like those of the
-   edge-aware brush. If the mask has only one component, and only that color, the stroke erases inside of it
+   edge-aware brush. If this brush painted the whole mask, and one component alone selects
+   the color, the stroke erases inside of it, so that painting and erasing in turns adds no components
 6. **A component that intersects with others keeps its strokes,** also on another color, because a further component could
    not select more. That color then counts below all of its strokes
 
@@ -35,5 +36,7 @@ ranges already decide for each pixel how similar its color is, and round strokes
 
 ## Consequences
 - Painting many different colors creates many components, each with its own tolerance
+- After a color was removed from other shapes, a stroke that adds gets a new component. In an earlier one, the color would be
+  removed again
 - Colors that the user adds with the eyedropper count below all strokes of their component
 - Older versions of Lumenark cannot open edits with this brush, as after every change of the format
