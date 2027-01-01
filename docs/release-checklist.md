@@ -135,7 +135,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 **Library and import**
 
-- [ ] Import from a real camera and memory card, also with RAW and JPEG pairs, presets, duplicates, and videos
+- [ ] Import from a real camera by USB and from a memory card, on Linux, Windows, and macOS, also with RAW and JPEG pairs, presets, duplicates, and videos. Only an ordinary import from a memory card on Fedora is done
 - [ ] Files and a single folder dragged from the file browser of the system onto the Library open the import view with exactly them, and dropping them while an import runs asks to wait
 - [ ] The same on Wayland (GNOME and KDE), X11, Windows, and macOS: the folder under the pointer is highlighted on Wayland, and suggested in the import view. Copying and pasting text still works afterwards, also with the second window open
 - [ ] Show the camera JPEG of RAW and JPEG pairs (J) in the Library and in Develop, also HEIC and photos in portrait
@@ -240,4 +240,5 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       backup. Without backups, it offers an empty library. A `damaged` file is next to the catalog each time
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 
-Report what fails with the system, the graphics card, and the steps.
+Report what fails with the system, the graphics card, and the steps. What was tried goes into the table
+[Checked by hand](roadmap.md#checked-by-hand).
