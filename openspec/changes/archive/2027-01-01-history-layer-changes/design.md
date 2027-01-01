@@ -11,5 +11,8 @@
 - **Several changed layers stay "Layers".** A list of them would not fit
 - **A group counts besides the layers in it.** If a layer and its group changed, the step is called "Layers", instead of hiding what
   happened to the group
-- **A step back to an earlier state keeps its name of before.** If that state differs by one thing from the previous one, the step
-  is named after that thing, as for the whole photo. Nothing in the history says whether the user clicked it or changed it back
+- **A step back can be named after one change.** If an earlier state is just one change away from the one that a user went back to,
+  the step is named after that change, as for the whole photo. Nothing in the history says whether the user clicked the step or
+  changed it back
+- **Two earlier states can be equally close.** After going back to an older step, undoing that, and deleting a layer, the step can
+  name the layer that is missing in the other state. Only saving the edited state would solve that, so it is a known gap
