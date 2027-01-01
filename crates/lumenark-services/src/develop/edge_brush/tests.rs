@@ -394,6 +394,10 @@ fn test_prints_have_finished_areas() {
     let mut session = session(0.5);
     let layer = layer(&mut session);
     paint(&mut session, layer, 0, stroke([0.3, 0.4], false));
-    assert_eq!(session.print_photo().graph, *session.graph());
+    assert!(!session.take_found_at_once());
+    let printed = session.print_photo();
+    assert_eq!(printed.graph, *session.graph());
     assert!(!session.needs_edge_search());
+    // The app has to draw the photo again.
+    assert!(session.take_found_at_once() && !session.take_found_at_once());
 }

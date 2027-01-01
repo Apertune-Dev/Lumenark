@@ -37,6 +37,13 @@ impl LumenarkApp {
                 _ => {}
             }
         }
+        if let Some(session) = &mut self.session
+            && session.take_found_at_once()
+        {
+            self.invalidate_previews();
+            self.histogram.invalidate();
+            ctx.request_repaint();
+        }
         let is_chosen = self.mask_tools.tool == CanvasTool::Brush
             && self.mask_tools.is_edge_aware
             && self.mask_tools.dodge_burn().is_none();

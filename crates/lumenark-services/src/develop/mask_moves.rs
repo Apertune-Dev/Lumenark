@@ -329,6 +329,27 @@ mod tests {
         assert_ne!(at_once[3], start[3]);
         assert_ne!(at_once[4], start[4]);
 
+        // The sky goes on outside of the photo, but what is painted does not.
+        let corner = |layer: &Layer| {
+            let mask = layer.mask.as_ref().unwrap();
+            match &mask.components[0].shape {
+                MaskShape::Sky { image } | MaskShape::EdgeBrush { image, .. } => image.values()[0],
+                _ => panic!("another shape"),
+            }
+        };
+        let mut wider = start.clone();
+        MasksBefore::default()
+            .follow(&mut wider, &lens(60.0), &lens(-60.0), PHOTO)
+            .unwrap();
+        let mut narrower = start.clone();
+        MasksBefore::default()
+            .follow(&mut narrower, &lens(-60.0), &lens(60.0), PHOTO)
+            .unwrap();
+        println!(
+            "{:?}",
+            [&wider, &narrower].map(|l| (corner(&l[3]), corner(&l[4])))
+        );
+
         let mut layers = start.clone();
         let mut before = MasksBefore::default();
         for value in 0..60u8 {

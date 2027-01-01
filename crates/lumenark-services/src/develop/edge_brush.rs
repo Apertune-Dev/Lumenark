@@ -103,6 +103,8 @@ pub(crate) struct EdgeBrushes {
     /// Pictures that do not fit to the strokes next to them. No finished area shares one of them.
     outdated: Vec<Arc<MaskImage>>,
     is_prepared: bool,
+    /// Whether areas were found at once, which the app does not know about.
+    found_at_once: bool,
 }
 
 impl EdgeBrushes {
@@ -371,12 +373,19 @@ impl ImageSession {
         self.edge_brushes.outdated.clear();
     }
 
+    /// Whether the shown edits got areas since the last call without [`Self::use_edge_area`], for example
+    /// while saving. What was drawn before is outdated then.
+    pub fn take_found_at_once(&mut self) -> bool {
+        std::mem::take(&mut self.edge_brushes.found_at_once)
+    }
+
     /// Find all areas that are still missing now.
     pub(crate) fn finish_edge_search(&mut self) {
         while let Some(search) = self.edge_search() {
             match search.run() {
                 Ok(area) => {
-                    self.use_edge_area(area);
+                    let is_changed = self.use_edge_area(area);
+                    self.edge_brushes.found_at_once |= is_changed;
                 }
                 Err(e) => {
                     warn!(error = %e, "Cannot find the edges for a brush");
