@@ -63,7 +63,8 @@ The log SHALL NOT contain API keys or other secrets.
 
 #### Scenario: Crash in the app
 - **WHEN** the application ends because of a panic
-- **THEN** the log of that session SHALL contain its message, its place in the code, and its stack
+- **THEN** the log of that session SHALL contain its message, its place in the code, and its stack, with names as far as the
+  package has them
 
 #### Scenario: Very long session
 - **WHEN** a log gets longer than its limit
@@ -112,11 +113,13 @@ the address of the form that it opens.
 - **THEN** the form for bugs on GitHub SHALL open in the browser, without data of the report
 
 #### Scenario: Photo before a crash
-- **WHEN** a photo was opened before the crash
+- **WHEN** a photo was open at the crash, also if the log was shortened
 - **THEN** the report about it SHALL have the format, camera, and size of that photo
+- **WHEN** the crash happened while a photo was read
+- **THEN** the report SHALL have its format instead
 
 #### Scenario: Report about the other session
-- **WHEN** the user changes a report, shows the one about the other session, and comes back
+- **WHEN** the user changes a report, shows the one about the other session, and comes back, or chooses the menu entry again
 - **THEN** the report SHALL still have the changes
 
 #### Scenario: Private names

@@ -253,9 +253,11 @@ fn ui_report(
 }
 
 impl LumenarkApp {
-    /// Open the report about the current session.
+    /// Open the report about the current session. An open one stays, with the changes of the user.
     pub(crate) fn open_problem_report(&mut self) {
-        self.show_problem_report(false);
+        if self.problem_reports.window.is_none() {
+            self.show_problem_report(false);
+        }
     }
 
     fn show_problem_report(&mut self, is_about_crash: bool) {

@@ -23,7 +23,7 @@ startup-error-title = Lumenark
 # claimed as translated.
 startup-error-description = Lumenark musste beendet werden: { $technical-details }
 # { $path } is a file with technical details, in English.
-startup-error-log = Wenn Sie dieses Problem melden, fügen Sie die Datei { $path } hinzu
+startup-error-log = Wenn Sie dieses Problem melden, fügen Sie die Datei { $path } hinzu. Löschen Sie vorher, was andere darin nicht sehen sollen, zum Beispiel Ihren Namen.
 
 # Application shell and status foundation. Product names, credit names,
 # license identifiers, URLs, paths, and raw diagnostics are not translated.

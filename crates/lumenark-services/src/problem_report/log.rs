@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 
-use super::{shortened, version_and_system};
+use super::{LEFT_OUT, PHOTO, last_photo, shortened, version_and_system};
 
 /// How many sessions have a log, with the current one.
 const KEPT: usize = 5;
@@ -174,7 +174,7 @@ impl LogFile {
         self.size += text.len() as u64;
         if self.size > max_size {
             let log = self.read()?;
-            let log = shortened(&log, KEPT_START, KEPT_END);
+            let log = shortened_log(&log, KEPT_START, KEPT_END);
             self.file.set_len(0)?;
             self.file.rewind()?;
             self.size = 0;
@@ -191,6 +191,18 @@ impl LogFile {
         self.file.seek(SeekFrom::End(0))?;
         result.map(|_| String::from_utf8_lossy(&text).into_owned())
     }
+}
+
+/// The start and the end of a log, and always the photo that is open.
+fn shortened_log(log: &str, start: usize, end: usize) -> String {
+    let short = shortened(log, start, end);
+    if let Some(photo) = last_photo(log)
+        && last_photo(&short) != Some(photo)
+        && let Some((head, tail)) = short.rsplit_once(LEFT_OUT)
+    {
+        return format!("{head}{LEFT_OUT}{PHOTO}{photo}\n{tail}");
+    }
+    short.into_owned()
 }
 
 fn panic_text(info: &PanicHookInfo) -> String {
@@ -363,6 +375,19 @@ mod tests {
         assert!(other.exists());
         assert!(running.path().exists());
         assert_eq!(files(folder.path()), KEPT + 2);
+    }
+
+    #[test]
+    fn a_shortened_log_keeps_the_open_photo() {
+        let log = format!("{PHOTO}old\n{PHOTO}open\n{}", "a line\n".repeat(20));
+        let short = shortened_log(&log, 30, 20);
+        assert!(short.len() < log.len());
+        assert_eq!(last_photo(&short), Some("open"));
+        assert_eq!(short.matches("open").count(), 1);
+        // And again
+        let short = shortened_log(&format!("{short}{}", "b line\n".repeat(20)), 30, 20);
+        assert_eq!(last_photo(&short), Some("open"));
+        assert!(short.ends_with("b line\n"));
     }
 
     #[test]
