@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Rect};
 use lumenark_catalog::Catalog;
-use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, Place};
+use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, PhotoOrder, Place};
 use lumenark_services::{Library, ServiceError, TrashFailure, TrashProblem};
 
 use crate::app::{LumenarkApp, Module};
@@ -69,6 +69,8 @@ pub(crate) struct LibraryView {
     pub filter: PhotoFilter,
     /// What the user typed as first and last day.
     pub dates: [String; 2],
+    /// The same as in the settings. Change it with [`Self::show_in_order`].
+    order: PhotoOrder,
     /// Photos in the grid.
     pub visible: Vec<ImageId>,
     /// The same without videos, for everything that shows one photo after another.
@@ -285,6 +287,7 @@ impl LibraryView {
             place: Place::default(),
             filter: PhotoFilter::default(),
             dates: Default::default(),
+            order: PhotoOrder::default(),
             visible: Vec::new(),
             photos: Vec::new(),
             counts: Counts::default(),
@@ -379,7 +382,7 @@ impl LibraryView {
         if edited.is_some_and(|place| self.library.rule_of(place).is_none()) {
             self.edited_rule = None;
         }
-        self.visible = self.library.photos(self.place, &self.filter);
+        self.visible = (self.library).photos_in_order(self.place, &self.filter, self.order);
         retain_pending_removals(&mut self.visible, &self.removed_pending_reload);
         let missing = self.visible.iter().filter(|id| self.is_missing(**id));
         self.missing_count = missing.count();
@@ -393,6 +396,15 @@ impl LibraryView {
         self.feedback.retain_filtered(&mut self.visible);
         self.selection.retain(&self.visible);
         self.photos = self.without_videos(self.visible.clone());
+    }
+
+    /// Put the photos in another order. The selected ones stay selected and can be seen.
+    pub fn show_in_order(&mut self, order: PhotoOrder) {
+        if order != self.order {
+            self.order = order;
+            self.refresh();
+            self.scroll_to_current = self.selection.current.is_some();
+        }
     }
 
     pub fn is_video(&self, id: ImageId) -> bool {

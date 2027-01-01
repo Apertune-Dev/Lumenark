@@ -1941,6 +1941,7 @@ impl LumenarkApp {
         };
 
         app.library.layer_templates = app.layer_templates.names();
+        app.library.show_in_order(app.settings.library_order);
         app.start_catalog(&cc.egui_ctx);
         app.update_trust_lists_at_startup(&cc.egui_ctx);
         app.apply_screen();
@@ -2546,6 +2547,7 @@ impl LumenarkApp {
         self.settings_window.collaboration.cancel();
         self.ai_check = AiCheck::default();
         self.key_entry = KeyEntry::default();
+        self.library.show_in_order(self.settings.library_order);
         theme::apply(ctx, &self.settings.theme);
         let placeholder = StatusMessage::legacy(&self.localization, String::new(), false);
         let before = std::mem::replace(&mut self.status, placeholder);

@@ -17,13 +17,14 @@ use crate::toggle::ToggleUi;
 
 const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 7] = [
+const WITHOUT: [&str; 8] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
     "collaboration",
     "shows_map",
     "content_credentials",
+    "library_order",
     LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
@@ -762,6 +763,17 @@ mod tests {
         assert!(profile_is_used(&profile, &without_map, &IGNORED));
         let (applied, _) = apply_profile(&profile, &without_map).unwrap();
         assert!(!applied.shows_map);
+    }
+
+    /// Switching a profile must not move the photos that the user looks at.
+    #[test]
+    fn test_profiles_keep_the_order_of_the_library() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        let mut sorted = Settings::default();
+        sorted.library_order.is_reversed = true;
+        assert!(profile_is_used(&profile, &sorted, &IGNORED));
+        let (applied, _) = apply_profile(&profile, &sorted).unwrap();
+        assert!(applied.library_order.is_reversed);
     }
 
     /// A profile must not turn on updates of the trust lists, which connect to

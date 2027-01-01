@@ -36,6 +36,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Rate and sort out photos | The grid, with the mouse and with the keyboard | Stars, colors, and flags on the photos, the filter finds them, and undo takes them back | `library`: Star Ratings, Color Labels, Flags (Pick / Reject), Library Filter Bar, Undo Changes in the Library |
 | Order photos | A new folder in the sidebar, then dragging photos onto it | The folder has them, and the files did not move on disk | `library`: Virtual Folders, Assign Photos to Folders and Keywords |
 | Find a photo again | The search field, and **Save as smart folder** while something is searched or filtered | Only photos that fit, and the smart folder finds new ones as well | `library`: Full-Text Search, Smart Folders |
+| Sort the photos | The menu above the grid that says **Capture time**, and the two directions in it | The grid in this order, the same order in the loupe and the filmstrip, and both after a restart | `library`: Order of the Library |
 | See how a photo was taken | Selecting one photo in the grid | Camera, lens, exposure, and place beside the grid, without opening it | `library`: Shot Details of the Selected Photo |
 | Describe photos | The details of one and of several selected photos | The texts after a restart, and in the search | `library`: Editing Descriptions, Search in Descriptions |
 | Clean up similar photos | **Find similar photos…** | Photos side by side, a choice for each, and undo | `library`: Duplicate Photo Detection |

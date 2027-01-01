@@ -1,0 +1,17 @@
+# Design: Sort the Library
+
+- **One order for the whole Library**, not one for each folder. Folders of other applications remember theirs, but then the
+  same menu shows something else after each click in the sidebar. It can be added later without changing what is saved now
+- **Both directions are in the same menu, with words.** An arrow does not say whether "up" means the best or the worst photo
+  first. Choosing another property starts with its usual direction: the latest, A, the highest, and red
+- **Equal photos have the latest first**, in both directions. Most photos have no rating, and would be in a random order
+  otherwise. Photos taken in the same second stay in the order of their files, so that bursts are not reversed
+- **Photos without a color label are always last**, because who sorts by labels looks for those with one
+- **Names are compared without upper and lower case, and numbers by their value**, as in file browsers. Letters like "ä" are
+  after "z": the order of a language needs a large library, and names from cameras do not have them
+- **A changed rating moves the photo at once**, as a filter hides it at once. Otherwise, the menu would say something that is
+  not true. It stays selected
+- **The order is saved in the settings and not in the catalog**, like the other choices of the interface, but it is not a part
+  of settings profiles. An order from a newer version is ignored without losing the other settings
+- **Sorting happens in `lumenark-services`**, so that other frontends can offer it. `Library::photos` stays as it is for
+  everything that does not show photos to the user

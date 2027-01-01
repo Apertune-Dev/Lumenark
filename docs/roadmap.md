@@ -21,7 +21,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   some, hide those that are in the library, and put them into a new folder. Or watch a folder,
   and see each new photo large as soon as it appears there
 - **Library:** thumbnails, virtual
-  folders, smart folders, keywords, ratings, color labels, flags, a filter, a loupe
+  folders, smart folders, keywords, ratings, color labels, flags, a filter, sorting, a loupe
   view (L key) for culling, and a compare view (C key) with synchronized zoom.
   Catalog-only removal stays undoable; a separate warning-confirmed action moves
   originals, XMP sidecars, and RAW+JPEG companions to the OS trash, protects shared
@@ -182,6 +182,7 @@ listed was not confirmed.
 | Reset the interface | A button in the settings puts the theme, the text size, and the panels back to how they were at first | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2026-12-27-reset-interface/)) |
 | Clearer controls | Larger switches at the end of the row, panels that collapse with a click on the title, sliders over the whole width, and a tool bar with groups | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2026-12-27-ui-polish/)) |
 | Camera filter and export sizes | The Library can be filtered by camera and lens, also in smart folders. Exports can have any long edge, width, height, or percentage | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2026-12-27-camera-filter-and-export-sizes/)) |
+| Sort the Library | The photos can be sorted by capture time, import time, file name, rating, or color label, in both directions. Develop has the same order, also after a restart | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2027-01-01-library-sorting/)) |
 | Assistants while the app is open | `lumenark mcp` is the MCP server and part of the app. Both use the library at the same time, show the changes of the other, and never replace unknown edits. A window lists what assistants changed ([change](../openspec/changes/archive/2026-12-27-assistant-log/)) | 🔍 Implemented and tried on Linux, needs checking on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-mcp-with-app/)) |
 | Imports and AI for assistants | Assistants can import folders in the background, remove noise, change only the sky, a subject, or people, and get keywords from the chosen provider. Sending photos to another computer needs a permission of its own | 🔍 Implemented and tried on Linux, needs checking with a real assistant ([change](../openspec/changes/archive/2026-12-29-assistant-imports-and-ai/)) |
 | Hosted AI | Keywords from Mistral AI, Anthropic Claude, or a server with the interface of OpenAI, with progress and a way to stop. Keys are in the keychain, and each server needs permission | 🔍 Implemented and tried on Linux with a simulated server, needs checking with real accounts ([change](../openspec/changes/archive/2026-12-27-hosted-ai/)) |
@@ -278,6 +279,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library ends when the app closes. It does not include photos from watched folders and tethering, or merged photos | Unassigned |
 | The OS trash backend uses the unmaintained `trash` crate. It is isolated behind `TrashMover`, but needs hand testing on every desktop OS and a maintained replacement or sustained ownership | Before the first release |
+| The filter of the Library is not restored after a restart, only the order of the photos | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Custom metadata fields have no filters or smart folder rules for one field, and renaming or deleting a field or template cannot be undone | Unassigned |
 | Third-party develop import currently maps only the documented Process-2012 global subset. Geometry, local masks, curves, additional color mappings, named WB presets, and darktable history are separate increments. Real Adobe fixtures and hand testing on Linux/Windows/macOS are still needed | Unassigned |
