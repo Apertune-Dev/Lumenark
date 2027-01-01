@@ -8,7 +8,8 @@
   Catalogs from before have 0, which is older than any format, so they are backed up once
 - **An older version stores its own, lower number.** If a user goes back without restoring a backup, works, and updates again, the
   second update creates a backup of that work, too. Versions from before this change do not know the number and leave it, so
-  after going back to one of them, updating to the same format again creates no second backup
+  after going back to one of them, updating to the same format again creates no second backup. If an application and
+  an MCP server with different formats take turns on one catalog, each change to the newer one creates a backup
 - **It is written when the catalog is opened,** after the migrations, and only if it changes. If that fails, for example because
   something else writes for a long time, the catalog opens anyway, and the next start creates a backup again. One backup too
   many is better than a library that does not open
