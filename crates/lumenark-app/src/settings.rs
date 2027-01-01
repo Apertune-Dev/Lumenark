@@ -43,6 +43,7 @@ use crate::toggle::ToggleUi;
 pub mod ai_settings;
 pub mod codecs;
 pub mod collaboration;
+pub mod content_credentials;
 pub mod custom_fields;
 pub mod custom_templates;
 pub mod hub_settings;
@@ -144,6 +145,9 @@ pub struct Settings {
     /// Whether the photo info shows a map, which asks OpenStreetMap for the area. Not a part of
     /// settings profiles, so that switching them never turns it on again.
     pub shows_map: bool,
+    /// Whether the trust lists of Content Credentials are updated from the internet. Belongs to
+    /// this computer, so it is not a part of settings profiles, and a profile never turns it on.
+    pub content_credentials: lumenark_services::ContentCredentialsSettings,
     /// Whether new RAW photos start with sharpening and noise reduction.
     pub sharpens_new_raw: bool,
     /// Whether new RAW photos start with a corrected lens, if its profile is known.
@@ -269,6 +273,7 @@ impl Default for Settings {
             reads_ahead: true,
             histogram_style: HistogramStyle::default(),
             shows_map: true,
+            content_credentials: lumenark_services::ContentCredentialsSettings::default(),
             sharpens_new_raw: true,
             corrects_lens_of_new_raw: false,
             active_profile: None,

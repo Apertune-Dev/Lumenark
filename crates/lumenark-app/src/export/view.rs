@@ -17,7 +17,7 @@ use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 use crate::app::{LumenarkApp, Module};
 use crate::controls::choice_row;
 use crate::export::gallery::ExportTo;
-use crate::export::run::{QueueOrigin, QueuedPhoto, describe};
+use crate::export::run::{QueueOrigin, QueuedPhoto, describe, export_keeps_credentials};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview_text,
     paint_texture,
@@ -378,6 +378,11 @@ impl LumenarkApp {
             let has_destination =
                 export_to == ExportTo::Gallery || self.export_files().is_complete();
             let ready = !self.export_state.queue().is_empty() && has_destination;
+            self.ui_export_credentials_warning(ui, export_to);
+            // An export starts only once the check for the current queue and
+            // format is final, so that the warning above was shown. A pure
+            // gallery publish writes no files and needs no check.
+            let check_final = self.credentials_check_final();
             if export_to != ExportTo::Files {
                 let text = match export_to {
                     ExportTo::Gallery => self.localization.text(MessageId::ExportActionPublish),
@@ -385,7 +390,8 @@ impl LumenarkApp {
                         .localization
                         .text(MessageId::ExportActionExportAndPublish),
                 };
-                let button = ui.add_enabled(ready, export_action_button(ui, &text));
+                let publish_ready = ready && (export_to == ExportTo::Gallery || check_final);
+                let button = ui.add_enabled(publish_ready, export_action_button(ui, &text));
                 let button = button
                     .on_hover_text(self.localization.text(MessageId::ExportActionPublishHint))
                     .on_disabled_hover_text(
@@ -400,17 +406,58 @@ impl LumenarkApp {
                 return;
             }
             let text = self.localization.text(MessageId::ExportActionExport);
-            let button = ui.add_enabled(ready, export_action_button(ui, &text));
-            let button = if ready {
+            let files_ready = ready && check_final;
+            let button = ui.add_enabled(files_ready, export_action_button(ui, &text));
+            let button = if files_ready {
                 button.on_hover_text(self.localization.text(MessageId::ExportActionExportHint))
             } else {
-                button.on_hover_text(self.localization.text(MessageId::ExportActionNotReadyHint))
+                button.on_disabled_hover_text(
+                    self.localization.text(MessageId::ExportActionNotReadyHint),
+                )
             };
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
             }
             self.ui_export_problems(ui, self.export_files().is_complete());
         });
+    }
+
+    /// Warns before an export that it would not keep the Content Credentials
+    /// of the queued photos. DNG exports are unchanged copies and keep them,
+    /// so they get no warning. The check runs in the background and is shown
+    /// once it matches the queue and the format.
+    fn ui_export_credentials_warning(&mut self, ui: &mut egui::Ui, export_to: ExportTo) {
+        // Publishing to a gallery has its own choices; the warning here is
+        // about the files of an export.
+        if export_to == ExportTo::Gallery {
+            return;
+        }
+        let format = self.settings.export_format;
+        if export_keeps_credentials(format) {
+            return;
+        }
+        let ids: Vec<ImageId> = self
+            .export_state
+            .queue()
+            .iter()
+            .map(|photo| photo.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.ensure_credentials_check(ui.ctx());
+        if let Some((checked, checked_format, with)) = &self.export_state.credentials_check
+            && *checked == ids
+            && *checked_format == format
+            && *with > 0
+        {
+            let args = MessageArgs::new().with("count", *with);
+            let text = self
+                .localization
+                .format(MessageId::ExportCredentialsLost, &args);
+            ui.add_space(4.0);
+            ui.colored_label(ui.visuals().warn_fg_color, text);
+        }
     }
 
     /// Render how photos are exported. The settings have the same choices.

@@ -1249,7 +1249,10 @@ mod tests {
     #[test]
     fn test_settings_contain_no_secret() {
         let json = serde_json::to_value(HubSettings::default()).unwrap();
-        let names: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        let mut names: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        // The order of the keys must not matter; a dependency can turn on the
+        // `preserve_order` feature of serde_json for everyone.
+        names.sort();
         let expected = [
             "is_connected",
             "is_guest",

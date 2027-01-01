@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use eframe::egui::{self, Color32};
 use lumenark_catalog::Catalog;
-use lumenark_core::{FolderId, ImageId, ImageRef};
+use lumenark_core::{FolderId, ImageFormat, ImageId, ImageRef};
 use lumenark_services::{
     BatchExportReport, ExportBatch, ExportDestination, ExportFiles, ExportItem, ExportProgress,
     ExportQueueFile, ExportRun, ExportTargets, PhotoExport, StoredPhoto, StoredQueue,
-    prepare_new_files,
+    has_credentials, prepare_new_files,
 };
 use tracing::error;
 
@@ -163,6 +163,11 @@ pub(crate) struct ExportState {
     is_left_over: bool,
     /// Whether an export ended, and the user did not see its result in the module yet.
     has_new_result: bool,
+    /// The check of the queued photos for Content Credentials: the photos and
+    /// format it ran for, and how many of them have credentials.
+    pub credentials_check: Option<(Vec<ImageId>, ImageFormat, usize)>,
+    /// A check is running for these photos and this format.
+    pub credentials_loading: Option<(Vec<ImageId>, ImageFormat)>,
 }
 
 impl ExportState {
@@ -426,18 +431,34 @@ pub(crate) fn describe(
     }
 }
 
+/// Whether an export in this format keeps the Content Credentials of the
+/// photo: DNG exports are unchanged copies of the original.
+pub(crate) fn export_keeps_credentials(format: ImageFormat) -> bool {
+    format == ImageFormat::Dng
+}
+
+/// How many of these photos had Content Credentials that an export in this
+/// format does not keep.
+fn count_credentials_lost(paths: &[PathBuf], format: ImageFormat) -> usize {
+    if export_keeps_credentials(format) {
+        0
+    } else {
+        paths.iter().filter(|path| has_credentials(path)).count()
+    }
+}
+
 /// The message and arguments for the result of an export.
 ///
 /// Formatting happens at the call site, so that a cached status renders again
 /// if the active catalog changes.
-fn summary(report: &BatchExportReport) -> (MessageId, OwnedMessageArgs) {
+fn summary(report: &BatchExportReport, credentials_lost: usize) -> (MessageId, OwnedMessageArgs) {
     match (&report.written[..], &report.skipped[..], &report.failed[..]) {
-        ([path], [], []) if report.remaining == 0 => {
+        ([path], [], []) if report.remaining == 0 && credentials_lost == 0 => {
             let path = path.display().to_string();
             let args = MessageArgs::new().with("path", path.as_str());
             return (MessageId::ExportStatusExportedFile, args.to_owned());
         }
-        ([], [path], []) if report.remaining == 0 => {
+        ([], [path], []) if report.remaining == 0 && credentials_lost == 0 => {
             let path = path.display().to_string();
             let args = MessageArgs::new().with("path", path.as_str());
             return (MessageId::ExportStatusSkippedFile, args.to_owned());
@@ -459,6 +480,16 @@ fn summary(report: &BatchExportReport) -> (MessageId, OwnedMessageArgs) {
         .with("failed", report.failed.len())
         .with("remaining-kind", kind(report.remaining))
         .with("remaining", report.remaining);
+    if credentials_lost > 0 {
+        // The report says again what the Export tab said before the export.
+        let args = args
+            .with("credentials-kind", kind(credentials_lost))
+            .with("credentials", credentials_lost);
+        return (
+            MessageId::ExportStatusSummaryCredentialsLost,
+            args.to_owned(),
+        );
+    }
     (MessageId::ExportStatusSummary, args.to_owned())
 }
 
@@ -482,6 +513,97 @@ pub(crate) fn progress_bar(
 }
 
 impl LumenarkApp {
+    /// Starts the background check of the queued photos for Content
+    /// Credentials, if it has not run for the current queue and format yet.
+    /// No check is needed for DNG (unchanged copies keep the credentials)
+    /// and an empty queue. The paths are looked up here; the reading runs on
+    /// another thread.
+    pub(crate) fn ensure_credentials_check(&mut self, ctx: &egui::Context) {
+        let format = self.settings.export_format;
+        if export_keeps_credentials(format) {
+            return;
+        }
+        let ids: Vec<ImageId> = self
+            .export_state
+            .queue()
+            .iter()
+            .map(|photo| photo.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let matches = self.export_state.credentials_check.as_ref().is_some_and(
+            |(checked, checked_format, _)| *checked == ids && *checked_format == format,
+        );
+        let loading =
+            self.export_state.credentials_loading.as_ref().is_some_and(
+                |(loading, loading_format)| *loading == ids && *loading_format == format,
+            );
+        if matches || loading {
+            return;
+        }
+        let paths: Vec<PathBuf> = ids
+            .iter()
+            .filter_map(|id| {
+                self.library
+                    .library
+                    .image(*id)
+                    .map(|image| image.path.clone())
+            })
+            .collect();
+        self.export_state.credentials_loading = Some((ids.clone(), format));
+        let check_ids = ids.clone();
+        self.tasks.run(
+            ctx,
+            move || Ok(paths.iter().filter(|path| has_credentials(path)).count()),
+            move |result| TaskResult::ExportCredentialsChecked {
+                ids: check_ids,
+                format,
+                with: result.unwrap_or(0),
+            },
+        );
+    }
+
+    /// Whether the check for Content Credentials has a final result for the
+    /// current queue and format, so that an export can start with the warning
+    /// shown. No check is needed for DNG and an empty queue.
+    pub(crate) fn credentials_check_final(&self) -> bool {
+        let format = self.settings.export_format;
+        if export_keeps_credentials(format) {
+            return true;
+        }
+        let ids: Vec<ImageId> = self
+            .export_state
+            .queue()
+            .iter()
+            .map(|photo| photo.id)
+            .collect();
+        if ids.is_empty() {
+            return true;
+        }
+        self.export_state
+            .credentials_check
+            .as_ref()
+            .is_some_and(|(checked, checked_format, _)| {
+                *checked == ids && *checked_format == format
+            })
+    }
+
+    /// Stores the result of the check of the queued photos for Content
+    /// Credentials. A result for a queue that changed meanwhile is kept, but
+    /// the module only shows it when it still matches.
+    pub(crate) fn finish_export_credentials_check(
+        &mut self,
+        ids: Vec<ImageId>,
+        format: ImageFormat,
+        with: usize,
+    ) {
+        if self.export_state.credentials_loading.as_ref() == Some(&(ids.clone(), format)) {
+            self.export_state.credentials_loading = None;
+        }
+        self.export_state.credentials_check = Some((ids, format, with));
+    }
+
     /// Export the queued photos on another thread. With `is_retry` only those that failed or
     /// were not started.
     pub(crate) fn run_export(&mut self, ctx: &egui::Context, is_retry: bool) {
@@ -529,6 +651,18 @@ impl LumenarkApp {
             self.settings.export_format,
         );
         let items = self.export_state.start(is_retry, targets);
+        // The paths of the photos that are exported. They are read on the
+        // export thread, never here, to count the Content Credentials that
+        // the exported files do not keep.
+        let paths: Vec<PathBuf> = items
+            .iter()
+            .filter_map(|item| {
+                self.library
+                    .library
+                    .image(item.id)
+                    .map(|image| image.path.clone())
+            })
+            .collect();
         let run = ExportRun {
             destination,
             folder,
@@ -543,6 +677,7 @@ impl LumenarkApp {
             metadata: self.settings.export_metadata.clone(),
         };
         let count = items.len();
+        let format = run.format;
         let mut batch = ExportBatch::new(items, run);
         if let Some(session) = &self.session
             && let Err(e) = batch.use_session(self.catalog.as_ref(), session)
@@ -559,7 +694,13 @@ impl LumenarkApp {
         let renderer = Arc::clone(&self.renderer);
         let work = move || {
             let catalog = catalog.map(|path| Catalog::open(&path)).transpose()?;
-            Ok(batch.run(catalog.as_ref(), &renderer, &progress))
+            // Counted here, on the export thread, so that the report can
+            // always say how many photos had Content Credentials that the
+            // files do not keep, also when the check of the Export tab did
+            // not run or the queue changed meanwhile.
+            let credentials_lost = count_credentials_lost(&paths, format);
+            let report = batch.run(catalog.as_ref(), &renderer, &progress);
+            Ok((report, credentials_lost))
         };
         self.tasks.run(ctx, work, TaskResult::Exported);
     }
@@ -614,12 +755,12 @@ impl LumenarkApp {
         })
     }
 
-    pub(crate) fn finish_export(&mut self, result: Result<BatchExportReport, TaskError>) {
+    pub(crate) fn finish_export(&mut self, result: Result<(BatchExportReport, usize), TaskError>) {
         let error = result.as_ref().err().map(ToString::to_string);
         self.export_state.finish(error.as_deref());
         match result {
-            Ok(report) => {
-                let (id, args) = summary(&report);
+            Ok((report, credentials_lost)) => {
+                let (id, args) = summary(&report, credentials_lost);
                 self.show_message(id, &args.as_args());
             }
             Err(e) => self.show_task_error(MessageId::ErrorExportFailed, e.as_ref()),
@@ -648,12 +789,17 @@ impl LumenarkApp {
 
     /// Offer to continue the export of the last time. From right to left.
     fn ui_left_over(&mut self, ui: &mut egui::Ui) {
-        let state = &self.export_state;
-        if !state.is_left_over {
+        if !self.export_state.is_left_over {
             return;
         }
+        // The check runs here too, because the Export tab may never have
+        // been shown since the queue was restored, and the export starts
+        // from this bar in every module.
+        self.ensure_credentials_check(ui.ctx());
+        let state = &self.export_state;
         let count = state.queue.len();
-        let can_continue = state.is_rest() && self.export_files().is_complete();
+        let can_continue =
+            state.is_rest() && self.export_files().is_complete() && self.credentials_check_final();
         if ui
             .small_button(self.localization.text(MessageId::ExportShow))
             .clicked()
@@ -745,6 +891,10 @@ impl LumenarkApp {
 
     /// List the photos without a file, and offer to export them again.
     pub(crate) fn ui_export_problems(&mut self, ui: &mut egui::Ui, is_ready: bool) {
+        // Another export starts only once the check for the current queue
+        // and format is final, so that the warning above the export button
+        // was shown. The Export tab starts the check before this is drawn.
+        let is_ready = is_ready && self.credentials_check_final();
         let queue = &self.export_state.queue;
         let count = queue.iter().filter(|photo| photo.needs_retry()).count();
         if count == 0 {
@@ -972,20 +1122,67 @@ mod tests {
     #[test]
     fn test_summary() {
         let localization = Localizer::bootstrap();
-        let text = |report: &BatchExportReport| {
-            let (id, args) = summary(report);
+        let text = |report: &BatchExportReport, credentials_lost: usize| {
+            let (id, args) = summary(report, credentials_lost);
             localization.format(id, &args.as_args())
         };
         let mut report = BatchExportReport {
             written: vec!["a.jpg".into()],
             ..Default::default()
         };
-        assert_eq!(text(&report), "Exported: a.jpg");
+        assert_eq!(text(&report, 0), "Exported: a.jpg");
+        // A single exported file whose credentials were not kept says so
+        // instead of naming the file.
+        assert_eq!(
+            text(&report, 1),
+            "Export finished: 1 exported, Content Credentials not kept (1)"
+        );
         report.failed = vec!["Disk full".into()];
-        assert_eq!(text(&report), "Export finished: 1 exported, 1 failed");
+        assert_eq!(text(&report, 0), "Export finished: 1 exported, 1 failed");
         report.remaining = 3;
         let expected = "Export stopped: 1 exported, 1 failed, 3 not exported";
-        assert_eq!(text(&report), expected);
+        assert_eq!(text(&report, 0), expected);
+    }
+
+    #[test]
+    fn test_dng_exports_keep_credentials() {
+        // DNG exports are unchanged copies; every other format re-encodes.
+        assert!(export_keeps_credentials(ImageFormat::Dng));
+        for format in [
+            ImageFormat::Jpeg,
+            ImageFormat::Png,
+            ImageFormat::Tiff,
+            ImageFormat::Webp,
+            ImageFormat::Avif,
+        ] {
+            assert!(!export_keeps_credentials(format), "{format:?}");
+        }
+        // A file that can be opened but not parsed counts as having
+        // credentials, so that the warning errs toward saying too much.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("plain.jpg");
+        std::fs::write(&path, b"no photo").expect("test file");
+        let paths = vec![path];
+        assert_eq!(count_credentials_lost(&paths, ImageFormat::Jpeg), 1);
+        // The DNG exemption wins even over a positive count.
+        assert_eq!(count_credentials_lost(&paths, ImageFormat::Dng), 0);
+    }
+
+    #[test]
+    fn test_credentials_lost_warning_plural() {
+        let localization = Localizer::bootstrap();
+        let text = |count: usize| {
+            let args = MessageArgs::new().with("count", count);
+            localization.format(MessageId::ExportCredentialsLost, &args)
+        };
+        assert_eq!(
+            text(1),
+            "This export does not keep the Content Credentials of one photo"
+        );
+        assert_eq!(
+            text(3),
+            "This export does not keep the Content Credentials of 3 photos"
+        );
     }
 
     #[test]
