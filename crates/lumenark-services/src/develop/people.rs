@@ -79,9 +79,8 @@ impl Step {
         }
     }
 
-    /// Whether skin that is almost white in the photo stays. It has no color left, so it would become
-    /// gray when darker, and a spot when lighter.
-    fn leaves_white_skin(self) -> bool {
+    /// Whether bright skin in the photo stays.
+    fn leaves_bright_skin(self) -> bool {
         matches!(
             self,
             Self::RemoveDarkCircles | Self::ContourLight | Self::ContourShadow
@@ -136,6 +135,17 @@ impl Step {
             }
         }
         adjustments
+    }
+}
+
+/// Leaves out bright skin, which lost a part of its color: its red, or all of it, is as bright as it
+/// can be. It would become a gray or green spot when darker, and a white one when lighter. The change
+/// is gradual, so that no edge is seen.
+fn all_but_bright() -> MaskShape {
+    MaskShape::LuminanceRange {
+        min: 0.0,
+        max: 0.55,
+        smoothness: 0.3,
     }
 }
 
@@ -223,13 +233,9 @@ impl FoundPeople {
             shape,
             combine: MaskCombine::Add,
         }];
-        if step.leaves_white_skin() {
+        if step.leaves_bright_skin() {
             components.push(MaskComponent {
-                shape: MaskShape::LuminanceRange {
-                    min: 0.0,
-                    max: 0.75,
-                    smoothness: 0.15,
-                },
+                shape: all_but_bright(),
                 combine: MaskCombine::Intersect,
             });
         }
@@ -265,9 +271,11 @@ impl ImageSession {
 #[cfg(test)]
 mod tests {
     use lumenark_core::{ImageId, ManualLens};
+    use lumenark_image::encode_srgb;
 
     use super::*;
     use crate::develop::validation::validate_adjustments;
+    use crate::{Renderer, add_layer, open_image};
 
     #[test]
     fn test_retouching_fits_the_face_and_is_valid() {
@@ -291,6 +299,38 @@ mod tests {
             adjustments.light.exposure = 0.0;
             assert_eq!(adjustments, Adjustments::default());
         }
+    }
+
+    #[test]
+    fn test_contouring_leaves_bright_skin() {
+        /// How much darker the green of skin with this color becomes.
+        fn change(color: [u8; 3]) -> f32 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("skin.png");
+            let [red, green, blue] = color;
+            image::RgbaImage::from_pixel(8, 8, image::Rgba([red, green, blue, 255]))
+                .save(&path)
+                .unwrap();
+            let renderer = Renderer::cpu();
+            let mut session = open_image(None, &renderer, &path).unwrap();
+            let green = |session: &ImageSession| {
+                encode_srgb(session.render_full(&renderer).unwrap().get(4, 4)[1]) * 255.0
+            };
+            let before = green(&session);
+            let adjustments = Step::ContourShadow.adjustments(1000.0);
+            let mut layer = Layer::adjustments("Shadow", adjustments);
+            layer.mask = Some(Mask::new(vec![MaskComponent {
+                shape: all_but_bright(),
+                combine: MaskCombine::Add,
+            }]));
+            add_layer(&mut session, layer);
+            before - green(&session)
+        }
+        // From a photo in which it became a green spot, because its red is clipped.
+        let bright = change([253, 189, 181]);
+        assert!(bright.abs() < 4.0, "{bright}");
+        let usual = change([170, 120, 100]);
+        assert!(usual > 8.0, "{usual}");
     }
 
     #[test]

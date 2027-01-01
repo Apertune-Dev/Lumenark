@@ -718,6 +718,7 @@ layers with masks, and the user SHALL be able to change everything about them.
 - **WHEN** a user contours a portrait
 - **THEN** parts of the face SHALL become lighter or darker, such as the cheekbones lighter and their hollows darker
 - **THEN** the outline of the face SHALL stay where it is
+- **THEN** bright skin that lost a part of its color in the photo SHALL stay as it is, and SHALL NOT become gray or green
 
 #### Scenario: Only the face
 - **WHEN** a user contours a portrait

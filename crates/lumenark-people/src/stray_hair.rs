@@ -448,10 +448,11 @@ fn follow(lines: &Lines, needed: &Plane, start: usize, used: &[bool]) -> Vec<[us
 
 /// Whether a line is a hair that sticks out.
 fn hair(head: &Head, lines: &Lines, path: &[[usize; 2]]) -> Option<Found> {
-    /// Nothing that is straight for so long is a hair, but the edge of a wall or a wire.
-    /// The first one is how far the line bends away from a straight one, compared with its length.
+    /// Nothing straight is a hair, but the edge of a wall or a wire. This is how far the line has to
+    /// bend away from a straight one, compared with its length, and at least in pixels. A short edge
+    /// seems to bend by the steps between pixels.
     const STRAIGHT: f32 = 0.02;
-    const LONG: f32 = 0.12;
+    const STEPS: f32 = 1.2;
 
     let ends = [*path.first()?, *path.last()?];
     let points = simplified(path);
@@ -468,7 +469,7 @@ fn hair(head: &Head, lines: &Lines, path: &[[usize; 2]]) -> Option<Found> {
     let [from, to] = ends.map(|end| end.map(|value| value as f32));
     let bends = points.iter().map(|point| aside(*point, from, to));
     let bend = bends.fold(0.0, f32::max);
-    let is_straight = length > LONG * head.size && bend < STRAIGHT * length;
+    let is_straight = bend < (STRAIGHT * length).max(STEPS);
     if length < SHORTEST * head.size || !starts_at_hair || !sticks_out || goes_on || is_straight {
         return None;
     }

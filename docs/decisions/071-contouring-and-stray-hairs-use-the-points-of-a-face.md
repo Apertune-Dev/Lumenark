@@ -12,8 +12,8 @@ Contouring, dark circles below the eyes, and single hairs needed masks or repair
    face, fade out with its size, and are limited to its skin
 2. **They are parts of the masks of people,** like eyes or lips. So users can change them, choose single people, and use
    them in layer templates. The edit graph gets version 26
-3. **One click adds normal layers** (ADR-051): one against dark circles, and two for contouring. They leave out skin that
-   is almost white in the photo, which would become gray or a white spot
+3. **One click adds normal layers** (ADR-051): one against dark circles, and two for contouring. They leave out
+   bright skin in the photo, little by little. Its red is clipped, so it would become a gray, green, or white spot
 4. **Nothing moves.** Contouring changes only light
 5. **Stray hairs are found in the photo itself,** as thin lines that are darker or lighter than both sides, start at the
    hair, and end close to it. Lines that are straight, or that are common in the background, are left out. Each one becomes a

@@ -347,11 +347,16 @@ fn test_other_lines_are_no_hairs() {
         let is_part = (205.0..270.0).contains(&at[0]) && at[1] < 215.0;
         (is_part && is_within(4.7) && !is_within(3.3)).then_some([70, 45, 30])
     };
+    let short = |[x, y]: [f32; 2]| {
+        let is_line = (y - 150.0 - 0.15 * x).abs() < 0.7 && (170.0..205.0).contains(&x);
+        is_line.then_some([70, 45, 30])
+    };
     let empty = |_: [f32; 2]| None;
-    let backgrounds: [(&str, &Background); 5] = [
+    let backgrounds: [(&str, &Background); 6] = [
         ("nothing", &empty),
         ("leaves", &leaves),
-        ("a short edge", &edge),
+        ("an edge", &edge),
+        ("a short edge", &short),
         ("a line that is not at the head", &away),
         ("a strand along the hair", &outline),
     ];
