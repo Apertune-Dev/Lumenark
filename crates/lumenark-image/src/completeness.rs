@@ -524,6 +524,20 @@ mod tests {
     }
 
     #[test]
+    fn test_heic_without_its_description() {
+        let file = include_bytes!("test_files/phone.heic");
+        let size = |start: usize| {
+            let bytes = file[start..].first_chunk().unwrap();
+            u32::from_be_bytes(*bytes) as usize
+        };
+        let start = size(0);
+        assert_eq!(&file[start + 4..start + 8], b"meta");
+        let rest = &file[start + size(start)..];
+        let without = [&file[..start], rest].concat();
+        assert_eq!(check("a.heic", &without), Completeness::Unknown);
+    }
+
+    #[test]
     fn test_other_content_is_unknown() {
         let stream = include_bytes!("test_files/jxl-rgb.jxl");
         assert_eq!(check("a.jxl", stream), Completeness::Unknown);
