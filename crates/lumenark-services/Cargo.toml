@@ -60,7 +60,12 @@ windows-native-keyring-store = { workspace = true }
 windows-sys = { workspace = true }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = { workspace = true }
 zbus-secret-service-keyring-store = { workspace = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
+# Simulates UDisks.
+zbus = { workspace = true, features = ["p2p", "service"] }
 
 [dev-dependencies]
 # Simulates a camera with a folder.

@@ -90,12 +90,14 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
   has chosen to eject it after the import
 - **THEN** the system SHALL eject every memory card of the source once the import has
   handled all files, including any removal of source files
+- **THEN** the card SHALL be gone from the file browser of the system, if its reader can
+  eject cards
 - **THEN** the card reader SHALL stay usable for the next card
 - **THEN** the summary of the import SHALL say that the card can be removed
 
 #### Scenario: Memory card cannot be ejected
-- **WHEN** ejecting fails, for example because another program uses the card, or the drive
-  has photos of the library on it
+- **WHEN** ejecting fails, for example because another program uses the card, another
+  volume of it is in use, or the drive has photos of the library on it
 - **THEN** the import report SHALL list the card with the reason
 - **THEN** the import SHALL NOT count as failed
 
