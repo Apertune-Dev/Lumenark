@@ -3223,7 +3223,6 @@ develop-curve-region-name =
         [darks] Dunkle Töne
        *[shadows] Tiefen
     }
-
 develop-mixer-not-used-bw = In Schwarzweiß nicht verwendet
 develop-sharpening-amount = Betrag
 develop-sharpening-radius = Radius

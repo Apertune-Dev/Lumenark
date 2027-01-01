@@ -20,6 +20,12 @@ fn adjustment_patch_preserves_unspecified_values() {
         merge_adjustments(&current, &serde_json::json!({"light": {"exposure": 2.0}})).unwrap();
     assert_eq!(merged.light.exposure, 2.0);
     assert_eq!(merged.light.contrast, 20.0);
+
+    let lights = serde_json::json!({"curves": {"blue": {"regions": {"lights": 30.0}}}});
+    let merged = merge_adjustments(&current, &lights).unwrap();
+    let mut expected = current.clone();
+    expected.curves.blue.regions.lights = 30.0;
+    assert_eq!(merged, expected);
 }
 
 #[test]

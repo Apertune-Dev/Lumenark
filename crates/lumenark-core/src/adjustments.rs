@@ -657,12 +657,14 @@ mod tests {
         let extremes = [-100.0, 0.0, 100.0];
         for case in 0..3_usize.pow(4) {
             let value = |digit| extremes[case / 3_usize.pow(digit) % 3];
-            let mut curve = ToneCurve::default();
-            curve.regions = ToneRegions {
-                highlights: value(0),
-                lights: value(1),
-                darks: value(2),
-                shadows: value(3),
+            let curve = ToneCurve {
+                regions: ToneRegions {
+                    highlights: value(0),
+                    lights: value(1),
+                    darks: value(2),
+                    shadows: value(3),
+                },
+                ..Default::default()
             };
             let samples = curve.samples(1025);
             assert_eq!((samples[0], samples[1024]), (0.0, 1.0));
