@@ -9,9 +9,9 @@
   do not write such cards
 - **Everything together takes about two minutes at most.** Ejecting runs in a thread of its own, because `zbus` only limits
   single calls
-- **Card slots built into a computer stay a known gap.** UDisks says that it can eject their cards, but fails, and for some USB
-  readers it says that it cannot. The card is unmounted and can be taken out, but stays in the file browser. `gio mount -e`,
-  which ejects like GNOME Files, leaves it there too
+- **Two kinds of readers stay a known gap.** For card slots built into a computer, UDisks says that it can eject the card, but
+  fails, also with `gio mount -e`, which ejects like GNOME Files. For some USB readers it says that it cannot, and GNOME Files
+  turns off the whole reader instead. The card is unmounted and can be taken out, but stays in the file browser
 - **The report names windows of the file browser.** GNOME Files keeps a card in use while it shows it. Only its own button leaves
   the card first, and other programs cannot ask for that
 - **macOS and Windows stay as they are:** Finder does not list unmounted volumes, and Windows already ejects the medium
