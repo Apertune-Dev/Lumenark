@@ -113,7 +113,8 @@ the sampled colors SHALL be editable like the colors of a color range mask.
 
 #### Scenario: Erase
 - **WHEN** a user holds Alt when starting a stroke with the similarity brush
-- **THEN** the pixels within that stroke that are similar to the color where it starts SHALL be removed from the mask, also where another area of the mask selects them
+- **THEN** the pixels within that stroke that are similar to the color where it starts SHALL be removed from the mask, also where another component of the mask selects them
+- **THEN** the same stroke SHALL take back what it painted, with the tolerance that the component has
 
 #### Scenario: Edits below the layer
 - **WHEN** a user changes the exposure below a layer with a similarity brush component

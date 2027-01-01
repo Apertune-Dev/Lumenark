@@ -4,7 +4,7 @@
 
 Two new brush types for masks, next to the round brush: a brush whose painted
 region stops at edges in the photo, and a brush that selects pixels by how similar
-their color is to what is under the stroke. The first one, the edge-aware brush, is
+their color is to the one where a stroke starts. The first one, the edge-aware brush, is
 [finished](../2027-01-01-edge-aware-brush/proposal.md). This change is about the
 similarity brush that is left.
 

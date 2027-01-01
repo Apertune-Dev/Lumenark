@@ -201,10 +201,7 @@ impl LumenarkApp {
         if let Some((id, shape)) = &mut edited
             && let Some(colors) = picked_colors(shape, tool)
         {
-            if !is_added {
-                colors.clear();
-            }
-            colors.push(color);
+            pick_color(colors, color, is_added);
             self.change_component(*id, shape.clone());
         } else if tool != CanvasTool::PickBrushColor {
             self.add_mask(layer, color_range(vec![color]));
@@ -575,6 +572,13 @@ fn canvas_note(localization: &Localizer, key: &str) -> String {
     }
 }
 
+fn pick_color(colors: &mut Vec<[f32; 3]>, color: [f32; 3], is_added: bool) {
+    if !is_added {
+        colors.clear();
+    }
+    colors.push(color);
+}
+
 /// The colors that a tool for picking changes, if the shape belongs to it.
 fn picked_colors(shape: &mut MaskShape, tool: CanvasTool) -> Option<&mut Vec<[f32; 3]>> {
     match (shape, tool) {
@@ -683,6 +687,14 @@ mod tests {
         assert!(picked_colors(&mut brush, CanvasTool::PickBrushColor).is_some());
         assert!(picked_colors(&mut range, CanvasTool::PickBrushColor).is_none());
         assert!(picked_colors(&mut brush, CanvasTool::PickRangeColor).is_none());
+
+        let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let colors = picked_colors(&mut brush, CanvasTool::PickBrushColor).unwrap();
+        pick_color(colors, red, false);
+        pick_color(colors, blue, true);
+        assert_eq!(*colors, [red, blue]);
+        pick_color(colors, blue, false);
+        assert_eq!(*colors, [blue]);
     }
 
     #[test]

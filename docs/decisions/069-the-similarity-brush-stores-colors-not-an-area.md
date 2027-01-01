@@ -18,7 +18,8 @@ ranges already decide for each pixel how similar its color is, and round strokes
    collected with a few strokes
 5. **Strokes erase the color where they start from the whole mask,** with a component that is subtracted, like those of the
    edge-aware brush. If this brush painted the whole mask, and one component alone selects
-   the color, the stroke erases inside of it, so that painting and erasing in turns adds no components
+   the color, the stroke erases inside of it, so that painting and erasing in turns adds no components. It
+   then uses the tolerance of that component, and takes back what the same stroke painted
 6. **A component that intersects with others keeps its strokes,** also on another color, because a further component could
    not select more. That color then counts below all of its strokes
 

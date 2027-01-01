@@ -409,3 +409,94 @@ fn test_strokes_in_a_component_that_intersects() {
     assert_eq!(paint(&mut session, layer, [SKY; 2], true), 3);
     assert_eq!(selected(&session, layer, places), [true, false, false]);
 }
+
+fn set_tolerance(session: &mut ImageSession, layer: LayerId, value: f32) {
+    let shape = &mut mask(session, layer).components[0].shape;
+    let MaskShape::ColorBrush { tolerance, .. } = shape else {
+        panic!("{shape:?}");
+    };
+    *tolerance = value;
+}
+
+/// Erasing takes back what the same stroke paints, with the same tolerance.
+#[test]
+fn test_erasing_undoes_the_same_stroke_with_any_tolerance() {
+    for tolerance in [0.1, 0.2, 1.0] {
+        let mut session = session();
+        let layer = layer(&mut session);
+        paint(&mut session, layer, [BRIGHT_JACKET, WALL], false);
+        set_tolerance(&mut session, layer, tolerance);
+        let places = [BRIGHT_JACKET, WALL];
+        assert_eq!(selected(&session, layer, places), [true, tolerance > 0.5]);
+        assert_eq!(paint(&mut session, layer, [BRIGHT_JACKET, WALL], true), 0);
+        assert_eq!(selected(&session, layer, places), [false; 2]);
+    }
+}
+
+#[test]
+fn test_erasing_a_shade_that_is_not_selected_keeps_the_rest() {
+    let red = [0.8, 0.1, 0.1];
+    let orange = [0.8, 0.2, 0.1];
+    let shape = |tolerance| MaskComponent {
+        combine: MaskCombine::Add,
+        shape: MaskShape::ColorBrush {
+            strokes: vec![BrushStroke {
+                points: vec![WALL],
+                radius: 0.1,
+                hardness: 1.0,
+                strength: 1.0,
+                erase: false,
+                builds_up: false,
+                sizes: Vec::new(),
+                strengths: Vec::new(),
+            }],
+            colors: vec![red],
+            tolerance,
+            smoothness: 0.0,
+        },
+    };
+    assert_eq!(
+        place_for(&[shape(0.2)], 0, orange, true),
+        Place::Existing(0)
+    );
+    assert_eq!(
+        place_for(&[shape(0.001)], 0, orange, true),
+        Place::New(MaskCombine::Subtract)
+    );
+}
+
+#[test]
+fn test_first_erasing_stroke_has_a_limited_tolerance() {
+    let mut session = session();
+    let layer = layer(&mut session);
+    let wide = SimilaritySettings {
+        tolerance: 1.0,
+        smoothness: 1.0,
+    };
+    let whole = MaskShape::RadialGradient {
+        center: [0.5; 2],
+        radius: [5.0; 2],
+        rotation_degrees: 0.0,
+    };
+    add_mask_component(&mut session, layer, MaskCombine::Add, whole).unwrap();
+    // As when the user chooses the brush.
+    add_mask_component(&mut session, layer, MaskCombine::Add, wide.shape()).unwrap();
+    let stroke = BrushStroke {
+        points: vec![WALL, BRIGHT_JACKET],
+        radius: 0.06,
+        hardness: 1.0,
+        strength: 1.0,
+        erase: true,
+        builds_up: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
+    };
+    assert_eq!(
+        start_color_stroke(&mut session, layer, 1, stroke, wide).unwrap(),
+        1
+    );
+    assert_eq!(
+        selected(&session, layer, [BRIGHT_JACKET, WALL]),
+        [true, false]
+    );
+}

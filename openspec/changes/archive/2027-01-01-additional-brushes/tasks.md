@@ -26,5 +26,7 @@
   select both, against its own scenario. So a stroke takes the color where it starts, as the edge-aware brush
   starts on one side of an edge.
 - A stroke on another color gets a component of its own, because colors count for all strokes of a component (ADR-069).
+- Erasing goes by the color where the stroke starts, too, and changes the whole mask, as with the edge-aware brush. It uses the
+  tolerance of the component that it erases in, so that it takes back what the same stroke painted.
 - Names and hints of both brushes were wrong in languages that did not know them yet: an edge-aware brush was an AI sky in French.
   A test now finds missing entries in lists of all shipped languages.

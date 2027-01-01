@@ -8,7 +8,9 @@ use lumenark_core::{BrushStroke, LayerId, MaskCombine, MaskComponent, MaskShape}
 use lumenark_image::color_similarity;
 
 use crate::develop::edge_brush::Place;
-use crate::develop::layers::{add_brush_stroke, add_mask_component, set_mask_component_combine};
+use crate::develop::layers::{
+    add_brush_stroke, add_mask_component, set_mask_component_combine, set_mask_component_shape,
+};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
@@ -41,6 +43,16 @@ impl SimilaritySettings {
                 smoothness: *smoothness,
             }),
             _ => None,
+        }
+    }
+
+    /// For a new component that removes from others. A high tolerance to select more must not remove
+    /// all of that again.
+    fn for_removing(self) -> Self {
+        let most = Self::default();
+        Self {
+            tolerance: self.tolerance.min(most.tolerance),
+            smoothness: self.smoothness.min(most.smoothness),
         }
     }
 
@@ -83,6 +95,9 @@ pub fn start_color_stroke(
         Place::Removing(index) => {
             if components[index].combine != MaskCombine::Subtract {
                 set_mask_component_combine(session, layer, index, MaskCombine::Subtract)?;
+                // It has no strokes yet.
+                let shape = settings.for_removing().shape();
+                set_mask_component_shape(session, layer, index, shape)?;
             }
             stroke.erase = false;
             index
@@ -91,10 +106,7 @@ pub fn start_color_stroke(
             let mut settings = settings;
             if combine == MaskCombine::Subtract {
                 stroke.erase = false;
-                // A high tolerance to select more must not remove all of that again.
-                let most = SimilaritySettings::default();
-                settings.tolerance = settings.tolerance.min(most.tolerance);
-                settings.smoothness = settings.smoothness.min(most.smoothness);
+                settings = settings.for_removing();
             }
             add_mask_component(session, layer, combine, settings.shape())?;
             count
@@ -159,8 +171,8 @@ fn only_one_with(components: &[MaskComponent], color: [f32; 3]) -> Option<usize>
             return None;
         }
         let similar = color_similarity(colors, settings.tolerance, settings.smoothness, color);
-        // One without colors is unused.
-        if similar > 0.0 || components.len() == 1 {
+        let is_only_unused = components.len() == 1 && colors.is_empty();
+        if similar > 0.0 || is_only_unused {
             if found.is_some() || !has_only(component, color) {
                 return None;
             }
@@ -189,13 +201,14 @@ fn fits(component: &MaskComponent, color: [f32; 3]) -> bool {
     }
 }
 
-/// Whether erasing everything that a component selects below a stroke only removes what is like
-/// `color`.
+/// Whether all colors of a component are like `color`. Then erasing inside of it takes back exactly what
+/// the same stroke would paint there, with the tolerance that the user chose.
 fn has_only(component: &MaskComponent, color: [f32; 3]) -> bool {
     let MaskShape::ColorBrush { colors, .. } = &component.shape else {
         return false;
     };
-    // Not with its own settings, for which even red and grey can be similar.
+    // Not with its own settings. If the user raised the tolerance to select a grey wall with a red
+    // jacket, a stroke that starts on the wall must keep the jacket.
     let usual = SimilaritySettings::default();
     colors
         .iter()

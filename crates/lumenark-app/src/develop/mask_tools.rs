@@ -278,6 +278,14 @@ impl MaskTools {
         self.line_start = None;
     }
 
+    /// Go on painting after all strokes of the edited component were removed. Their colors are gone, too,
+    /// so there are none to choose.
+    pub fn strokes_cleared(&mut self) {
+        if self.tool == CanvasTool::PickBrushColor {
+            self.tool = CanvasTool::Brush;
+        }
+    }
+
     /// End a stroke without a release, for example because its window is gone.
     pub fn stop_painting(&mut self) {
         self.painted_in = None;
@@ -847,17 +855,18 @@ mod tests {
         };
         let (sky, roof) = (map.to_screen([0.5, 0.4]), map.to_screen([0.5, 0.6]));
 
-        for is_edge_aware in [false, true] {
+        for kind in [
+            BrushKind::Round,
+            BrushKind::EdgeAware,
+            BrushKind::Similarity,
+        ] {
+            let is_edge_aware = kind == BrushKind::EdgeAware;
             let mut session = lumenark_services::open_image(None, &renderer, &path).unwrap();
             let layer =
                 lumenark_services::add_layer(&mut session, lumenark_core::Layer::exposure(-3.0));
             let mut tools = MaskTools {
                 tool: CanvasTool::Brush,
-                brush_kind: if is_edge_aware {
-                    BrushKind::EdgeAware
-                } else {
-                    BrushKind::Round
-                },
+                brush_kind: kind,
                 ..MaskTools::default()
             };
             lumenark_services::add_mask_component(
@@ -884,6 +893,12 @@ mod tests {
             assert_eq!(mask.components.len(), 1);
             let shape = &mask.components[tools.component].shape;
             assert_eq!(shape.strokes().unwrap().len(), 1);
+            assert_eq!(BrushKind::of(shape), Some(kind));
+            if let MaskShape::ColorBrush { colors, .. } = shape {
+                // Only the sky, where the stroke started.
+                assert_eq!(colors.len(), 1);
+                assert!(colors[0][0] > 0.8, "{colors:?}");
+            }
             if let MaskShape::EdgeBrush { image, .. } = shape {
                 let at = |y: f32| {
                     let row = (y * image.height() as f32) as u32;
@@ -894,6 +909,22 @@ mod tests {
             } else {
                 assert!(!is_edge_aware);
             }
+        }
+    }
+
+    #[test]
+    fn test_clearing_strokes_ends_picking_their_colors() {
+        for (tool, expected) in [
+            (CanvasTool::PickBrushColor, CanvasTool::Brush),
+            (CanvasTool::Brush, CanvasTool::Brush),
+            (CanvasTool::None, CanvasTool::None),
+        ] {
+            let mut tools = MaskTools {
+                tool,
+                ..MaskTools::default()
+            };
+            tools.strokes_cleared();
+            assert_eq!(tools.tool, expected);
         }
     }
 

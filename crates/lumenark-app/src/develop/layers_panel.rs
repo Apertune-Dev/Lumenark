@@ -1221,10 +1221,7 @@ impl LumenarkApp {
                 self.edit_localized(MessageId::DevelopErrorMaskClearStrokes, |session| {
                     clear_brush_strokes(session, layer, index)
                 });
-                if self.mask_tools.tool == CanvasTool::PickBrushColor {
-                    // The colors are gone, too.
-                    self.mask_tools.tool = CanvasTool::Brush;
-                }
+                self.mask_tools.strokes_cleared();
             }
         });
         if let Some(settings) = EdgeSettings::of(shape) {
