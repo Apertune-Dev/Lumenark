@@ -3884,7 +3884,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lumenark-ai"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3900,7 +3900,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-app"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "chrono",
  "directories",
@@ -3946,7 +3946,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-catalog"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "chrono",
  "lumenark-core",
@@ -3961,7 +3961,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-core"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3976,7 +3976,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-heif"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "image",
  "libloading",
@@ -3990,7 +3990,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-hub"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "chrono",
  "lumenark-core",
@@ -4004,7 +4004,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-image"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "ab_glyph",
  "avif-serialize",
@@ -4033,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-mcp"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4061,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-pen"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "raw-window-handle",
  "rustix 1.1.7",
@@ -4074,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-people"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "image",
  "lumenark-core",
@@ -4085,7 +4085,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-plugin"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "bytemuck",
  "serde",
@@ -4097,7 +4097,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-screen"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -4113,7 +4113,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-services"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "apple-native-keyring-store",
  "async-trait",
@@ -4164,7 +4164,7 @@ dependencies = [
 
 [[package]]
 name = "lumenark-tether"
-version = "1.0.0-alpha4"
+version = "1.0.0-alpha5"
 dependencies = [
  "libc",
  "libloading",
