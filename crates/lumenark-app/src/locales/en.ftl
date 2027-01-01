@@ -2277,7 +2277,7 @@ import-report-not-imported = Not imported
 
 import-report-not-removed = Imported, but still on the camera or card
 
-import-report-not-ejected = Not ejected. Close programs that use the card, and eject it in your file browser before you remove it
+import-report-not-ejected = Not ejected. Close programs that use the card, also windows of your file browser that show it. Then eject it in your file browser before you remove it
 
 import-report-failed-sidecars = Imported without their XMP sidecar
 

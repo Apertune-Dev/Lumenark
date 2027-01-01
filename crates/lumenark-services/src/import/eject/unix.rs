@@ -8,9 +8,6 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-#[cfg(not(target_os = "macos"))]
-use tracing::{debug, warn};
-
 use super::{LONGEST, SystemEjector, VolumeEjector, no_reaction};
 use crate::import::photo_import::{CAMERA_FOLDER, DRIVE_FOLDERS};
 
@@ -45,16 +42,7 @@ impl VolumeEjector for SystemEjector {
         let Ok(device) = device else {
             return Ok(());
         };
-        // Everything is written, so the card can be taken out even if its reader cannot eject it.
-        let rest = LONGEST.saturating_sub(start.elapsed());
-        match super::udisks::eject_medium(&device, rest) {
-            Ok(true) => {}
-            Ok(false) => debug!(device = %device.display(), "The drive cannot eject its medium"),
-            Err(e) => {
-                warn!(device = %device.display(), error = %e, "Unmounted a card, but could not eject it");
-            }
-        }
-        Ok(())
+        super::udisks::eject_medium(&device, LONGEST.saturating_sub(start.elapsed()))
     }
 }
 

@@ -96,8 +96,8 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
 - **THEN** the summary of the import SHALL say that the card can be removed
 
 #### Scenario: Memory card cannot be ejected
-- **WHEN** ejecting fails, for example because another program uses the card, or the drive
-  has photos of the library on it
+- **WHEN** ejecting fails, for example because another program uses the card, another
+  volume of it is in use, or the drive has photos of the library on it
 - **THEN** the import report SHALL list the card with the reason
 - **THEN** the import SHALL NOT count as failed
 

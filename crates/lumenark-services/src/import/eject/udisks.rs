@@ -4,24 +4,61 @@
 //! the same way. `udisksctl` has no command for it.
 
 use std::collections::HashMap;
+use std::io;
 use std::path::Path;
+use std::sync::mpsc;
 use std::time::Duration;
 
+use tracing::{debug, warn};
 use zbus::connection::Builder;
 use zbus::{Connection, Message, OwnedObjectPath, OwnedVariant, Variant};
 
+use super::no_reaction;
+
 const SERVICE: &str = "org.freedesktop.UDisks2";
 const MANAGER: &str = "/org/freedesktop/UDisks2/Manager";
+/// The error while another volume of the same medium is mounted.
+const BUSY: &str = "org.freedesktop.UDisks2.Error.DeviceBusy";
 
-/// Eject the medium that the device file `device` is on. Returns whether its drive can do that. UDisks
-/// refuses it while anything else on the medium is mounted.
-pub(super) fn eject_medium(device: &Path, longest: Duration) -> zbus::Result<bool> {
-    zbus::block_on(async {
-        let system = Builder::system().method_timeout(longest).build().await?;
-        eject_with(&system, device).await
-    })
+/// Eject the medium that the device file `device` is on, after its volume was unmounted.
+///
+/// Fails only if the medium must stay: something else on it is mounted, or its drive does not react within
+/// `longest`. Otherwise everything is written, and it can be taken out even if its drive cannot eject it.
+pub(super) fn eject_medium(device: &Path, longest: Duration) -> io::Result<()> {
+    eject_within(longest, device, || Builder::system())
 }
 
+fn eject_within(
+    longest: Duration,
+    device: &Path,
+    connect: impl FnOnce() -> Builder<'static> + Send + 'static,
+) -> io::Result<()> {
+    let (sender, receiver) = mpsc::channel();
+    let path = device.to_path_buf();
+    // A thread of its own, because connecting has no time limit, and that of `zbus` is for each call.
+    std::thread::spawn(move || {
+        let result = zbus::block_on(async { eject_with(&connect().build().await?, &path).await });
+        // Nobody waits any more after the time limit.
+        let _ = sender.send(result);
+    });
+    match receiver.recv_timeout(longest) {
+        Ok(Ok(true)) => Ok(()),
+        Ok(Ok(false)) => {
+            debug!(device = %device.display(), "The drive cannot eject its medium");
+            Ok(())
+        }
+        Ok(Err(zbus::Error::MethodError(name, text, _))) if name.as_str() == BUSY => {
+            Err(io::Error::other(text.unwrap_or_else(|| name.to_string())))
+        }
+        Ok(Err(e)) => {
+            warn!(device = %device.display(), error = %e, "Unmounted a card, but could not eject it");
+            Ok(())
+        }
+        Err(_) => Err(no_reaction()),
+    }
+}
+
+/// Returns whether the drive can eject.
 async fn eject_with(system: &Connection, device: &Path) -> zbus::Result<bool> {
     let device = HashMap::from([("path", Variant::from(device.to_string_lossy().into_owned()))]);
     let body = (device, HashMap::<&str, Variant>::new());
@@ -79,8 +116,6 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::sync::{Arc, Mutex};
 
-    use zbus::fdo;
-
     use super::*;
 
     const BLOCK: &str = "/org/freedesktop/UDisks2/block_devices/sdb1";
@@ -112,9 +147,25 @@ mod tests {
         }
     }
 
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.freedesktop.UDisks2.Error")]
+    enum Problem {
+        DeviceBusy(String),
+        Failed(String),
+    }
+
+    /// What a drive does when it is asked to eject.
+    #[derive(Clone, Copy)]
+    enum Reaction {
+        Ejects,
+        Busy,
+        Fails,
+        Hangs,
+    }
+
     struct Drive {
         ejectable: bool,
-        busy: bool,
+        reaction: Reaction,
         calls: Arc<Mutex<Vec<&'static str>>>,
     }
 
@@ -125,12 +176,14 @@ mod tests {
             self.ejectable
         }
 
-        fn eject(&self, options: HashMap<String, OwnedVariant>) -> fdo::Result<()> {
+        async fn eject(&self, options: HashMap<String, OwnedVariant>) -> Result<(), Problem> {
             assert!(options.contains_key("auth.no_user_interaction"));
             self.calls.lock().unwrap().push("Eject");
-            match self.busy {
-                true => Err(fdo::Error::Failed("Device is mounted".into())),
-                false => Ok(()),
+            match self.reaction {
+                Reaction::Ejects => Ok(()),
+                Reaction::Busy => Err(Problem::DeviceBusy("/dev/sdb2 is mounted".into())),
+                Reaction::Fails => Err(Problem::Failed("No such command".into())),
+                Reaction::Hangs => std::future::pending().await,
             }
         }
 
@@ -144,16 +197,16 @@ mod tests {
         device: &str,
         drive: &'static str,
         ejectable: bool,
-        busy: bool,
-    ) -> (zbus::Result<bool>, Vec<&'static str>) {
+        reaction: Reaction,
+    ) -> (io::Result<()>, Vec<&'static str>) {
         let calls = Arc::<Mutex<Vec<_>>>::default();
         let reader = Drive {
             ejectable,
-            busy,
+            reaction,
             calls: calls.clone(),
         };
         let (ours, theirs) = UnixStream::pair().unwrap();
-        // Answers until the test ends.
+        // Answers until the tests end.
         std::thread::spawn(move || {
             zbus::block_on(async {
                 let service = Builder::unix_stream(theirs)
@@ -166,18 +219,20 @@ mod tests {
                 std::future::pending::<()>().await;
             });
         });
-        let result = zbus::block_on(async {
-            let client = Builder::unix_stream(ours).p2p().build().await?;
-            eject_with(&client, Path::new(device)).await
-        });
+        let longest = match reaction {
+            Reaction::Hangs => Duration::from_secs(1),
+            _ => Duration::from_secs(60),
+        };
+        let connect = move || Builder::unix_stream(ours).p2p();
+        let result = eject_within(longest, Path::new(device), connect);
         let calls = calls.lock().unwrap().clone();
         (result, calls)
     }
 
     #[test]
     fn test_the_medium_is_ejected_and_the_reader_stays() {
-        let (result, calls) = eject("/dev/sdb1", DRIVE, true, false);
-        assert!(result.unwrap());
+        let (result, calls) = eject("/dev/sdb1", DRIVE, true, Reaction::Ejects);
+        result.unwrap();
         assert_eq!(calls, ["Eject"]);
     }
 
@@ -185,22 +240,38 @@ mod tests {
     fn test_drives_that_cannot_eject() {
         // A reader without this function, a volume without a drive, and a device that UDisks does not know.
         let cases = [
-            ("/dev/sdb1", DRIVE),
-            ("/dev/sdb1", "/"),
-            ("/dev/sdc1", DRIVE),
+            ("/dev/sdb1", DRIVE, false),
+            ("/dev/sdb1", "/", true),
+            ("/dev/sdc1", DRIVE, true),
         ];
-        for (device, drive) in cases {
-            let is_ejectable = drive == "/" || device == "/dev/sdc1";
-            let (result, calls) = eject(device, drive, is_ejectable, false);
-            assert!(!result.unwrap());
+        for (device, drive, ejectable) in cases {
+            let (result, calls) = eject(device, drive, ejectable, Reaction::Ejects);
+            result.unwrap();
             assert!(calls.is_empty());
         }
+        // Everything is written already, so the card can be taken out.
+        let (result, calls) = eject("/dev/sdb1", DRIVE, true, Reaction::Fails);
+        result.unwrap();
+        assert_eq!(calls, ["Eject"]);
     }
 
     #[test]
     fn test_another_volume_of_the_medium_is_in_use() {
-        let (result, calls) = eject("/dev/sdb1", DRIVE, true, true);
-        assert!(result.unwrap_err().to_string().contains("mounted"));
+        let (result, calls) = eject("/dev/sdb1", DRIVE, true, Reaction::Busy);
+        assert_eq!(result.unwrap_err().to_string(), "/dev/sdb2 is mounted");
         assert_eq!(calls, ["Eject"]);
+    }
+
+    #[test]
+    fn test_ejecting_has_a_time_limit() {
+        let (result, _) = eject("/dev/sdb1", DRIVE, true, Reaction::Hangs);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+
+        // A bus that takes connections, but says nothing.
+        let (ours, _silent) = UnixStream::pair().unwrap();
+        let connect = move || Builder::unix_stream(ours).p2p();
+        let short = Duration::from_millis(50);
+        let result = eject_within(short, Path::new("/dev/sdb1"), connect);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 }
