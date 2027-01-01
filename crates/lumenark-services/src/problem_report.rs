@@ -102,7 +102,6 @@ fn last_photo(log: &str) -> Option<&str> {
 /// The text for a bug report. `log` is the whole log of the session, if there is one.
 pub fn problem_report(facts: &ProblemFacts, session: ReportedSession, log: Option<&str>) -> String {
     let mut rows = version_and_system().to_vec();
-    rows.extend(desktop().map(|desktop| ("Desktop", desktop)));
     rows.push((GRAPHICS, facts.graphics.clone()));
     if let (ReportedSession::Crashed(_), Some(log)) = (session, log) {
         // Lumenark or the driver can be another version since then.
@@ -112,6 +111,7 @@ pub fn problem_report(facts: &ProblemFacts, session: ReportedSession, log: Optio
             }
         }
     }
+    rows.extend(desktop().map(|desktop| ("Desktop", desktop)));
     rows.push(("Language", facts.language.clone()));
     rows.extend(match session {
         ReportedSession::Current => facts.photo.clone().map(|photo| ("Open photo", photo)),
