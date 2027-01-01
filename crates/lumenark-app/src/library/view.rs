@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Rect};
 use lumenark_catalog::Catalog;
-use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, Place};
+use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, PhotoOrder, Place, SortKey};
 use lumenark_services::{Library, ServiceError, TrashFailure, TrashProblem};
 
 use crate::app::{LumenarkApp, Module};
@@ -58,6 +58,13 @@ struct Reading {
     is_replaced: bool,
 }
 
+/// The photos as they were sorted last.
+struct Arranged {
+    place: Place,
+    filter: PhotoFilter,
+    ids: Vec<ImageId>,
+}
+
 /// State of the Library module.
 pub(crate) struct LibraryView {
     pub library: Library,
@@ -69,6 +76,9 @@ pub(crate) struct LibraryView {
     pub filter: PhotoFilter,
     /// What the user typed as first and last day.
     pub dates: [String; 2],
+    /// The same as in the settings. Change it with [`Self::show_in_order`].
+    order: PhotoOrder,
+    arranged: Option<Arranged>,
     /// Photos in the grid.
     pub visible: Vec<ImageId>,
     /// The same without videos, for everything that shows one photo after another.
@@ -285,6 +295,8 @@ impl LibraryView {
             place: Place::default(),
             filter: PhotoFilter::default(),
             dates: Default::default(),
+            order: PhotoOrder::default(),
+            arranged: None,
             visible: Vec::new(),
             photos: Vec::new(),
             counts: Counts::default(),
@@ -379,7 +391,7 @@ impl LibraryView {
         if edited.is_some_and(|place| self.library.rule_of(place).is_none()) {
             self.edited_rule = None;
         }
-        self.visible = self.library.photos(self.place, &self.filter);
+        self.visible = self.arrange();
         retain_pending_removals(&mut self.visible, &self.removed_pending_reload);
         let missing = self.visible.iter().filter(|id| self.is_missing(**id));
         self.missing_count = missing.count();
@@ -393,6 +405,43 @@ impl LibraryView {
         self.feedback.retain_filtered(&mut self.visible);
         self.selection.retain(&self.visible);
         self.photos = self.without_videos(self.visible.clone());
+    }
+
+    /// The photos of the place that match the filter, in the chosen order.
+    ///
+    /// A new rating or label does not move a photo, because users rate one photo after another, and
+    /// the next one would be somewhere else each time.
+    fn arrange(&mut self) -> Vec<ImageId> {
+        let mut ids = (self.library).photos_in_order(self.place, &self.filter, self.order);
+        let last = self.arranged.as_ref().filter(|last| {
+            matches!(self.order.key, SortKey::Rating | SortKey::ColorLabel)
+                && last.place == self.place
+                && last.filter == self.filter
+        });
+        if let Some(last) = last {
+            let positions = last.ids.iter().enumerate();
+            let positions: HashMap<_, _> = positions.map(|(i, id)| (*id, i)).collect();
+            if ids.iter().all(|id| positions.contains_key(id)) {
+                ids.sort_by_key(|id| positions[id]);
+                // The last ones stay known, for those that undo brings back.
+                return ids;
+            }
+        }
+        self.arranged = Some(Arranged {
+            place: self.place,
+            filter: self.filter.clone(),
+            ids: ids.clone(),
+        });
+        ids
+    }
+
+    /// Sort the photos, also if this is their order already. The selected ones stay selected and can
+    /// be seen.
+    pub fn show_in_order(&mut self, order: PhotoOrder) {
+        self.order = order;
+        self.arranged = None;
+        self.refresh();
+        self.scroll_to_current = self.selection.current.is_some();
     }
 
     pub fn is_video(&self, id: ImageId) -> bool {

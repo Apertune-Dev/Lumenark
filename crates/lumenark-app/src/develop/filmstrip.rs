@@ -24,6 +24,12 @@ fn cell_size(ctx: &egui::Context) -> Vec2 {
 
 const GAP: f32 = 6.0;
 
+/// Whether the open photo is another one than before, or at another place because the order of the
+/// photos has changed.
+fn must_scroll(before: Option<(ImageId, usize)>, now: Option<(ImageId, usize)>) -> bool {
+    now.is_some() && before != now
+}
+
 impl LumenarkApp {
     /// The photo that is open, or being opened.
     pub(crate) fn current_photo(&self) -> Option<ImageId> {
@@ -73,7 +79,8 @@ impl LumenarkApp {
             return;
         }
 
-        let has_changed = self.shown_in_filmstrip != self.current_photo();
+        let current = self.current_photo().zip(position);
+        let has_changed = must_scroll(self.shown_in_filmstrip, current);
         let mut clicked = None;
         let mut shown = Vec::new();
         let step = cell.x + GAP;
@@ -111,8 +118,8 @@ impl LumenarkApp {
                     }
                 });
         });
-        if position.is_some() {
-            self.shown_in_filmstrip = self.current_photo();
+        if current.is_some() {
+            self.shown_in_filmstrip = current;
         }
         self.request_thumbnails(ui.ctx(), &shown);
         if let Some(id) = clicked {
@@ -300,6 +307,18 @@ impl LibraryView {
 mod tests {
     use super::*;
     use crate::localization::Localizer;
+
+    #[test]
+    fn test_scrolling_to_the_open_photo() {
+        let [a, b] = [ImageId::new(), ImageId::new()];
+        assert!(must_scroll(None, Some((a, 0))));
+        assert!(must_scroll(Some((a, 0)), Some((b, 1))));
+        // Sorted in another way.
+        assert!(must_scroll(Some((a, 0)), Some((a, 900))));
+        // The user can look at other photos.
+        assert!(!must_scroll(Some((a, 0)), Some((a, 0))));
+        assert!(!must_scroll(Some((a, 0)), None));
+    }
 
     #[test]
     fn exact_english_for_the_filmstrip_texts() {
