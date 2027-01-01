@@ -830,7 +830,7 @@ impl ImportView {
     }
 
     /// Render the photos. Returns the one to compare if the user wants that.
-    fn ui_grid(
+    pub fn ui_grid(
         &mut self,
         ui: &mut egui::Ui,
         cell_width: f32,
@@ -923,7 +923,9 @@ pub(crate) fn ui_item(
     if response.clicked() {
         actions.clicked = Some(index);
     }
-    if ui_large_button(ui, rect, index, localization) || response.double_clicked() {
+    if ui_large_button(ui, rect, ui.scope_id().with(index), localization)
+        || response.double_clicked()
+    {
         actions.compared = Some(Comparison::Large(index));
     }
     let has_similar = photos.group_of(index).is_some();
@@ -985,11 +987,11 @@ pub(crate) enum Comparison {
 }
 
 /// Render a button on top of a photo to open it large, while the pointer is over the `cell`. Returns
-/// whether it was clicked.
+/// whether it was clicked. `of` is the cell, because an open stack shows a photo twice.
 pub(crate) fn ui_large_button(
     ui: &egui::Ui,
     cell: Rect,
-    index: usize,
+    of: egui::Id,
     localization: &Localizer,
 ) -> bool {
     // Next to the mark, because the hint with the name of the file covers what is below the pointer.
@@ -997,7 +999,7 @@ pub(crate) fn ui_large_button(
         mark_area(cell).right_top() + vec2(5.0, 0.0),
         vec2(26.0, 26.0),
     );
-    let id = ui.scope_id().with((index, "large"));
+    let id = of.with("large");
     let response = ui.interact(rect, id, Sense::click());
     let hint = localization.text(MessageId::ImportOpenLargeHint);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));

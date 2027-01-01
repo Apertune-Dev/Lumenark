@@ -480,9 +480,12 @@ fn ui_stack(
         ui.label(&title);
         ui.weak(&hint);
     });
-    if ui_large_button(ui, rect, cover, localization) {
+    let opens_large = ui_large_button(ui, rect, id, localization);
+    if opens_large || response.double_clicked() {
         actions.compared = Some(Comparison::Large(cover));
-    } else if mark_response.clicked() {
+    }
+    // The second click of a double click closes what the first one opened.
+    if mark_response.clicked() {
         actions.selected = Some((members.clone(), mark != Mark::All));
     } else if response.clicked() {
         actions.toggled_stack = Some(group);

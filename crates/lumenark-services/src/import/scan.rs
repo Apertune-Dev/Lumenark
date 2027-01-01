@@ -855,7 +855,12 @@ impl Scanner {
         connection: &CameraConnection,
         file: &CameraFile,
     ) -> Result<CameraCopy, ServiceError> {
-        let folder = tempfile::Builder::new().prefix("lumenark-").tempdir()?;
+        let mut folder = tempfile::Builder::new();
+        folder.prefix("lumenark-");
+        // Everybody can look into the folder for temporary files.
+        #[cfg(unix)]
+        let folder = folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let folder = folder.tempdir()?;
         let path = connection.download(file, folder.path(), &self.shared.progress)?;
         Ok(CameraCopy {
             path,
@@ -1697,6 +1702,16 @@ mod tests {
         assert_eq!(copy.path().file_name(), file.file_name());
         let content = |path: &Path| std::fs::read(path).unwrap();
         assert_eq!(content(copy.path()), content(&file));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let folder = copy.path().parent().unwrap().metadata().unwrap();
+            assert_eq!(
+                folder.permissions().mode() & 0o777,
+                0o700,
+                "for no other user"
+            );
+        }
         // The app deletes it, and not the end of the scan.
         scan.stop();
         let path = copy.path().to_path_buf();
