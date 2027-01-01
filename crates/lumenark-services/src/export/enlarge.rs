@@ -56,10 +56,22 @@ impl SquareWork for Double<'_> {
     }
 }
 
-/// Sides are rounded to whole pixels, so a photo with exactly `MOST_PIXELS` can have a few more.
 fn has_too_many_pixels(width: u32, height: u32) -> bool {
-    let without_rounding = |side: u32| u64::from(side.saturating_sub(1));
-    without_rounding(width) * without_rounding(height) > MOST_PIXELS
+    u64::from(width) * u64::from(height) > MOST_PIXELS
+}
+
+/// The size of the enlarged photo. `None` if it is large enough.
+fn enlarged_size(target: ResizeTarget, (width, height): (u32, u32)) -> Option<(u32, u32)> {
+    let (width, height) = target.enlarged(width, height)?;
+    // Rounding to whole pixels can make a photo with the most megapixels slightly too large.
+    let is_rounded_up = matches!(target, ResizeTarget::Megapixels { .. })
+        && has_too_many_pixels(width, height)
+        && !has_too_many_pixels(width - 1, height - 1);
+    Some(if is_rounded_up {
+        (width - 1, height - 1)
+    } else {
+        (width, height)
+    })
 }
 
 /// The most pixels that a side can have in a file.
@@ -78,8 +90,7 @@ pub(super) fn enlarge(
     longest_side: u32,
     on_progress: OnProgress<'_>,
 ) -> Result<Option<LinearImage>, ServiceError> {
-    let (old_width, old_height) = image.dimensions();
-    let Some((width, height)) = target.enlarged(old_width, old_height) else {
+    let Some((width, height)) = enlarged_size(target, image.dimensions()) else {
         return Ok(None);
     };
     if width.max(height) > longest_side {
@@ -130,16 +141,18 @@ mod tests {
 
     #[test]
     fn test_the_most_megapixels_are_not_too_many() {
-        let is_too_large = |tenths, (width, height)| {
-            let target = ResizeTarget::Megapixels { tenths };
-            let (width, height) = target.enlarged(width, height).unwrap();
+        let is_too_large = |target, size| {
+            let (width, height) = enlarged_size(target, size).unwrap();
             has_too_many_pixels(width, height)
         };
-        // Rounded up to 400,011,174 pixels, and sizes of other cameras.
+        // The first is rounded up to 400,011,174 pixels.
         for size in [(6000, 4500), (8256, 5504), (9504, 6336), (4672, 7008)] {
-            assert!(!is_too_large(4000, size), "{size:?}");
-            assert!(is_too_large(4010, size), "{size:?}");
+            let [most, more] = [4000, 4010].map(|tenths| ResizeTarget::Megapixels { tenths });
+            assert!(!is_too_large(most, size), "{size:?}");
+            assert!(is_too_large(more, size), "{size:?}");
         }
+        // Other sizes are exact, or refused.
+        assert!(is_too_large(ResizeTarget::Width(20_001), (10_000, 10_000)));
     }
 
     /// Black and white stripes that lean to the side, with soft edges, in a photo with `size` pixels for one

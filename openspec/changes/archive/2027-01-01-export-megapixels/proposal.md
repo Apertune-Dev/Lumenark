@@ -15,4 +15,5 @@ crops, users had to calculate another size for each.
 ## Impact
 
 - `lumenark-core` and `lumenark-app`. No new library, and no change of the catalog format
-- Existing export presets work as before. Versions before this change cannot read presets with a size in megapixels
+- Existing export presets work as before. After going back to an older version,
+  that version cannot read such a size, and starts without own export presets and settings. This is the same for every new choice
