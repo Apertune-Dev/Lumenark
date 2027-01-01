@@ -17,7 +17,7 @@ use lumenark_people::{FaceLook, are_eyes_closed, find_faces};
 use tracing::warn;
 
 use crate::import::photo_import::ImportProgress;
-use crate::library::similar_photos::{sharpest, sharpest_by};
+use crate::library::similar_photos::sharpest_by;
 
 /// How many photos are decoded at the same time. The user looks at others meanwhile.
 const MAX_WORKERS: usize = 2;
@@ -239,7 +239,9 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
 
     let all: Vec<_> = (0..photos.len()).collect();
     for (hint, sharper) in hints.iter_mut().zip(find_sharper(photos, &people, &all)) {
-        hint.sharper = sharper;
+        hint.sharper = sharper
+            .filter(|(_, is_sharper)| *is_sharper)
+            .map(|(part, _)| part);
     }
     // Half of the photos show them, so this is probably no mistake of the search.
     let is_usual: Vec<_> = (0..count)
@@ -264,25 +266,25 @@ pub(crate) fn compare(photos: &[Measured]) -> Vec<PhotoHint> {
         .collect();
     // Only among these, because the sharpest photo of all can be one with closed eyes.
     let sharper = find_sharper(photos, &people, &good);
-    let mut best: Vec<_> = (good.iter().zip(sharper))
-        .filter_map(|(index, sharper)| sharper.map(|_| *index))
-        .collect();
-    if best.is_empty() && good.len() < known.len() {
-        best = good;
-    }
-    for index in best {
-        hints[index].is_best = true;
+    let best = (good.iter().zip(sharper))
+        .filter(|(_, sharper)| !matches!(sharper, Some((_, false))))
+        .map(|(index, _)| *index);
+    let best: Vec<_> = best.collect();
+    if best.len() < known.len() {
+        for index in best {
+            hints[index].is_best = true;
+        }
     }
     hints
 }
 
-/// What is sharper in each of the chosen photos than in another one of them. Faces count more than the
+/// What is clearly sharper (`true`) or less sharp in each of the chosen photos than in others of them. Faces count more than the
 /// rest of the photo, which is only compared if the faces are about as sharp, or if there are none.
 fn find_sharper(
     photos: &[Measured],
     people: &[People],
     chosen: &[usize],
-) -> Vec<Option<SharpPart>> {
+) -> Vec<Option<(SharpPart, bool)>> {
     let kind = chosen.first().map(|index| photos[*index].is_raw);
     let by_faces = sharpest_by(chosen.len(), |a, b| {
         let [a, b] = [chosen[a], chosen[b]];
@@ -294,19 +296,20 @@ fn find_sharper(
             .then(|| compare_faces(&people[a], &people[b]))
             .flatten()
     });
-    if by_faces.contains(&true) {
-        let faces = by_faces.into_iter();
-        return faces
-            .map(|is_sharper| is_sharper.then_some(SharpPart::Faces))
-            .collect();
-    }
-    let sharpness = chosen.iter().map(|index| {
-        let photo = &photos[*index];
-        (photo.is_raw, photo.sharpness.as_ref())
-    });
-    let by_photo = sharpest(&sharpness.collect::<Vec<_>>()).into_iter();
-    by_photo
-        .map(|is_sharper| is_sharper.then_some(SharpPart::Photo))
+    let (part, found) = if by_faces.iter().any(Option::is_some) {
+        (SharpPart::Faces, by_faces)
+    } else {
+        let by_photo = sharpest_by(chosen.len(), |a, b| {
+            let [a, b] = [a, b].map(|index| &photos[chosen[index]]);
+            let is_same_kind = Some(a.is_raw) == kind && a.is_raw == b.is_raw;
+            let sharpness = a.sharpness.as_ref().filter(|_| is_same_kind)?;
+            sharpness.compared_to(b.sharpness.as_ref()?)
+        });
+        (SharpPart::Photo, by_photo)
+    };
+    let found = found.into_iter();
+    found
+        .map(|is_sharper| is_sharper.map(|is_sharper| (part, is_sharper)))
         .collect()
 }
 

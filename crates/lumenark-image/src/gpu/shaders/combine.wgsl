@@ -61,6 +61,10 @@ struct Component {
     piece_count: u32,
     a: vec4f,
     b: vec4f,
+    // Colors of a brush that selects similar ones. Color ranges use the pieces instead.
+    first_color: u32,
+    color_count: u32,
+    padding: vec2u,
 }
 
 // Part of a brush stroke. Lengths are in pixels of the full image.
@@ -396,15 +400,7 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
             return fade(-a.x, soft - a.x, -encoded) * fade(a.y, a.y + soft, encoded);
         }
         case 3u: { // color range: a = tolerance, smoothness
-            let place = range_position(original);
-            var nearest = 1e6;
-            for (var i = 0u; i < component.piece_count; i++) {
-                // Each color takes two points.
-                let first = component.first_piece + 2u * i;
-                let color = vec3f(points[first], points[first + 1u].x);
-                nearest = min(nearest, distance(place, color));
-            }
-            return fade(a.x, a.x + a.y + feather, nearest);
+            return color_strength(component, component.first_piece, component.piece_count, original);
         }
         case 4u: {
             return brush_strength(component, position);
@@ -424,10 +420,32 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
                 * fade(-a.z, soft_saturation - a.z, -place.y)
                 * fade(a.w, a.w + soft_saturation, place.y);
         }
+        case 7u: { // brush for similar colors: a = tolerance, smoothness
+            let painted = brush_strength(component, position);
+            if painted <= 0.0 {
+                return 0.0;
+            }
+            let first = component.first_color;
+            return painted * color_strength(component, first, component.color_count, original);
+        }
         default: { // AI masks (255): nothing creates them yet
             return 0.0;
         }
     }
+}
+
+// How similar a color is to the nearest one of `count` colors, which begin at the point `start`.
+fn color_strength(component: Component, start: u32, count: u32, original: vec3f) -> f32 {
+    let place = range_position(original);
+    var nearest = 1e6;
+    for (var i = 0u; i < count; i++) {
+        // Each color takes two points.
+        let first = start + 2u * i;
+        let color = vec3f(points[first], points[first + 1u].x);
+        nearest = min(nearest, distance(place, color));
+    }
+    let tolerance = component.a.x;
+    return fade(tolerance, tolerance + component.a.y + params.feather, nearest);
 }
 
 // Reads the values between the brush points, two in each. Must match `Picture::at`.

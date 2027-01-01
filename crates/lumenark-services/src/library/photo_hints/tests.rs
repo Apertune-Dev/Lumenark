@@ -162,6 +162,26 @@ fn test_eyes_of_blurred_faces_are_not_judged() {
 }
 
 #[test]
+fn test_photos_of_other_sizes_do_not_hide_blurred_faces() {
+    let sharp = portrait(false);
+    let large = imageops::resize(&sharp, 1000, 1000, imageops::FilterType::Lanczos3);
+    let photos = [large, blurred(&sharp, true), sharp].map(|photo| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        photo.save(&path).unwrap();
+        Measured::new(&path, false, true)
+    });
+    let hints = compare(&photos);
+    let sharper: Vec<_> = hints.iter().map(|hint| hint.sharper).collect();
+    assert_eq!(sharper, [None, None, Some(SharpPart::Faces)]);
+    assert_eq!(
+        best(&hints),
+        [true, false, true],
+        "the blurred one is known"
+    );
+}
+
+#[test]
 fn test_closed_eyes_of_several_people() {
     let [open, closed] = [OPEN[0], CLOSED[0]];
     // Nobody has open eyes in all photos.

@@ -22,6 +22,8 @@ pub(crate) struct NewGroup {
     chosen: HashSet<usize>,
     /// What may help to decide about each of the photos. At first only their sharpness.
     hints: Vec<PhotoHint>,
+    /// The same without what is known about faces.
+    sharpness: Vec<PhotoHint>,
     /// Whether nothing better comes any more.
     pub has_all_hints: bool,
     /// Whether the user decided anything here.
@@ -55,7 +57,8 @@ impl PhotoList {
             kept: (photos.iter().find(|photo| photo.is_sharpest))
                 .unwrap_or(&photos[0])
                 .index,
-            hints: photos.iter().map(|photo| sharpness_hint(photo)).collect(),
+            hints: photos.iter().map(sharpness_hint).collect(),
+            sharpness: photos.iter().map(sharpness_hint).collect(),
             photos,
             chosen: HashSet::new(),
             has_all_hints: false,
@@ -91,7 +94,12 @@ impl PhotoList {
     pub fn hint(&self, index: usize) -> Option<&PhotoHint> {
         let group = &self.groups[self.group_of(index)?];
         let position = group.photos.iter().position(|photo| photo.index == index)?;
-        group.hints.get(position)
+        let hints = if self.hides_faces {
+            &group.sharpness
+        } else {
+            &group.hints
+        };
+        hints.get(position)
     }
 
     /// The photos of a group that the user sees. Hidden ones are not imported.
@@ -567,6 +575,11 @@ mod tests {
             "Closed eyes: 1"
         );
         assert_eq!(list.selected().count(), 6, "all photos are still imported");
+        // Turned off and on again.
+        list.hides_faces = true;
+        assert_eq!(list.hint(0), Some(&PhotoHint::default()));
+        list.hides_faces = false;
+        assert_eq!(list.hint(0).unwrap().closed_eyes, 1);
         // The user looks at the photos.
         list.set_hints(0, hints(&[1]), false);
         assert_eq!(list.groups[0].kept, 1);

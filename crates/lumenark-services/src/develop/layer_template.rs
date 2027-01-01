@@ -894,9 +894,8 @@ fn has_subject(layers: &[Layer]) -> bool {
 fn needs_mask_check(layers: &[Layer]) -> bool {
     layers.iter().any(|layer| {
         let mut shapes = layer.mask.iter().flat_map(|mask| &mask.components);
-        shapes.any(|component| {
-            matches!(component.shape, MaskShape::Brush { .. }) || is_found(&component.shape)
-        }) || needs_mask_check(layer.children())
+        shapes.any(|component| component.shape.strokes().is_some() || is_found(&component.shape))
+            || needs_mask_check(layer.children())
     })
 }
 
@@ -987,7 +986,9 @@ impl MaskMap {
                 *radius = [0, 1].map(|axis| self.length(radius[axis], axis));
                 *rotation_degrees = self.rotation(*rotation_degrees);
             }
-            MaskShape::Brush { strokes } | MaskShape::EdgeBrush { strokes, .. } => {
+            MaskShape::Brush { strokes }
+            | MaskShape::EdgeBrush { strokes, .. }
+            | MaskShape::ColorBrush { strokes, .. } => {
                 for stroke in strokes {
                     for point in &mut stroke.points {
                         *point = self.point(*point);
@@ -1104,7 +1105,7 @@ impl SubjectFinder<'_> {
                 let mut failure = None;
                 mask.components.retain_mut(|component| {
                     let found = match &component.shape {
-                        MaskShape::Brush { .. } => {
+                        MaskShape::Brush { .. } | MaskShape::ColorBrush { .. } => {
                             doubt.get_or_insert(MaskDoubt::Painted);
                             return true;
                         }

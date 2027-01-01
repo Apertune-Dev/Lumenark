@@ -83,6 +83,8 @@ pub(crate) struct SimilarReview {
     left_out: usize,
     /// The shown photo and its group before each decision, until the decisions are applied.
     earlier: Vec<((usize, usize), Group)>,
+    /// Whether the hints are about faces, too.
+    finds_faces: bool,
     /// Compares the photos of a group for hints.
     measuring: Option<Measuring>,
 }
@@ -141,6 +143,7 @@ impl SimilarReview {
             failed: found.hashes.failed,
             left_out: kept,
             earlier: Vec::new(),
+            finds_faces: found.finds_faces,
             measuring: None,
         })
     }
@@ -328,6 +331,15 @@ impl SimilarReview {
         done
     }
 
+    /// Start again with the hints if the user wants others.
+    fn set_finds_faces(&mut self, finds_faces: bool) {
+        if self.finds_faces != finds_faces {
+            self.finds_faces = finds_faces;
+            self.measuring = None;
+            self.groups.iter_mut().for_each(Group::forget_hints);
+        }
+    }
+
     /// The next group without hints, near the shown one.
     fn next_unmeasured(&self) -> Option<&Group> {
         let groups = self.groups.iter().skip(self.shown.0).take(MEASURED_AHEAD);
@@ -472,8 +484,13 @@ impl LumenarkApp {
         let localization = self.localization.clone();
         egui::Panel::top("similar_top").show(ui, |ui| {
             ui.add_space(4.0);
-            let (views, finds_faces) = (&mut self.face_views, self.settings.import.finds_faces);
-            ui_top(ui, &review, views, finds_faces, &localization, &mut actions);
+            ui_top(
+                ui,
+                &review,
+                &mut self.face_views,
+                &localization,
+                &mut actions,
+            );
             ui.add_space(4.0);
         });
         egui::Panel::bottom("similar_bottom").show(ui, |ui| {
@@ -654,6 +671,7 @@ impl LumenarkApp {
 
     /// Compare the photos for hints in the background, one group after the other.
     fn measure_similar(&self, ctx: &egui::Context, review: &mut SimilarReview) {
+        review.set_finds_faces(self.settings.import.finds_faces);
         if let Some(measuring) = &review.measuring {
             // Files that are read cannot be moved to the trash.
             if review.question.is_some() {
@@ -691,7 +709,7 @@ impl LumenarkApp {
         }
         let progress = Arc::new(ImportProgress::default());
         let of = Arc::clone(&progress);
-        let finds_faces = self.settings.import.finds_faces;
+        let finds_faces = review.finds_faces;
         let work = move || Ok::<_, ServiceError>(photo_hints(&photos, finds_faces, &of));
         review.measuring = Some(Measuring {
             photos: ids,
@@ -1029,11 +1047,10 @@ fn ui_top(
     ui: &mut egui::Ui,
     review: &SimilarReview,
     faces: &mut FaceViews,
-    finds_faces: bool,
     localization: &Localizer,
     actions: &mut Actions,
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let help = localization.text(MessageId::LibrarySimilarAllPhotosHint);
         actions.closes = ui
             .button(localization.text(MessageId::LibrarySimilarAllPhotos))
@@ -1077,7 +1094,7 @@ fn ui_top(
         ui.separator();
         faces.ui_button(ui, review.shown_hints().each_ref(), localization);
         if !review.group().is_measured {
-            ui.weak(localization.text(if finds_faces {
+            ui.weak(localization.text(if review.finds_faces {
                 MessageId::FacesMeasuring
             } else {
                 MessageId::LibrarySimilarMeasuring

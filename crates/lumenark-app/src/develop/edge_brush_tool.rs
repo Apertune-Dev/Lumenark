@@ -6,7 +6,7 @@ use lumenark_services::EdgeArea;
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
-use crate::develop::mask_tools::CanvasTool;
+use crate::develop::mask_tools::{BrushKind, CanvasTool};
 use crate::localization::MessageId;
 
 /// The search for the edges around a stroke, and the photo that it belongs to.
@@ -45,7 +45,7 @@ impl LumenarkApp {
             ctx.request_repaint();
         }
         let is_chosen = self.mask_tools.tool == CanvasTool::Brush
-            && self.mask_tools.is_edge_aware
+            && self.mask_tools.brush_kind == BrushKind::EdgeAware
             && self.mask_tools.dodge_burn().is_none();
         let Some(session) = &mut self.session else {
             return true;

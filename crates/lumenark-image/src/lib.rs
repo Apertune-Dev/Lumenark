@@ -74,6 +74,7 @@ mod watermark;
 mod webp;
 
 pub use ai_denoise::NoiseChange;
+pub use brush::color_similarity;
 pub use camera_preview::without_bars;
 pub use codecs::{codec_registry, rescan_codecs};
 pub use color::{

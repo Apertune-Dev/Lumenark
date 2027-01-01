@@ -22,7 +22,7 @@ use crate::tasks::{TaskError, TaskResult};
 /// The review opens without waiting for the hints for larger groups.
 const MAX_MEASURED: usize = 24;
 /// The same if faces are compared, too. That takes one or two seconds for each photo.
-const MAX_MEASURED_WITH_FACES: usize = 4;
+const MAX_MEASURED_WITH_FACES: usize = 8;
 
 /// State of finding similar photos.
 #[derive(Default)]
@@ -46,6 +46,8 @@ pub(crate) struct SimilarSearch {
     /// What may help to decide about each photo of the first group. The others are measured during the
     /// review. `None` if that would take too long.
     pub first_hints: Option<Vec<PhotoHint>>,
+    /// Whether these hints are about faces, too.
+    pub finds_faces: bool,
     /// How many photos were searched.
     pub count: usize,
 }
@@ -99,6 +101,7 @@ fn search(
     Ok(SimilarSearch {
         found,
         first_hints,
+        finds_faces,
         hashes,
         count: photos.len(),
     })
@@ -246,6 +249,7 @@ mod tests {
             found: Some(FoundSimilar::default()),
             hashes: PerceptualHashReport::default(),
             first_hints: None,
+            finds_faces: true,
             count: 12,
         };
         assert_eq!(text(&found), "No similar photos among 12 photos");

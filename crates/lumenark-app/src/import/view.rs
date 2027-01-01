@@ -120,6 +120,8 @@ pub(crate) struct PhotoList {
     pub visible: Vec<usize>,
     /// How the grid shows them.
     pub stacks: Stacks,
+    /// Whether the user wants no hints about faces. Those that were found stay for later.
+    pub hides_faces: bool,
     only_new: bool,
     format: Option<ImageFormat>,
     /// Formats of all photos. Empty if there is only one.
@@ -1013,11 +1015,11 @@ pub(crate) fn ui_item(
     let item = &photos.items[index];
     let new_badge = photos.new_badge(index, localization);
     let (mut response, badge) = ui_photo(ui, item, index, rect, new_badge, localization);
-    for hint in photos
-        .hint(index)
-        .map_or_else(Vec::new, |hint| hint_texts(hint, localization))
-    {
-        response = response.on_hover_text_at_pointer(hint.help);
+    let hints = photos.hint(index);
+    let hints = hints.map_or_else(Vec::new, |hint| hint_texts(hint, localization));
+    let hints: Vec<_> = hints.into_iter().map(|hint| hint.help).collect();
+    for hint in &hints {
+        response = response.on_hover_text_at_pointer(hint);
     }
     if response.clicked() {
         actions.clicked = Some(GridClick {
@@ -1035,10 +1037,10 @@ pub(crate) fn ui_item(
             localization.text(MessageId::ImportCompareWithLibrary),
         )
     } else {
-        (
-            Comparison::New(index),
-            localization.text(MessageId::ImportCompareWithSimilarNew),
-        )
+        // Also why it has this mark.
+        let action = localization.text(MessageId::ImportCompareWithSimilarNew);
+        let lines: Vec<_> = hints.into_iter().chain([action]).collect();
+        (Comparison::New(index), lines.join("\n"))
     };
     if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, &hint)) {
         actions.compared = Some(comparison);
@@ -1633,6 +1635,7 @@ impl LumenarkApp {
             if let Some(scan) = &view.scan {
                 scan.set_finds_faces(finds_faces);
             }
+            view.photos.hides_faces = !finds_faces;
             return;
         }
         view.scanned.clone_from(&source);
@@ -1673,6 +1676,7 @@ impl LumenarkApp {
         };
         let scan = ImportScan::start(catalog, renderer, options, previous, on_change);
         scan.set_finds_faces(finds_faces);
+        view.photos.hides_faces = !finds_faces;
         view.scan = Some(scan);
     }
 

@@ -5,7 +5,8 @@ use std::borrow::Cow;
 use bytemuck::{Pod, Zeroable};
 use lumenark_core::{BlendMode, Mask, MaskCombine, MaskComponent, MaskShape};
 
-use crate::brush::Prepared;
+use crate::brush::{Piece, Prepared};
+use crate::color::Rgb;
 use crate::effects::PlacedEffects;
 use crate::lens::Warp;
 use crate::plan::{Combine, Operation};
@@ -264,6 +265,18 @@ pub struct ShapeParams {
     piece_count: u32,
     a: [f32; 4],
     b: [f32; 4],
+    /// Colors of a brush that selects similar ones. Color ranges use the pieces instead.
+    first_color: u32,
+    color_count: u32,
+    padding: [u32; 2],
+}
+
+/// Number of points that are used for pieces.
+fn points_in(pieces: &[Piece]) -> usize {
+    pieces
+        .iter()
+        .map(|p| p.points.len() + p.factors.len())
+        .sum()
 }
 
 impl ShapeParams {
@@ -286,10 +299,16 @@ impl ShapeParams {
                         shape.first_piece = first_piece;
                         shape.piece_count = pieces.len() as u32;
                         first_piece += shape.piece_count;
-                        first_point += pieces
-                            .iter()
-                            .map(|p| p.points.len() + p.factors.len())
-                            .sum::<usize>();
+                        first_point += points_in(pieces);
+                    }
+                    Prepared::ColorBrush(pieces, colors) => {
+                        shape.first_piece = first_piece;
+                        shape.piece_count = pieces.len() as u32;
+                        first_piece += shape.piece_count;
+                        first_point += points_in(pieces);
+                        shape.first_color = first_point as u32;
+                        shape.color_count = colors.len() as u32;
+                        first_point += 2 * colors.len();
                     }
                     Prepared::Colors(colors) => {
                         shape.first_piece = first_point as u32;
@@ -346,6 +365,11 @@ impl ShapeParams {
                 [smoothness, 0.0, 0.0, 0.0],
             ),
             MaskShape::Brush { .. } => (4, [0.0; 4], [0.0; 4]),
+            MaskShape::ColorBrush {
+                tolerance,
+                smoothness,
+                ..
+            } => (7, [tolerance, smoothness, 0.0, 0.0], [0.0; 4]),
             MaskShape::EdgeBrush { .. }
             | MaskShape::Subject { .. }
             | MaskShape::People { .. }
@@ -364,6 +388,9 @@ impl ShapeParams {
             piece_count: 0,
             a,
             b,
+            first_color: 0,
+            color_count: 0,
+            padding: [0; 2],
         }
     }
 }
@@ -396,11 +423,15 @@ impl PieceParams {
         let in_pixels = |[x, y]: [f32; 2]| [x * width, y * height];
         let mut points = Vec::new();
         let mut pieces = Vec::new();
+        let pairs = |colors: &[Rgb]| -> Vec<[f32; 2]> {
+            let pairs = colors.iter().flat_map(|[x, y, z]| [[*x, *y], [*z, 0.0]]);
+            pairs.collect()
+        };
         for prepared in prepared {
-            let brush = match prepared {
+            let (brush, colors) = match prepared {
                 Prepared::Nothing => continue,
                 Prepared::Colors(colors) => {
-                    points.extend(colors.iter().flat_map(|[x, y, z]| [[*x, *y], [*z, 0.0]]));
+                    points.extend(pairs(colors));
                     continue;
                 }
                 Prepared::Picture(picture) => {
@@ -408,7 +439,8 @@ impl PieceParams {
                     points.extend(pairs.map(|pair| [pair[0], pair.last().copied().unwrap_or(0.0)]));
                     continue;
                 }
-                Prepared::Brush(pieces) => pieces,
+                Prepared::Brush(pieces) => (pieces, &[][..]),
+                Prepared::ColorBrush(pieces, colors) => (pieces, &colors[..]),
             };
             for piece in brush {
                 pieces.push(Self {
@@ -426,6 +458,7 @@ impl PieceParams {
                 points.extend(piece.points.iter().copied().map(in_pixels));
                 points.extend(&piece.factors);
             }
+            points.extend(pairs(colors));
         }
         if pieces.is_empty() {
             pieces.push(Self::zeroed());

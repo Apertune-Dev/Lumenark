@@ -405,7 +405,7 @@ fn ui_top(
     actions: &mut Actions,
     ui_more: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let button = ui.button(localization.text(MessageId::ImportAllPhotos));
         let help = localization.text(MessageId::ImportBackToAllPhotosHint);
         actions.closes = button.on_hover_text(help).clicked();

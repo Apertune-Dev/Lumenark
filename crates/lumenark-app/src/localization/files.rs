@@ -402,6 +402,48 @@ mod tests {
         }
     }
 
+    /// The keys in the lists of a language file, each with the name of its text.
+    fn list_keys(source: &str) -> std::collections::BTreeSet<(String, String)> {
+        let mut keys = std::collections::BTreeSet::new();
+        let mut name = "";
+        for line in source.lines() {
+            let is_name = line.starts_with(|c: char| c.is_ascii_lowercase());
+            if let Some((start, _)) = line.split_once(" =").filter(|_| is_name) {
+                name = start;
+            }
+            let entry = line.trim_start().trim_start_matches('*');
+            if let Some((key, _)) = entry.strip_prefix('[').and_then(|e| e.split_once(']')) {
+                keys.insert((name.to_string(), key.to_string()));
+            }
+        }
+        keys
+    }
+
+    /// A language shows the last entry of its list for a key that it does not know, which is wrong. So
+    /// something new needs a text of its own instead, which is English until it is translated.
+    #[test]
+    fn test_shipped_languages_know_all_keys_of_lists() {
+        // Forms of numbers differ. Systems without an entry have a text that fits all of them.
+        let optional = [
+            "zero", "one", "two", "few", "many", "other", "macos", "windows",
+        ];
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/locales");
+        let english = list_keys(include_str!("../locales/en.ftl"));
+        assert!(english.contains(&("develop-canvas-note".into(), "brush".into())));
+        for path in language_files(&folder) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let known = list_keys(&source);
+            let missing: Vec<_> = english
+                .difference(&known)
+                .filter(|(name, key)| {
+                    let is_translated = known.iter().any(|(other, _)| other == name);
+                    is_translated && !optional.contains(&key.as_str())
+                })
+                .collect();
+            assert!(missing.is_empty(), "{}: {missing:?}", path.display());
+        }
+    }
+
     /// Loads the shipped languages with one language preference. This takes seconds.
     fn shipped(tag: &str) -> Localizer {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/locales");

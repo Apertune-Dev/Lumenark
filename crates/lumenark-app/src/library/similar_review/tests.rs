@@ -20,6 +20,7 @@ fn review(sizes: &[usize]) -> SimilarReview {
         }),
         hashes: PerceptualHashReport::default(),
         first_hints: None,
+        finds_faces: true,
         count: 10,
     };
     SimilarReview::new(found).unwrap()
@@ -302,6 +303,13 @@ fn test_best_photos_stay() {
     review.undo();
     assert!(review.groups[2].is_measured && review.groups[2].members[1].hint.is_best);
     assert!(!review.groups[2].is_touched);
+
+    // Other hints are wanted, like after turning off those about faces.
+    review.set_finds_faces(true);
+    assert!(review.groups[2].is_measured);
+    review.set_finds_faces(false);
+    assert!(review.groups.iter().all(|group| !group.is_measured));
+    assert_eq!(kept(&review), [0, 2, 0, 0]);
 
     // A failure is not repeated, and a group with fewer photos is measured again.
     let photos = ids(&review, 3);
