@@ -258,7 +258,7 @@ settings-read-ahead = Wczytaj z wyprzedzeniem następne i poprzednie zdjęcie
 settings-read-ahead-hint = Otwierają się szybciej, ale potrzebują do 1 GB pamięci
 settings-histogram = Histogram
 histogram-brightness = Światło
-settings-show-map = Pokaż mapę w karcie Informacje dla zdjęć z lokalizacją
+settings-show-photo-map = Pokaż mapę dla zdjęć z lokalizacją
 settings-map-privacy = Mapa pochodzi z OpenStreetMap, który widzi jaki obszar przeglądasz. Bez mapy Lumenark nie kontaktuje się z nim i nadal pokazuje współrzędne i miejsce.
 settings-restore-panel-layout = Przywróć układ paneli
 settings-restore-panel-layout-hint = Przywróć panele obok zdjęcia do ich pierwotnych miejsc
@@ -3039,25 +3039,26 @@ import-groups-all-decided = Zdecydowałeś o wszystkich grupach
 
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Looki
 develop-tab-light = Światło
 develop-tab-color = Kolor
 develop-tab-detail = Detal
 develop-tab-mask = Maska
 develop-tab-lens = Obiektyw
 develop-tab-crop = Kadrowanie
-develop-tab-info = Informacje
 develop-tab-history = Historia
+develop-tab-looks-help = Profil aparatu, looki i presety
 develop-tab-light-help = Ekspozycja, kontrast i krzywe
 develop-tab-color-help = Balans bieli, nasycenie, czerń i biel, pojedyncze kolory i grading kolorów
 develop-tab-detail-help = Wyostrzanie, redukcja szumów, gładka skóra, winieta i ziarno
 develop-tab-mask-help = Krycie, tryb mieszania i obszar wybranej warstwy
 develop-tab-lens-help = Korekcja dystorsji, aberracji chromatycznej i ciemnych rogów
 develop-tab-crop-help = Kadrowanie, prostowanie, korekcja perspektywy, obrót lub odbicie zdjęcia
-develop-tab-info-help = Plik i aparat
-develop-tab-history-help = Migawki i kroki edycji
+develop-tab-history-photo-help = Migawki, kroki edycji i informacje o zdjęciu
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Informacje
 develop-info-file = Plik
 develop-info-format = Format
 develop-info-size = Rozmiar

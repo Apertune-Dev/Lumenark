@@ -242,7 +242,7 @@ settings-read-ahead = அடுத்த மற்றும் முந்த�
 settings-read-ahead-hint = அவை விரைவாகத் திறக்கும், ஆனால் 1 GB வரை நினைவகம் தேவைப்படும்
 settings-histogram = ஹிஸ்டோகிராம்
 histogram-brightness = ஒளி
-settings-show-map = இருப்பிடம் உள்ள புகைப்படங்களுக்கு தகவல் தாவலில் வரைபடத்தைக் காட்டு
+settings-show-photo-map = இருப்பிடம் உள்ள புகைப்படங்களுக்கு வரைபடத்தைக் காட்டு
 settings-map-privacy = வரைபடம் OpenStreetMap-இலிருந்து வருகிறது, நீங்கள் பார்க்கும் பகுதியை அது காண முடியும். வரைபடம் இல்லாமல், Lumenark அதை தொடர்புகொள்வதில்லை, மேலும் ஆயங்கள் மற்றும் இடத்தைக் காட்டுகிறது.
 settings-restore-panel-layout = பேனல் தளவமைப்பை மீட்டெடு
 settings-restore-panel-layout-hint = புகைப்படத்தின் பக்கத்தில் உள்ள பேனல்களை முதலில் இருந்த இடத்திற்கே கொண்டு செல்
@@ -2871,25 +2871,26 @@ import-group-identical-hint = நீங்கள் மேலும் வைத
 import-groups-all-decided = அனைத்து குழுக்களைப் பற்றியும் நீங்கள் தீர்மானித்தீர்கள்
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = லுக்குகள்
 develop-tab-light = ஒளி
 develop-tab-color = வண்ணம்
 develop-tab-detail = விவரம்
 develop-tab-mask = முகமூடி
 develop-tab-lens = லென்ஸ்
 develop-tab-crop = வெட்டு
-develop-tab-info = தகவல்
 develop-tab-history = வரலாறு
+develop-tab-looks-help = கேமரா சுயவிவரம், லுக்குகள் மற்றும் முன்னமைவுகள்
 develop-tab-light-help = வெளிப்பாடு, முரண் மற்றும் வளைவுகள்
 develop-tab-color-help = வெள்ளை சமநிலை, செறிவு, கருப்பு மற்றும் வெள்ளை, தனி வண்ணங்கள் மற்றும் வண்ண தரப்படுத்தல்
 develop-tab-detail-help = கூர்மையாக்கல், இரைச்சல் குறைப்பு, மென்மையான தோல், விக்நெட் மற்றும் தானியம்
 develop-tab-mask-help = ஒளிபுகாமை, கலவை முறை மற்றும் தேர்ந்தெடுக்கப்பட்ட அடுக்கின் பகுதி
 develop-tab-lens-help = சிதைவு, வண்ண விளிம்புகள் மற்றும் இருண்ட மூலைகளை திருத்து
 develop-tab-crop-help = புகைப்படத்தை வெட்டு, நேராக்கு, தோற்றத்தை திருத்து, திருப்பு அல்லது புரட்டு
-develop-tab-info-help = கோப்பு மற்றும் கேமரா
-develop-tab-history-help = ஸ்னாப்ஷாட்கள் மற்றும் திருத்து படிகள்
+develop-tab-history-photo-help = ஸ்னாப்ஷாட்கள், திருத்து படிகள் மற்றும் புகைப்படத் தகவல்
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = தகவல்
 develop-info-file = கோப்பு
 develop-info-format = வடிவம்
 develop-info-size = அளவு

@@ -112,7 +112,7 @@ pub enum Icon {
     Color,
     Detail,
     Lens,
-    Info,
+    Looks,
     History,
 }
 
@@ -673,10 +673,22 @@ impl Icon {
                 painter.circle_stroke(at(9.0, 9.0), 4.5, stroke);
                 painter.circle_filled(at(7.5, 7.5), 1.3, color);
             }
-            Self::Info => {
-                painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
-                painter.circle_filled(at(9.0, 5.5), 1.2, color);
-                line(&[(9.0, 8.2), (9.0, 13.0)]);
+            Self::Looks => {
+                // A large star and a small one, as for effects that are applied with one click.
+                for (x, y, size) in [(7.5, 10.5, 6.5), (14.5, 4.0, 3.0)] {
+                    let inner = size * 0.28;
+                    line(&[
+                        (x, y - size),
+                        (x + inner, y - inner),
+                        (x + size, y),
+                        (x + inner, y + inner),
+                        (x, y + size),
+                        (x - inner, y + inner),
+                        (x - size, y),
+                        (x - inner, y - inner),
+                        (x, y - size),
+                    ]);
+                }
             }
             Self::History => {
                 // A clock: a circle with two hands, drawn as one polyline.

@@ -242,7 +242,7 @@ settings-read-ahead = Leer la foto siguiente y anterior por adelantado
 settings-read-ahead-hint = Se abren más rápido, pero necesitan hasta 1 GB de memoria
 settings-histogram = Histograma
 histogram-brightness = Luz
-settings-show-map = Mostrar un mapa en la pestaña Información para fotos con ubicación
+settings-show-photo-map = Mostrar un mapa para fotos con ubicación
 settings-map-privacy = El mapa viene de OpenStreetMap, que puede ver qué área miras. Sin el mapa, Lumenark no contacta con él y aun así muestra las coordenadas y el lugar.
 settings-restore-panel-layout = Restaurar disposición de paneles
 settings-restore-panel-layout-hint = Vuelve a poner los paneles junto a la foto donde estaban al principio
@@ -2864,25 +2864,26 @@ import-group-identical-hint = Solo uno de estos archivos se importa salvo que co
 import-groups-all-decided = Decidiste sobre todos los grupos
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Looks
 develop-tab-light = Luz
 develop-tab-color = Color
 develop-tab-detail = Detalle
 develop-tab-mask = Máscara
 develop-tab-lens = Objetivo
 develop-tab-crop = Recorte
-develop-tab-info = Información
 develop-tab-history = Historial
+develop-tab-looks-help = Perfil de cámara, looks y preajustes
 develop-tab-light-help = Exposición, contraste y curvas
 develop-tab-color-help = Balance de blancos, saturación, blanco y negro, colores individuales y gradación de color
 develop-tab-detail-help = Enfoque, reducción de ruido, piel suave, viñeta y grano
 develop-tab-mask-help = Opacidad, modo de fusión y área de la capa seleccionada
 develop-tab-lens-help = Corrige la distorsión, los flecos de color y las esquinas oscuras
 develop-tab-crop-help = Recorta, endereza, corrige la perspectiva, gira o voltea la foto
-develop-tab-info-help = Archivo y cámara
-develop-tab-history-help = Instantáneas y pasos de edición
+develop-tab-history-photo-help = Instantáneas, pasos de edición e información de la foto
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Información
 develop-info-file = Archivo
 develop-info-format = Formato
 develop-info-size = Tamaño

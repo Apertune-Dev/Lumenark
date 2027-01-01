@@ -71,6 +71,11 @@ impl CanvasTool {
         matches!(self, Self::PickGrey | Self::PickMixerColor)
     }
 
+    /// Whether it ends when another tab opens, because its settings are in the tab that closes.
+    pub fn has_settings_in_tab(self) -> bool {
+        self.is_crop() || self.is_for_color() || matches!(self, Self::Repair | Self::ColorChart)
+    }
+
     /// Whether the whole photo is shown, with the crop on top.
     pub fn is_for_masks(self) -> bool {
         matches!(
@@ -636,6 +641,20 @@ mod tests {
     use lumenark_services::{LightChange, Tones};
 
     use super::*;
+
+    #[test]
+    fn tools_with_settings_in_a_tab_end_when_another_one_opens() {
+        // The corners of the chart would stay on the photo without their settings otherwise.
+        for tool in [
+            CanvasTool::ColorChart,
+            CanvasTool::Repair,
+            CanvasTool::Crop,
+            CanvasTool::PickGrey,
+        ] {
+            assert!(tool.has_settings_in_tab(), "{tool:?}");
+        }
+        assert!(!CanvasTool::Brush.has_settings_in_tab());
+    }
 
     fn map() -> ScreenMap {
         let shown = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 250.0));

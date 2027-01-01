@@ -242,7 +242,7 @@ settings-read-ahead = Đọc trước ảnh tiếp theo và ảnh trước
 settings-read-ahead-hint = Chúng mở nhanh hơn nhưng cần đến 1 GB bộ nhớ
 settings-histogram = Histogram
 histogram-brightness = Ánh sáng
-settings-show-map = Hiện bản đồ trong thẻ Thông tin cho ảnh có vị trí
+settings-show-photo-map = Hiện bản đồ cho ảnh có vị trí
 settings-map-privacy = Bản đồ đến từ OpenStreetMap, dịch vụ có thể biết bạn đang xem khu vực nào. Nếu không có bản đồ, Lumenark không liên hệ với dịch vụ này và vẫn hiển thị tọa độ cùng địa điểm.
 settings-restore-panel-layout = Khôi phục bố cục bảng
 settings-restore-panel-layout-hint = Đưa các bảng bên cạnh ảnh về vị trí ban đầu
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Chỉ một trong các tệp này được nhập 
 import-groups-all-decided = Bạn đã quyết định về mọi nhóm
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Look
 develop-tab-light = Ánh sáng
 develop-tab-color = Màu
 develop-tab-detail = Chi tiết
 develop-tab-mask = Mặt nạ
 develop-tab-lens = Ống kính
 develop-tab-crop = Cắt
-develop-tab-info = Thông tin
 develop-tab-history = Lịch sử
+develop-tab-looks-help = Hồ sơ máy ảnh, look và thiết lập sẵn
 develop-tab-light-help = Phơi sáng, độ tương phản và đường cong
 develop-tab-color-help = Cân bằng trắng, độ bão hòa, đen trắng, màu đơn và phối màu
 develop-tab-detail-help = Làm nét, giảm nhiễu, da mịn, vignette và hạt
 develop-tab-mask-help = Độ mờ đục, chế độ hòa trộn và vùng của lớp đã chọn
 develop-tab-lens-help = Sửa méo, viền màu và góc tối
 develop-tab-crop-help = Cắt, làm thẳng, sửa phối cảnh, xoay hoặc lật ảnh
-develop-tab-info-help = Tệp và máy ảnh
-develop-tab-history-help = Ảnh chụp nhanh và các bước chỉnh sửa
+develop-tab-history-photo-help = Ảnh chụp nhanh, các bước chỉnh sửa và thông tin ảnh
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Thông tin
 develop-info-file = Tệp
 develop-info-format = Định dạng
 develop-info-size = Kích thước

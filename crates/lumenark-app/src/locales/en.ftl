@@ -242,7 +242,7 @@ settings-read-ahead = Read the next and previous photo in advance
 settings-read-ahead-hint = They open faster, but need up to 1 GB of memory
 settings-histogram = Histogram
 histogram-brightness = Light
-settings-show-map = Show a map in the Info tab for photos with a location
+settings-show-photo-map = Show a map for photos with a location
 settings-map-privacy = The map comes from OpenStreetMap, which can see which area you look at. Without the map, Lumenark does not contact it, and still shows the coordinates and the place.
 settings-restore-panel-layout = Restore panel layout
 settings-restore-panel-layout-hint = Put the panels beside the photo back to where they were at first
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Only one of these files is imported unless you kee
 import-groups-all-decided = You decided about all groups
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Looks
 develop-tab-light = Light
 develop-tab-color = Color
 develop-tab-detail = Detail
 develop-tab-mask = Mask
 develop-tab-lens = Lens
 develop-tab-crop = Crop
-develop-tab-info = Info
 develop-tab-history = History
+develop-tab-looks-help = Camera profile, looks, and presets
 develop-tab-light-help = Exposure, contrast, and curves
 develop-tab-color-help = White balance, saturation, black and white, single colors, and color grading
 develop-tab-detail-help = Sharpening, noise reduction, smooth skin, vignette, and grain
 develop-tab-mask-help = Opacity, blend mode, and area of the selected layer
 develop-tab-lens-help = Correct distortion, color fringes, and dark corners
 develop-tab-crop-help = Crop, straighten, correct perspective, turn, or flip the photo
-develop-tab-info-help = File and camera
-develop-tab-history-help = Snapshots and edit steps
+develop-tab-history-photo-help = Snapshots, edit steps, and photo info
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = File
 develop-info-format = Format
 develop-info-size = Size

@@ -1,11 +1,11 @@
-//! The map in the Info tab, showing where a photo was taken.
+//! The map in the photo info of the History tab, showing where a photo was taken.
 //!
 //! Tiles come from OpenStreetMap and are cached on disk, so previously
 //! viewed areas work offline. The map state is per-panel UI state and is
 //! not saved between runs. Nothing is requested before the map is shown, so it
 //! stays offline if the user turned it off in the settings.
 
-use eframe::egui::{self, Color32, Context, Pos2, Response, Stroke, Ui, Vec2};
+use eframe::egui::{self, Color32, Context, Pos2, Rect, Response, Stroke, Ui, Vec2};
 use lumenark_core::Position;
 use walkers::{
     HeaderValue, HttpOptions, HttpTiles, Map, MapMemory, Plugin, Projector, lat_lon,
@@ -19,7 +19,7 @@ const INITIAL_ZOOM: f64 = 12.0;
 /// User agent sent to the tile server, as the OSM policy requires.
 const USER_AGENT: &str = concat!("Lumenark/", env!("CARGO_PKG_VERSION"));
 
-/// State of the map in the Info tab.
+/// State of the map in the photo info.
 pub(crate) struct MapPanel {
     /// The tile source, created on first use. Must persist between frames.
     tiles: Option<HttpTiles>,
@@ -46,6 +46,12 @@ impl MapPanel {
     /// Render the map centered on `position`, with a marker and the
     /// OpenStreetMap attribution.
     pub(crate) fn ui(&mut self, ui: &mut Ui, position: Position, ctx: &Context) {
+        let size = Vec2::new(ui.available_width(), MAP_HEIGHT);
+        // It is below the history. Users who only look at that do not ask the server for an area.
+        if !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size)) {
+            ui.allocate_space(size);
+            return;
+        }
         if self.tiles.is_none() {
             let options = HttpOptions {
                 cache: Some(crate::app::paths::map_tile_cache_path()),
@@ -71,12 +77,14 @@ impl MapPanel {
             position: map_position,
         };
 
-        let size = Vec2::new(ui.available_width(), MAP_HEIGHT);
+        // The map would move with the wheel, and keep the history above it from scrolling.
+        let scrolled = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
         ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
             Map::new(Some(tiles), &mut self.memory, map_position)
                 .with_plugin(marker)
                 .show(ui, |_, _, _, _| ());
         });
+        ui.input_mut(|i| i.smooth_scroll_delta = scrolled);
 
         // Required by the OSM tile usage policy: visible without interaction.
         ui.horizontal(|ui| {
@@ -107,5 +115,29 @@ impl Plugin for MarkerPlugin {
         let painter = ui.painter();
         painter.circle_filled(center, 6.0, Color32::from_rgb(220, 40, 40));
         painter.circle_stroke(center, 6.0, Stroke::new(2.0, Color32::WHITE));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_requested_while_the_map_is_out_of_sight() {
+        let mut panel = MapPanel::new();
+        let position = Position {
+            latitude: 60.1699,
+            longitude: 24.9384,
+        };
+        egui::__run_test_ui(|ui| {
+            // A long history above it.
+            ui.add_space(100_000.0);
+            let top = ui.cursor().min.y;
+            let ctx = ui.ctx().clone();
+            panel.ui(ui, position, &ctx);
+            // It still takes its place, so that the user can scroll to it.
+            assert!(ui.cursor().min.y >= top + MAP_HEIGHT);
+        });
+        assert!(panel.tiles.is_none());
     }
 }

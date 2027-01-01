@@ -242,7 +242,7 @@ settings-read-ahead = पुढील आणि मागील फोटो आ
 settings-read-ahead-hint = ते जलद उघडतात, पण 1 GB पर्यंत मेमरी लागतात
 settings-histogram = हिस्टोग्राम
 histogram-brightness = प्रकाश
-settings-show-map = स्थान असलेल्या फोटोंसाठी Info टॅबमध्ये नकाशा दाखवा
+settings-show-photo-map = स्थान असलेल्या फोटोंसाठी नकाशा दाखवा
 settings-map-privacy = नकाशा OpenStreetMap कडून येतो, जो तुम्ही कोणते क्षेत्र पाहता हे पाहू शकतो. नकाशाशिवाय, Lumenark त्याच्याशी संपर्क साधत नाही, आणि तरीही निर्देशांक आणि ठिकाण दाखवते.
 settings-restore-panel-layout = पॅनेल लेआउट पुनर्संचयित करा
 settings-restore-panel-layout-hint = फोटोंच्या बाजूचे पॅनेल पहिल्यासारख्या ठिकाणी परत ठेवा
@@ -2871,25 +2871,26 @@ import-group-identical-hint = तुम्ही अधिक ठेवल्य
 import-groups-all-decided = तुम्ही सर्व गटांबद्दल ठरवले
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = लुक्स
 develop-tab-light = प्रकाश
 develop-tab-color = रंग
 develop-tab-detail = तपशील
 develop-tab-mask = मास्क
 develop-tab-lens = लेन्स
 develop-tab-crop = क्रॉप
-develop-tab-info = माहिती
 develop-tab-history = इतिहास
+develop-tab-looks-help = कॅमेरा प्रोफाइल, लुक्स आणि प्रीसेट
 develop-tab-light-help = एक्स्पोजर, कॉन्ट्रास्ट आणि कर्व्स
 develop-tab-color-help = व्हाईट बॅलन्स, सॅच्युरेशन, ब्लॅक अँड व्हाईट, एकल रंग आणि रंग ग्रेडिंग
 develop-tab-detail-help = शार्पनिंग, नॉइज रिडक्शन, स्मूथ त्वचा, विग्नेट आणि ग्रेन
 develop-tab-mask-help = निवडलेल्या लेयरची अपारदर्शकता, ब्लेंड मोड आणि क्षेत्र
 develop-tab-lens-help = विकृती, रंग फ्रिन्जेस आणि गडद कोपरे दुरुस्त करा
 develop-tab-crop-help = क्रॉप करा, सरळ करा, पर्स्पेक्टिव्ह दुरुस्त करा, फिरवा किंवा फ्लिप करा
-develop-tab-info-help = फाइल आणि कॅमेरा
-develop-tab-history-help = स्नॅपशॉट आणि संपादन टप्पे
+develop-tab-history-photo-help = स्नॅपशॉट, संपादन टप्पे आणि फोटोची माहिती
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = माहिती
 develop-info-file = फाइल
 develop-info-format = फॉरमॅट
 develop-info-size = आकार

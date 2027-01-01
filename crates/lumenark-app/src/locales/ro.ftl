@@ -250,7 +250,7 @@ settings-read-ahead = Citește dinainte fotografia următoare și pe cea anterio
 settings-read-ahead-hint = Se deschid mai repede, dar au nevoie de până la 1 GB de memorie
 settings-histogram = Histogramă
 histogram-brightness = Lumină
-settings-show-map = Arată o hartă în fila Info pentru fotografiile cu o locație
+settings-show-photo-map = Arată o hartă pentru fotografiile cu o locație
 settings-map-privacy = Harta provine de la OpenStreetMap, care poate vedea ce zonă privești. Fără hartă, Lumenark nu o contactează și totuși arată coordonatele și locul.
 settings-restore-panel-layout = Restaurează aspectul panourilor
 settings-restore-panel-layout-hint = Adu panourile de lângă fotografie înapoi unde erau la început
@@ -2956,25 +2956,26 @@ import-groups-all-decided = Ai decis despre toate grupurile
 
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Look-uri
 develop-tab-light = Lumină
 develop-tab-color = Culoare
 develop-tab-detail = Detalii
 develop-tab-mask = Mască
 develop-tab-lens = Obiectiv
 develop-tab-crop = Decupare
-develop-tab-info = Info
 develop-tab-history = Istoric
+develop-tab-looks-help = Profil de cameră, look-uri și preseturi
 develop-tab-light-help = Expunere, contrast și curbe
 develop-tab-color-help = Balans de alb, saturație, alb și negru, culori individuale și etalonare de culoare
 develop-tab-detail-help = Ascuțire, reducerea zgomotului, piele netedă, vignetă și granulație
 develop-tab-mask-help = Opacitate, mod de îmbinare și zona stratului selectat
 develop-tab-lens-help = Corectează distorsiunea, franjurile de culoare și colțurile întunecate
 develop-tab-crop-help = Decupează, îndreaptă, corectează perspectiva, rotește sau oglindește fotografia
-develop-tab-info-help = Fișier și cameră
-develop-tab-history-help = Instantanee și pași de editare
+develop-tab-history-photo-help = Instantanee, pași de editare și informații despre fotografie
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = Fișier
 develop-info-format = Format
 develop-info-size = Dimensiune

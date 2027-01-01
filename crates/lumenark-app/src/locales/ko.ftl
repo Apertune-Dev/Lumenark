@@ -170,7 +170,7 @@ settings-read-ahead = 다음 및 이전 사진을 미리 읽기
 settings-read-ahead-hint = 더 빨리 열리지만 최대 1GB의 메모리가 필요합니다
 settings-histogram = 히스토그램
 histogram-brightness = 밝기
-settings-show-map = 위치 정보가 있는 사진의 정보 탭에 지도 표시
+settings-show-photo-map = 위치 정보가 있는 사진의 지도 표시
 settings-map-privacy = 지도는 OpenStreetMap에서 제공되며, 보는 영역을 알 수 있습니다. 지도가 없으면 Lumenark은(는) 연결하지 않으며, 좌표와 장소는 계속 표시됩니다.
 settings-restore-panel-layout = 패널 레이아웃 복원
 settings-restore-panel-layout-hint = 사진 옆의 패널을 처음 위치로 되돌립니다
@@ -2609,25 +2609,26 @@ import-groups-all-decided = 모든 그룹에 대해 결정했습니다
 
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = 룩
 develop-tab-light = 라이트
 develop-tab-color = 색상
 develop-tab-detail = 디테일
 develop-tab-mask = 마스크
 develop-tab-lens = 렌즈
 develop-tab-crop = 자르기
-develop-tab-info = 정보
 develop-tab-history = 기록
+develop-tab-looks-help = 카메라 프로필, 룩 및 프리셋
 develop-tab-light-help = 노출, 대비 및 커브
 develop-tab-color-help = 화이트 밸런스, 채도, 흑백, 개별 색상 및 색상 그레이딩
 develop-tab-detail-help = 선명하게, 노이즈 제거, 부드러운 피부, 비네트 및 그레인
 develop-tab-mask-help = 선택한 레이어의 불투명도, 블렌드 모드 및 영역
 develop-tab-lens-help = 왜곡, 색수차 및 어두운 모서리 보정
 develop-tab-crop-help = 사진 자르기, 수평 맞추기, 원근 보정, 회전 또는 뒤집기
-develop-tab-info-help = 파일 및 카메라
-develop-tab-history-help = 스냅샷 및 편집 단계
+develop-tab-history-photo-help = 스냅샷, 편집 단계 및 사진 정보
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = 정보
 develop-info-file = 파일
 develop-info-format = 형식
 develop-info-size = 크기

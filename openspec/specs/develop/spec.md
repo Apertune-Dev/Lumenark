@@ -461,7 +461,7 @@ view of the Library.
 
 #### Scenario: Focus area and distance
 - **WHEN** the camera stored how it chose the AF point, or the distance to the subject
-- **THEN** the Info tab SHALL show them
+- **THEN** the photo info in the History tab SHALL show them
 
 ### Requirement: Undo and Redo
 

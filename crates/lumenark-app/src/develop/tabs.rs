@@ -11,7 +11,7 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
-use crate::controls::{button_group, text_width};
+use crate::controls::{button_group, section_localized, text_width};
 use crate::develop::history_format::format_step_descriptor;
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tool_bar::Icon;
@@ -26,6 +26,8 @@ const NAME_FONT: FontId = FontId::proportional(11.0);
 /// A group of tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DevelopTab {
+    /// Camera profile, looks, and presets. They change the whole photo at once.
+    Looks,
     #[default]
     Light,
     Color,
@@ -34,19 +36,20 @@ pub enum DevelopTab {
     Lens,
     /// Not stored. It is shown while the user crops.
     Crop,
-    Info,
+    /// The steps, and below them what is known about the file. That had a tab named Info before.
+    #[serde(alias = "Info")]
     History,
 }
 
 impl DevelopTab {
     const ALL: [Self; 8] = [
+        Self::Looks,
         Self::Light,
         Self::Color,
         Self::Detail,
         Self::Mask,
         Self::Lens,
         Self::Crop,
-        Self::Info,
         Self::History,
     ];
 
@@ -56,13 +59,13 @@ impl DevelopTab {
     /// must never change or be translated.
     pub fn key(self) -> &'static str {
         match self {
+            Self::Looks => "Looks",
             Self::Light => "Light",
             Self::Color => "Color",
             Self::Detail => "Detail",
             Self::Mask => "Mask",
             Self::Lens => "Lens",
             Self::Crop => "Crop",
-            Self::Info => "Info",
             Self::History => "History",
         }
     }
@@ -70,13 +73,13 @@ impl DevelopTab {
     /// The registered message of the tab name.
     fn label_id(self) -> MessageId {
         match self {
+            Self::Looks => MessageId::DevelopTabLooks,
             Self::Light => MessageId::DevelopTabLight,
             Self::Color => MessageId::DevelopTabColor,
             Self::Detail => MessageId::DevelopTabDetail,
             Self::Mask => MessageId::DevelopTabMask,
             Self::Lens => MessageId::DevelopTabLens,
             Self::Crop => MessageId::DevelopTabCrop,
-            Self::Info => MessageId::DevelopTabInfo,
             Self::History => MessageId::DevelopTabHistory,
         }
     }
@@ -84,14 +87,14 @@ impl DevelopTab {
     /// The registered message of the tab help.
     fn help_id(self) -> MessageId {
         match self {
+            Self::Looks => MessageId::DevelopTabLooksHelp,
             Self::Light => MessageId::DevelopTabLightHelp,
             Self::Color => MessageId::DevelopTabColorHelp,
             Self::Detail => MessageId::DevelopTabDetailHelp,
             Self::Mask => MessageId::DevelopTabMaskHelp,
             Self::Lens => MessageId::DevelopTabLensHelp,
             Self::Crop => MessageId::DevelopTabCropHelp,
-            Self::Info => MessageId::DevelopTabInfoHelp,
-            Self::History => MessageId::DevelopTabHistoryHelp,
+            Self::History => MessageId::DevelopTabHistoryPhotoHelp,
         }
     }
 
@@ -107,13 +110,13 @@ impl DevelopTab {
 
     fn icon(self) -> Icon {
         match self {
+            Self::Looks => Icon::Looks,
             Self::Light => Icon::Brightness,
             Self::Color => Icon::Color,
             Self::Detail => Icon::Detail,
             Self::Mask => Icon::Mask,
             Self::Lens => Icon::Lens,
             Self::Crop => Icon::Crop,
-            Self::Info => Icon::Info,
             Self::History => Icon::History,
         }
     }
@@ -141,7 +144,7 @@ impl DevelopTab {
                 AdjustmentKind::Vignette,
                 AdjustmentKind::Grain,
             ],
-            Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
+            Self::Looks | Self::Mask | Self::Lens | Self::Crop | Self::History => &[],
         }
     }
 
@@ -181,8 +184,7 @@ impl LumenarkApp {
         }
         self.settings.develop_tab = tab;
         // These have their settings in the tab that closes.
-        let tool = self.mask_tools.tool;
-        if tool.is_crop() || tool.is_for_color() || tool == CanvasTool::Repair {
+        if self.mask_tools.tool.has_settings_in_tab() {
             self.choose_tool(CanvasTool::None);
         }
     }
@@ -249,6 +251,8 @@ impl LumenarkApp {
             Some(LayerType::Group { .. } | LayerType::Effect(_)) => &neutral,
         };
         match tab {
+            // The camera profile is how the photo is understood, and not an edit.
+            DevelopTab::Looks => graph.look.is_some(),
             DevelopTab::Light => {
                 adjustments.light != neutral.light || adjustments.curves != neutral.curves
             }
@@ -269,12 +273,12 @@ impl LumenarkApp {
             DevelopTab::Mask => layer.is_some_and(|layer| layer.mask.is_some()),
             DevelopTab::Lens => !graph.lens.is_neutral(),
             DevelopTab::Crop => !graph.geometry.is_neutral(),
-            DevelopTab::Info | DevelopTab::History => false,
+            DevelopTab::History => false,
         }
     }
 
     /// Render what is known about the file.
-    pub(crate) fn ui_info(&mut self, ui: &mut egui::Ui) {
+    fn ui_info(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
         let image = session.image_ref();
         let shot = session.shot();
@@ -341,10 +345,10 @@ impl LumenarkApp {
         }
     }
 
-    /// Render the history: snapshots first, then the steps. The current state
-    /// is highlighted, plain steps off the visited path are dimmed. Clicking a
-    /// state reverts to it.
-    pub(crate) fn ui_history(&mut self, ui: &mut egui::Ui) {
+    /// Render the history: snapshots first, then the steps, and then what is known about the
+    /// file. The current state is highlighted, plain steps off the visited path are dimmed.
+    /// Clicking a state reverts to it, unless the photo is locked.
+    pub(crate) fn ui_history(&mut self, ui: &mut egui::Ui, is_locked: bool) {
         let (rows, current_named) = {
             let Some(session) = &self.session else {
                 return;
@@ -375,6 +379,9 @@ impl LumenarkApp {
         let localization = self.localization.clone();
         let mut create_snapshot = None;
         ui.horizontal(|ui| {
+            if is_locked {
+                ui.disable();
+            }
             // The field would widen the whole panel otherwise.
             let width = (ui.available_width() - 120.0).max(60.0);
             let hint = localization.text(MessageId::DevelopHistorySnapshotNameHint);
@@ -407,14 +414,23 @@ impl LumenarkApp {
                 let steps: Vec<&HistoryRow> = rows.iter().filter(|row| !row.named()).collect();
                 let snapshots_title = localization.text(MessageId::DevelopHistorySnapshotsSection);
                 let steps_title = localization.text(MessageId::DevelopHistoryStepsSection);
-                history_section(
+                for (id, title, rows) in [
+                    ("history_snapshots", snapshots_title, snapshots),
+                    ("history_steps", steps_title, steps),
+                ] {
+                    let chosen = history_section(ui, &localization, id, title, &rows, is_locked);
+                    revert_to = revert_to.or(chosen);
+                }
+                let info_title = localization.text(MessageId::DevelopInfoTitle);
+                section_localized(
                     ui,
                     &localization,
-                    &snapshots_title,
-                    &snapshots,
-                    &mut revert_to,
+                    "photo_info",
+                    info_title,
+                    true,
+                    false,
+                    |ui| self.ui_info(ui),
                 );
-                history_section(ui, &localization, &steps_title, &steps, &mut revert_to);
             });
 
         if let Some(position) = revert_to
@@ -477,18 +493,30 @@ impl HistoryRow {
     }
 }
 
-/// Render one section of the history panel. Clicking a row reverts to it.
+/// Render one section of the history panel. Returns the position of a clicked row. Long lists can
+/// be closed, to get to what is below them.
 fn history_section(
     ui: &mut egui::Ui,
     localization: &Localizer,
-    title: &str,
+    id: &str,
+    title: String,
     rows: &[&HistoryRow],
-    revert_to: &mut Option<i64>,
-) {
+    is_locked: bool,
+) -> Option<i64> {
     if rows.is_empty() {
-        return;
+        return None;
     }
-    ui.strong(title);
+    let section = section_localized(ui, localization, id, title, true, false, |ui| {
+        if is_locked {
+            ui.disable();
+        }
+        history_rows(ui, localization, rows)
+    });
+    section.body.flatten()
+}
+
+fn history_rows(ui: &mut egui::Ui, localization: &Localizer, rows: &[&HistoryRow]) -> Option<i64> {
+    let mut chosen = None;
     for row in rows {
         let label = row.label(localization);
         let text = if row.dimmed {
@@ -500,9 +528,10 @@ fn history_section(
             .selectable_label(row.current, text)
             .on_hover_text(row.time.as_str());
         if response.clicked() && !row.current {
-            *revert_to = Some(row.position);
+            chosen = Some(row.position);
         }
     }
+    chosen
 }
 
 /// An icon above its name. A dot marks tabs with changes. `name` is the
@@ -550,8 +579,8 @@ fn tab_button(
     response
 }
 
-/// The focal length, aperture, ISO value, and shutter speed, as the Info tab and the Library show
-/// them. The values are raw and stay verbatim.
+/// The focal length, aperture, ISO value, and shutter speed, as the History tab and the Library
+/// show them. The values are raw and stay verbatim.
 pub(crate) fn exposure_rows(shot: &Shot) -> [(MessageId, Option<String>); 4] {
     [
         (
@@ -684,6 +713,7 @@ mod tests {
             // identities are unchanged, and it never comes from the catalog.
             assert_eq!(tab.key(), tab.label(&localization));
         }
+        assert_eq!(DevelopTab::Looks.key(), "Looks");
         assert_eq!(DevelopTab::Light.key(), "Light");
         assert_eq!(DevelopTab::History.key(), "History");
     }

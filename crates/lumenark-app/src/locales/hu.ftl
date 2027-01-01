@@ -242,7 +242,7 @@ settings-read-ahead = A következő és előző fénykép előzetes beolvasása
 settings-read-ahead-hint = Gyorsabban nyílnak meg, de akár 1 GB memóriát igényelnek
 settings-histogram = Hisztogram
 histogram-brightness = Fényerő
-settings-show-map = Térkép megjelenítése az Info lapon a helyadattal rendelkező fényképekhez
+settings-show-photo-map = Térkép megjelenítése a helyadattal rendelkező fényképekhez
 settings-map-privacy = A térkép az OpenStreetMap-ről származik, amely láthatja, melyik területet nézi. Térkép nélkül a Lumenark nem kapcsolatba lép vele, és továbbra is megjeleníti a koordinátákat és a helyet.
 settings-restore-panel-layout = Panxelrendezés visszaállítása
 settings-restore-panel-layout-hint = A fénykép melletti panelek visszahelyezése az eredeti helyükre
@@ -2868,25 +2868,26 @@ import-groups-all-decided = Minden csoportról döntött
 
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Lookok
 develop-tab-light = Fény
 develop-tab-color = Szín
 develop-tab-detail = Részlet
 develop-tab-mask = Maszk
 develop-tab-lens = Objektív
 develop-tab-crop = Kivágás
-develop-tab-info = Info
 develop-tab-history = Előzmények
+develop-tab-looks-help = Kamera profil, lookok és presetek
 develop-tab-light-help = Expozíció, kontraszt és görbék
 develop-tab-color-help = Fehéregyensúly, telítettség, fekete-fehér, egyes színek és színosztályozás
 develop-tab-detail-help = Élesítés, zajcsökkentés, sima bőr, vignetta és szemcse
 develop-tab-mask-help = Átlátszatlanság, keverési mód és a kijelölt réteg területe
 develop-tab-lens-help = Torzítás, színes szegélyek és sötét sarkok korrekciója
 develop-tab-crop-help = Kivágás, kiegyenesítés, perspektíva korrekció, forgatás vagy tükrözés
-develop-tab-info-help = Fájl és fényképezőgép
-develop-tab-history-help = Pillanatképek és szerkesztési lépések
+develop-tab-history-photo-help = Pillanatképek, szerkesztési lépések és a fénykép adatai
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = Fájl
 develop-info-format = Formátum
 develop-info-size = Méret

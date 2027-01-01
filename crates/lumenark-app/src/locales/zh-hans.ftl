@@ -230,7 +230,7 @@ settings-read-ahead = 预先读取下一张和上一张照片
 settings-read-ahead-hint = 照片会打开得更快，但最多需要 1 GB 内存
 settings-histogram = 直方图
 histogram-brightness = 亮度
-settings-show-map = 在“信息”标签中为带有位置的照片显示地图
+settings-show-photo-map = 为带有位置的照片显示地图
 settings-map-privacy = 地图来自 OpenStreetMap，该服务可以看到您浏览的区域。不显示地图时，Lumenark 不会与其连接，但仍会显示坐标和地点。
 settings-restore-panel-layout = 恢复面板布局
 settings-restore-panel-layout-hint = 将照片旁边的面板放回最初的位置
@@ -2565,25 +2565,26 @@ import-groups-all-decided = 您已决定所有组
 
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = 外观
 develop-tab-light = 光线
 develop-tab-color = 颜色
 develop-tab-detail = 细节
 develop-tab-mask = 蒙版
 develop-tab-lens = 镜头
 develop-tab-crop = 裁剪
-develop-tab-info = 信息
 develop-tab-history = 历史记录
+develop-tab-looks-help = 相机配置文件、外观和预设
 develop-tab-light-help = 曝光、对比度和曲线
 develop-tab-color-help = 白平衡、饱和度、黑白、单个颜色和颜色分级
 develop-tab-detail-help = 锐化、降噪、平滑皮肤、暗角和颗粒
 develop-tab-mask-help = 所选图层的不透明度、混合模式和区域
 develop-tab-lens-help = 校正畸变、彩色边缘和暗角
 develop-tab-crop-help = 裁剪、拉直、校正透视、旋转或翻转照片
-develop-tab-info-help = 文件和相机
-develop-tab-history-help = 快照和编辑步骤
+develop-tab-history-photo-help = 快照、编辑步骤和照片信息
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = 信息
 develop-info-file = 文件
 develop-info-format = 格式
 develop-info-size = 大小

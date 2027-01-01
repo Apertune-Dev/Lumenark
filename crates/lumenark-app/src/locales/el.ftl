@@ -242,7 +242,7 @@ settings-read-ahead = Προανάγνωση της επόμενης και πρ
 settings-read-ahead-hint = Ανοίγουν πιο γρήγορα, αλλά χρειάζονται έως 1 GB μνήμης
 settings-histogram = Ιστόγραμμα
 histogram-brightness = Φως
-settings-show-map = Εμφάνιση χάρτη στην καρτέλα Πληροφορίες για φωτογραφίες με τοποθεσία
+settings-show-photo-map = Εμφάνιση χάρτη για φωτογραφίες με τοποθεσία
 settings-map-privacy = Ο χάρτης προέρχεται από το OpenStreetMap, το οποίο μπορεί να δει ποια περιοχή κοιτάζετε. Χωρίς τον χάρτη, το Lumenark δεν επικοινωνεί μαζί του και εξακολουθεί να εμφανίζει τις συντεταγμένες και την τοποθεσία.
 settings-restore-panel-layout = Επαναφορά διάταξης πλαισίων
 settings-restore-panel-layout-hint = Επαναφέρετε τα πλαίσια δίπλα στη φωτογραφία εκεί που ήταν αρχικά
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Μόνο ένα από αυτά τα αρχεία 
 import-groups-all-decided = Αποφασίσατε για όλες τις ομάδες
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Στυλ
 develop-tab-light = Φως
 develop-tab-color = Χρώμα
 develop-tab-detail = Λεπτομέρεια
 develop-tab-mask = Μάσκα
 develop-tab-lens = Φακός
 develop-tab-crop = Περικοπή
-develop-tab-info = Πληροφορίες
 develop-tab-history = Ιστορικό
+develop-tab-looks-help = Προφίλ κάμερας, στυλ και προεπιλογές
 develop-tab-light-help = Έκθεση, αντίθεση και καμπύλες
 develop-tab-color-help = Ισορροπία λευκού, κορεσμός, ασπρόμαυρο, μεμονωμένα χρώματα και διαβάθμιση χρώματος
 develop-tab-detail-help = Όξυνση, μείωση θορύβου, λείο δέρμα, βινιέτα και κόκκος
 develop-tab-mask-help = Αδιαφάνεια, τρόπος ανάμειξης και περιοχή του επιλεγμένου επιπέδου
 develop-tab-lens-help = Διόρθωση παραμόρφωσης, χρωματικών αποκλίσεων και σκοτεινών γωνιών
 develop-tab-crop-help = Περικοπή, ευθυγράμμιση, διόρθωση προοπτικής, περιστροφή ή αναστροφή της φωτογραφίας
-develop-tab-info-help = Αρχείο και κάμερα
-develop-tab-history-help = Στιγμιότυπα και βήματα επεξεργασίας
+develop-tab-history-photo-help = Στιγμιότυπα, βήματα επεξεργασίας και πληροφορίες φωτογραφίας
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Πληροφορίες
 develop-info-file = Αρχείο
 develop-info-format = Μορφή
 develop-info-size = Μέγεθος

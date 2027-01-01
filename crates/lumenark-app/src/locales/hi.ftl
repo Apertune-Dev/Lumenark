@@ -242,7 +242,7 @@ settings-read-ahead = अगली और पिछली फ़ोटो पह
 settings-read-ahead-hint = वे तेज़ी से खुलती हैं, लेकिन 1 GB तक मेमोरी चाहिए
 settings-histogram = हिस्टोग्राम
 histogram-brightness = प्रकाश
-settings-show-map = स्थान वाली फ़ोटो के लिए Info टैब में नक्शा दिखाएं
+settings-show-photo-map = स्थान वाली फ़ोटो के लिए नक्शा दिखाएं
 settings-map-privacy = नक्शा OpenStreetMap से आता है, जो देख सकता है कि आप कौन सा क्षेत्र देख रहे हैं. नक्शे के बिना, Lumenark इससे संपर्क नहीं करता, और फिर भी निर्देशांक और स्थान दिखाता है.
 settings-restore-panel-layout = पैनल लेआउट पुनर्स्थापित करें
 settings-restore-panel-layout-hint = फ़ोटो के बगल वाले पैनल वापस उनकी पहली जगह पर रखें
@@ -2871,25 +2871,26 @@ import-group-identical-hint = इनमें से केवल एक फ़�
 import-groups-all-decided = आपने सभी समूहों के बारे में तय किया
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = लुक
 develop-tab-light = प्रकाश
 develop-tab-color = रंग
 develop-tab-detail = विवरण
 develop-tab-mask = मास्क
 develop-tab-lens = लेंस
 develop-tab-crop = क्रॉप
-develop-tab-info = जानकारी
 develop-tab-history = इतिहास
+develop-tab-looks-help = कैमरा प्रोफ़ाइल, लुक और प्रीसेट
 develop-tab-light-help = एक्सपोज़र, कंट्रास्ट और कर्व
 develop-tab-color-help = व्हाइट बैलेंस, सैचुरेशन, ब्लैक एंड व्हाइट, एकल रंग, और रंग ग्रेडिंग
 develop-tab-detail-help = शार्पनिंग, शोर कम करना, चिकनी त्वचा, विग्नेट और ग्रेन
 develop-tab-mask-help = चयनित परत की अपारदर्शिता, ब्लेंड मोड और क्षेत्र
 develop-tab-lens-help = विकृति, रंग किनारे और गहरे कोने सुधारें
 develop-tab-crop-help = फ़ोटो क्रॉप, सीधी, पर्सपेक्टिव सुधारें, घुमाएं या पलटें
-develop-tab-info-help = फ़ाइल और कैमरा
-develop-tab-history-help = स्नैपशॉट और संपादन चरण
+develop-tab-history-photo-help = स्नैपशॉट, संपादन चरण और फ़ोटो की जानकारी
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = जानकारी
 develop-info-file = फ़ाइल
 develop-info-format = फ़ॉर्मेट
 develop-info-size = आकार

@@ -218,7 +218,7 @@ settings-read-ahead = 次と前の写真を事前に読み込む
 settings-read-ahead-hint = より速く開きますが、最大 1 GB のメモリが必要です
 settings-histogram = ヒストグラム
 histogram-brightness = 明るさ
-settings-show-map = 位置情報のある写真の情報タブに地図を表示
+settings-show-photo-map = 位置情報のある写真の地図を表示
 settings-map-privacy = 地図は OpenStreetMap から提供され、表示した地域を把握できます。地図なしでは、Lumenark は接続せず、座標と場所も表示します。
 settings-restore-panel-layout = パネルレイアウトを復元
 settings-restore-panel-layout-hint = 写真の横のパネルを最初の位置に戻します
@@ -2603,25 +2603,26 @@ import-group-identical-hint = さらに保持しない限り、これらのフ�
 import-groups-all-decided = すべてのグループについて決定しました
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = ルック
 develop-tab-light = ライト
 develop-tab-color = カラー
 develop-tab-detail = 詳細
 develop-tab-mask = マスク
 develop-tab-lens = レンズ
 develop-tab-crop = クロップ
-develop-tab-info = 情報
 develop-tab-history = 履歴
+develop-tab-looks-help = カメラプロファイル、ルック、プリセット
 develop-tab-light-help = 露出、コントラスト、トーンカーブ
 develop-tab-color-help = ホワイトバランス、彩度、白黒、個別の色、カラーグレーディング
 develop-tab-detail-help = シャープネス、ノイズリダクション、なめらかな肌、ビネット、グレイン
 develop-tab-mask-help = 不透明度、ブレンドモード、選択したレイヤーの範囲
 develop-tab-lens-help = 歪み、色フリンジ、四隅の暗さの補正
 develop-tab-crop-help = クロップ、傾きの補正、遠近の補正、回転、反転
-develop-tab-info-help = ファイルとカメラ
-develop-tab-history-help = スナップショットと編集ステップ
+develop-tab-history-photo-help = スナップショット、編集ステップ、写真の情報
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = 情報
 develop-info-file = ファイル
 develop-info-format = 形式
 develop-info-size = サイズ

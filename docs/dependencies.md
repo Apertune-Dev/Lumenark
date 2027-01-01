@@ -22,7 +22,7 @@ safe Rust wrappers but are flagged below.
 | Files dropped from other programs on Wayland | `smithay-clipboard` with changes, in `vendor/smithay-clipboard/`; `wayland-client`, `wayland-server` (tests only) | MIT | A copy, because the original ignores files (ADR-067). Already used by `egui`, update it together |
 | Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
-| Map widget | `walkers` 0.68 | MIT | Slippy map for the Info panel, with OpenStreetMap tiles. Brings its own `reqwest` 0.13 and HTTP cache (`http-cache-reqwest`). Tile cache on disk; attribution on the map |
+| Map widget | `walkers` 0.68 | MIT | Slippy map for the photo info, with OpenStreetMap tiles. Brings its own `reqwest` 0.13 and HTTP cache (`http-cache-reqwest`). Tile cache on disk; attribution on the map |
 
 ## Image Processing & Rendering
 
@@ -156,7 +156,7 @@ OS language detection adds no packages. Linux reads the process locale directly.
 | Error handling (lib) | `thiserror` 1.0.69 and 2.0.21, with matching `thiserror-impl` versions | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror. Typed errors in libraries, and version 2.0.21 as a direct app dependency and through `fluent-syntax`; packaged license texts are in `NOTICE` |
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | OS account display name | `whoami` 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | std-only default for the local Collaboration name, trying username then real name. Source: https://github.com/ardaku/whoami. Permissive software redistribution terms; no restriction on commercial use of user output |
-| Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the Info panel, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |
+| Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the photo info, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
 | Same file under another path | `same-file` | Unlicense OR MIT | Export protection, model-download identity checks, and MCP lock identities: detects links, hard-link aliases, and replacements on all platforms without unsafe code |

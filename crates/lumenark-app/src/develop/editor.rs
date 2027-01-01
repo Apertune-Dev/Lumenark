@@ -506,12 +506,11 @@ impl LumenarkApp {
                 self.ui_limits(ui, session.image_ref().id);
             }
             self.ui_variant_selector(ui);
-            if is_locked && self.develop_tab() != DevelopTab::Info {
+            // What is known about the file stays readable, and can be scrolled.
+            if is_locked && self.develop_tab() != DevelopTab::History {
                 ui.disable();
             }
-            self.ui_look_section(ui);
-            self.ui_presets(ui);
-            self.ui_develop_tab(ui);
+            self.ui_develop_tab(ui, is_locked);
         });
         show_panel(ui, egui::Panel::top("tool_bar"), is_shown, |ui| {
             if is_opening {
@@ -541,7 +540,7 @@ impl LumenarkApp {
     }
 
     /// Render the tools of the chosen tab.
-    fn ui_develop_tab(&mut self, ui: &mut egui::Ui) {
+    fn ui_develop_tab(&mut self, ui: &mut egui::Ui, is_locked: bool) {
         if self.mask_tools.tool == CanvasTool::Repair {
             self.ui_repair_settings(ui);
             return;
@@ -560,10 +559,13 @@ impl LumenarkApp {
             .id_salt(tab.key())
             .auto_shrink(false)
             .show(ui, |ui| match tab {
+                DevelopTab::Looks => {
+                    self.ui_look_section(ui);
+                    self.ui_presets(ui);
+                }
                 DevelopTab::Lens => self.ui_lens(ui),
                 DevelopTab::Crop => self.ui_crop_settings(ui),
-                DevelopTab::History => self.ui_history(ui),
-                _ => self.ui_info(ui),
+                _ => self.ui_history(ui, is_locked),
             });
     }
 

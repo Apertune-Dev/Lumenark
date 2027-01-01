@@ -242,7 +242,7 @@ settings-read-ahead = Lees de volgende en vorige foto vooraf in
 settings-read-ahead-hint = Ze openen sneller, maar vereisen tot 1 GB geheugen
 settings-histogram = Histogram
 histogram-brightness = Licht
-settings-show-map = Toon een kaart op het tabblad Info voor foto's met een locatie
+settings-show-photo-map = Toon een kaart voor foto's met een locatie
 settings-map-privacy = De kaart komt van OpenStreetMap, dat kan zien welk gebied u bekijkt. Zonder de kaart neemt Lumenark geen contact met OpenStreetMap op en toont het nog steeds de coördinaten en de plaats.
 settings-restore-panel-layout = Paneelindeling herstellen
 settings-restore-panel-layout-hint = Zet de panelen naast de foto terug op hun oorspronkelijke plaats
@@ -2871,25 +2871,26 @@ import-group-identical-hint = Slechts een van deze bestanden wordt geïmporteerd
 import-groups-all-decided = U heeft over alle groepen beslist
 # Develop shell: the tool tabs beside the photo. Widget and scroll identities
 # use the stable DevelopTab key, never these labels.
+develop-tab-looks = Looks
 develop-tab-light = Licht
 develop-tab-color = Kleur
 develop-tab-detail = Detail
 develop-tab-mask = Masker
 develop-tab-lens = Lens
 develop-tab-crop = Bijsnijden
-develop-tab-info = Info
 develop-tab-history = Geschiedenis
+develop-tab-looks-help = Cameraprofiel, looks en voorinstellingen
 develop-tab-light-help = Belichting, contrast en tooncurves
 develop-tab-color-help = Witbalans, verzadiging, zwart-wit, afzonderlijke kleuren en kleurgrading
 develop-tab-detail-help = Verscherping, ruisonderdrukking, gladde huid, vignette en korrel
 develop-tab-mask-help = Dekking, mengmodus en gebied van de geselecteerde laag
 develop-tab-lens-help = Corrigeer vervorming, kleurfranje en donkere hoeken
 develop-tab-crop-help = Bijsnijden, rechtzetten, perspectief corrigeren, draaien of spiegelen van de foto
-develop-tab-info-help = Bestand en camera
-develop-tab-history-help = Momentopnamen en bewerkingsstappen
+develop-tab-history-photo-help = Momentopnamen, bewerkingsstappen en foto-info
 
-# Develop info tab. The values are raw data: filenames, camera and lens
+# Develop photo info, in the History tab. The values are raw data: filenames, camera and lens
 # metadata, coordinates, and dimensions stay verbatim.
+develop-info-title = Info
 develop-info-file = Bestand
 develop-info-format = Formaat
 develop-info-size = Grootte

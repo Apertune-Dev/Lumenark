@@ -42,7 +42,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Correct light and color | A double-click on a photo, then **Light** and **Color** | The photo changes while a slider moves, and the thumbnail in the Library follows. The same after a restart | `develop`: Exposure and Tone Adjustments, White Balance, Color Hints on Sliders |
-| Take edits back | Undo, and **History** | Each step backward and forward | `develop`: Undo and Redo, History Stack and Snapshots |
+| Take edits back | Undo, and **History** | Each step backward and forward, and below the steps what is known about the photo | `develop`: Undo and Redo, History Stack and Snapshots |
 | Crop and straighten | **Crop** | The new crop in Develop, the Library, and an export | `develop`: Crop and Straighten |
 | Edit a part of a photo | **Mask**, with a gradient and the brush on the photo | Only that part changes, also zoomed in, and the mask follows the pointer | `masking`: Drawing Gradients, Brush Mask, Mask Editing on the Photo |
 | Work with layers | The layers in Develop | Order, opacity, blend mode, and visibility change the photo | `layers`: Layer Stack, Layer Opacity and Blend Modes, Layer Visibility Toggle |
@@ -50,7 +50,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |
 | Remove noise | **AI noise removal** in **Detail** | Progress, a clean photo, and an app that stays usable | `develop`: AI Noise Removal |
 | Edit many photos alike | Copying the edits of a photo, then pasting them to a selection | All of them changed, and undo works | `presets`: Copy and Paste Adjustments, Edits of Several Photos |
-| Use an own preset | **Save as preset…**, then another photo | The same adjustments there, and the preset after a restart | `presets`: Develop Presets, Apply Preset |
+| Use an own preset | **Looks**, then **Save as preset…**, then another photo | The same adjustments there, and the preset after a restart | `presets`: Develop Presets, Apply Preset |
 | Render without a graphics card | Starting on a computer without one | The same photo, only slower, and a hint in the status bar | `gpu-compute`: CPU Fallback, Matching Renderers |
 
 ## Give photos away
