@@ -3,20 +3,18 @@
 //! Files without an end can look fine: their size, camera, and preview are at the start. So this
 //! looks for the data that the file says it has. That does not prove that the photo can be opened.
 
-use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use flashraw::{CorruptionPolicy, DecodeOptions, FlashRaw, OutputFormat};
-use tiff::decoder::Decoder;
-use tiff::tags::Tag;
 
 use crate::decode::is_raw;
 use crate::gain_map::{end_of_image, may_have_more_images};
 
 /// Files that end with this many zeros may have got their size before their content. Some programs
-/// do that, but dark photos without compression can end like this, too.
-const EMPTY_END: usize = 4096;
+/// do that, but dark photos without compression can end like this, too. Shorter ends are common,
+/// because cameras fill up the last block.
+const EMPTY_END: usize = 512;
 
 /// Whether a file has all of its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,26 +26,25 @@ pub enum Completeness {
     Unknown,
 }
 
-/// Find out whether a photo was written to its end. Reads the whole file, and unpacks RAW photos, but
-/// does not develop them. Fails only if the file cannot be read.
-pub fn completeness(path: &Path) -> std::io::Result<Completeness> {
-    let file = std::fs::read(path)?;
+/// Find out whether a photo was written to its end. `file` is the content of the file at `path`.
+/// Unpacks RAW photos, but does not develop them.
+pub fn completeness(path: &Path, file: &[u8]) -> Completeness {
     if is_raw(path) {
-        return Ok(of_raw(&file));
+        return of_raw(file);
     }
-    Ok(match file.as_slice() {
-        [0xff, 0xd8, 0xff, ..] => of_jpeg(&file),
-        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => of_png(&file),
+    match file {
+        [0xff, 0xd8, 0xff, ..] => of_jpeg(file),
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => of_png(file),
         [b'R', b'I', b'F', b'F', a, b, c, d, ..] => {
             let size = u32::from_le_bytes([*a, *b, *c, *d]);
-            with_all(&file, u64::from(size) + 8)
+            with_all(file, u64::from(size) + 8)
         }
-        [b'I', b'I', 42 | 43, 0, ..] | [b'M', b'M', 0, 42 | 43, ..] => of_tiff(&file),
+        [b'I', b'I', 42 | 43, 0, ..] | [b'M', b'M', 0, 42 | 43, ..] => of_tiff(file),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] | [0, 0, 0, 12, b'J', b'X', b'L', b' ', ..] => {
-            of_boxes(&file)
+            of_boxes(file)
         }
         _ => Completeness::Unknown,
-    })
+    }
 }
 
 /// For a file that needs its first `end` bytes.
@@ -73,7 +70,9 @@ fn of_raw(file: &[u8]) -> Completeness {
         raw.decode(options)?;
         let ends = raw.previews().iter();
         let ends = ends.map(|preview| preview.offset.saturating_add(preview.length));
-        Ok(match with_all(file, ends.max().unwrap_or(0)) {
+        // The decoder leaves out previews of TIFF-based files that are cut off.
+        let end = TiffEnds::read(file).map_or(0, |ends| ends.pixels.max(ends.other));
+        Ok(match with_all(file, ends.max().unwrap_or(0).max(end)) {
             // The photo itself is there, and programs that change files can forget a preview.
             Completeness::Incomplete => Completeness::Unknown,
             found => found,
@@ -83,6 +82,10 @@ fn of_raw(file: &[u8]) -> Completeness {
     match catch_unwind(AssertUnwindSafe(check)) {
         Ok(Ok(found)) => found,
         Ok(Err(e)) if e.truncation().is_some() => Completeness::Incomplete,
+        // Such as a compression that the decoder does not know.
+        _ if TiffEnds::read(file).is_some_and(|ends| ends.pixels > file.len() as u64) => {
+            Completeness::Incomplete
+        }
         _ => Completeness::Unknown,
     }
 }
@@ -127,37 +130,148 @@ fn of_png(file: &[u8]) -> Completeness {
 }
 
 fn of_tiff(file: &[u8]) -> Completeness {
-    /// More than any photo has. Damaged files must not take long.
-    const MOST_IMAGES: usize = 64;
+    match TiffEnds::read(file) {
+        Some(ends) if ends.other > file.len() as u64 => Completeness::Incomplete,
+        Some(ends) if ends.pixels > 0 => with_all(file, ends.pixels),
+        _ => Completeness::Unknown,
+    }
+}
 
-    let end = || -> tiff::TiffResult<Option<u64>> {
-        let mut decoder = Decoder::new(Cursor::new(file))?;
-        let mut end = 0;
-        for _ in 0..MOST_IMAGES {
-            for (starts, sizes) in [
-                (Tag::StripOffsets, Tag::StripByteCounts),
-                (Tag::TileOffsets, Tag::TileByteCounts),
-            ] {
-                let Some(starts) = decoder.find_tag_unsigned_vec::<u64>(starts)? else {
+/// Where the parts of a TIFF file end, which can be after the end of the file.
+#[derive(Default)]
+struct TiffEnds {
+    /// Strips and tiles of all images, also of previews.
+    pixels: u64,
+    /// Directories, metadata, and previews that are JPEG files.
+    other: u64,
+}
+
+impl TiffEnds {
+    /// `None` if the file is not a TIFF file, or has an empty directory, which may not be written yet.
+    fn read(file: &[u8]) -> Option<Self> {
+        /// More than any photo has. Damaged files must not take long.
+        const MOST_DIRECTORIES: usize = 64;
+
+        let reader = TiffReader::new(file)?;
+        let word = reader.word;
+        let mut ends = Self::default();
+        let mut directories = vec![reader.number(if word == 8 { 8 } else { 4 }, word)?];
+        let mut index = 0;
+        while index < directories.len().min(MOST_DIRECTORIES) {
+            let start = directories[index];
+            index += 1;
+            // The number of entries, each with a tag, a type, a count, and a value, and the next directory.
+            let count_size = if word == 8 { 8 } else { 2 };
+            let entry_size = 4 + 2 * word;
+            let Some(count) = reader.number(start, count_size) else {
+                ends.other = ends.other.max(start.saturating_add(count_size));
+                continue;
+            };
+            if count == 0 {
+                return None;
+            }
+            let first = start.saturating_add(count_size);
+            let next = first.saturating_add(count.saturating_mul(entry_size));
+            ends.other = ends.other.max(next.saturating_add(word));
+            let (mut starts, mut sizes) = (Vec::new(), Vec::new());
+            let mut jpeg = [0; 2];
+            for entry in (0..count).map(|entry| first.saturating_add(entry * entry_size)) {
+                let Some(tag) = reader.number(entry, 2) else {
+                    break;
+                };
+                let Some((values, end)) = reader.values(entry) else {
                     continue;
                 };
-                let Some(sizes) = decoder.find_tag_unsigned_vec::<u64>(sizes)? else {
-                    return Ok(None);
-                };
-                let ends = starts.iter().zip(&sizes);
-                let ends = ends.map(|(start, size)| start.saturating_add(*size));
-                end = end.max(ends.max().unwrap_or(0));
+                ends.other = ends.other.max(end);
+                match tag {
+                    // Strips and tiles.
+                    273 | 324 => starts.extend(values),
+                    279 | 325 => sizes.extend(values),
+                    513 => jpeg[0] = values.first().copied().unwrap_or(0),
+                    514 => jpeg[1] = values.first().copied().unwrap_or(0),
+                    // More images, EXIF data, and the location.
+                    330 | 34665 | 34853 => directories.extend(values),
+                    _ => {}
+                }
             }
-            if !decoder.more_images() {
-                break;
+            let pixels = starts.iter().zip(&sizes);
+            let pixels = pixels.map(|(start, size)| start.saturating_add(*size));
+            ends.pixels = ends.pixels.max(pixels.max().unwrap_or(0));
+            ends.other = ends.other.max(jpeg[0].saturating_add(jpeg[1]));
+            if let Some(next) = reader.number(next, word).filter(|next| *next != 0)
+                && !directories.contains(&next)
+            {
+                directories.push(next);
             }
-            decoder.next_image()?;
         }
-        Ok((end > 0).then_some(end))
-    };
-    match end() {
-        Ok(Some(end)) => with_all(file, end),
-        _ => Completeness::Unknown,
+        Some(ends)
+    }
+}
+
+/// Reads numbers of a TIFF file.
+struct TiffReader<'a> {
+    file: &'a [u8],
+    is_little: bool,
+    /// Bytes of a position. Files over 4 GB need 8.
+    word: u64,
+}
+
+impl<'a> TiffReader<'a> {
+    fn new(file: &'a [u8]) -> Option<Self> {
+        let (is_little, word) = match file.first_chunk()? {
+            b"II\x2a\0" => (true, 4),
+            b"MM\0\x2a" => (false, 4),
+            b"II\x2b\0" => (true, 8),
+            b"MM\0\x2b" => (false, 8),
+            _ => return None,
+        };
+        Some(Self {
+            file,
+            is_little,
+            word,
+        })
+    }
+
+    fn number(&self, start: u64, size: u64) -> Option<u64> {
+        let start = usize::try_from(start).ok()?;
+        let bytes = self.file.get(start..start.checked_add(size as usize)?)?;
+        let add = |number: u64, byte: &u8| number << 8 | u64::from(*byte);
+        Some(if self.is_little {
+            bytes.iter().rev().fold(0, add)
+        } else {
+            bytes.iter().fold(0, add)
+        })
+    }
+
+    /// The values of an entry if they can be positions or sizes, and where they end.
+    fn values(&self, entry: u64) -> Option<(Vec<u64>, u64)> {
+        let kind = self.number(entry + 2, 2)?;
+        let count = self.number(entry + 4, self.word)?;
+        let size = match kind {
+            1 | 2 | 6 | 7 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 | 13 => 4,
+            5 | 10 | 12 | 16..=18 => 8,
+            _ => return None,
+        };
+        let inside = entry + 4 + self.word;
+        let length = count.saturating_mul(size);
+        let start = if length <= self.word {
+            inside
+        } else {
+            self.number(inside, self.word)?
+        };
+        let end = start.saturating_add(length);
+        let is_position = matches!(kind, 3 | 4 | 13 | 16 | 18);
+        let values = if is_position && end <= self.file.len() as u64 {
+            let places = (0..count).map(|index| start + index * size);
+            places
+                .filter_map(|place| self.number(place, size))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some((values, end))
     }
 }
 
@@ -204,16 +318,15 @@ fn of_boxes(file: &[u8]) -> Completeness {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use image::{ImageFormat, Rgb, RgbImage};
 
     use super::*;
     use crate::test_support::sample_dng;
 
     fn check(name: &str, content: &[u8]) -> Completeness {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(name);
-        std::fs::write(&path, content).unwrap();
-        completeness(&path).unwrap()
+        completeness(Path::new(name), content)
     }
 
     /// A photo with details, so that its pixels need space.
@@ -267,41 +380,78 @@ mod tests {
 
     #[test]
     fn test_parts_that_look_like_photos_are_incomplete() {
-        // The size and the camera are known already, so these could be imported. The TIFF file of the
-        // test says at its end where its pixels are, so nothing can open a part of it.
-        for (name, file) in files().into_iter().filter(|(name, _)| *name != "a.tif") {
+        // The size and the camera of most are known already, so these could be imported.
+        for (name, file) in files() {
             let part = &file[..file.len() * 9 / 10];
             assert_eq!(check(name, part), Completeness::Incomplete, "{name}");
         }
     }
 
-    #[test]
-    fn test_tiff_that_starts_with_its_directory() {
-        let (width, height) = (64_u32, 48_u32);
-        let size = width * height;
-        let start = 8 + 2 + 9 * 12 + 4;
-        let entries = [
-            (256_u16, width),
-            (257, height),
-            (258, 8),
-            (259, 1),
-            (262, 1),
-            (273, start),
-            (277, 1),
-            (278, height),
-            (279, size),
-        ];
-        let mut file = b"II\x2a\0\x08\0\0\0\x09\0".to_vec();
-        for (tag, value) in entries {
-            file.extend(tag.to_le_bytes());
-            file.extend([4, 0, 1, 0, 0, 0]);
-            file.extend(value.to_le_bytes());
+    /// Numbers of a TIFF directory, which ends with the position of the next one.
+    fn directory(entries: &[(u16, u16, u32, u32)], next: u32) -> Vec<u8> {
+        let mut bytes = (entries.len() as u16).to_le_bytes().to_vec();
+        for (tag, kind, count, value) in entries {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend(kind.to_le_bytes());
+            bytes.extend(count.to_le_bytes());
+            bytes.extend(value.to_le_bytes());
         }
-        file.extend([0; 4]);
-        file.resize((start + size) as usize, 100);
+        bytes.extend(next.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn test_parts_of_a_tiff_in_any_order() {
+        const SIZE: u32 = 1000;
+        // The first directory and its pixels, the second one and its pixels, and then a profile.
+        let length = 2 + 3 * 12 + 4;
+        let second = 8 + length + SIZE;
+        let end = second + length + SIZE;
+        let mut file = b"II\x2a\0\x08\0\0\0".to_vec();
+        let first = [
+            (273, 4, 1, 8 + length),
+            (279, 4, 1, SIZE),
+            (34675, 7, SIZE, end),
+        ];
+        file.extend(directory(&first, second));
+        file.extend([100; SIZE as usize]);
+        let other = [
+            (273, 4, 1, second + length),
+            (279, 4, 1, SIZE),
+            (256, 4, 1, 9),
+        ];
+        file.extend(directory(&other, 0));
+        file.extend([100; 2 * SIZE as usize]);
         assert_eq!(check("a.tif", &file), Completeness::Complete);
-        file.pop();
-        assert_eq!(check("a.tif", &file), Completeness::Incomplete);
+        for part in [600, second as usize + 9, end as usize - 9, file.len() - 9] {
+            let found = check("a.tif", &file[..part]);
+            assert_eq!(found, Completeness::Incomplete, "{part} bytes");
+        }
+        // No decoder knows what this is, but its pixels are missing.
+        assert_eq!(check("a.nef", &file), Completeness::Unknown);
+        assert_eq!(check("a.nef", &file[..600]), Completeness::Incomplete);
+    }
+
+    #[test]
+    fn test_preview_after_the_pixels_of_a_raw_photo() {
+        // The next directory has only a preview.
+        let mut file = sample_dng(64, 48, 1, [4000; 4]);
+        let count = u32::from(u16::from_le_bytes([file[8], file[9]]));
+        let next = 10 + count as usize * 12;
+        let start = file.len() as u32;
+        file[next..next + 4].copy_from_slice(&start.to_le_bytes());
+        let preview = photo(ImageFormat::Jpeg);
+        let length = 2 + 3 * 12 + 4;
+        let entries = [
+            (254, 4, 1, 1),
+            (513, 4, 1, start + length),
+            (514, 4, 1, preview.len() as u32),
+        ];
+        file.extend(directory(&entries, 0));
+        file.extend(&preview);
+        assert_eq!(check("a.dng", &file), Completeness::Complete);
+        let part = &file[..file.len() - preview.len() / 2];
+        assert_eq!(check("a.dng", part), Completeness::Unknown);
     }
 
     #[test]
@@ -336,6 +486,5 @@ mod tests {
         assert_eq!(check("a.jxl", stream), Completeness::Unknown);
         assert_eq!(check("a.jpg", b"text"), Completeness::Unknown);
         assert_eq!(check("a.nef", b"text"), Completeness::Unknown);
-        assert!(completeness(Path::new("/missing/a.jpg")).is_err());
     }
 }

@@ -110,7 +110,7 @@ appear, until the user stops it or closes the app. It SHALL NOT change the files
 - **THEN** it SHALL NOT be imported before it stopped changing
 
 #### Scenario: Copying a file pauses
-- **WHEN** a file in the watched folder stops changing, but content that it says it has is missing at its end
+- **WHEN** a file in the watched folder stops changing, but the file says that the photo needs more than is there
 - **THEN** it SHALL NOT be imported, no matter how long the pause is
 - **THEN** the user SHALL see after 30 seconds that it was not imported, and why
 - **WHEN** the rest of the file arrives
