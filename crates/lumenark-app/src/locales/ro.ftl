@@ -3061,7 +3061,6 @@ develop-history-part-layer-removed-count = { $count ->
    *[other] Șterge { $count } de straturi
 }
 develop-history-part-layers-changed = Straturi
-develop-history-part-layer-one = Strat „{ $name }”
 develop-history-part-layer-order = Ordinea straturilor
 
 # Develop editor shell: dock titles, the variant selector, and statuses.
