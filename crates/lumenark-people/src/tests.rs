@@ -221,6 +221,9 @@ fn test_no_sky_in_a_photo_of_grass() {
     assert!(find_sky(&image, 0).unwrap().is_none());
 }
 
+/// The color of each place, if something is there.
+type Background = dyn Fn([f32; 2]) -> Option<[u8; 3]>;
+
 /// The drawing of a person with something in the background, and with twice as many pixels.
 fn person(background: impl Fn([f32; 2]) -> Option<[u8; 3]>) -> LinearImage {
     let image = RgbaImage::from_fn(2 * SIZE, 2 * SIZE, |x, y| {
@@ -339,7 +342,7 @@ fn test_other_lines_are_no_hairs() {
         (line && x < 100.0).then_some([70, 45, 30])
     };
     let empty = |_: [f32; 2]| None;
-    let backgrounds: [(&str, &dyn Fn([f32; 2]) -> Option<[u8; 3]>); 4] = [
+    let backgrounds: [(&str, &Background); 4] = [
         ("nothing", &empty),
         ("leaves", &leaves),
         ("a short edge", &edge),
