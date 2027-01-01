@@ -5502,7 +5502,6 @@ pen-tablet-slider-strength = Сила
 pen-tablet-mask-hint = Закрасить маску выбранного слоя красным
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Показывает ту же фотографию для планшета с экраном или любого другого. Рабочий стол должен расширять основной экран, а не зеркалировать его.
 pen-second-window-screen = Экран
 pen-second-window-tools = Инструменты
 pen-second-window-tools-hint = Кисть, ластик и исправление во втором окне

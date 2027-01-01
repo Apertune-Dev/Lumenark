@@ -2040,6 +2040,7 @@ impl LumenarkApp {
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }
+                TaskResult::LatestLoaded { id, result } => self.finish_loading_latest(id, result),
                 TaskResult::Exported(result) => self.finish_export(result),
                 TaskResult::Printed(result) => self.finish_print(result),
                 TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),
@@ -2150,11 +2151,20 @@ impl LumenarkApp {
 
     /// Render everything that shows the photo again.
     pub(crate) fn invalidate_previews(&mut self) {
+        self.invalidate_open_photo();
+        self.second_window.preview.invalidate();
+    }
+
+    /// Render only the open photo again. The second window can show another one, which would get
+    /// coarse while the user moves a slider.
+    fn invalidate_open_photo(&mut self) {
         self.preview.invalidate();
         self.preview_before.invalidate();
         self.camera_jpeg.preview.invalidate();
-        self.second_window.preview.invalidate();
         self.loupe.texture.invalidate();
+        if self.second_window_shows_main() {
+            self.second_window.preview.invalidate();
+        }
     }
 
     /// Render the open photos again, because the available effects changed.
@@ -2167,7 +2177,7 @@ impl LumenarkApp {
 
     /// Update everything that depends on the edits of the previous image or variant.
     pub(crate) fn show_other_edits(&mut self) {
-        self.invalidate_previews();
+        self.invalidate_open_photo();
         self.histogram.invalidate();
         self.show_before = false;
         self.lens_panel.reset();
@@ -2596,7 +2606,7 @@ impl LumenarkApp {
         self.unsaved_edits = true;
         self.show_before = false;
         self.camera_jpeg.close();
-        self.invalidate_previews();
+        self.invalidate_open_photo();
         self.histogram.invalidate();
     }
 

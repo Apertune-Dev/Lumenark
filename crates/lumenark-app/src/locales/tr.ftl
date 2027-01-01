@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = Güç
 pen-tablet-mask-hint = Seçili katmanın maskesini kırmızı boya
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Ekranlı bir tablet veya herhangi bir başkası için aynı fotoğrafı gösterir. Masaüstü ana ekranı genişletmelidir, yansıtmamalıdır.
 pen-second-window-screen = Ekran
 pen-second-window-tools = Araçlar
 pen-second-window-tools-hint = İkinci pencerede fırça, silgi ve onarım

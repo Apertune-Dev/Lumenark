@@ -496,6 +496,11 @@ impl LumenarkApp {
         if update.added + update.combined + update.found_again > 0 {
             self.refresh_catalog_info();
         }
+        if let Some(id) = update.latest {
+            // Not held back while the main window is busy, because this is another screen. Known
+            // before its JPEG is removed, which stays visible until this photo is ready.
+            self.second_window.latest.arrive(id);
+        }
         if !update.late_pairs.is_empty() {
             self.combine_pairs(ctx, &update.late_pairs);
             // Both photos were counted, but one of them is a part of the other now.
@@ -517,7 +522,7 @@ impl LumenarkApp {
         }
     }
 
-    /// Show a photo large, unless that would disturb the user.
+    /// Show a photo large in the main window, unless that would disturb the user.
     fn show_new_photo(&mut self, ctx: &egui::Context, id: ImageId) {
         let is_busy = self.module != Module::Library
             || self.compare_active

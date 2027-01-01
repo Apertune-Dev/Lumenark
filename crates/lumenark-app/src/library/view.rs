@@ -610,6 +610,7 @@ impl LumenarkApp {
         }
         self.invalidate_pending_loads();
         self.close_removed_photo(ids);
+        self.second_window.latest.reload(ids);
         for id in ids {
             self.library.thumbnails.invalidate(*id);
         }

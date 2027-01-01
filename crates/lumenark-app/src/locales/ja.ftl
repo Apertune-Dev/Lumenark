@@ -4752,7 +4752,6 @@ pen-tablet-slider-strength = 強さ
 pen-tablet-mask-hint = 選択したレイヤーのマスクを赤で表示
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = 同じ写真を表示します。画面付きタブレットやその他の画面で使用します。デスクトップはメイン画面をミラーリングではなく拡張する必要があります。
 pen-second-window-screen = 画面
 pen-second-window-tools = ツール
 pen-second-window-tools-hint = 2 つ目のウィンドウでのブラシ、消しゴム、修復

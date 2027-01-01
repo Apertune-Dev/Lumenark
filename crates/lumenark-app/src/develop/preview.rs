@@ -96,6 +96,8 @@ pub struct PreviewTexture {
     wanted: Option<(View, Shown)>,
     wanted_since: Instant,
     progress: Progress,
+    /// The photo that was rendered last, also if that failed.
+    photo: Option<PhotoKey>,
     /// The latest preview, also if it is outdated.
     current: Option<(PhotoKey, Frame)>,
     /// Only used if rendering is slow.
@@ -116,6 +118,7 @@ impl PreviewTexture {
             wanted: None,
             wanted_since: Instant::now(),
             progress: Progress::Outdated,
+            photo: None,
             current: None,
             running: None,
             cost: None,
@@ -162,7 +165,8 @@ impl PreviewTexture {
             self.wanted = Some((view, shown));
         }
         let photo = session.photo_key();
-        if self.current.as_ref().is_some_and(|(of, _)| *of != photo) {
+        if self.photo.as_ref() != Some(&photo) {
+            self.photo = Some(photo.clone());
             self.current = None;
             self.progress = Progress::Outdated;
         }
@@ -518,6 +522,38 @@ mod tests {
 
         // The picture of another photo would be wrong.
         assert_eq!(update(&mut preview, &open("b.png")), None);
+    }
+
+    /// The second window shows one new photo after another, with the same size and place.
+    #[test]
+    fn test_another_photo_is_rendered_after_one_that_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let renderer = Arc::new(Renderer::cpu());
+        let path = dir.path().join("a.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let open = || lumenark_services::open_image(None, &renderer, &path).unwrap();
+        let (failed, next) = (open(), open());
+        let view = View::full([40, 20]);
+        let shown = Shown {
+            geometry: failed.graph().geometry,
+            mask: None,
+            is_unedited: false,
+        };
+        let ctx = egui::Context::default();
+        let mut preview = PreviewTexture::new(None);
+        let (_, result) = preview.update(&ctx, &renderer, &failed, view, shown);
+        result.unwrap();
+        // What a failed render leaves behind.
+        preview.running = None;
+        preview.current = None;
+        preview.progress = Progress::Finished;
+
+        let (_, result) = preview.update(&ctx, &renderer, &failed, view, shown);
+        result.unwrap();
+        assert!(!preview.is_busy(), "not tried again in every frame");
+        let (_, result) = preview.update(&ctx, &renderer, &next, view, shown);
+        result.unwrap();
+        assert!(preview.is_busy());
     }
 
     #[test]

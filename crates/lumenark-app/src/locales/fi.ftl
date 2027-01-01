@@ -5208,7 +5208,6 @@ pen-tablet-slider-strength = Voimakkuus
 pen-tablet-mask-hint = Väritä valitun tason maski punaiseksi
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Näyttää saman valokuvan tabletille, jossa on näyttö, tai mille tahansa muulle näytölle. Työpöydän on laajennettava päänäyttöä, ei peilikuvata sitä.
 pen-second-window-screen = Näyttö
 pen-second-window-tools = Työkalut
 pen-second-window-tools-hint = Sivellin, pyyhekumi ja korjaus toisessa ikkunassa

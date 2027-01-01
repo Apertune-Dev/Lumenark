@@ -132,6 +132,10 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] While more than 10,000 photos are imported, with the catalog on a hard disk if possible, the window stays responsive in Library and Develop, and no error about the catalog appears
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
+- [ ] During a tethered session, the second window with **Latest capture** in full screen on another screen: each new photo
+      appears there with the preset of the session, while another photo is edited in the main window. Ending the session
+      keeps the last photo. On Linux with Wayland, also while another application covers the main window
+- [ ] The same with AI noise removal in the preset, and with a pen in the second window, which must not draw there
 - [ ] Finding missing files after a disk was disconnected
 - [ ] A project whose folder on disk is on a USB drive: an import, a tethered session, and an export go there. After removing
       the drive, each of them names the missing folder and creates nothing

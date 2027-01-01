@@ -5355,7 +5355,6 @@ pen-tablet-slider-strength = Força
 pen-tablet-mask-hint = Colorir a máscara da camada selecionada de vermelho
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Mostra a mesma foto, para um tablete com ecrã ou qualquer outro. O ambiente de trabalho tem de estender o ecrã principal, não o espelhar.
 pen-second-window-screen = Ecrã
 pen-second-window-tools = Ferramentas
 pen-second-window-tools-hint = Pincel, borracha e reparação na segunda janela

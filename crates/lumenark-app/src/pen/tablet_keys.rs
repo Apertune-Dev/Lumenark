@@ -296,9 +296,10 @@ impl LumenarkApp {
             self.canvas.zoom_by(factor);
             return;
         }
+        let moves_main = self.second_window_moves_main();
         let canvas = &mut self.second_window.canvas;
         canvas.zoom_by(factor);
-        if self.settings.second_window.main_follows && !self.mask_tools.tool.is_crop() {
+        if moves_main && !self.mask_tools.tool.is_crop() {
             self.canvas.set_view(canvas.view());
         }
     }

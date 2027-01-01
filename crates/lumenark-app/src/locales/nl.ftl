@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = Sterkte
 pen-tablet-mask-hint = Kleur het masker van de geselecteerde laag rood
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = Toont dezelfde foto, voor een tablet met een scherm of een ander scherm. De desktop moet het hoofdscherm uitbreiden, niet spiegelen.
 pen-second-window-screen = Scherm
 pen-second-window-tools = Gereedschappen
 pen-second-window-tools-hint = Penseel, gum en reparatie in het tweede venster

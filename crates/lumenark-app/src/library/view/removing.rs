@@ -113,6 +113,7 @@ impl LumenarkApp {
         let photo_work = self.is_loading
             || self.next_photos.is_running()
             || self.compare_loading
+            || self.second_window.latest.is_loading()
             || self.similar.is_running()
             || self.merge.is_running()
             || self.library.thumbnails.is_running();

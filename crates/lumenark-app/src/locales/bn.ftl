@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = শক্তি
 pen-tablet-mask-hint = নির্বাচিত লেয়ারের মাস্ক লাল রং করুন
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = একই ছবি দেখায়, স্ক্রিন সহ একটি ট্যাবলেটের জন্য বা অন্য যেকোনো। ডেস্কটপকে প্রধান স্ক্রিন প্রসারিত করতে হবে, মিরর না করতে।
 pen-second-window-screen = স্ক্রিন
 pen-second-window-tools = টুল
 pen-second-window-tools-hint = দ্বিতীয় উইন্ডোতে ব্রাশ, ইরেজার এবং মেরামত

@@ -5215,7 +5215,6 @@ pen-tablet-slider-strength = ताकत
 pen-tablet-mask-hint = चयनित परत के मास्क को लाल रंगें
 
 # The second-window settings on the Pen page. Screen names stay raw.
-pen-second-window-description = वही फ़ोटो दिखाता है, स्क्रीन वाले टैबलेट या किसी अन्य के लिए. डेस्कटॉप को मुख्य स्क्रीन विस्तारित करनी होगी, मिरर नहीं.
 pen-second-window-screen = स्क्रीन
 pen-second-window-tools = टूल
 pen-second-window-tools-hint = दूसरी विंडो में ब्रश, इरेज़र और मरम्मत

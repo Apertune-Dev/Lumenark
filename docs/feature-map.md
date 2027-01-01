@@ -22,6 +22,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Not import a photo twice | Importing the same folder again | The photos are recognized, and the user decides | `image-import`: Duplicate Detection on Import, Comparing Duplicates |
 | Interrupt an import | **Stop import**, or closing the app | A question, and the rest can be continued without duplicates | `image-import`: Confirm Stopping an Import, Continue Interrupted Imports |
 | See new photos at once | **Watch a folder…** | A file that is copied into the folder appears large | `image-import`: Watch Folder (Auto-Import) |
+| Let a client watch new photos | **Second window**, then **Latest capture** in it | Each new photo of a session or a watched folder in that window, while another photo is edited in the main one. The choice after a restart | `tethering`: Latest Capture in the Second Window; `ui-framework`: Multi-Monitor Support |
 | Shoot with a cable | **Tethered session…** | Each new photo appears, with the edits of the one before if chosen | `tethering`: Tethered Capture, Next-Capture Adjustments |
 
 ## Find and organize
