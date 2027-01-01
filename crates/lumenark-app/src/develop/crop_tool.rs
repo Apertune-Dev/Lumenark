@@ -144,7 +144,10 @@ impl CropTool {
                 && let Some(drag) = &self.drag
                 && let Some(pointer) = response.interact_pointer_pos()
             {
-                let ratio = self.ratio.value(self.is_upright, geometry, photo);
+                let ratio = self
+                    .ratio
+                    .value(self.is_upright, geometry, photo)
+                    .or_else(|| drag.ratio().filter(|_| ui.input(|i| i.modifiers.shift)));
                 changed = Some(drag.result(grip, pointer, ratio, shown, photo));
             }
             if response.drag_stopped() {
@@ -188,7 +191,7 @@ impl CropTool {
         let previous = (self.ratio, self.is_upright);
         ui.horizontal(|ui| {
             ui.label(localization.text(MessageId::DevelopCropRatioLabel));
-            egui::ComboBox::from_id_salt("crop ratio")
+            let ratios = egui::ComboBox::from_id_salt("crop ratio")
                 .width(84.0)
                 .selected_text(self.ratio.name(localization, self.is_upright))
                 .show_ui(ui, |ui| {
@@ -197,6 +200,11 @@ impl CropTool {
                         ui.selectable_value(&mut self.ratio, ratio, name);
                     }
                 });
+            if self.ratio == Ratio::Free {
+                ratios
+                    .response
+                    .on_hover_text(localization.text(MessageId::DevelopCropRatioFreeHint));
+            }
             if ui
                 .add_enabled(
                     self.ratio != Ratio::Free,
@@ -346,6 +354,11 @@ fn wanted_by(geometry: &Geometry, photo: [u32; 2]) -> Geometry {
 }
 
 impl Drag {
+    /// Width divided by height before the drag.
+    fn ratio(&self) -> Option<f32> {
+        self.rect.is_positive().then(|| self.rect.aspect_ratio())
+    }
+
     /// The crop after moving a grip to the pointer, as far as the photo reaches.
     fn result(
         &self,
@@ -378,18 +391,21 @@ fn moved_rect(rect: Rect, grip: Grip, offset: Vec2, ratio: Option<f32>, shown: R
     if grip == [0, 0] {
         return rect.translate(offset);
     }
-    let least = shown.size().max_elem() * MIN_SIDE;
+    // What is smaller already does not grow by itself.
+    let least = Vec2::splat(shown.size().max_elem() * MIN_SIDE).min(rect.size());
     let [right, bottom] = grip.map(f32::from);
     let mut size = vec2(
-        (rect.width() + offset.x * right).max(least),
-        (rect.height() + offset.y * bottom).max(least),
+        (rect.width() + offset.x * right).max(least.x),
+        (rect.height() + offset.y * bottom).max(least.y),
     );
     if let Some(ratio) = ratio {
         let width = match grip {
             [0, _] => size.y * ratio,
             [_, 0] => size.x,
             _ => size.x.max(size.y * ratio),
-        };
+        }
+        .max(least.x)
+        .max(least.y * ratio);
         size = vec2(width, width / ratio);
     }
     // The opposite side or corner stays. A direction that no side was dragged in grows
@@ -768,6 +784,175 @@ mod tests {
         assert_eq!(narrow.min, rect.min);
     }
 
+    /// A photo in a window without anything else, cropped with the pointer.
+    struct Cropping {
+        ctx: egui::Context,
+        tool: CropTool,
+        geometry: Geometry,
+    }
+
+    impl Cropping {
+        const PHOTO: [u32; 2] = [600, 400];
+
+        /// The crop is a quarter of the photo, in its middle, with another ratio.
+        fn new(ratio: Ratio) -> Self {
+            let tool = CropTool {
+                ratio,
+                ..CropTool::default()
+            };
+            let mut cropping = Self {
+                ctx: egui::Context::default(),
+                tool,
+                geometry: Geometry {
+                    size: [0.25, 0.5],
+                    ..Geometry::default()
+                },
+            };
+            cropping.frame(Vec::new());
+            cropping
+        }
+
+        /// The crop on the screen.
+        fn crop(&self) -> Rect {
+            rect_within(SHOWN, self.geometry.rect(Self::PHOTO))
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> Rect {
+            let input = egui::RawInput {
+                screen_rect: Some(SHOWN),
+                events,
+                ..Default::default()
+            };
+            let (tool, geometry) = (&mut self.tool, &mut self.geometry);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                if let Some(changed) = tool.ui_canvas(ui, SHOWN, geometry, Self::PHOTO) {
+                    *geometry = changed;
+                }
+            });
+            output.textures_delta.clear(); // `egui` panics if they are dropped unused
+            self.crop()
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) -> Rect {
+            self.frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: self.ctx.input(|i| i.modifiers),
+                },
+            ])
+        }
+
+        fn move_to(&mut self, pos: Pos2) -> Rect {
+            self.frame(vec![egui::Event::PointerMoved(pos)])
+        }
+
+        /// Press or release Shift without moving the pointer.
+        fn hold_shift(&mut self, shift: bool) -> Rect {
+            let modifiers = egui::Modifiers {
+                shift,
+                ..egui::Modifiers::NONE
+            };
+            self.frame(vec![egui::Event::ModifiersChanged(modifiers)])
+        }
+    }
+
+    fn assert_near(actual: Rect, expected: Rect) {
+        let is_near = (actual.min - expected.min).length() < 0.1
+            && (actual.max - expected.max).length() < 0.1;
+        assert!(is_near, "{actual:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn test_shift_keeps_the_ratio_of_the_crop() {
+        for grip in grips().into_iter().skip(1) {
+            let mut cropping = Cropping::new(Ratio::Free);
+            let before = cropping.crop();
+            let [right, bottom] = grip.map(f32::from);
+            let from = before.center() + before.size() / 2.0 * vec2(right, bottom);
+            cropping.hold_shift(true);
+            cropping.button(from, true);
+            let to = from + vec2(right * 30.0, bottom * 10.0);
+            cropping.move_to(to);
+            let after = cropping.button(to, false);
+
+            assert!(after.width() > before.width() + 5.0, "{grip:?}: {after:?}");
+            let (ratio, expected) = (after.aspect_ratio(), before.aspect_ratio());
+            assert!((ratio - expected).abs() < 1e-3, "{grip:?}: {ratio}");
+            // What is opposite stays where it was.
+            let opposite = |rect: Rect| rect.center() - rect.size() / 2.0 * vec2(right, bottom);
+            let moved = opposite(after) - opposite(before);
+            assert!(moved.length() < 0.1, "{grip:?}: {moved:?}");
+        }
+    }
+
+    #[test]
+    fn test_shift_works_during_a_drag() {
+        let mut cropping = Cropping::new(Ratio::Free);
+        let before = cropping.crop();
+        let to = before.max + vec2(30.0, 0.0);
+        let free = Rect::from_min_max(before.min, to);
+        let kept = Rect::from_min_size(
+            before.min,
+            before.size() * (to.x - before.min.x) / before.width(),
+        );
+
+        cropping.button(before.max, true);
+        assert_near(cropping.move_to(to), free);
+        // The ratio from before the drag, and not the one it has now.
+        assert_near(cropping.hold_shift(true), kept);
+        assert_near(cropping.hold_shift(false), free);
+        cropping.hold_shift(true);
+        assert_near(cropping.button(to, false), kept);
+    }
+
+    #[test]
+    fn test_shift_stops_at_the_edge_and_keeps_the_ratio() {
+        let mut cropping = Cropping::new(Ratio::Free);
+        let before = cropping.crop();
+        cropping.hold_shift(true);
+        cropping.button(before.max, true);
+        let after = cropping.move_to(SHOWN.max + vec2(500.0, 500.0));
+        assert!((after.bottom() - SHOWN.bottom()).abs() < 0.1, "{after:?}");
+        assert!((after.aspect_ratio() - before.aspect_ratio()).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_shift_changes_nothing_else() {
+        // A chosen ratio is kept as without Shift.
+        let drag = |ratio, shift, from: fn(Rect) -> Pos2| {
+            let mut cropping = Cropping::new(ratio);
+            let from = from(cropping.crop());
+            cropping.hold_shift(shift);
+            cropping.button(from, true);
+            cropping.move_to(from + vec2(20.0, 7.0))
+        };
+        let square = Ratio::Fixed(1, 1);
+        let corner = drag(square, true, |crop| crop.max);
+        assert_eq!(corner, drag(square, false, |crop| crop.max));
+        assert!((corner.aspect_ratio() - 1.0).abs() < 1e-3);
+        // Moving the crop still follows the pointer.
+        let moved = drag(Ratio::Free, true, |crop| crop.center());
+        assert_eq!(moved, drag(Ratio::Free, false, |crop| crop.center()));
+    }
+
+    #[test]
+    fn test_narrow_crops_keep_their_ratio() {
+        // Lower than the smallest side that a crop gets by dragging.
+        let rect = Rect::from_min_max(pos2(0.0, 100.0), pos2(300.0, 105.0));
+        let ratio = Some(rect.aspect_ratio());
+        let moved = |offset| moved_rect(rect, [1, 1], offset, ratio, SHOWN);
+        assert_near(moved(Vec2::ZERO), rect);
+        // A strip cannot get even lower.
+        assert_near(moved(vec2(-90.0, -3.0)), rect);
+        let strip = Rect::from_min_max(pos2(0.0, 100.0), pos2(300.0, 120.0));
+        let ratio = Some(strip.aspect_ratio());
+        let smallest = moved_rect(strip, [1, 1], vec2(-500.0, -500.0), ratio, SHOWN);
+        assert_near(smallest, Rect::from_min_size(strip.min, vec2(135.0, 9.0)));
+    }
+
     #[test]
     fn test_crop_slides_along_the_edge() {
         let start = Geometry {
@@ -891,6 +1076,10 @@ mod tests {
         for (id, expected) in [
             (MessageId::DevelopCropRatioLabel, "Ratio"),
             (MessageId::DevelopCropRatioFree, "Free"),
+            (
+                MessageId::DevelopCropRatioFreeHint,
+                "Hold Shift while dragging to keep the ratio of the crop",
+            ),
             (MessageId::DevelopCropRatioOriginal, "Original"),
             (MessageId::DevelopCropSwap, "Swap"),
             (MessageId::DevelopCropSwapHint, "Swap width and height"),

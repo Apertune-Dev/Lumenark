@@ -4268,6 +4268,7 @@ develop-error-mask-move = Die Maske konnte nicht verschoben werden: { $technical
 # ("{long} : {short}"), so only the worded ones are catalog messages.
 develop-crop-ratio-label = Format
 develop-crop-ratio-free = Frei
+develop-crop-ratio-free-hint = Halten Sie beim Ziehen die Umschalttaste gedrückt, um das Format des Ausschnitts beizubehalten
 develop-crop-ratio-original = Original
 develop-crop-swap = Tauschen
 develop-crop-swap-hint = Breite und Höhe tauschen

@@ -2354,6 +2354,7 @@ define_messages! {
     // only the worded ones come from the catalog.
     DevelopCropRatioLabel => "develop-crop-ratio-label" [],
     DevelopCropRatioFree => "develop-crop-ratio-free" [],
+    DevelopCropRatioFreeHint => "develop-crop-ratio-free-hint" [],
     DevelopCropRatioOriginal => "develop-crop-ratio-original" [],
     DevelopCropSwap => "develop-crop-swap" [],
     DevelopCropSwapHint => "develop-crop-swap-hint" [],

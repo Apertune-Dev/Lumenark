@@ -4067,6 +4067,7 @@ develop-error-mask-move = Failed to move the mask: { $technical-details }
 # ("{long} : {short}"), so only the worded ones are catalog messages.
 develop-crop-ratio-label = Ratio
 develop-crop-ratio-free = Free
+develop-crop-ratio-free-hint = Hold Shift while dragging to keep the ratio of the crop
 develop-crop-ratio-original = Original
 develop-crop-swap = Swap
 develop-crop-swap-hint = Swap width and height
