@@ -82,7 +82,7 @@ pub(super) fn hash_file(path: &Path, progress: &ImportProgress) -> Result<String
 }
 
 /// Read a file in parts, and return it to ask for more.
-pub(super) fn read_content(
+pub(crate) fn read_content(
     path: &Path,
     progress: &ImportProgress,
     mut use_bytes: impl FnMut(&[u8]) -> std::io::Result<()>,

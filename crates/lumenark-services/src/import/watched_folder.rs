@@ -10,19 +10,23 @@ use std::time::{Duration, Instant, SystemTime};
 use lumenark_catalog::Catalog;
 use lumenark_core::CustomTemplateId;
 use lumenark_core::ImageId;
+use lumenark_image::{Completeness, completeness};
 use tracing::warn;
 
 use crate::develop::preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::import::photo_import::{
     FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource, find_photos,
-    is_video,
+    is_video, read_content,
 };
 use crate::library::export_folders_inside;
 use crate::library::pairs::pair_files;
 
 /// A JPEG waits this long for a RAW file that is still being written.
 const PAIR_WAIT: Duration = Duration::from_secs(30);
+/// How long a file must stay the same if it does not tell whether it is complete. Files that are
+/// incomplete for this long are reported.
+const PATIENCE: Duration = Duration::from_secs(30);
 /// Failed photos are tried again after this time at the latest.
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 /// How many photos are imported before the next update.
@@ -195,7 +199,13 @@ enum FileState {
     /// It was there before.
     Ignored,
     /// It may still be written.
-    Waiting { stamp: Stamp, since: Instant },
+    Waiting {
+        stamp: Stamp,
+        since: Instant,
+        /// Or why the file cannot be read, which the program that writes it can prevent. `None` as
+        /// long as nobody looked into the file, which waits until it stays the same.
+        completeness: Option<Result<Completeness, String>>,
+    },
     /// It belongs to the photo of the library with this path.
     Imported { stamp: Stamp, photo: PathBuf },
     Failed {
@@ -213,6 +223,9 @@ struct Watcher {
     options: ImportOptions,
     progress: Arc<ImportProgress>,
     files: HashMap<PathBuf, FileState>,
+    /// When the files were compared with what is known. How long they stayed the same is only known
+    /// up to then.
+    looked_at: Instant,
     /// The folder was not read yet, and its photos are not new.
     ignores_next: bool,
     copies_previous: bool,
@@ -220,11 +233,13 @@ struct Watcher {
     previous: Option<PathBuf>,
     /// How long a file must stay the same before it is imported.
     settle: Duration,
+    /// See [`PATIENCE`]. `None` if all files are complete.
+    patience: Option<Duration>,
     problem: Option<String>,
     /// The problem in the last update.
     reported_problem: Option<String>,
-    /// Whether the last update had failed files.
-    had_failed: bool,
+    /// The failed files in the last update.
+    reported_failed: Vec<FailedFile>,
 }
 
 impl Watcher {
@@ -254,13 +269,15 @@ impl Watcher {
             options,
             progress: Arc::default(),
             files: HashMap::new(),
+            looked_at: Instant::now(),
             ignores_next: !watch.imports_existing,
             copies_previous: watch.copies_previous,
             previous: None,
             settle,
+            patience: (!watch.has_complete_files).then_some(PATIENCE),
             problem: None,
             reported_problem: None,
-            had_failed: false,
+            reported_failed: Vec::new(),
         })
     }
 
@@ -295,7 +312,7 @@ impl Watcher {
         }
     }
 
-    /// Look at the folder. Returns the files to import, the oldest first.
+    /// Look at the folder. Returns the files to import if they are complete, the oldest first.
     fn find_ready(&mut self) -> Vec<PathBuf> {
         // Looked up every time, because a folder can be watched while projects change.
         let left_out = export_folders_inside(&self.catalog, &self.folder);
@@ -326,6 +343,7 @@ impl Watcher {
         }
 
         let now = Instant::now();
+        self.looked_at = now;
         let mut ready = Vec::new();
         let mut present = HashSet::new();
         for path in found.files {
@@ -336,8 +354,20 @@ impl Watcher {
             let is_ready = match self.files.get(&path) {
                 Some(FileState::Ignored) => continue,
                 Some(FileState::Imported { stamp: old, .. }) if *old == stamp => continue,
-                Some(FileState::Waiting { stamp: old, since }) if *old == stamp => {
-                    stamp.0 > 0 && now - *since >= self.settle
+                Some(FileState::Waiting {
+                    stamp: old,
+                    since,
+                    completeness,
+                }) if *old == stamp => {
+                    let waited = now - *since;
+                    let is_patient = self.patience.is_none_or(|patience| waited >= patience);
+                    stamp.0 > 0
+                        && waited >= self.settle
+                        && match completeness {
+                            None | Some(Err(_) | Ok(Completeness::Complete)) => true,
+                            Some(Ok(Completeness::Incomplete)) => false,
+                            Some(Ok(Completeness::Unknown)) => is_patient,
+                        }
                 }
                 Some(FileState::Failed {
                     stamp: old,
@@ -346,7 +376,11 @@ impl Watcher {
                     ..
                 }) if *old == stamp => now - *at >= *wait,
                 _ => {
-                    let state = FileState::Waiting { stamp, since: now };
+                    let state = FileState::Waiting {
+                        stamp,
+                        since: now,
+                        completeness: None,
+                    };
                     self.files.insert(path.clone(), state);
                     self.settle.is_zero() && stamp.0 > 0
                 }
@@ -361,51 +395,105 @@ impl Watcher {
                 || present.contains(path)
         });
         ready.sort();
-        let ready = ready.into_iter().map(|(_, path)| path).collect();
-        self.without_early_jpegs(ready, now)
+        ready.into_iter().map(|(_, path)| path).collect()
     }
 
-    /// Leave out JPEG files whose RAW file is still being written.
-    fn without_early_jpegs(&self, mut ready: Vec<PathBuf>, now: Instant) -> Vec<PathBuf> {
-        if !self.options.combines_pairs || ready.is_empty() {
-            return ready;
+    /// Whether a file that stays the same can be imported. Looks into it if nobody did before.
+    fn is_complete(&mut self, path: &Path) -> bool {
+        let Some(patience) = self.patience else {
+            return true;
+        };
+        let Some(FileState::Waiting {
+            since,
+            completeness: known,
+            ..
+        }) = self.files.get_mut(path)
+        else {
+            // Only complete files were tried to import.
+            return true;
+        };
+        if !matches!(known, Some(Ok(_))) {
+            let mut content = Vec::new();
+            let read = read_content(path, &self.progress, |bytes| {
+                content.extend_from_slice(bytes);
+                Ok(())
+            });
+            *known = Some(match read {
+                Ok(_) => Ok(completeness(path, &content)),
+                Err(ServiceError::Cancelled) => return false,
+                Err(e) => Err(e.to_string()),
+            });
         }
-        let pairs = pair_files(self.files.keys());
-        let candidates: HashSet<_> = ready.iter().cloned().collect();
-        ready.retain(|path| {
+        match known {
+            Some(Ok(Completeness::Complete)) => true,
+            Some(Ok(Completeness::Unknown)) => self.looked_at - *since >= patience,
+            _ => false,
+        }
+    }
+
+    /// Leave out files that are not complete, and JPEG files whose RAW file is still being written.
+    /// `pairs` has the RAW file of each JPEG, and `ready` all files that stay the same.
+    fn without_early_files(
+        &mut self,
+        mut batch: Vec<PathBuf>,
+        pairs: &HashMap<PathBuf, PathBuf>,
+        ready: &HashSet<PathBuf>,
+    ) -> Vec<PathBuf> {
+        batch.retain(|path| {
+            if self.progress.is_cancelled() || !self.is_complete(path) {
+                return false;
+            }
             let Some(raw) = pairs.get(path) else {
                 return true;
             };
             let is_written = matches!(
                 self.files.get(raw),
-                Some(FileState::Waiting { since, .. }) if now - *since < PAIR_WAIT
+                Some(FileState::Waiting { since, .. }) if self.looked_at - *since < PAIR_WAIT
             );
-            !is_written || candidates.contains(raw)
+            !is_written || (ready.contains(raw) && self.is_complete(raw))
         });
-        ready
+        batch
     }
 
-    /// Import files and report what changed.
+    /// Import files if they are complete, and report what changed.
     fn import(&mut self, ready: Vec<PathBuf>, send: &mut impl FnMut(WatchUpdate)) {
         let problem = self.problem.clone();
+        let pairs = if self.options.combines_pairs && !ready.is_empty() {
+            pair_files(self.files.keys())
+        } else {
+            HashMap::new()
+        };
+        let all: HashSet<_> = ready.iter().cloned().collect();
+        let mut has_sent = false;
+        let mut latest = None;
+        // Looking into files takes long, so each batch is imported before looking into the next one.
         let mut batches = ready.chunks(BATCH).peekable();
         while let Some(batch) = batches.next() {
+            let batch = self.without_early_files(batch.to_vec(), &pairs, &all);
             if self.progress.is_cancelled() {
                 return;
             }
-            let mut update = self.import_batch(batch);
+            if batch.is_empty() {
+                continue;
+            }
+            let mut update = self.import_batch(&batch);
             if batches.peek().is_some() {
                 // The app would only have to load more of them.
-                update.latest = None;
+                latest = update.latest.take().or(latest);
+            } else {
+                latest = None;
             }
-            self.had_failed = !update.failed.is_empty();
+            self.reported_failed.clone_from(&update.failed);
+            has_sent = true;
             send(update);
         }
         let failed = self.failed();
-        let is_outdated = failed.is_empty() && self.had_failed;
-        if ready.is_empty() && (is_outdated || self.reported_problem != problem) {
-            self.had_failed = !failed.is_empty();
+        let is_news = failed != self.reported_failed || self.reported_problem != problem;
+        // The files after the latest photo may all have been left out.
+        if latest.is_some() || (!has_sent && is_news) {
+            self.reported_failed.clone_from(&failed);
             send(WatchUpdate {
+                latest,
                 failed,
                 problem: problem.clone(),
                 ..WatchUpdate::default()
@@ -420,6 +508,21 @@ impl Watcher {
                 path: path.clone(),
                 reason: reason.clone(),
             }),
+            FileState::Waiting {
+                since,
+                completeness: Some(known),
+                ..
+            } if (self.patience).is_some_and(|patience| self.looked_at - *since >= patience) => {
+                let reason = match known {
+                    Ok(Completeness::Incomplete) => "The file is not complete".to_string(),
+                    Err(reason) => reason.clone(),
+                    Ok(_) => return None,
+                };
+                Some(FailedFile {
+                    path: path.clone(),
+                    reason,
+                })
+            }
             _ => None,
         });
         let mut failed: Vec<_> = failed.collect();
@@ -631,6 +734,7 @@ mod tests {
                 Duration::ZERO,
             )
             .unwrap();
+            watcher.patience = Some(Duration::ZERO);
             assert!(poll(&mut watcher).is_none());
             watcher
         }
@@ -686,6 +790,146 @@ mod tests {
         setup.jpeg("a.jpg", 1);
         assert!(watcher.find_ready().is_empty());
         std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(poll(&mut watcher).unwrap().added, 1);
+    }
+
+    /// Write only a part of a photo, as if copying it pauses there. Returns the whole content.
+    fn start_copying(path: &Path) -> Vec<u8> {
+        let content = std::fs::read(path).unwrap();
+        // The size of the photo is known already.
+        std::fs::write(path, &content[..content.len() - 4]).unwrap();
+        lumenark_image::photo_info(path).unwrap();
+        content
+    }
+
+    #[test]
+    fn test_paused_copies_are_imported_once() {
+        for copies_files in [false, true] {
+            let setup = Setup::new();
+            let destination = setup.dir.path().join("photos");
+            let options = ImportOptions {
+                destination: copies_files.then(|| Destination {
+                    path: destination.clone(),
+                    ..Destination::default()
+                }),
+                ..setup.options()
+            };
+            let mut watcher = setup.watcher(options);
+            watcher.patience = Some(Duration::from_millis(200));
+            let paths = [setup.jpeg("a.jpg", 1), setup.raw("b.dng")];
+            let contents = paths.each_ref().map(|path| start_copying(path));
+            assert!(poll(&mut watcher).is_none());
+            std::thread::sleep(Duration::from_millis(250));
+            // The user learns about it, but only once.
+            let update = poll(&mut watcher).unwrap();
+            assert_eq!((update.added, update.failed.len()), (0, 2));
+            assert!(poll(&mut watcher).is_none());
+            assert!(setup.photos().is_empty());
+
+            for (path, content) in paths.iter().zip(&contents) {
+                std::fs::write(path, content).unwrap();
+            }
+            let update = poll(&mut watcher).unwrap();
+            assert_eq!((update.added, update.failed.len()), (2, 0));
+            assert!(poll(&mut watcher).is_none());
+            let photos = setup.photos();
+            assert_eq!(photos.len(), 2);
+            for photo in photos {
+                let content = std::fs::read(&photo.path).unwrap();
+                assert!(contents.contains(&content));
+            }
+            if copies_files {
+                assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn test_jpeg_waits_for_the_rest_of_its_raw_file() {
+        let setup = Setup::new();
+        let mut watcher = setup.watcher(setup.options());
+        let raw = setup.raw("a.dng");
+        let content = start_copying(&raw);
+        let jpeg = setup.jpeg("a.jpg", 1);
+        assert_eq!(poll(&mut watcher).unwrap().added, 0);
+        assert!(setup.photos().is_empty());
+        std::fs::write(&raw, content).unwrap();
+        let update = poll(&mut watcher).unwrap();
+        assert_eq!((update.added, update.combined), (1, 1));
+        assert_eq!(setup.photos()[0].companion, Some(jpeg));
+    }
+
+    #[test]
+    fn test_latest_photo_before_files_that_are_left_out() {
+        let setup = Setup::new();
+        let mut watcher = setup.watcher(setup.options());
+        let time = SystemTime::now();
+        for number in 0..=BATCH {
+            let path = setup.jpeg(&format!("{number:02}.jpg"), number as u8 * 9);
+            if number == BATCH {
+                start_copying(&path);
+            }
+            let file = std::fs::File::options().append(true).open(&path).unwrap();
+            let seconds = Duration::from_secs(number as u64);
+            file.set_modified(time + seconds).unwrap();
+        }
+        let ready = watcher.find_ready();
+        let mut updates = Vec::new();
+        watcher.import(ready, &mut |update| updates.push(update));
+        let added: usize = updates.iter().map(|update| update.added).sum();
+        assert_eq!(added, BATCH);
+        let latest: Vec<_> = updates.iter().filter_map(|update| update.latest).collect();
+        let newest = setup.file(&format!("{:02}.jpg", BATCH - 1));
+        let newest = setup.catalog.find_by_path(&newest).unwrap().unwrap().id;
+        assert_eq!(latest, [newest]);
+    }
+
+    #[test]
+    fn test_files_that_cannot_be_read_are_looked_at_again() {
+        let setup = Setup::new();
+        let mut watcher = setup.watcher(setup.options());
+        let path = setup.jpeg("a.jpg", 1);
+        let ready = watcher.find_ready();
+        let hidden = setup.file("hidden");
+        std::fs::rename(&path, &hidden).unwrap();
+        let mut updates = Vec::new();
+        watcher.import(ready, &mut |update| updates.push(update));
+        assert_eq!((updates[0].added, updates[0].failed.len()), (0, 1));
+        std::fs::rename(&hidden, &path).unwrap();
+        let update = poll(&mut watcher).unwrap();
+        assert_eq!((update.added, update.failed.len()), (1, 0));
+    }
+
+    #[test]
+    fn test_time_for_other_photos_is_not_time_without_changes() {
+        let setup = Setup::new();
+        let mut watcher = setup.watcher(setup.options());
+        watcher.patience = Some(Duration::from_millis(100));
+        let path = setup.jpeg("a.jpg", 1);
+        let mut content = std::fs::read(&path).unwrap();
+        content.extend(b"a video");
+        std::fs::write(&path, content).unwrap();
+        let ready = watcher.find_ready();
+        // As if the photos before it took this long.
+        std::thread::sleep(Duration::from_millis(150));
+        watcher.import(ready, &mut |_| {
+            panic!("nobody knows whether it changed meanwhile")
+        });
+    }
+
+    #[test]
+    fn test_files_that_do_not_tell_wait_longer() {
+        let setup = Setup::new();
+        let mut watcher = setup.watcher(setup.options());
+        watcher.patience = Some(Duration::from_millis(200));
+        // Something follows the photo, which may be cut off.
+        let path = setup.jpeg("a.jpg", 1);
+        let mut content = std::fs::read(&path).unwrap();
+        content.extend(b"a video");
+        std::fs::write(&path, content).unwrap();
+        assert!(poll(&mut watcher).is_none());
+        assert!(poll(&mut watcher).is_none());
+        std::thread::sleep(Duration::from_millis(250));
         assert_eq!(poll(&mut watcher).unwrap().added, 1);
     }
 
@@ -818,7 +1062,7 @@ mod tests {
         assert!(watcher.find_ready().is_empty());
         std::thread::sleep(Duration::from_millis(70));
         setup.raw("a.dng");
-        assert!(watcher.find_ready().is_empty(), "the RAW file is new");
+        assert!(poll(&mut watcher).is_none(), "the RAW file is new");
         std::thread::sleep(Duration::from_millis(70));
         let update = poll(&mut watcher).unwrap();
         assert_eq!((update.added, update.combined), (1, 1));

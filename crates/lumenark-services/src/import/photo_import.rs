@@ -46,6 +46,7 @@ use crate::metadata::sidecar::metadata_of;
 use crate::open_photo::{capture_time_with_details, library_format};
 
 pub(crate) use crash::{Reached, reached};
+pub(crate) use files::read_content;
 use files::{
     StoredFile, StoredWithSidecars, copy_sidecars, copy_verified, hash_file, remove_source,
     remove_with_sidecars,
