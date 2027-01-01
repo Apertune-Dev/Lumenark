@@ -22,6 +22,7 @@ mod places;
 mod preset_store;
 mod preview;
 mod print;
+mod problem_report;
 mod ready_photos;
 mod render_job;
 mod settings_profile;
@@ -153,6 +154,9 @@ pub use print::{
     RenderedPage, SingleImageOptions, builtin_print_presets, compute_placements, find_print_preset,
     page_to_print_page, photos_to_enlarge, platform_backend, render_pages, render_preview,
     write_pdf,
+};
+pub use problem_report::{
+    CrashedSession, ProblemFacts, ProblemLog, ReportedSession, problem_report,
 };
 pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};

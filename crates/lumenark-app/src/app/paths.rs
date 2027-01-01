@@ -30,6 +30,13 @@ pub(crate) fn default_catalog() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("lumenark.lumcat"))
 }
 
+/// Folder with the logs of the last sessions. Not in the catalog's folder, which can be synchronized.
+pub(crate) fn logs_path() -> PathBuf {
+    app_folders()
+        .map(|dirs| dirs.data_local_dir().join("logs"))
+        .unwrap_or_else(|| std::env::temp_dir().join("lumenark-logs"))
+}
+
 /// Folder with the files that others sent in shared projects, next to the catalog.
 pub(crate) fn shared_files_path() -> PathBuf {
     default_catalog().with_file_name("shared")

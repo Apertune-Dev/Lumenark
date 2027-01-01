@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use lumenark_core::{ImageFormat, ImageId};
 use lumenark_services::{ImageSession, ImportReport, LoadedPhoto, open_loaded, photo_path};
-use tracing::error;
+use tracing::{error, info};
 
 use crate::app::{LumenarkApp, Module};
 use crate::localization::{LoadedPhotoStatus, Localizer, MessageArgs, MessageId, StatusMessage};
@@ -113,6 +113,9 @@ impl LumenarkApp {
             self.waiting = Some(OpenRequest { path, variant });
             return;
         }
+        // If reading it crashes, its format is the most important clue. Its name is private.
+        let format = path.extension().unwrap_or_default().to_string_lossy();
+        info!(%format, "Opening a photo");
         self.is_loading = true;
         self.is_outdated_load = false;
         self.requested_variant = variant;

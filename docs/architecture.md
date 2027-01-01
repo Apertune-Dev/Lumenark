@@ -106,6 +106,7 @@ directly into `src/` only what several areas use.
 | `ai` | Local models and their downloads |
 | `hub` | Working with a Lumenark Hub: connecting this computer, with its key in the keychain, publishing photos to galleries, the feedback of visitors, and syncing shared projects and their files |
 | `tethering` | Taking photos with a connected camera |
+| `problem_report` | Logs of the last sessions, finding crashes, and the report that users can send |
 
 ## Structure of `lumenark-app`
 

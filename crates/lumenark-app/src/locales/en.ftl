@@ -22,6 +22,8 @@ startup-error-title = Lumenark
 # system or a library. It is identified as technical details and is never
 # claimed as translated.
 startup-error-description = Lumenark had to close: { $technical-details }
+# { $path } is a file with technical details, in English.
+startup-error-log = If you report this problem, add the file { $path }
 
 # Application shell and status foundation. Product names, credit names,
 # license identifiers, URLs, paths, and raw diagnostics are not translated.
@@ -41,6 +43,7 @@ menu-shared-projects = Shared projects…
 menu-import-history = Import history…
 menu-assistant-changes = Changes by assistants…
 menu-catalog-backup = Catalog backup…
+menu-report-problem = Report a problem…
 menu-about = About…
 menu-exit = Exit
 menu-tooltip = Menu
@@ -54,6 +57,20 @@ about-title = About Lumenark
 about-credits = Credits
 about-license = License:
 about-home-page = Home page
+# After Lumenark crashed, at its next start.
+crash-title = Lumenark did not close normally
+crash-text = If it crashed, a report helps us to fix that. You see it before you send it. If you shut down the computer or ended Lumenark yourself, you can ignore this.
+crash-show-report = Show report
+crash-not-now = Not now
+report-title = Report a problem
+report-introduction = Lumenark sends nothing by itself. Read the report, and delete what others should not see, such as names of photos and folders.
+# What the report is about.
+report-current-session = This session
+# { $time } is when Lumenark was started.
+report-crashed-session = Before it closed unexpectedly (started { $time })
+report-form-hint = The form is on GitHub, where everybody can read it, and needs an account. Describe there what you did, and paste the report.
+report-copy-and-open-form = Copy and open the form
+report-copied = Copied
 device-lost-saved = The graphics card stopped responding, and Lumenark must close. Your edits are saved. Please start Lumenark again.
 device-lost-unsaved = The graphics card stopped responding, and Lumenark must close. Your latest edits could not be saved. Please start Lumenark again.
 exit-save-error = Your latest edits could not be saved: { $technical-details }

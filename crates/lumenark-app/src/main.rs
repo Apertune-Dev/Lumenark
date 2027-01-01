@@ -20,6 +20,7 @@ mod localization;
 mod pen;
 mod plugin_window;
 mod print;
+mod problem_reports;
 mod screens;
 mod settings;
 mod shortcuts;
@@ -35,7 +36,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use eframe::egui_wgpu;
-use tracing_subscriber::EnvFilter;
+use lumenark_services::ProblemLog;
+use tracing_subscriber::field::RecordFields;
+use tracing_subscriber::fmt::FormatFields;
+use tracing_subscriber::fmt::format::{DefaultFields, Writer};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+use tracing_subscriber::{EnvFilter, fmt};
 
 use localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 
@@ -81,17 +88,11 @@ fn main() -> ExitCode {
         return lumenark_mcp::run("lumenark mcp", arguments, Some(app::default_catalog()));
     }
 
-    // Initialize logging
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,wgpu_core=warn,wgpu_hal=warn")),
-        )
-        .init();
+    let log = start_logging();
 
     // Load local settings and apply a default profile once before creating the
     // native title. The app shares this localizer and these exact settings.
-    let startup = app::Startup::load();
+    let startup = app::Startup::load(log.clone());
     let localization = startup.localization.clone();
 
     tracing::info!("Starting Lumenark v{}", env!("CARGO_PKG_VERSION"));
@@ -117,7 +118,7 @@ fn main() -> ExitCode {
     );
     if let Err(e) = &result {
         tracing::error!(error = %e, "Failed to start");
-        show_start_error(&localization, &e.to_string());
+        show_start_error(&localization, &e.to_string(), log.as_deref());
     }
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -125,20 +126,58 @@ fn main() -> ExitCode {
     }
 }
 
+/// The usual format of fields, as another type. Otherwise, the terminal and the file share the text
+/// of spans, with the colors of the terminal.
+struct FileFields(DefaultFields);
+
+impl<'writer> FormatFields<'writer> for FileFields {
+    fn format_fields<R: RecordFields>(&self, to: Writer<'writer>, fields: R) -> std::fmt::Result {
+        self.0.format_fields(to, fields)
+    }
+}
+
+/// Log to the terminal, and to a file that users can send with a report about a problem.
+fn start_logging() -> Option<Arc<ProblemLog>> {
+    let log = ProblemLog::start(&app::paths::logs_path()).map(Arc::new);
+    let file_layer = log.as_ref().ok().map(|log| {
+        fmt::layer()
+            .with_ansi(false)
+            .fmt_fields(FileFields(DefaultFields::new()))
+            .with_writer(Arc::clone(log))
+    });
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,wgpu_core=warn,wgpu_hal=warn"));
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(fmt::layer())
+        .with(file_layer)
+        .init();
+    log.inspect(ProblemLog::record_panics)
+        .inspect_err(|e| tracing::warn!(error = %e, "The log is not saved"))
+        .ok()
+}
+
 /// Apps have no visible log on Windows and macOS, so nothing would seem to happen.
 ///
 /// The title and the message wrapper are app-owned and localized; the raw
 /// diagnostic is passed as technical details and is not claimed as translated.
 /// Native buttons and window chrome keep following the operating system.
-fn show_start_error(localization: &Localizer, error: &str) {
+fn show_start_error(localization: &Localizer, error: &str, log: Option<&ProblemLog>) {
     if cfg!(any(windows, target_os = "macos")) {
+        let mut description = localization.format(
+            MessageId::StartupErrorDescription,
+            &MessageArgs::new().with(TECHNICAL_DETAILS, error),
+        );
+        if let Some(log) = log {
+            let path = log.path().display().to_string();
+            let args = MessageArgs::new().with("path", path.as_str());
+            description.push_str("\n\n");
+            description.push_str(&localization.format(MessageId::StartupErrorLog, &args));
+        }
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(localization.format(MessageId::StartupErrorTitle, &MessageArgs::new()))
-            .set_description(localization.format(
-                MessageId::StartupErrorDescription,
-                &MessageArgs::new().with(TECHNICAL_DETAILS, error),
-            ))
+            .set_description(description)
             .show();
     }
 }
