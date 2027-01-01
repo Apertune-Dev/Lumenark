@@ -152,7 +152,7 @@
     companion JPEG
   - Correction from the second review: the publish dialog (export and publish) now also waits
     for the final check before its Publish button starts the export, and the Export button shows
-    the disabled hint while the check is pending that is exported
+    the disabled hint while the check is pending
 - [ ] Try files of real cameras and other programs, and note which ones
 
 ## 2. Certificate
