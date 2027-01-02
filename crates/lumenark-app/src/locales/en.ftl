@@ -409,9 +409,23 @@ settings-watermark-enabled-hint = Applied to every export. A project watermark o
 settings-watermark-text = Text
 settings-watermark-position = Position
 settings-watermark-size = Size
-settings-watermark-size-value = { $scale } of width
 settings-watermark-opacity = Opacity
 settings-watermark-color = Color
+settings-watermark-kind = Content
+settings-watermark-logo = Logo
+settings-watermark-text-hint = Your name or studio
+settings-watermark-font = Font
+settings-watermark-font-standard = Standard
+settings-watermark-choose-logo = Choose logo…
+settings-watermark-choose-logo-hint = A PNG, JPEG, WebP, or TIFF file. Transparent parts stay transparent. Lumenark keeps a copy of it.
+settings-watermark-no-logo = No logo yet
+settings-watermark-copying-logo = Copying the logo…
+settings-watermark-logo-filter = Pictures
+settings-watermark-size-hint = The height of a line of text, or the width of a logo, compared with the width of the photo
+settings-watermark-move-sideways = Move sideways
+settings-watermark-move-upright = Move up or down
+settings-watermark-move-hint = Drag to move the watermark
+settings-watermark-unknown-characters = This font does not have all characters of the text. Choose another font
 watermark-position = { $position ->
    *[top-center] Top center
     [top-left] Top left
@@ -470,6 +484,14 @@ status-project-preset-applied = Applied project preset "{ $preset-name }"
 error-open-compare-photo = Failed to open compare photo: { $technical-details }
 dialog-edits-save-confirm = Your latest edits could not be saved: { $technical-details }{ "\u000A\u000A" }Continue and lose them?
 error-file-missing = The file is missing, or its drive is not connected: { $path }
+error-watermark-logo = The logo could not be added: { $technical-details }
+error-watermark-preview = The watermark cannot be shown: { $technical-details }
+error-watermark-logo-missing = The logo “{ $name }” is missing. Choose it again
+error-watermark-logo-not-chosen = The watermark has no logo yet. Choose one, or turn the watermark off
+error-watermark-logo-invisible = “{ $name }” is completely transparent. Choose another logo
+error-watermark-logo-format = “{ $name }” cannot be a logo. Choose a PNG, JPEG, WebP, or TIFF file
+error-watermark-logo-too-large = “{ $name }” is too large for a logo. It can have up to 20 MB
+error-watermark-font-missing = The font “{ $font }” is not on this computer. Choose another one
 error-photo-missing = The photo is missing, or its drive is not connected
 error-file-changed = The file was changed by another program after its import: { $path }
 error-project-folder-not-found = The folder on disk of the project “{ $project }” was not found: { $path }. Connect its drive, or choose another folder in the project settings
@@ -694,7 +716,7 @@ closing-print-hint = If you stop now, nothing is printed or saved.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Catalog backups
-backup-content = A backup contains your library, all edits, presets, and settings. Also imported looks, camera and lens profiles, plugins, and the color profiles that you chose, but not the photos themselves.
+backup-contents = A backup contains your library, all edits, presets, and settings. Also imported looks, camera and lens profiles, plugins, logos for watermarks, and the color profiles that you chose, but not the photos themselves.
 backup-file-filter-catalogs = Catalogs
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -836,13 +858,13 @@ backup-restore-question-text = The library and all edits go back to how they wer
 backup-restore-accept = Restore
 backup-restore-with-settings = Also restore settings and presets
 backup-restore-with-settings-hint = Also adds missing color profiles (ICC). The settings of backups stay as they are
-backup-restore-missing-add-ons = Missing looks, camera profiles, and plugins are always added.
+backup-restore-adds-missing = Missing looks, camera profiles, plugins, and logos are always added.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catalog restored, with { $count ->
+backup-restore-result = Catalog restored, with { $count ->
     [one] { $count } photo
    *[other] { $count } photos
 }{ $damaged-kind ->
@@ -857,8 +879,8 @@ backup-restore-summary = Catalog restored, with { $count ->
 }{ $added-kind ->
     [zero] { "" }
    *[nonzero] . Added { $added ->
-        [one] { $added } look, profile, or plugin
-       *[other] { $added } looks, profiles, or plugins
+        [one] { $added } look, profile, plugin, or logo
+       *[other] { $added } looks, profiles, plugins, or logos
     }
 }
 backup-settings-restore-failed = The settings and presets were not restored: { $technical-details }

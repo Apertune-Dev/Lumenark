@@ -125,4 +125,4 @@ pub use sharpness::Sharpness;
 pub use subject::{blur, follow_edges};
 pub use text::{TextBlock, has_unknown_characters};
 pub use view::View;
-pub use watermark::apply_watermark;
+pub use watermark::{FontFile, Watermark, has_outlines};

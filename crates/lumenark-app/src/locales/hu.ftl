@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Minden exportálásra alkalmazva. Egy projekt 
 settings-watermark-text = Szöveg
 settings-watermark-position = Pozíció
 settings-watermark-size = Méret
-settings-watermark-size-value = A szélesség { $scale }%-a
 settings-watermark-opacity = Átlátszatlanság
 settings-watermark-color = Szín
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = Ha most állítja le, semmi sem nyomtatódik vagy mentődik
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Katalógus biztonsági mentések
-backup-content = Egy biztonsági mentés tartalmazza a könyvtárat, az összes módosítást, presetet és beállítást. Továbbá az importált lookokat, kamera- és objektív profilokat, bővítményeket és a kiválasztott színprofilokat, de magukat a fényképeket nem.
 backup-file-filter-catalogs = Katalógusok
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = A könyvtár és az összes módosítás visszat�
 backup-restore-accept = Visszaállítás
 backup-restore-with-settings = Beállítások és presetek visszaállítása is
 backup-restore-with-settings-hint = A hiányzó színprofilokat (ICC) is hozzáadja. A biztonsági mentések beállításai változatlanok maradnak
-backup-restore-missing-add-ons = A hiányzó lookok, kamera profilok és bővítmények mindig hozzáadódnak.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Katalógus visszaállítva, { $count ->
-    [one] { $count } fényképpel
-   *[other] { $count } fényképpel
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . A sérült megmarad itt: { $damaged }
-}{ $settings-kind ->
-    [missing] . A biztonsági mentés nem tartalmaz beállításokat és preseteket
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Hozzáadva: { $added ->
-        [one] { $added } look, profil vagy bővítmény
-       *[other] { $added } look, profil vagy bővítmény
-    }
-}
 backup-settings-restore-failed = A beállítások és presetek visszaállítása nem sikerült: { $technical-details }
 backup-add-ons-title = Néhány fénykép másképp nézhet ki
 backup-add-ons-missing-label = A fényképek ezeket használják, de nincsenek ezen a számítógépen:

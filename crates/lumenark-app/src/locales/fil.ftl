@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Inilalapat sa bawat pag-export. Pinapawalang-b
 settings-watermark-text = Teksto
 settings-watermark-position = Posisyon
 settings-watermark-size = Laki
-settings-watermark-size-value = { $scale } ng lapad
 settings-watermark-opacity = Opacity
 settings-watermark-color = Kulay
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = Kung hihinto ka ngayon, walang mai-print o mai-save.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Mga backup ng katalogo
-backup-content = Naglalaman ang isang backup ng iyong aklatan, lahat ng edit, preset, at setting. Pati na rin ang mga na-import na look, profile ng camera at lens, plugin, at ang mga profile ng kulay na pinili mo, ngunit hindi ang mga larawan mismo.
 backup-file-filter-catalogs = Mga Katalogo
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = Babalik ang aklatan at lahat ng edit sa kung paan
 backup-restore-accept = I-restore
 backup-restore-with-settings = I-restore din ang mga setting at preset
 backup-restore-with-settings-hint = Nagdadagdag din ng mga nawawalang profile ng kulay (ICC). Mananatili ang mga setting ng mga backup
-backup-restore-missing-add-ons = Palaging idinadagdag ang mga nawawalang look, profile ng camera, at plugin.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Na-restore ang katalogo, na may { $count ->
-    [one] { $count } larawan
-   *[other] { $count } larawan
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Itinatago ang sira bilang { $damaged }
-}{ $settings-kind ->
-    [missing] . Walang setting at preset ang backup
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Idinagdag ang { $added ->
-        [one] { $added } look, profile, o plugin
-       *[other] { $added } look, profile, o plugin
-    }
-}
 backup-settings-restore-failed = Hindi na-restore ang mga setting at preset: { $technical-details }
 backup-add-ons-title = Maaaring magmukhang iba ang ilang larawan
 backup-add-ons-missing-label = Ginagamit ng mga larawan ang mga ito, ngunit wala ang mga ito sa kompyuter na ito:

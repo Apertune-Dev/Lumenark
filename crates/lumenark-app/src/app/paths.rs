@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use lumenark_services::{AddOns, AppFiles, IS_DEVELOPMENT, app_folders};
+use lumenark_services::{AddOns, AppFiles, IS_DEVELOPMENT, LOGO_FOLDER, app_folders};
 
 /// Files that backups contain in addition to the catalog.
 pub(crate) fn backup_files() -> AppFiles {
@@ -18,6 +18,7 @@ pub(crate) fn backup_files() -> AppFiles {
             looks: looks_path(),
             lens_profiles: lens_profiles_path(),
             plugins: plugins_path(),
+            logos: default_catalog().with_file_name(LOGO_FOLDER),
         },
         color_profiles: default_catalog().with_file_name("color-profiles"),
     }

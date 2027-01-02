@@ -2,7 +2,7 @@
 //!
 //! One photo is exported here. [`batch`] exports many with progress, [`destination`] finds their
 //! folders and names, [`queue`] keeps the photos that
-//! wait until the next start, and [`preset`] has named settings.
+//! wait until the next start, [`preset`] has named settings, and [`watermark`] has logos and fonts.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use lumenark_core::{
     OutputSharpening, ResizeTarget, WatermarkConfig,
 };
 use lumenark_image::{
-    EncodeOptions, ExifInfo, LinearImage, Metadata, Photo, Renderer, apply_watermark, copy_file,
+    EncodeOptions, ExifInfo, LinearImage, Metadata, Photo, Renderer, Watermark, copy_file,
     encode_hdr_image, encode_image, encode_image_to_memory, resize_image, sharpen_for_export,
 };
 use same_file::Handle;
@@ -34,6 +34,7 @@ mod destination;
 pub(crate) mod enlarge;
 mod preset;
 mod queue;
+pub(crate) mod watermark;
 
 pub use batch::{
     BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
@@ -44,6 +45,10 @@ pub use preset::{
     builtin_presets, find_export_preset, rename_export_preset, was_lossless,
 };
 pub use queue::{ExportFiles, ExportQueueFile, StoredPhoto, StoredQueue};
+pub use watermark::{
+    LOGO_FOLDER, LOGO_FORMATS, WatermarkPreview, add_logo, font_families, logo_folder,
+    preview_watermark,
+};
 
 /// How to handle the case where the export destination already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -136,8 +141,10 @@ pub struct ExportJob {
     enlarges: bool,
     /// Optional output sharpening applied after resizing, before encoding.
     output_sharpening: Option<OutputSharpening>,
-    /// Optional text watermark applied after sharpening, before encoding.
+    /// Optional watermark applied after sharpening, before encoding.
     watermark: Option<WatermarkConfig>,
+    /// Folder with the logos for watermarks. `None` without a catalog.
+    logos: Option<PathBuf>,
     /// Which of the metadata the file contains.
     parts: MetadataParts,
     /// What the catalog knows about the photo.
@@ -204,6 +211,7 @@ impl ExportJob {
             enlarges: false,
             output_sharpening: None,
             watermark: None,
+            logos: catalog.map(watermark::logo_folder),
             policy,
         })
     }
@@ -238,7 +246,7 @@ impl ExportJob {
         self
     }
 
-    /// Set a text watermark to apply after sharpening, before encoding.
+    /// Set a watermark to apply after sharpening, before encoding.
     pub fn with_watermark(mut self, watermark: Option<WatermarkConfig>) -> Self {
         self.watermark = watermark;
         self
@@ -273,15 +281,19 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
+        // Before the slow steps, because something can be missing.
+        let watermark = self.load_watermark()?;
         self.remove_noise(renderer)?;
         // Files with highlights that are brighter than white need the photo twice.
         let share = if self.options.is_hdr { 0.5 } else { 1.0 };
         let image = renderer.render_full(&self.photo, &self.graph)?;
-        let image = self.finish(image, &|done| on_progress(done * share))?;
+        let image = self.finish(image, watermark.as_ref(), &|done| on_progress(done * share))?;
         let metadata = self.exported_metadata()?;
         if self.options.is_hdr {
             let bright = renderer.render_full_bright(&self.photo, &self.graph)?;
-            let bright = self.finish(bright, &|done| on_progress(share + done * share))?;
+            let bright = self.finish(bright, watermark.as_ref(), &|done| {
+                on_progress(share + done * share)
+            })?;
             encode_hdr_image(Some(&image), &bright, &metadata, &path, self.options)?;
         } else {
             encode_image(&image, &metadata, &path, self.options)?;
@@ -296,8 +308,10 @@ impl ExportJob {
         renderer: &Renderer,
         format: ImageFormat,
     ) -> Result<Picture, ServiceError> {
+        let watermark = self.load_watermark()?;
         self.remove_noise(renderer)?;
-        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?, &|_| true)?;
+        let image = renderer.render_full(&self.photo, &self.graph)?;
+        let image = self.finish(image, watermark.as_ref(), &|_| true)?;
         let metadata = self.exported_metadata()?;
         Ok(Picture {
             size: (image.width(), image.height()),
@@ -314,10 +328,18 @@ impl ExportJob {
         Ok(())
     }
 
+    fn load_watermark(&self) -> Result<Option<Watermark>, ServiceError> {
+        let Some(config) = &self.watermark else {
+            return Ok(None);
+        };
+        watermark::load(self.logos.as_deref(), config)
+    }
+
     /// Everything that happens to the pixels after the edits.
     fn finish(
         &self,
         mut image: LinearImage,
+        watermark: Option<&Watermark>,
         on_progress: OnProgress<'_>,
     ) -> Result<LinearImage, ServiceError> {
         if let Some(target) = self.resize {
@@ -332,8 +354,8 @@ impl ExportJob {
         if let Some(sharpening) = self.output_sharpening {
             sharpen_for_export(&mut image, &sharpening);
         }
-        if let Some(watermark) = &self.watermark {
-            apply_watermark(&mut image, watermark)?;
+        if let Some(watermark) = watermark {
+            watermark.apply(&mut image);
         }
         Ok(image)
     }

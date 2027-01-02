@@ -17,6 +17,7 @@ use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
 use crate::export::presets::PresetDialog;
+use crate::export::watermark::WatermarkOwner;
 use crate::library::view::REJECT_COLOR;
 use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs};
 use crate::tasks::{TaskError, TaskResult};
@@ -608,7 +609,9 @@ impl LumenarkApp {
     /// were not started.
     pub(crate) fn run_export(&mut self, ctx: &egui::Context, is_retry: bool) {
         let files = self.export_files();
-        if self.export_state.is_running() || !files.is_complete() {
+        // Photos would still get the old logo during a copy.
+        let is_copying_logo = self.is_copying_logo(WatermarkOwner::Settings);
+        if self.export_state.is_running() || !files.is_complete() || is_copying_logo {
             return;
         }
         let destination = files.destination;
@@ -800,6 +803,7 @@ impl LumenarkApp {
         let count = state.queue.len();
         let can_continue =
             state.is_rest() && self.export_files().is_complete() && self.credentials_check_final();
+        let can_continue = can_continue && !self.is_copying_logo(WatermarkOwner::Settings);
         if ui
             .small_button(self.localization.text(MessageId::ExportShow))
             .clicked()

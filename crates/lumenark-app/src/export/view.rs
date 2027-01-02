@@ -18,6 +18,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::controls::choice_row;
 use crate::export::gallery::ExportTo;
 use crate::export::run::{QueueOrigin, QueuedPhoto, describe, export_keeps_credentials};
+use crate::export::watermark::WatermarkOwner;
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec_export, paint_no_preview_text,
     paint_texture,
@@ -418,7 +419,9 @@ impl LumenarkApp {
             }
             let has_destination =
                 export_to == ExportTo::Gallery || self.export_files().is_complete();
-            let ready = !self.export_state.queue().is_empty() && has_destination;
+            // Otherwise, photos would still have the old logo.
+            let has_logo = !self.is_copying_logo(WatermarkOwner::Settings);
+            let ready = !self.export_state.queue().is_empty() && has_destination && has_logo;
             self.ui_export_credentials_warning(ui, export_to);
             // An export starts only once the check for the current queue and
             // format is final, so that the warning above was shown. A pure
@@ -442,7 +445,7 @@ impl LumenarkApp {
                     self.open_publish_dialog();
                 }
                 if export_to == ExportTo::Both {
-                    self.ui_export_problems(ui, self.export_files().is_complete());
+                    self.ui_export_problems(ui, self.export_files().is_complete() && has_logo);
                 }
                 return;
             }
@@ -459,7 +462,7 @@ impl LumenarkApp {
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
             }
-            self.ui_export_problems(ui, self.export_files().is_complete());
+            self.ui_export_problems(ui, self.export_files().is_complete() && has_logo);
         });
     }
 
@@ -869,7 +872,7 @@ impl LumenarkApp {
                     .text(MessageId::ExportWatermarkProjectHint),
             );
         } else {
-            self.settings.ui_watermark(ui, &self.localization);
+            self.ui_global_watermark(ui);
         }
     }
 

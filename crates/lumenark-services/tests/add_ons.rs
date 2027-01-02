@@ -9,7 +9,7 @@ use lumenark_catalog::{Catalog, ExtraFile, copy_catalog, extra_files};
 use lumenark_core::{CameraProfile, EditGraph, ImageFormat, ImageRef, Layer, PluginEffect};
 use lumenark_services::{
     AddOnFailure, AddOnKind, AddOns, AppFiles, BackupKind, BackupSettings, Backups, CheckedLook,
-    LookLibrary, MissingAddOn, Plugins,
+    LookLibrary, MissingAddOn, Plugins, add_logo,
 };
 
 fn wasm(id: &str, version: &str) -> Vec<u8> {
@@ -40,6 +40,7 @@ fn backups(computer: &Path) -> Backups {
             looks: computer.join("looks"),
             lens_profiles: computer.join("lens-profiles"),
             plugins: computer.join("plugins"),
+            logos: computer.join("logos"),
         },
         color_profiles: computer.join("color-profiles"),
     };
@@ -74,6 +75,12 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
     install(&mut plugins, dir.path(), "org.example.a", "1");
     install(&mut plugins, dir.path(), "org.example.b", "1");
     plugins.set_enabled("org.example.b", false).unwrap();
+    let picture = dir.path().join("Studio.png");
+    let white = image::Rgba([255; 4]);
+    image::RgbaImage::from_pixel(4, 2, white)
+        .save(&picture)
+        .unwrap();
+    let logo = add_logo(&old.join("logos"), &picture).unwrap();
 
     // Two photos that use them, and things that nobody has.
     let effect = |id: &str| {
@@ -116,7 +123,9 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
 
     // A new computer without anything, where the user wants to keep the settings.
     let report = backups(&new).restore(&backup.path, false).unwrap();
-    assert_eq!(report.add_ons.added, 3);
+    assert_eq!(report.add_ons.added, 4);
+    let restored = std::fs::read(new.join("logos").join(&logo.file)).unwrap();
+    assert_eq!(restored, std::fs::read(&picture).unwrap());
     assert!(report.add_ons.failed.is_empty());
     assert_eq!(report.add_ons.missing, always_missing);
     assert_eq!(LookLibrary::load(new.join("looks")).looks(), [look]);
@@ -139,18 +148,33 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
     std::fs::write(new.join("looks/index.json"), "[damaged").unwrap();
     let without_looks = backups(&new).create(BackupKind::Manual).unwrap();
     let files = extra_files(&without_looks.path).unwrap();
-    assert!(files.iter().all(|file| file.name.starts_with("plugins/")));
+    let kept = |name: &str| name.starts_with("plugins/") || name.starts_with("logos/");
+    assert!(files.iter().all(|file| kept(&file.name)));
 
     // Backups of older versions contain none, and damaged files are not used.
     let empty = dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let mut files = extra_files(&backup.path).unwrap();
-    files.retain(|file| !file.name.starts_with("plugins/"));
+    files.retain(|file| !kept(&file.name));
     let file = files.iter_mut().find(|file| file.name.contains(".cube"));
     file.unwrap().content = b"damaged".to_vec();
     files.push(ExtraFile {
         name: "plugins/x.wasm.gz".into(),
         content: b"damaged".to_vec(),
+    });
+    // One has other content than its name says, and one leads to another folder.
+    let intact = extra_files(&backup.path).unwrap();
+    let find = |folder: &str| intact.iter().find(|file| file.name.starts_with(folder));
+    let logo = find("logos/").unwrap().clone();
+    let other = find("plugins/").unwrap().content.clone();
+    let replaced = logo.name.replace("logos/", "").replace(".gz", "");
+    files.push(ExtraFile {
+        name: logo.name,
+        content: other,
+    });
+    files.push(ExtraFile {
+        name: "logos/../evil.png.gz".into(),
+        content: logo.content,
     });
     let damaged = dir.path().join("damaged.lumcat");
     copy_catalog(&backup.path, &damaged, &files).unwrap();
@@ -161,6 +185,8 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
         [
             AddOnFailure::Raw("Swapped".into()),
             AddOnFailure::Raw("x.wasm".into()),
+            AddOnFailure::Raw("../evil.png".into()),
+            AddOnFailure::Raw(replaced),
         ]
     );
     let missing_files = &report.add_ons.missing;

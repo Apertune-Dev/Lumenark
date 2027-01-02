@@ -42,6 +42,24 @@ pub enum ServiceError {
     #[error("The file was changed by another program after its import: {0}")]
     FileChanged(PathBuf),
 
+    #[error("The logo {0} is missing. Choose it again for the watermark")]
+    LogoMissing(String),
+
+    #[error("No logo is chosen for the watermark")]
+    LogoNotChosen,
+
+    #[error("{0} is completely transparent")]
+    LogoInvisible(String),
+
+    #[error("{0} cannot be a logo. Choose a PNG, JPEG, WebP, or TIFF file")]
+    LogoFormat(String),
+
+    #[error("{0} is too large for a logo. It can have up to 20 MB")]
+    LogoTooLarge(String),
+
+    #[error("The font {0} is not on this computer. Choose another one for the watermark")]
+    FontMissing(String),
+
     #[error("The sidecar or catalog state changed after the re-import preview: {0}. Preview again")]
     ReimportChanged(PathBuf),
 

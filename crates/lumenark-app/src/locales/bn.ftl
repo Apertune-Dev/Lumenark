@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = প্রতিটি এক্সপোর্
 settings-watermark-text = টেক্সট
 settings-watermark-position = অবস্থান
 settings-watermark-size = আকার
-settings-watermark-size-value = প্রস্থের { $scale }
 settings-watermark-opacity = অস্বচ্ছতা
 settings-watermark-color = রঙ
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = আপনি এখন থামালে, কিছু প
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = ক্যাটালগ ব্যাকআপ
-backup-content = একটি ব্যাকআপে আপনার লাইব্রেরি, সকল সম্পাদনা, প্রিসেট এবং সেটিংস থাকে। এছাড়া ইম্পোর্ট করা লুক, ক্যামেরা ও লেন্স প্রোফাইল, প্লাগইন, এবং আপনার বেছে নেওয়া রঙের প্রোফাইলও থাকে, কিন্তু ছবিগুলো নিজে নয়।
 backup-file-filter-catalogs = ক্যাটালগ
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = লাইব্রেরি এবং সকল �
 backup-restore-accept = পুনরুদ্ধার
 backup-restore-with-settings = সেটিংস ও প্রিসেটও পুনরুদ্ধার করুন
 backup-restore-with-settings-hint = অনুপস্থিত রঙের প্রোফাইল (ICC)ও যোগ করে। ব্যাকআপের সেটিংস যেমন আছে তেমনই থাকে
-backup-restore-missing-add-ons = অনুপস্থিত লুক, ক্যামেরা প্রোফাইল এবং প্লাগইন সর্বদা যোগ করা হয়।
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = ক্যাটালগ পুনরুদ্ধার করা হয়েছে, সাথে { $count ->
-    [one] { $count }টি ছবি
-   *[other] { $count }টি ছবি
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . ক্ষতিগ্রস্তটি { $damaged } হিসেবে রাখা হয়েছে
-}{ $settings-kind ->
-    [missing] . ব্যাকআপে কোনো সেটিংস ও প্রিসেট নেই
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . যোগ করা হয়েছে { $added ->
-        [one] { $added }টি লুক, প্রোফাইল বা প্লাগইন
-       *[other] { $added }টি লুক, প্রোফাইল বা প্লাগইন
-    }
-}
 backup-settings-restore-failed = সেটিংস ও প্রিসেট পুনরুদ্ধার করা হয়নি: { $technical-details }
 backup-add-ons-title = কিছু ছবি আলাদা দেখাতে পারে
 backup-add-ons-missing-label = ছবিগুলো এগুলো ব্যবহার করে, কিন্তু এই কম্পিউটারে নেই:

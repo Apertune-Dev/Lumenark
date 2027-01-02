@@ -17,7 +17,9 @@ use crate::jxl;
 use crate::lens::Shot;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_profile, tiff_xmp};
+use crate::metadata::{
+    ExifInfo, Metadata, has_premultiplied_tiff_colors, read_exif, tiff_profile, tiff_xmp,
+};
 use crate::profile::{FileProfile, Profile};
 use crate::raw::{decode_raw, decode_raw_strict, raw_info};
 use crate::webp;
@@ -79,6 +81,9 @@ fn decode_file(path: &Path, with_gain_map: bool) -> Result<DecodedImage, ImageEr
     let metadata = Metadata::new(exif, camera_orientation).with_focus(focus);
     let profile = read_profile(&mut decoder, path);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
+    if img.color().has_alpha() && has_premultiplied_tiff_colors(path) {
+        img = without_premultiplied_colors(img);
+    }
     img.apply_orientation(orientation);
 
     let image = match &profile {
@@ -100,6 +105,18 @@ fn decode_file(path: &Path, with_gain_map: bool) -> Result<DecodedImage, ImageEr
         metadata,
         gain_map,
     })
+}
+
+/// Divide colors by the transparency with which they are multiplied.
+fn without_premultiplied_colors(image: DynamicImage) -> DynamicImage {
+    let mut image = image.into_rgba16();
+    for image::Rgba([red, green, blue, alpha]) in image.pixels_mut() {
+        for color in [red, green, blue] {
+            let whole = u32::from(*color) * u32::from(u16::MAX) / u32::from(*alpha).max(1);
+            *color = whole.min(u16::MAX.into()) as u16;
+        }
+    }
+    image.into()
 }
 
 /// Decode without silently substituting a RAW preview or omitting profile development.
@@ -281,6 +298,27 @@ mod tests {
         let img = decode_image(&path).unwrap().image;
         assert_eq!(img.width(), 100);
         assert_eq!(img.height(), 80);
+    }
+
+    #[test]
+    fn test_tiff_with_premultiplied_colors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logo.tif");
+        // White that is half transparent.
+        let pixels = [128; 4 * 4];
+        for (kind, expected) in [(1_u16, 1.0), (2, 0.216)] {
+            let file = File::create(&path).unwrap();
+            let mut encoder = tiff::encoder::TiffEncoder::new(file).unwrap();
+            let mut image = encoder
+                .new_image::<tiff::encoder::colortype::RGBA8>(2, 2)
+                .unwrap();
+            let tag = tiff::tags::Tag::ExtraSamples;
+            image.encoder().write_tag(tag, &[kind][..]).unwrap();
+            image.write_data(&pixels).unwrap();
+            let pixel = decode_image(&path).unwrap().image.get(1, 1);
+            assert!((pixel[0] - expected).abs() < 0.01, "{kind}: {pixel:?}");
+            assert!((pixel[3] - 0.5).abs() < 0.01);
+        }
     }
 
     #[test]

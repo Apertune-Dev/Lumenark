@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Tillämpas på varje export. En projektvattens
 settings-watermark-text = Text
 settings-watermark-position = Position
 settings-watermark-size = Storlek
-settings-watermark-size-value = { $scale } av bredd
 settings-watermark-opacity = Opacitet
 settings-watermark-color = Färg
 watermark-position = { $position ->
@@ -507,7 +506,6 @@ closing-print-hint = Om du stoppar nu skrivs inget ut eller sparas.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Katalogsäkerhetskopior
-backup-content = En säkerhetskopia innehåller ditt bibliotek, alla redigeringar, förinställningar och inställningar. Även importerade utseenden, kamera- och objektivprofiler, plugin och de färgprofiler du valt, men inte fotona själva.
 backup-file-filter-catalogs = Kataloger
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -649,31 +647,11 @@ backup-restore-question-text = Biblioteket och alla redigeringar går tillbaka t
 backup-restore-accept = Återställ
 backup-restore-with-settings = Återställ även inställningar och förinställningar
 backup-restore-with-settings-hint = Lägger även till saknade färgprofiler (ICC). Inställningarna för säkerhetskopior behålls som de är
-backup-restore-missing-add-ons = Saknade utseenden, kameraprofiler och plugin läggs alltid till.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Katalog återställd, med { $count ->
-    [one] { $count } foto
-   *[other] { $count } foton
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Den skadade behålls som { $damaged }
-}{ $settings-kind ->
-    [missing] . Säkerhetskopian innehåller inga inställningar och förinställningar
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Lade till { $added ->
-        [one] { $added } utseende, profil eller plugin
-       *[other] { $added } utseenden, profiler eller plugin
-    }
-}
 backup-settings-restore-failed = Inställningarna och förinställningarna återställdes inte: { $technical-details }
 backup-add-ons-title = Vissa foton kan se annorlunda ut
 backup-add-ons-missing-label = Foton använder dessa, men de finns inte på den här datorn:

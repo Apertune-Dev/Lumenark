@@ -432,9 +432,23 @@ settings-watermark-enabled-hint = Gilt für jeden Export. Das Wasserzeichen eine
 settings-watermark-text = Text
 settings-watermark-position = Position
 settings-watermark-size = Größe
-settings-watermark-size-value = { $scale } der Breite
 settings-watermark-opacity = Deckkraft
 settings-watermark-color = Farbe
+settings-watermark-kind = Inhalt
+settings-watermark-logo = Logo
+settings-watermark-text-hint = Ihr Name oder Studio
+settings-watermark-font = Schrift
+settings-watermark-font-standard = Standard
+settings-watermark-choose-logo = Logo auswählen…
+settings-watermark-choose-logo-hint = Eine PNG-, JPEG-, WebP- oder TIFF-Datei. Transparente Teile bleiben transparent. Lumenark behält eine Kopie davon.
+settings-watermark-no-logo = Noch kein Logo
+settings-watermark-copying-logo = Das Logo wird kopiert…
+settings-watermark-logo-filter = Bilder
+settings-watermark-size-hint = Die Höhe einer Textzeile oder die Breite eines Logos, verglichen mit der Breite des Fotos
+settings-watermark-move-sideways = Seitlich verschieben
+settings-watermark-move-upright = Senkrecht verschieben
+settings-watermark-move-hint = Ziehen, um das Wasserzeichen zu verschieben
+settings-watermark-unknown-characters = Diese Schrift hat nicht alle Zeichen des Textes. Wählen Sie eine andere Schrift
 watermark-position =
     { $position ->
        *[top-center] Oben Mitte
@@ -497,6 +511,14 @@ status-project-preset-applied = Projektvorgabe „{ $preset-name }“ angewendet
 error-open-compare-photo = Das Vergleichsfoto konnte nicht geöffnet werden: { $technical-details }
 dialog-edits-save-confirm = Ihre letzten Bearbeitungen konnten nicht gespeichert werden: { $technical-details }{ "\u000A\u000A" }Fortfahren und sie verlieren?
 error-file-missing = Die Datei fehlt, oder ihr Laufwerk ist nicht verbunden: { $path }
+error-watermark-logo = Das Logo konnte nicht hinzugefügt werden: { $technical-details }
+error-watermark-preview = Das Wasserzeichen kann nicht angezeigt werden: { $technical-details }
+error-watermark-logo-missing = Das Logo „{ $name }“ fehlt. Wählen Sie es erneut aus
+error-watermark-logo-not-chosen = Das Wasserzeichen hat noch kein Logo. Wählen Sie eines aus, oder schalten Sie das Wasserzeichen aus
+error-watermark-logo-invisible = „{ $name }“ ist vollständig durchsichtig. Wählen Sie ein anderes Logo
+error-watermark-logo-format = „{ $name }“ kann kein Logo sein. Wählen Sie eine PNG-, JPEG-, WebP- oder TIFF-Datei
+error-watermark-logo-too-large = „{ $name }“ ist zu groß für ein Logo. Es kann bis zu 20 MB haben
+error-watermark-font-missing = Die Schrift „{ $font }“ ist nicht auf diesem Computer. Wählen Sie eine andere
 error-photo-missing = Das Foto fehlt, oder sein Laufwerk ist nicht verbunden
 error-file-changed = Die Datei wurde nach dem Import von einem anderen Programm geändert: { $path }
 error-project-folder-not-found = Der Ordner des Projekts „{ $project }“ auf dem Datenträger wurde nicht gefunden: { $path }. Verbinden Sie sein Laufwerk, oder wählen Sie in den Projekteinstellungen einen anderen Ordner
@@ -727,7 +749,7 @@ closing-print-hint = Wenn Sie jetzt stoppen, wird nichts gedruckt oder gespeiche
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Katalogsicherungen
-backup-content = Eine Sicherung enthält Ihre Bibliothek, alle Bearbeitungen, Vorgaben und Einstellungen, außerdem importierte Looks, Kamera- und Objektivprofile, Plugins und die von Ihnen gewählten Farbprofile, aber nicht die Fotos selbst.
+backup-contents = Eine Sicherung enthält Ihre Bibliothek, alle Bearbeitungen, Vorgaben und Einstellungen, außerdem importierte Looks, Kamera- und Objektivprofile, Plugins, Logos für Wasserzeichen und die von Ihnen gewählten Farbprofile, aber nicht die Fotos selbst.
 backup-file-filter-catalogs = Kataloge
 
 # { $interval } is a stable BackupInterval key.
@@ -885,14 +907,14 @@ backup-restore-question-text = Die Bibliothek und alle Bearbeitungen werden auf 
 backup-restore-accept = Wiederherstellen
 backup-restore-with-settings = Auch Einstellungen und Vorgaben wiederherstellen
 backup-restore-with-settings-hint = Fügt auch fehlende Farbprofile (ICC) hinzu. Die Einstellungen der Sicherungen bleiben unverändert
-backup-restore-missing-add-ons = Fehlende Looks, Kameraprofile und Plugins werden immer hinzugefügt.
+backup-restore-adds-missing = Fehlende Looks, Kameraprofile, Plugins und Logos werden immer hinzugefügt.
 
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary =
+backup-restore-result =
     Katalog wiederhergestellt, mit { $count ->
         [one] { $count } Foto
        *[other] { $count } Fotos
@@ -908,8 +930,8 @@ backup-restore-summary =
     }{ $added-kind ->
         [zero] { "" }
        *[nonzero] . Hinzugefügt: { $added ->
-                [one] { $added } Look, Profil oder Plugin
-               *[other] { $added } Looks, Profile oder Plugins
+                [one] { $added } Look, Profil, Plugin oder Logo
+               *[other] { $added } Looks, Profile, Plugins oder Logos
             }
     }
 backup-settings-restore-failed = Die Einstellungen und Vorgaben wurden nicht wiederhergestellt: { $technical-details }

@@ -732,6 +732,39 @@ pub(crate) fn service_error_message(
                 owned_text_argument("version", &version),
             )
         }
+        _ => watermark_error_message(fallback, error),
+    }
+}
+
+fn watermark_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        ServiceError::LogoMissing(name) => (
+            MessageId::ErrorWatermarkLogoMissing,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::LogoNotChosen => (
+            MessageId::ErrorWatermarkLogoNotChosen,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::LogoInvisible(name) => (
+            MessageId::ErrorWatermarkLogoInvisible,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::LogoFormat(name) => (
+            MessageId::ErrorWatermarkLogoFormat,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::LogoTooLarge(name) => (
+            MessageId::ErrorWatermarkLogoTooLarge,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::FontMissing(font) => (
+            MessageId::ErrorWatermarkFontMissing,
+            owned_text_argument("font", font),
+        ),
         _ => remaining_service_error_message(fallback, error),
     }
 }
@@ -1756,6 +1789,8 @@ pub struct LumenarkApp {
     pub(crate) credentials: crate::develop::credentials::CredentialsView,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
+    /// Fonts and previews for watermarks.
+    pub(crate) watermark_tools: crate::export::watermark::WatermarkTools,
     /// State of the Print module.
     pub(crate) print_state: crate::print::PrintState,
     /// Adjustments copied from a photo, ready to paste.
@@ -1903,6 +1938,7 @@ impl LumenarkApp {
             map_panel: crate::develop::map_panel::MapPanel::new(),
             credentials: crate::develop::credentials::CredentialsView::default(),
             export_state: crate::export::run::ExportState::default(),
+            watermark_tools: crate::export::watermark::WatermarkTools::default(),
             print_state: crate::print::PrintState::new(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
@@ -2075,6 +2111,17 @@ impl LumenarkApp {
                 TaskResult::ProjectFolderChecked { project, check } => {
                     self.library.set_folder_check(project, check);
                 }
+                TaskResult::FontsFound(result) => self.finish_finding_fonts(result),
+                TaskResult::LogoAdded {
+                    owner,
+                    copy,
+                    result,
+                } => self.finish_adding_logo(owner, copy, result),
+                TaskResult::WatermarkPreview {
+                    owner,
+                    shown,
+                    result,
+                } => self.finish_watermark_preview(ctx, owner, shown, result),
                 TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
                 TaskResult::Merged(result) => self.finish_merging(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
@@ -2950,6 +2997,36 @@ mod tests {
                 ServiceError::FileMissing("photo.jpg".into()),
                 MessageId::ErrorFileMissing,
                 "The file is missing, or its drive is not connected: photo.jpg",
+            ),
+            (
+                ServiceError::LogoMissing("Studio.png".into()),
+                MessageId::ErrorWatermarkLogoMissing,
+                "The logo “Studio.png” is missing. Choose it again",
+            ),
+            (
+                ServiceError::LogoNotChosen,
+                MessageId::ErrorWatermarkLogoNotChosen,
+                "The watermark has no logo yet. Choose one, or turn the watermark off",
+            ),
+            (
+                ServiceError::LogoInvisible("Studio.png".into()),
+                MessageId::ErrorWatermarkLogoInvisible,
+                "“Studio.png” is completely transparent. Choose another logo",
+            ),
+            (
+                ServiceError::LogoFormat("Studio.svg".into()),
+                MessageId::ErrorWatermarkLogoFormat,
+                "“Studio.svg” cannot be a logo. Choose a PNG, JPEG, WebP, or TIFF file",
+            ),
+            (
+                ServiceError::LogoTooLarge("Studio.tif".into()),
+                MessageId::ErrorWatermarkLogoTooLarge,
+                "“Studio.tif” is too large for a logo. It can have up to 20 MB",
+            ),
+            (
+                ServiceError::FontMissing("Garamond".into()),
+                MessageId::ErrorWatermarkFontMissing,
+                "The font “Garamond” is not on this computer. Choose another one",
             ),
             (
                 ServiceError::PhotoMissing,

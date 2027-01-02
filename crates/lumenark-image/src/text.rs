@@ -4,11 +4,11 @@
 //! (c) Google; see `assets/fonts/LICENSE-Roboto.txt`), so text looks the same on every platform. It
 //! has the Latin, Greek, and Cyrillic scripts.
 
-use ab_glyph::{Font, FontRef, GlyphId, PxScale, PxScaleFont, ScaleFont, point};
+use ab_glyph::{Font, FontArc, GlyphId, PxScale, PxScaleFont, ScaleFont, point};
 use half::f16;
 
 use crate::error::ImageError;
-use crate::linear_image::LinearImage;
+use crate::linear_image::{LinearImage, Pixel};
 
 /// Bundled font, embedded so the binary is self-contained.
 static FONT_BYTES: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
@@ -16,15 +16,24 @@ static FONT_BYTES: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.
 /// The height of a line, compared with the size of the font.
 const LINE_HEIGHT: f32 = 1.3;
 
-/// The bundled font in one size.
-pub(crate) struct TextFont(PxScaleFont<FontRef<'static>>);
+/// The bundled font, without a size.
+pub(crate) fn bundled_font() -> Result<FontArc, ImageError> {
+    FontArc::try_from_slice(FONT_BYTES)
+        .map_err(|e| ImageError::Text(format!("invalid bundled font: {e}")))
+}
+
+/// A font in one size.
+pub(crate) struct TextFont(PxScaleFont<FontArc>);
 
 impl TextFont {
     /// `height` is from the highest to the lowest point of letters, in pixels.
-    pub fn with_height(height: f32) -> Result<Self, ImageError> {
-        let font = FontRef::try_from_slice(FONT_BYTES)
-            .map_err(|e| ImageError::Text(format!("invalid bundled font: {e}")))?;
-        Ok(Self(font.into_scaled(PxScale::from(height))))
+    pub fn new(font: FontArc, height: f32) -> Self {
+        Self(font.into_scaled(PxScale::from(height)))
+    }
+
+    /// The bundled font.
+    fn with_height(height: f32) -> Result<Self, ImageError> {
+        Ok(Self::new(bundled_font()?, height))
     }
 
     /// `size` is that of the font as in other applications, in any unit. All results have this unit.
@@ -36,12 +45,22 @@ impl TextFont {
         Ok(Self(font.into_scaled(PxScale::from(height))))
     }
 
+    pub fn into_font(self) -> FontArc {
+        self.0.font
+    }
+
     pub fn height(&self) -> f32 {
         self.0.height()
     }
 
-    fn has(&self, character: char) -> bool {
+    pub fn has(&self, character: char) -> bool {
         self.0.glyph_id(character) != GlyphId(0)
+    }
+
+    /// Whether it is also possible to draw the character.
+    pub fn draws(&self, character: char) -> bool {
+        let id = self.0.glyph_id(character);
+        id != GlyphId(0) && self.0.font.outline(id).is_some()
     }
 
     /// The glyphs of a line, with their distance from its start, and the width of the line.
@@ -89,17 +108,22 @@ impl TextFont {
                     return;
                 }
                 let pixel = &mut pixels[y as usize * width as usize + x as usize];
-                let below = pixel.map(f16::to_f32);
-                // The text over the image, not premultiplied.
-                let result = alpha + below[3] * (1.0 - alpha);
-                for channel in 0..3 {
-                    let light = color[channel] * alpha + below[channel] * below[3] * (1.0 - alpha);
-                    pixel[channel] = f16::from_f32(light / result);
-                }
-                pixel[3] = f16::from_f32(result);
+                blend(pixel, color.map(|light| light * alpha), alpha);
             });
         }
     }
+}
+
+/// Put light over a pixel. `light` is premultiplied with `alpha`, which is above 0, and the pixel is
+/// not.
+pub(crate) fn blend(pixel: &mut Pixel, light: [f32; 3], alpha: f32) {
+    let below = pixel.map(f16::to_f32);
+    let result = alpha + below[3] * (1.0 - alpha);
+    for channel in 0..3 {
+        let light = light[channel] + below[channel] * below[3] * (1.0 - alpha);
+        pixel[channel] = f16::from_f32(light / result);
+    }
+    pixel[3] = f16::from_f32(result);
 }
 
 /// Text in several lines that fits into a width.

@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Áp dụng cho mọi lần xuất. Việc đó
 settings-watermark-text = Nội dung
 settings-watermark-position = Vị trí
 settings-watermark-size = Kích thước
-settings-watermark-size-value = { $scale } chiều rộng
 settings-watermark-opacity = Độ mờ đục
 settings-watermark-color = Màu
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = Nếu bạn dừng bây giờ, không có gì được in h
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Sao lưu danh mục
-backup-content = Một bản sao lưu chứa thư viện, mọi chỉnh sửa, thiết lập sẵn và cài đặt của bạn. Cả các look đã nhập, hồ sơ máy ảnh và ống kính, plugin và các hồ sơ màu bạn đã chọn, nhưng không chứa chính các ảnh.
 backup-file-filter-catalogs = Danh mục
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = Thư viện và mọi chỉnh sửa quay về nh�
 backup-restore-accept = Khôi phục
 backup-restore-with-settings = Khôi phục cả cài đặt và thiết lập sẵn
 backup-restore-with-settings-hint = Cũng thêm các hồ sơ màu (ICC) còn thiếu. Cài đặt của các bản sao lưu được giữ nguyên
-backup-restore-missing-add-ons = Các look, hồ sơ máy ảnh và plugin còn thiếu luôn được thêm vào.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Đã khôi phục danh mục, gồm { $count ->
-    [one] { $count } ảnh
-   *[other] { $count } ảnh
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Bản bị hỏng được giữ lại dưới tên { $damaged }
-}{ $settings-kind ->
-    [missing] . Bản sao lưu không chứa cài đặt và thiết lập sẵn
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Đã thêm { $added ->
-        [one] { $added } look, hồ sơ hoặc plugin
-       *[other] { $added } look, hồ sơ hoặc plugin
-    }
-}
 backup-settings-restore-failed = Cài đặt và thiết lập sẵn đã không được khôi phục: { $technical-details }
 backup-add-ons-title = Một số ảnh có thể trông khác
 backup-add-ons-missing-label = Ảnh dùng những thứ này nhưng chúng không có trên máy này:

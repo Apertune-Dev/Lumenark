@@ -1,4 +1,4 @@
-//! Text watermark configuration for export.
+//! Watermark configuration for export: a text or a logo.
 //!
 //! A watermark is rendered onto the exported image only; the original file
 //! and the catalog edit are never modified. The configuration serializes to
@@ -52,6 +52,24 @@ impl WatermarkPosition {
     }
 }
 
+/// What a watermark shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatermarkKind {
+    #[default]
+    Text,
+    Logo,
+}
+
+/// A picture that the user chose as a watermark. The app keeps a copy of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatermarkLogo {
+    /// Name of the copy in the folder for logos, made from its content.
+    pub file: String,
+    /// Name of the file that the user chose, for display.
+    pub name: String,
+}
+
 /// Text color of the watermark, in linear light.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,39 +97,76 @@ impl WatermarkColor {
     }
 }
 
-/// A text watermark to render onto an exported image.
+/// A watermark to render onto an exported image.
+///
+/// What belongs to the other [kind](WatermarkKind) is kept, so that switching does not lose it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WatermarkConfig {
-    /// The text to render, e.g. "© 2025 Name".
+    pub kind: WatermarkKind,
+    /// The text to render, e.g. "© 2025 Name". It can have several lines.
     pub text: String,
-    /// Where on the image to place it.
-    pub position: WatermarkPosition,
-    /// Text height as a fraction of the image width (e.g. 0.03 = 3%).
-    /// Clamped to a sane range when rendering.
-    pub scale: f32,
-    /// Opacity, 0.0 (invisible) to 1.0 (fully opaque).
-    pub opacity: f32,
+    /// Family name of a font of the system. `None` is the font of the app.
+    pub font: Option<String>,
     /// Text color.
     pub color: WatermarkColor,
+    pub logo: Option<WatermarkLogo>,
+    /// Where on the image to place it.
+    pub position: WatermarkPosition,
+    /// How far it is moved from there to the right and down, as fractions of the image width and
+    /// height. It always stays inside of the image.
+    pub offset: [f32; 2],
+    /// Height of a line of text as a fraction of the image width (e.g. 0.03 = 3%).
+    /// Clamped to a sane range when rendering.
+    pub scale: f32,
+    /// Width of a logo as a fraction of the image width.
+    pub logo_scale: f32,
+    /// Opacity, 0.0 (invisible) to 1.0 (fully opaque).
+    pub opacity: f32,
 }
 
 impl Default for WatermarkConfig {
     fn default() -> Self {
         Self {
+            kind: WatermarkKind::Text,
             text: String::new(),
-            position: WatermarkPosition::BottomRight,
-            scale: 0.03,
-            opacity: 0.7,
+            font: None,
             color: WatermarkColor::White,
+            logo: None,
+            position: WatermarkPosition::BottomRight,
+            offset: [0.0; 2],
+            scale: 0.03,
+            logo_scale: 0.15,
+            opacity: 0.7,
         }
     }
 }
 
 impl WatermarkConfig {
-    /// Whether the watermark has any text to render.
+    /// Whether the user wants none. A logo that is not chosen yet does not count, because photos must
+    /// not be exported without it by accident.
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty()
+        self.kind == WatermarkKind::Text && self.text.trim().is_empty()
+    }
+
+    /// Whether something was entered that must not get lost, also for the other kind.
+    pub fn has_content(&self) -> bool {
+        self.kind == WatermarkKind::Logo || !self.text.trim().is_empty() || self.logo.is_some()
+    }
+
+    /// The text in one line, or the name of the logo.
+    pub fn label(&self) -> String {
+        match self.kind {
+            WatermarkKind::Text => {
+                let lines = self.text.lines().map(str::trim);
+                let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+                lines.join(" ")
+            }
+            WatermarkKind::Logo => self
+                .logo
+                .as_ref()
+                .map_or_else(String::new, |logo| logo.name.clone()),
+        }
     }
 }
 
@@ -121,12 +176,12 @@ impl WatermarkConfig {
 pub struct WatermarkSettings {
     /// Whether the global watermark is applied on export.
     pub enabled: bool,
-    /// The watermark text and appearance.
+    /// What the watermark shows, and how.
     pub config: WatermarkConfig,
 }
 
 impl WatermarkSettings {
-    /// The watermark if it is turned on and has a text.
+    /// The watermark if it is turned on and not empty.
     pub fn active(&self) -> Option<&WatermarkConfig> {
         (self.enabled && !self.config.is_empty()).then_some(&self.config)
     }
@@ -139,11 +194,19 @@ mod tests {
     #[test]
     fn test_config_serde_round_trip() {
         let config = WatermarkConfig {
+            kind: WatermarkKind::Logo,
             text: "© 2025 Name".into(),
-            position: WatermarkPosition::BottomRight,
-            scale: 0.04,
-            opacity: 0.5,
+            font: Some("Noto Serif".into()),
             color: WatermarkColor::Black,
+            logo: Some(WatermarkLogo {
+                file: "0a1b.png".into(),
+                name: "Studio.png".into(),
+            }),
+            position: WatermarkPosition::BottomLeft,
+            offset: [0.1, -0.05],
+            scale: 0.04,
+            logo_scale: 0.2,
+            opacity: 0.5,
         };
         let json = serde_json::to_string(&config).unwrap();
         let parsed: WatermarkConfig = serde_json::from_str(&json).unwrap();
@@ -159,6 +222,30 @@ mod tests {
         assert_eq!(parsed.scale, 0.03);
         assert_eq!(parsed.opacity, 0.7);
         assert_eq!(parsed.color, WatermarkColor::White);
+        // Saved before there were logos.
+        assert_eq!(parsed.kind, WatermarkKind::Text);
+        assert_eq!((parsed.offset, parsed.font), ([0.0; 2], None));
+    }
+
+    #[test]
+    fn test_kind_decides_what_is_empty_and_its_label() {
+        let mut config = WatermarkConfig {
+            text: "Studio \n\n Example".into(),
+            ..WatermarkConfig::default()
+        };
+        assert_eq!(config.label(), "Studio Example");
+        config.kind = WatermarkKind::Logo;
+        assert!(!config.is_empty(), "the logo is not chosen yet");
+        assert_eq!(config.label(), "");
+        config.logo = Some(WatermarkLogo {
+            file: "0a1b.png".into(),
+            name: "Studio.png".into(),
+        });
+        assert!(!config.is_empty());
+        assert_eq!(config.label(), "Studio.png");
+        config.kind = WatermarkKind::Text;
+        config.text.clear();
+        assert!(config.is_empty() && config.has_content());
     }
 
     #[test]
