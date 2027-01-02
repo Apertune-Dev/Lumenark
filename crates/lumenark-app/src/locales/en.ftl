@@ -5956,6 +5956,7 @@ plugin-error-raw = { $technical-details }
 plugin-error-not-a-plugin = The plugin cannot be used: this is not a plugin for Lumenark
 plugin-error-manifest = The plugin cannot be used: the description of the plugin is wrong: { $technical-details }
 plugin-error-too-new = The plugin cannot be used: the plugin needs a newer version of Lumenark
+plugin-error-too-large = The plugin cannot be used: the plugin file is too large
 plugin-error-access = The plugin cannot be used: the plugin wants access to something that Lumenark does not allow: { $technical-details }
 plugin-error-incomplete = The plugin cannot be used: the plugin is incomplete: { $technical-details }
 plugin-error-damaged = The plugin cannot be used: the plugin is damaged: { $technical-details }

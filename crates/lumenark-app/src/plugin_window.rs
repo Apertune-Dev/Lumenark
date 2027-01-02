@@ -56,6 +56,7 @@ fn plugin_error_message(error: &PluginError) -> (MessageId, OwnedMessageArgs) {
         PluginErrorKind::NotAPlugin => MessageId::PluginErrorNotAPlugin,
         PluginErrorKind::Manifest => MessageId::PluginErrorManifest,
         PluginErrorKind::TooNew => MessageId::PluginErrorTooNew,
+        PluginErrorKind::TooLarge => MessageId::PluginErrorTooLarge,
         PluginErrorKind::Access => MessageId::PluginErrorAccess,
         PluginErrorKind::Incomplete => MessageId::PluginErrorIncomplete,
         PluginErrorKind::Damaged => MessageId::PluginErrorDamaged,
@@ -70,9 +71,10 @@ fn plugin_error_message(error: &PluginError) -> (MessageId, OwnedMessageArgs) {
         | PluginErrorKind::Stopped => {
             owned_text_argument(TECHNICAL_DETAILS, error.details().unwrap_or(""))
         }
-        PluginErrorKind::NotAPlugin | PluginErrorKind::TooNew | PluginErrorKind::TooSlow => {
-            OwnedMessageArgs::default()
-        }
+        PluginErrorKind::NotAPlugin
+        | PluginErrorKind::TooNew
+        | PluginErrorKind::TooLarge
+        | PluginErrorKind::TooSlow => OwnedMessageArgs::default(),
     };
     (id, args)
 }
@@ -627,6 +629,7 @@ mod tests {
                 MessageId::PluginErrorManifest,
             ),
             (PluginError::TooNew, MessageId::PluginErrorTooNew),
+            (PluginError::TooLarge, MessageId::PluginErrorTooLarge),
             (
                 PluginError::Access("raw access".into()),
                 MessageId::PluginErrorAccess,

@@ -327,6 +327,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
 | The example plugins are not a part of releases | Unassigned |
+| A plugin whose compilation takes too long keeps compiling in the background until it finishes, because a thread cannot be stopped. The wait for it is limited to 10 seconds and its file to 8 MiB, but compiling can still use much memory | Unassigned |
 | Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |
 | Six crates in the dependency tree are unmaintained with no safe upgrade: chrono (a direct dependency, to be replaced with jiff), paste, ttf-parser, zvariant, zbus_names, and zvariant_derive. `deny.toml` blocks new unmaintained advisories on direct dependencies | Unassigned |
