@@ -15,5 +15,5 @@ There is also no definition of what a beta version needs.
 - The roadmap says what a beta version needs
 
 ## Not Included
-- Photos in the repository. Only their addresses, checksums, and licenses are
+- Photos in the repository. Only their addresses and checksums are
 - Running the check in CI, because it downloads gigabytes
