@@ -119,7 +119,11 @@ impl Step {
                 };
             }
             Self::ContourLight => adjustments.light.exposure = 0.3,
-            Self::ContourShadow => adjustments.light.exposure = -0.4,
+            Self::ContourShadow => {
+                adjustments.light.exposure = -0.4;
+                // Darker skin with the same color looks dull, and warm skin almost green.
+                adjustments.color.saturation = 12.0;
+            }
             Self::BrightenEyes => {
                 adjustments.light = Light {
                     exposure: 0.35,
@@ -297,17 +301,18 @@ mod tests {
     }
 
     #[test]
-    fn test_contouring_only_changes_light() {
+    fn test_contouring_only_changes_light_and_saturation() {
         for (step, is_lighter) in [(Step::ContourLight, true), (Step::ContourShadow, false)] {
             let mut adjustments = step.adjustments(1000.0);
             assert_eq!(adjustments.light.exposure > 0.0, is_lighter);
             adjustments.light.exposure = 0.0;
+            adjustments.color.saturation = 0.0;
             assert_eq!(adjustments, Adjustments::default());
         }
     }
 
-    /// How much the green of skin with this color changes, in encoded values up to 255.
-    fn change(step: Step, color: [u8; 3]) -> f32 {
+    /// Skin with this color before and after, in encoded values up to 255.
+    fn retouched(step: Step, color: [u8; 3]) -> [[f32; 3]; 2] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("skin.png");
         let [red, green, blue] = color;
@@ -316,17 +321,35 @@ mod tests {
             .unwrap();
         let renderer = Renderer::cpu();
         let mut session = open_image(None, &renderer, &path).unwrap();
-        let green = |session: &ImageSession| {
-            encode_srgb(session.render_full(&renderer).unwrap().get(4, 4)[1]) * 255.0
+        let pixel = |session: &ImageSession| {
+            let [red, green, blue, _] = session.render_full(&renderer).unwrap().get(4, 4);
+            [red, green, blue].map(|value| encode_srgb(value) * 255.0)
         };
-        let before = green(&session);
+        let before = pixel(&session);
         let everywhere = MaskShape::People {
             image: Arc::new(MaskImage::new(1, 1, vec![255]).unwrap()),
             parts: step.parts(),
             people: Vec::new(),
         };
         add_layer(&mut session, step.layer(everywhere, 1000.0));
-        green(&session) - before
+        [before, pixel(&session)]
+    }
+
+    /// How much its green changes.
+    fn change(step: Step, color: [u8; 3]) -> f32 {
+        let [before, after] = retouched(step, color);
+        after[1] - before[1]
+    }
+
+    #[test]
+    fn test_shadows_keep_the_color_of_bright_skin() {
+        // The first two are from photos in which they became a green and an olive spot.
+        for color in [[253, 189, 181], [244, 174, 123], [225, 180, 155]] {
+            let [before, after] = retouched(Step::ContourShadow, color);
+            let warmth = |[red, _, blue]: [f32; 3]| red - blue;
+            let lost = warmth(before) - warmth(after);
+            assert!(lost < 2.0, "{color:?} {before:?} {after:?}");
+        }
     }
 
     #[test]

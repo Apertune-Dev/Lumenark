@@ -15,7 +15,8 @@ Contouring, dark circles below the eyes, and single hairs needed masks or repair
 3. **One click adds normal layers** (ADR-051): one against dark circles, and two for contouring. They change
    bright skin less, and skin that is almost white not at all. It lost a part of its color, first the red, and would
    become a gray, green, or white spot
-4. **Nothing moves.** Contouring changes only light
+4. **Nothing moves.** Contouring changes only light, and makes the color of its shadows a bit stronger, because
+   darker skin would look dull
 5. **Stray hairs are found in the photo itself,** as thin lines that are darker or lighter than both sides, start at the
    hair, and end close to it. Lines that are straight, or that are common in the background, are left out. Each one becomes a
    normal repair (ADR-052)
