@@ -38,7 +38,9 @@ impl RenderJob {
 
     /// Whether rendering takes so long that it should not run on the UI thread.
     pub fn is_slow(&self, renderer: &Renderer) -> bool {
-        renderer.needs_cpu(&self.photo, &self.graph)
+        // A device of its own reads every preview back and waits for that GPU,
+        // so even a simple graph must render off the UI thread.
+        renderer.needs_cpu(&self.photo, &self.graph) || renderer.reads_back_previews()
     }
 
     /// Render a part of the photo. Fails if the edits contain something the renderer does not

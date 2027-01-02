@@ -853,6 +853,19 @@ fn fresh_renderers() -> Vec<GpuRenderer> {
 }
 
 #[test]
+fn test_own_device_reads_back_previews() {
+    // A renderer with a device of its own reads every preview back and waits
+    // for that GPU, so the app must not render it on the UI thread.
+    for (_, renderer) in VIEW_RENDERERS.iter() {
+        assert!(renderer.has_gpu());
+        assert!(renderer.reads_back_previews());
+    }
+    let cpu = Renderer::cpu();
+    assert!(!cpu.has_gpu());
+    assert!(!cpu.reads_back_previews());
+}
+
+#[test]
 fn test_cpu_takes_over_when_a_gpu_render_fails() {
     for gpu in fresh_renderers() {
         let renderer = Renderer::gpu(gpu);

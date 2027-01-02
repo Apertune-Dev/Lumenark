@@ -2738,12 +2738,18 @@ fn startup_graphics(
                 .collect()
         })
         .unwrap_or_default();
+    // The choice that was tried at startup and fell back, so Settings can
+    // explain the fallback only while that choice is still saved.
+    let failed = (selection == lumenark_image::GraphicsSelection::Fallback)
+        .then(|| choice.clone())
+        .flatten();
     (
         renderer,
         crate::graphics::GraphicsState {
             inventory,
             selection,
             active,
+            failed,
         },
     )
 }
@@ -2783,19 +2789,26 @@ fn create_renderer(
             move || ctx.request_repaint(),
         )
     };
+    // The active adapter is named only when a GPU actually computes; the
+    // window's adapter can be a software one, and then the CPU renders.
+    let shared_result = |renderer: Renderer, selection: GraphicsSelection| {
+        let active = renderer.has_gpu().then(|| window.clone());
+        (renderer, selection, active)
+    };
 
     let Some(choice) = choice else {
-        return (shared(ctx), GraphicsSelection::Automatic, Some(window));
+        return shared_result(shared(ctx), GraphicsSelection::Automatic);
     };
 
     let adapters = enumerate_adapters();
     let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(|adapter| adapter.get_info()).collect();
     let selection = select_graphics(Some(choice), &window, &infos);
     if let GraphicsSelection::Split(identity) = &selection {
-        // The unique match that select_graphics found.
-        let matched = adapters
-            .iter()
-            .find(|adapter| identity.matches(&adapter.get_info()));
+        // The unique hardware match that select_graphics found.
+        let matched = adapters.iter().find(|adapter| {
+            let info = adapter.get_info();
+            info.device_type != wgpu::DeviceType::Cpu && identity.matches(&info)
+        });
         if let Some(adapter) = matched {
             let ctx = ctx.clone();
             match lumenark_image::GpuRenderer::on_adapter(adapter, move || ctx.request_repaint()) {
@@ -2813,9 +2826,9 @@ fn create_renderer(
         }
         // No usable device on the chosen card: compute like Automatic and
         // inform the user. The saved choice is kept for the next restart.
-        return (shared(ctx), GraphicsSelection::Fallback, Some(window));
+        return shared_result(shared(ctx), GraphicsSelection::Fallback);
     }
-    (shared(ctx), selection, Some(window))
+    shared_result(shared(ctx), selection)
 }
 
 impl eframe::App for LumenarkApp {

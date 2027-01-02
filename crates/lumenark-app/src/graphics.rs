@@ -55,8 +55,11 @@ pub(crate) struct GraphicsState {
     pub inventory: Vec<GraphicsAdapterEntry>,
     /// What the startup selection did with the saved choice.
     pub selection: GraphicsSelection,
-    /// The adapter that computes now.
+    /// The adapter that computes now. None when the CPU renders.
     pub active: Option<AdapterInfo>,
+    /// The choice that was tried at startup and fell back. Settings explains
+    /// the fallback only while this choice is still the saved one.
+    pub failed: Option<AdapterIdentity>,
 }
 
 impl GraphicsState {

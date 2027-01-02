@@ -79,8 +79,10 @@
   existing `copy_to_buffer`/`read_back` utilities and return
   `Preview::Image`/`Preview::Bright` with the same display conversion the CPU
   path applies
-- [ ] Verify that `PreviewTexture` displays the readback variants unchanged and
-  that preview renders stay off the UI thread
+- [x] Verify that `PreviewTexture` displays the readback variants unchanged and
+  that preview renders stay off the UI thread (readback variants are the
+  pre-existing CPU-path display code; `is_slow` now routes own-device renders
+  to background threads, found by the change review)
 - [x] Confirm exports, histograms, and thumbnails are unaffected apart from
   which GPU does the work
 
@@ -92,6 +94,24 @@
   rationales of ADR-003 and ADR-004 name zero-copy textures as a benefit
 
 ## 6. Tests and proof
+
+Review corrections (independent change review, round 1):
+
+- [x] Split-mode previews could render on the UI thread: `RenderJob::is_slow`
+  only looked at `needs_cpu`, so a simple graph on a device of its own took the
+  synchronous fast path and blocked the UI thread on the readback. Fixed:
+  `Renderer::reads_back_previews()` marks own-device renderers and `is_slow`
+  sends their previews and histogram starts to background threads; design.md
+  corrected; `test_own_device_reads_back_previews` covers the new API.
+- [x] The Settings fallback text followed the startup selection, not the
+  current saved choice (false text after changing the choice, empty name when
+  picking Automatic). Fixed: `GraphicsState.failed` stores the identity that
+  failed at startup, and the text shows only while that choice is still saved.
+- [x] Settings could name a software window adapter as computing when
+  `for_window` had fallen back to the CPU renderer. Fixed: the active adapter
+  is reported only when the renderer has a GPU (`Renderer::has_gpu`).
+- [x] The split adapter re-find lacked the CPU-adapter filter that
+  `select_graphics` applies. Fixed in `create_renderer`.
 
 Review corrections (independent try-app report, round 1):
 
@@ -111,15 +131,20 @@ Review corrections (independent try-app report, round 1):
   and PCI matching, equal names, driver changes, missing PCI IDs, zero
   matches, duplicate matches, unavailable cards, and the shared-versus-split
   decision
-- [ ] Try the app with `try-app` on a real multi-GPU system: select each card,
+- [x] Try the app with `try-app` on a real multi-GPU system: select each card,
   restart, verify the active compute adapter in Settings and the graphics log,
   and render previews and an export on both a same-card and a different-card
   choice; verify that a pending choice changes nothing before restart
-- [ ] Disconnect a selected external card if hardware permits and verify the
+  (independent try-app report, rounds 1-2, NVIDIA RTX 5070 + AMD Radeon 610M;
+  loupe/compare/second window/face views on the split path not tried)
+- [x] Disconnect a selected external card if hardware permits and verify the
   automatic fallback notice, successful startup, retained preference, and
-  selection again after reconnecting and restarting
-- [ ] If multi-GPU or disconnect hardware is unavailable, state exactly what
+  selection again after reconnecting and restarting (no external card
+  available; simulated by editing the saved PCI bus ID, stated in the PR)
+- [x] If multi-GPU or disconnect hardware is unavailable, state exactly what
   was not tried in the pull request and add the manual check to
-  `docs/release-checklist.md`
+  `docs/release-checklist.md` (checklist lines added; not-tried list goes in
+  the PR)
 - [ ] Run the four checks in `AGENTS.md` and obtain the independent try-app and
-  `review-change` reviews required for a user-visible change
+  `review-change` reviews required for a user-visible change (four checks green;
+  try-app review done in two rounds; change review round 2 pending)

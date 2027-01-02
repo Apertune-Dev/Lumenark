@@ -65,8 +65,14 @@ so everything the user sees crosses through the CPU:
   (`crates/lumenark-app/src/develop/preview.rs:322,382`). `render_preview`
   (`crates/lumenark-image/src/renderer.rs:337`) returns a texture only in
   shared mode; in split mode it returns the readback image, so no display code
-  in `lumenark-app` changes. Preview renders already run on background threads,
-  so the readback never blocks the UI thread.
+  in `lumenark-app` changes. A readback waits for the compute GPU, so split
+  mode must not render on the UI thread even for simple graphs: `Renderer::
+  reads_back_previews()` marks such renderers, and `RenderJob::is_slow`
+  (`crates/lumenark-services/src/render_job.rs:40`) sends their previews and
+  histogram starts to background threads like CPU renders, with the existing
+  draft preview keeping drags responsive. (The first draft of this design
+  wrongly assumed all preview renders already ran on background threads; the
+  independent review caught it.)
 - Exports, histograms, thumbnails, layer thumbnails, and print previews
   already read back to the CPU today; split mode changes only which GPU does
   the work.

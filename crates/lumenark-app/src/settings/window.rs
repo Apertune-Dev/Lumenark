@@ -573,8 +573,6 @@ impl LumenarkApp {
     /// The window keeps its own adapter; the choice selects only the device
     /// that renders photos, and applies at the next start.
     fn ui_graphics_card(&mut self, ui: &mut egui::Ui) {
-        use lumenark_image::GraphicsSelection;
-
         let saved = self.settings.graphics_card.clone();
         let saved_identity = saved.as_ref().and_then(|card| card.identity());
         let automatic = self
@@ -645,8 +643,12 @@ impl LumenarkApp {
             self.save_settings();
         }
 
-        // A fallback explains itself; any other new choice waits for a restart.
-        if self.graphics.selection == GraphicsSelection::Fallback {
+        // A fallback explains itself only while the choice that failed at
+        // startup is still the saved one; any other new choice waits for a
+        // restart.
+        let shows_fallback = self.graphics.failed.is_some()
+            && saved_identity.as_ref() == self.graphics.failed.as_ref();
+        if shows_fallback {
             let name = saved
                 .as_ref()
                 .map(|card| card.name.as_str())

@@ -307,6 +307,18 @@ impl Renderer {
             || contains_effect(&graph.layers)
     }
 
+    /// Whether a GPU device renders at all.
+    pub fn has_gpu(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// Whether previews are read back for display because the GPU device is
+    /// not the window's. Such a render waits for that GPU, so it must not run
+    /// on the UI thread, even when the graph itself is simple.
+    pub fn reads_back_previews(&self) -> bool {
+        self.gpu.is_some() && !self.shares_window_device
+    }
+
     /// Render the visible part of a photo for display.
     ///
     /// The area that `shown_mask` selects is colored red.
