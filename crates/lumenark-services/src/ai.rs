@@ -13,7 +13,7 @@ mod settings;
 pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use keywords::{MAX_AI_FAILURES, photo_for_ai, suggest_keywords};
 pub use model_download_api::{
-    ModelDownloadHandle, available_models, build_consent, download_model_with_handle, model_by_id,
+    ModelDownloadHandle, available_models, build_consent, download_offered_model,
 };
 pub use onnx::OnnxProvider;
 pub(crate) use onnx::{PreparedModel, RuntimeChoice, has_graphics_card, prepare_bytes};

@@ -6,9 +6,8 @@ Approved by the user. Implementation is tracked in `tasks.md`. The compiled
 curated catalog, public application boundary, settings UI (consent dialog,
 progress, cancellation), and settings persistence are implemented. Real
 catalog entries remain disabled until their dependencies pass (real-model
-graph validation, tiling, license review). Unix staging is owner-only;
-Windows fails closed before staging until a native ACL implementation is
-approved and validated.
+graph validation, tiling, license review). Staging is owner-only on Unix and
+Windows, and other targets fail before staging.
 
 ## Summary
 

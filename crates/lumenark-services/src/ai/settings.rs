@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumenark_ai::{
-    AiCapability, AiError, AiProvider, HostedKind, HostedProvider, OllamaProvider, ProviderConfig,
+    AiCapability, AiError, AiProvider, HostedKind, HostedProvider, ModelCatalogEntry,
+    OllamaProvider, ProviderConfig,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,9 +17,9 @@ const USED: [AiCapability; 1] = [AiCapability::AutoTagging];
 
 /// A locally downloaded AI model that the user acknowledged.
 ///
-/// Only the path and the acknowledged content hash are persisted — never
-/// the model weights themselves. The hash lets the app detect when the
-/// file changed on disk and require re-consent.
+/// Settings keep only its path and what the user agreed to, never the
+/// weights. The file can be changed or missing, so it must be checked again
+/// before it is used.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DownloadedModel {
     /// Stable catalog ID of the model.
@@ -31,6 +32,16 @@ pub struct DownloadedModel {
     pub blake3: [u8; 32],
     /// Fingerprint of the reviewed metadata the user acknowledged.
     pub review_fingerprint: [u8; 32],
+}
+
+impl DownloadedModel {
+    /// Whether the user agreed to exactly this entry. Otherwise the catalog has another version by now.
+    pub fn is_version_of(&self, entry: &ModelCatalogEntry) -> bool {
+        self.blake3 == entry.blake3
+            && entry
+                .review_fingerprint()
+                .is_ok_and(|fingerprint| fingerprint == self.review_fingerprint)
+    }
 }
 
 /// AI integration settings: provider routing and configuration.
@@ -227,5 +238,24 @@ mod tests {
         // After the app was started again.
         settings.update_names();
         assert!(provider(&settings, id).is_err());
+    }
+
+    #[test]
+    fn test_downloaded_models_are_kept_without_their_weights() {
+        let model = DownloadedModel {
+            catalog_id: "model".to_string(),
+            version: "1".to_string(),
+            path: PathBuf::from("models").join("model.onnx"),
+            blake3: [1; 32],
+            review_fingerprint: [2; 32],
+        };
+        let mut settings = AiSettings::default();
+        let models = &mut settings.downloaded_models;
+        models.insert(model.catalog_id.clone(), model);
+        let text = serde_json::to_string(&settings).unwrap();
+        assert_eq!(serde_json::from_str::<AiSettings>(&text).unwrap(), settings);
+        // Settings of earlier versions have none.
+        let earlier: AiSettings = serde_json::from_str("{}").unwrap();
+        assert!(earlier.downloaded_models.is_empty());
     }
 }

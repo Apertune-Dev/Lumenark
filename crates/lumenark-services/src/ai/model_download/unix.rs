@@ -8,8 +8,6 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use lumenark_ai::{ModelDownloadError, ModelIoOperation};
 use rustix::fd::OwnedFd;
@@ -20,10 +18,9 @@ use rustix::fs::{
 use same_file::Handle;
 use tempfile::{NamedTempFile, TempPath};
 
-use crate::ai::model_download::{io_error, preserve_cleanup, with_cleanup};
-
-static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(0);
-const CREATE_ATTEMPTS: usize = 128;
+use crate::ai::model_download::{
+    CREATE_ATTEMPTS, io_error, preserve_cleanup, random_name, with_cleanup,
+};
 
 pub(crate) struct UnixStaging {
     pub directory: PathBuf,
@@ -92,16 +89,6 @@ fn cleanup_errno(result: Result<(), rustix::io::Errno>) -> Result<(), ModelDownl
         Err(rustix::io::Errno::NOENT) => Ok(()),
         Err(error) => Err(errno_error(ModelIoOperation::Remove, error)),
     }
-}
-
-fn random_name(kind: &str) -> String {
-    let id = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let input = format!("{}:{timestamp}:{id}:{kind}", std::process::id());
-    let hash = blake3::hash(input.as_bytes()).to_hex().to_string();
-    format!(".lumenark-{kind}-{}.tmp", &hash[..32])
 }
 
 fn open_directory(path: &Path) -> Result<OwnedFd, ModelDownloadError> {

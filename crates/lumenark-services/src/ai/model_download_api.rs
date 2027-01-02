@@ -1,121 +1,141 @@
-//! Public application boundary for verified AI model downloads.
+//! Downloads of AI models for frontends.
 //!
-//! This module wraps the crate-private download machinery and exposes a
-//! clean API for the app layer. All workflow logic stays in services; the
-//! app only provides UI widgets and passes user consent through.
+//! Frontends name a model of the compiled catalog and never pass an address or a hash themselves, so that nothing
+//! else can be downloaded.
 
 use std::path::PathBuf;
 
 use lumenark_ai::{
     CatalogEntry, ModelCatalogEntry, ModelDownloadError, ModelDownloadProgress,
-    ModelDownloadRequest, ModelDownloadResult, ModelLicenseAcknowledgment, catalog_entry,
-    curated_catalog,
+    ModelDownloadRequest, ModelLicenseAcknowledgment, curated_catalog,
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::ai::model_download::download_model;
+use crate::ai::DownloadedModel;
 use crate::ai::model_download::health::OnnxModelHealthCheck;
 use crate::ai::model_download::transport::ReqwestModelTransport;
+use crate::ai::model_download::{ModelDownloadTransport, ModelHealthCheck, download_model};
 
-/// The reviewed model catalog compiled into this binary.
-///
-/// Only these entries may be offered for download. Disabled entries are
-/// visible in the UI but cannot be downloaded until their real-model
-/// dependencies pass.
+/// The reviewed catalog, also with models that are not offered yet.
 pub fn available_models() -> Vec<CatalogEntry> {
     curated_catalog()
 }
 
-/// Returns a catalog entry by its stable ID.
-pub fn model_by_id(id: &str) -> Option<CatalogEntry> {
-    catalog_entry(id)
-}
-
-/// A handle to an in-progress model download.
-///
-/// Create this before starting the download, store it in the UI state, and
-/// call [`Self::cancel`] to stop the download. The download observes
-/// cancellation at every I/O boundary and cleans up staging files.
-#[derive(Clone)]
+/// Stops a download. Create it before the download, and keep a copy for the button.
+#[derive(Clone, Default)]
 pub struct ModelDownloadHandle {
     cancellation: CancellationToken,
 }
 
 impl ModelDownloadHandle {
-    /// Creates a new handle for one download.
-    pub fn new() -> Self {
-        Self {
-            cancellation: CancellationToken::new(),
-        }
-    }
-
-    /// Requests cancellation of the download. The download stops at the
-    /// next I/O boundary and cleans up any staging files.
+    /// The download stops at its next step, and removes its temporary files.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
 
-    /// Whether cancellation was requested.
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
 }
 
-impl Default for ModelDownloadHandle {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Runs a verified model download.
+/// What the user agrees to when they confirm the download of a model to a folder.
 ///
-/// The `entry` must come from [`available_models`] and be enabled. The
-/// `consent` must exactly match the entry's reviewed metadata, content
-/// hash, and destination — see [`ModelLicenseAcknowledgment`] and
-/// [`build_consent`].
-///
-/// Progress is reported through `progress` on every state change and byte
-/// chunk. The callback runs on the download task's thread; the app should
-/// forward events to the UI through shared state or the task system.
-///
-/// Cancellation is observed through the `handle`.
-pub async fn download_model_with_handle(
-    handle: &ModelDownloadHandle,
-    entry: &ModelCatalogEntry,
-    consent: ModelLicenseAcknowledgment,
-    destination_dir: PathBuf,
-    progress: impl Fn(ModelDownloadProgress) + Send + Sync + 'static,
-) -> Result<ModelDownloadResult, ModelDownloadError> {
-    entry.validate()?;
-
-    let request = ModelDownloadRequest {
-        consent,
-        destination_dir,
-        cancellation: handle.cancellation.clone(),
-    };
-
-    let transport = ReqwestModelTransport::new()?;
-    let health_check = OnnxModelHealthCheck;
-
-    download_model(&transport, entry, request, &progress, &health_check).await
-}
-
-/// Builds the consent acknowledgment for a catalog entry and destination.
-///
-/// The app calls this when the user confirms the download dialog. The
-/// resulting acknowledgment covers the exact reviewed metadata fingerprint,
-/// content hash, and destination directory.
+/// Only call this when they do. It fails for models that are not offered.
 pub fn build_consent(
+    catalog_id: &str,
+    destination_dir: PathBuf,
+) -> Result<ModelLicenseAcknowledgment, ModelDownloadError> {
+    consent_for(
+        &offered(&curated_catalog(), catalog_id)?.clone(),
+        destination_dir,
+    )
+}
+
+/// Download the model of `consent` to its folder, and check that it works.
+///
+/// `progress` is called on the thread of the download.
+pub async fn download_offered_model(
+    handle: &ModelDownloadHandle,
+    consent: ModelLicenseAcknowledgment,
+    progress: impl Fn(ModelDownloadProgress) + Send + Sync + 'static,
+) -> Result<DownloadedModel, ModelDownloadError> {
+    let transport = ReqwestModelTransport::new()?;
+    download_from(
+        &curated_catalog(),
+        &transport,
+        &OnnxModelHealthCheck,
+        handle,
+        consent,
+        &progress,
+    )
+    .await
+}
+
+pub(crate) fn consent_for(
     entry: &ModelCatalogEntry,
     destination_dir: PathBuf,
 ) -> Result<ModelLicenseAcknowledgment, ModelDownloadError> {
     entry.validate()?;
-    let review_fingerprint = entry.review_fingerprint()?;
     Ok(ModelLicenseAcknowledgment {
         catalog_id: entry.id.clone(),
         version: entry.version.clone(),
         blake3: entry.blake3,
-        review_fingerprint,
+        review_fingerprint: entry.review_fingerprint()?,
         destination_dir,
     })
+}
+
+pub(crate) async fn download_from<T: ModelDownloadTransport>(
+    catalog: &[CatalogEntry],
+    transport: &T,
+    health_check: &dyn ModelHealthCheck,
+    handle: &ModelDownloadHandle,
+    consent: ModelLicenseAcknowledgment,
+    progress: &(dyn Fn(ModelDownloadProgress) + Send + Sync),
+) -> Result<DownloadedModel, ModelDownloadError> {
+    let entry = offered(catalog, &consent.catalog_id)?;
+    let review_fingerprint = consent.review_fingerprint;
+    let request = ModelDownloadRequest {
+        destination_dir: consent.destination_dir.clone(),
+        consent,
+        cancellation: handle.cancellation.clone(),
+    };
+    let result = download_model(transport, entry, request, progress, health_check).await?;
+    Ok(DownloadedModel {
+        catalog_id: entry.id.clone(),
+        version: entry.version.clone(),
+        path: result.path,
+        blake3: result.blake3,
+        review_fingerprint,
+    })
+}
+
+fn offered<'a>(
+    catalog: &'a [CatalogEntry],
+    id: &str,
+) -> Result<&'a ModelCatalogEntry, ModelDownloadError> {
+    let found = catalog.iter().find(|model| model.entry.id == id);
+    match found {
+        Some(model) if model.enabled => Ok(&model.entry),
+        _ => Err(ModelDownloadError::InvalidRequest(
+            "this model is not offered for download".to_string(),
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_that_are_not_offered_get_no_consent() {
+        let folder = std::env::temp_dir();
+        for id in ["real-plksr-x2", "unknown"] {
+            let result = build_consent(id, folder.clone());
+            assert!(
+                matches!(result, Err(ModelDownloadError::InvalidRequest(_))),
+                "{id}"
+            );
+        }
+    }
 }

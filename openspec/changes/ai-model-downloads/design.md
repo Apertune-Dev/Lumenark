@@ -14,29 +14,34 @@ HTTP, hashing, model parsing, or file finalization itself.
 ### Current state
 
 The compiled curated catalog (`lumenark-ai/src/model_catalog.rs`) provides
-`curated_catalog()` and `catalog_entry(id)`. Entries have an `enabled` flag;
-disabled entries are visible in the UI but cannot be downloaded. The initial
-RealPLKSR ×2 entry is disabled pending real-model validation.
+`curated_catalog()`. Entries have an `enabled` flag. Settings show only the
+name of a disabled entry, because the rest of its metadata was not reviewed
+and can be placeholders. The initial RealPLKSR ×2 entry is disabled pending
+real-model validation.
 
 The public application boundary (`lumenark-services/src/ai/model_download_api.rs`)
 exposes:
 - `available_models()` — the compiled catalog
-- `model_by_id(id)` — lookup by stable ID
 - `ModelDownloadHandle` — cancellation handle created before download
-- `download_model_with_handle()` — runs the verified download
 - `build_consent()` — builds the license acknowledgment
+- `download_offered_model()` — runs the verified download
+
+Frontends pass only the ID of a model and the folder. Both functions look the
+entry up in the compiled catalog and reject unknown and disabled ones, so no
+frontend can download from another address.
 
 The settings UI (`lumenark-app/src/settings/ai_model_downloads.rs`) provides:
-- Catalog listing with model details (name, version, capability, size, license)
-- Consent dialog showing source, license, size, and destination
-- Progress bar with state labels and cancellation button
+- The catalog, with details of enabled models
+- Consent dialog showing source, redirects, license, size, and destination.
+  Only absolute destinations can be confirmed
+- Progress bar with state labels and cancellation button. Closing the app
+  cancels the download too
 - Downloaded model persistence in `AiSettings.downloaded_models`
 
 Unix staging is explicitly restricted to mode 0700 and read back for
-verification. Windows and other non-Unix targets fail with
-`UnsupportedPlatform` before creating staging data; a native Windows ACL
-implementation and Windows validation remain a checked follow-up before
-enabling Windows downloads.
+verification. Windows staging has a protected access list for its owner only,
+which is also read back. Other targets fail with `UnsupportedPlatform` before
+creating staging data.
 
 ### Accepted residual risks
 
@@ -55,21 +60,15 @@ a real catalog entry is enabled:
   boundaries. A worker-process design is deferred until a real model requires
   it.
 
-- **Windows ACL:** Implemented in `windows.rs` using `windows-sys`
-  (`Win32_Security`, `Win32_Security_Authorization`). Creates owner-only
-  ACLs via SDDL (`D:(A;OICI;FA;;;OW)` for directories, `D:(A;;FA;;;OW)` for
-  files), verifies identity via `GetFileInformationByHandle`, finalizes via
-  `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`. **Not yet validated on
-  a real Windows machine** — must be tested before Windows downloads are
-  enabled.
+- **Windows pathnames:** Windows staging uses pathnames where Unix uses
+  descriptors. The directory and the file are created with their access list,
+  so there is no moment with inherited rights, and the identity of the
+  directory is compared before it is removed.
 
-- **renameat_with(NOREPLACE) validation:** Tests in `tests.rs` validate:
-  (1) rename succeeds when target is absent, (2) rename fails with EEXIST
-  when target exists without modifying either file, (3) cross-directory
-  rename within the same filesystem works, (4) cross-directory EEXIST case.
-  **Validated on:** btrfs (Linux 7.3.11, Fedora 45). Additional filesystems
-  (ext4, tmpfs, XFS, APFS, NTFS) should be validated in CI before enabling
-  a real entry. Unsupported operations fail closed.
+- **No-replace rename:** The tests of the pipeline finalize real files and
+  check that a file which appears meanwhile is kept. They run in CI on the
+  filesystems of the Linux, Windows, and macOS runners. Other ones, such as
+  network drives, were not tried. An unsupported operation fails.
 
 ### Worker-process forcible termination (design)
 
@@ -171,7 +170,9 @@ check for updates.
    directory on the destination filesystem. Unix uses `openat` with
    `NOFOLLOW`, descriptor-based `fchmod`/`fstat` to enforce and read back mode
    0700, and `openat` with `CREATE | EXCL | NOFOLLOW` for the temporary file.
-   Windows fails before directory creation. Enforce the entry's exact byte
+   Windows creates both with `D:P(A;OICI;FA;;;OW)` and `D:P(A;;FA;;;OW)`, which
+   only allow the owner and keep inherited rights out, and reads them back.
+   Filesystems without access lists, such as exFAT, are therefore rejected. Enforce the entry's exact byte
    limit while streaming and hash with BLAKE3. A declared content length that
    disagrees fails immediately.
 5. Apply a 10-second connection timeout and 60-second request/inactivity
@@ -186,7 +187,8 @@ check for updates.
    health check, including output contract and selected-runtime validation.
    Repeat identity and content verification after the health check.
 7. Finalize with `rustix::fs::renameat_with(..., NOREPLACE)` from the staging
-   descriptor to the destination descriptor. This never overwrites an existing
+   descriptor to the destination descriptor, or on Windows with `MoveFileExW`
+   without permission to replace or to copy. This never overwrites an existing
    destination and cannot be redirected by replacing the staging pathname.
    Verify final-path identity, run the final-path health check, and repeat
    identity and content verification before reporting success. Kernel and
@@ -238,8 +240,7 @@ eliminate a determined local writer swapping a pathname after the last check.
 In particular, final cleanup still has a check/remove TOCTOU, and a caller
 receives a pathname rather than a permanently pinned file handle. On Unix,
 owner-only staging reduces accidental and other-user interference; it does not
-prove safety against a determined writer with the same OS permissions. Windows
-creates no staging data until its ACL follow-up is implemented. Stronger
+prove safety against a determined writer with the same OS permissions. Stronger
 capability-based handles or a worker process require a separately reviewed
 design before a real entry is enabled.
 
@@ -290,8 +291,7 @@ runtime support have been validated. The required order is:
 4. Register the provider and pass executable health checks.
 5. Complete commercial-output and software-distribution reviews.
 6. Resolve or explicitly accept the residual storage/cancellation hardening.
-7. Implement and validate an owner-only Windows ACL before enabling Windows
-   downloads; until then Windows fails closed before staging.
+7. Validate the owner-only Windows ACL with the tests on Windows in CI.
 8. Add the compiled curated registry and public app boundary, then enable its
    settings download entry.
 
@@ -347,13 +347,9 @@ updated with the implementation.
   terminal notification; verify staging and final cleanup, original payload
   identity, one final-cleanup attempt, and that a cleanup panic cannot replace
   the original payload.
-- Current evidence: 9 focused domain tests and 39 focused Unix services tests
-  pass. Full workspace formatting, clippy, and tests pass with 40 AI, 252
-  services unit, and 22 services workflow tests. A Windows
-  fail-closed/no-files-created test is present but has not run.
-  A Windows cargo check was attempted after installing the Rust target, but
-  dependency build scripts require unavailable MSVC `ml64.exe` and `lib.exe`.
-  Tests SHALL NOT download weights.
+- The tests of the pipeline run on Linux, Windows, and macOS in CI. Those of
+  modes and symbolic links are only for Unix, and those of access lists only
+  for Windows. Tests SHALL NOT download weights.
 - App progress, previous-selection preservation, restart persistence, and
   shutdown cancellation remain settings-phase tests.
 - Keep real-model enablement as a separate checked task with recorded CPU/wgpu

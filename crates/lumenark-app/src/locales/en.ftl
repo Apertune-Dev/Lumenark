@@ -5700,7 +5700,6 @@ ai-keyword-cloud-hint = Photos are sent to { $server }
 # AI model downloads: curated catalog, explicit consent, verified storage.
 ai-models-heading = AI models
 ai-models-explanation = Download verified AI models for local features. Each model is reviewed for license and safety before it is offered here.
-ai-models-empty = No models are available for download yet.
 ai-model-downloaded = ✓ Downloaded
 ai-model-capability = For:
 ai-model-size = Size:
@@ -5709,6 +5708,7 @@ ai-model-disabled = Not yet available
 ai-model-download = Download…
 ai-model-consent-title = Download AI model
 ai-model-consent-source = Source:
+ai-model-consent-redirects = This address can forward to another one, but only to an encrypted one.
 ai-model-consent-license = License:
 ai-model-consent-size = Download size:
 ai-model-consent-verified = verified by hash
@@ -5724,6 +5724,7 @@ ai-model-state-finalizing = Finalizing…
 ai-model-state-complete = Download complete
 ai-model-state-failed = Download failed
 ai-model-state-cancelled = Download cancelled
+ai-model-download-failed = Download failed: { $technical-details }
 ai-model-cancel-download = Cancel
 
 # The assistant audit-log window. Known tool and outcome keys are app-owned;

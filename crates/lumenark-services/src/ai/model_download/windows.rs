@@ -1,50 +1,50 @@
-//! Owner-only ACL staging for Windows model downloads.
+//! Owner-only staging for model downloads on Windows.
 //!
-//! Mirrors the Unix staging guarantees using Windows ACLs and handle-based
-//! operations. The staging directory and temporary file receive a security
-//! descriptor that grants only the current user full access. Identity is
-//! verified through `GetFileInformationByHandle` (volume serial + file
-//! index, the Windows equivalent of `st_dev` + `st_ino`). Finalization uses
-//! `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`, which fails when the
-//! target exists — the Windows equivalent of `renameat_with(NOREPLACE)`.
+//! It gives the same guarantees as `unix.rs`. The staging directory and the temporary file are created with a
+//! protected access list (DACL) that only allows their owner, so there is no moment in which they have the inherited
+//! rights of the destination. The list of the directory is read back before a file is created in it. Finalization uses
+//! `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`, which fails if the target exists, and without
+//! `MOVEFILE_COPY_ALLOWED`, which fails instead of copying to another volume.
 //!
-//! **Status: implemented but not yet validated on a real Windows machine.**
-//! The code compiles on all platforms (the `cfg(windows)` gate prevents it
-//! from activating elsewhere) but must be tested on Windows before downloads
-//! are enabled there. Until then, the public API continues to fail closed
-//! at the `create_staging_blocking` boundary.
+//! Unlike on Unix, all operations use pathnames. The removal of the directory compares its identity first.
+//!
+//! All Windows API calls are `unsafe` and only in this module.
 
-#![cfg(windows)]
+#![allow(unsafe_code)] // Only calls of the Windows API, see above.
 
-use std::fs::File;
+use std::ffi::c_void;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::windows::io::FromRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use lumenark_ai::{ModelDownloadError, ModelIoOperation};
 use same_file::Handle;
 use tempfile::{NamedTempFile, TempPath};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
+    ConvertSecurityDescriptorToStringSecurityDescriptorW,
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+use windows_sys::Win32::Security::{
+    DACL_SECURITY_INFORMATION, GetFileSecurityW, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_WRITE_THROUGH,
-    MoveFileExW, OPEN_EXISTING,
+    CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
-use crate::ai::model_download::io_error;
+use crate::ai::model_download::{
+    CREATE_ATTEMPTS, cleanup_io, io_error, preserve_cleanup, random_name, with_cleanup,
+};
 
-static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(0);
-const CREATE_ATTEMPTS: usize = 128;
-
-/// SDDL for an owner-only directory: the current user gets full control,
-/// inherited by children. No other principal has any access.
-const OWNER_ONLY_DIRECTORY_SDDL: &str = "D:(A;OICI;FA;;;OW)";
-/// SDDL for an owner-only file: the current user gets full access.
-const OWNER_ONLY_FILE_SDDL: &str = "D:(A;;FA;;;OW)";
+/// Full control for the owner (`OW`), also of everything in the directory. `P` keeps the rights of the destination out.
+const DIRECTORY_SDDL: &str = "D:P(A;OICI;FA;;;OW)";
+const FILE_SDDL: &str = "D:P(A;;FA;;;OW)";
 
 pub(crate) struct WindowsStaging {
     pub directory: PathBuf,
@@ -54,339 +54,283 @@ pub(crate) struct WindowsStaging {
 }
 
 pub(crate) struct WindowsStagingIo {
-    /// Full path of the staging directory, retained for persist/cleanup.
-    staging_dir: PathBuf,
-    /// Full path of the temporary file, retained for persist/cleanup.
-    temporary_path: PathBuf,
-    /// Handle to the staging directory for identity verification.
-    staging_handle: HANDLE,
-}
-
-impl Drop for WindowsStagingIo {
-    fn drop(&mut self) {
-        unsafe {
-            if self.staging_handle != INVALID_HANDLE_VALUE {
-                CloseHandle(self.staging_handle);
-            }
-        }
-    }
+    destination: PathBuf,
+    staging: PathBuf,
+    temporary: PathBuf,
+    /// The open staging directory. As long as it is open, Windows does not use its identity again.
+    identity: Handle,
 }
 
 impl WindowsStagingIo {
-    /// Atomically moves the temporary file to its final name within the
-    /// destination directory. Fails if the target already exists (no
-    /// `MOVEFILE_REPLACE_EXISTING` flag).
-    pub(crate) fn persist(
-        &self,
-        destination_dir: &Path,
-        final_name: &str,
-    ) -> Result<(), ModelDownloadError> {
-        let from = wide_path(&self.temporary_path);
-        let to_path = destination_dir.join(final_name);
-        let to = wide_path(&to_path);
-        // MOVEFILE_WRITE_THROUGH ensures the move is flushed to disk.
-        // No MOVEFILE_REPLACE_EXISTING: fail if the target exists.
-        let result = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) };
-        if result == 0 {
-            return Err(last_error(ModelIoOperation::Persist));
-        }
-        Ok(())
+    /// Move the temporary file to its final name. Fails if there is a file already.
+    pub(crate) fn persist(&self, final_name: &str) -> Result<(), ModelDownloadError> {
+        let from = wide(&self.temporary);
+        let to = wide(&self.destination.join(final_name));
+        // SAFETY: both paths end with a zero and live during the call.
+        let ok = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+        check(ok, ModelIoOperation::Persist)
     }
 
     pub(crate) fn cleanup_temporary(&self) -> Result<(), ModelDownloadError> {
-        cleanup_io(std::fs::remove_file(&self.temporary_path))
+        cleanup_io(std::fs::remove_file(&self.temporary))
     }
 
     pub(crate) fn cleanup_directory(&self) -> Result<(), ModelDownloadError> {
-        // Verify identity before removal: compare the handle's file index
-        // with a fresh open of the path.
-        let expected = unsafe { file_identity(self.staging_handle) }?;
-        let actual = identity_of_path(&self.staging_dir)?;
-        if expected != actual {
+        if open_directory(&self.staging)? != self.identity {
             return Err(io_error(
                 ModelIoOperation::Remove,
-                std::io::Error::other("staging directory changed before cleanup"),
+                io::Error::other("staging directory changed before cleanup"),
             ));
         }
-        cleanup_io(std::fs::remove_dir(&self.staging_dir))
+        std::fs::remove_dir(&self.staging)
+            .map_err(|error| io_error(ModelIoOperation::Remove, error))
     }
 }
 
-/// A Windows file identity: volume serial number + file index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileIdentity {
-    volume_serial: u32,
-    file_index_high: u32,
-    file_index_low: u32,
-}
+/// A security descriptor that Windows allocated.
+struct Descriptor(PSECURITY_DESCRIPTOR);
 
-unsafe fn file_identity(handle: HANDLE) -> Result<FileIdentity, ModelDownloadError> {
-    let mut info: windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION =
-        unsafe { std::mem::zeroed() };
-    let result = unsafe {
-        windows_sys::Win32::Storage::FileSystem::GetFileInformationByHandle(handle, &mut info)
-    };
-    if result == 0 {
-        return Err(last_error(ModelIoOperation::Identity));
+impl Descriptor {
+    fn from_sddl(sddl: &str) -> Result<Self, ModelDownloadError> {
+        let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+        let mut descriptor = ptr::null_mut();
+        // SAFETY: `sddl` ends with a zero, `descriptor` is valid for the result, and the size is optional.
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                ptr::null_mut(),
+            )
+        };
+        check(ok, ModelIoOperation::Permissions)?;
+        Ok(Self(descriptor))
     }
-    Ok(FileIdentity {
-        volume_serial: info.dwVolumeSerialNumber,
-        file_index_high: info.nFileIndexHigh,
-        file_index_low: info.nFileIndexLow,
-    })
-}
 
-fn identity_of_path(path: &Path) -> Result<FileIdentity, ModelDownloadError> {
-    let wide = wide_path(path);
-    let handle = unsafe {
-        windows_sys::Win32::Storage::FileSystem::CreateFileW(
-            wide.as_ptr(),
-            0, // Query metadata only.
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            ptr::null(),
-            OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS,
-            0,
-        )
-    };
-    if handle == INVALID_HANDLE_VALUE {
-        return Err(last_error(ModelIoOperation::Open));
+    fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: self.0,
+            bInheritHandle: 0,
+        }
     }
-    let result = unsafe { file_identity(handle) };
-    unsafe { CloseHandle(handle) };
-    result
 }
 
-fn wide_path(path: &Path) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    path.as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        // SAFETY: Windows allocated it with `LocalAlloc`, and nothing else frees it.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain([0]).collect()
 }
 
 fn last_error(operation: ModelIoOperation) -> ModelDownloadError {
-    io_error(operation, std::io::Error::last_os_error())
+    io_error(operation, io::Error::last_os_error())
 }
 
-fn cleanup_io(result: std::io::Result<()>) -> Result<(), ModelDownloadError> {
-    match result {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(io_error(ModelIoOperation::Remove, error)),
+fn check(ok: i32, operation: ModelIoOperation) -> Result<(), ModelDownloadError> {
+    if ok == 0 {
+        return Err(last_error(operation));
     }
+    Ok(())
 }
 
-fn random_name(kind: &str) -> String {
-    let id = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let input = format!("{}:{timestamp}:{id}:{kind}", std::process::id());
-    let hash = blake3::hash(input.as_bytes()).to_hex().to_string();
-    format!(".lumenark-{kind}-{}.tmp", &hash[..32])
-}
-
-/// Converts an SDDL string to a self-relative security descriptor.
-/// Returns the descriptor as a byte vector; the caller must free it with
-/// `LocalFree` after use.
-fn sddl_to_security_descriptor(sddl: &str) -> Result<PSECURITY_DESCRIPTOR, ModelDownloadError> {
-    let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    let result = unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            wide.as_ptr(),
-            SDDL_REVISION_1,
-            &mut descriptor,
+/// The access list of a file or directory as text, such as `D:P(A;;FA;;;OW)`.
+pub(crate) fn access_list(path: &Path) -> Result<String, ModelDownloadError> {
+    let path = wide(path);
+    let mut size = 0;
+    // SAFETY: `path` ends with a zero. Without a buffer, this only writes the needed size.
+    unsafe {
+        GetFileSecurityW(
+            path.as_ptr(),
+            DACL_SECURITY_INFORMATION,
             ptr::null_mut(),
+            0,
+            &mut size,
         )
     };
-    if result == 0 || descriptor.is_null() {
+    if size == 0 {
         return Err(last_error(ModelIoOperation::Permissions));
     }
-    Ok(descriptor)
-}
-
-/// Applies an owner-only ACL to a file or directory path.
-fn apply_owner_only_acl(path: &Path, sddl: &str) -> Result<(), ModelDownloadError> {
-    let descriptor = sddl_to_security_descriptor(sddl)?;
-    let wide = wide_path(path);
-    let result = unsafe {
-        windows_sys::Win32::Security::SetFileSecurityW(
-            wide.as_ptr(),
+    // A security descriptor needs the alignment of a pointer.
+    let mut buffer = vec![0_u64; (size as usize).div_ceil(size_of::<u64>())];
+    let descriptor: PSECURITY_DESCRIPTOR = buffer.as_mut_ptr().cast::<c_void>();
+    // SAFETY: `buffer` has at least `size` bytes, and `path` ends with a zero.
+    let ok = unsafe {
+        GetFileSecurityW(
+            path.as_ptr(),
             DACL_SECURITY_INFORMATION,
             descriptor,
+            size,
+            &mut size,
         )
     };
-    unsafe {
-        windows_sys::Win32::Foundation::LocalFree(descriptor as *mut _);
-    }
-    if result == 0 {
-        return Err(last_error(ModelIoOperation::Permissions));
-    }
-    Ok(())
+    check(ok, ModelIoOperation::Permissions)?;
+    let mut text = ptr::null_mut();
+    let mut length = 0;
+    // SAFETY: `descriptor` was filled by the call above, and both results are valid for writing.
+    let ok = unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut text,
+            &mut length,
+        )
+    };
+    check(ok, ModelIoOperation::Permissions)?;
+    // SAFETY: Windows wrote `length` characters, and the text is only freed after they were copied.
+    let list = unsafe {
+        let list = String::from_utf16_lossy(std::slice::from_raw_parts(text, length as usize));
+        LocalFree(text.cast::<c_void>());
+        list
+    };
+    Ok(list.trim_end_matches('\0').to_string())
 }
 
-/// Verifies that a directory's DACL was set. Full ACE parsing is a
-/// follow-up hardening task; the set operation failing is the primary guard.
-fn verify_owner_only_acl(path: &Path) -> Result<(), ModelDownloadError> {
-    let wide = wide_path(path);
-    let mut length: u32 = 0;
-    unsafe {
-        windows_sys::Win32::Security::GetFileSecurityW(
-            wide.as_ptr(),
-            DACL_SECURITY_INFORMATION,
-            ptr::null_mut(),
-            0,
-            &mut length,
-        );
+/// Whether an access list is protected from inherited rights and has exactly the entry of `expected`.
+pub(crate) fn is_owner_only(list: &str, expected: &str) -> bool {
+    let entries = |list: &str| {
+        let (flags, entries) = list.strip_prefix("D:")?.split_once('(')?;
+        // Windows can add flags that only say how the list was made, such as `AI`.
+        flags.starts_with('P').then(|| entries.to_string())
+    };
+    entries(list).is_some_and(|found| entries(expected) == Some(found))
+}
+
+fn verify_owner_only(path: &Path, expected: &str) -> Result<(), ModelDownloadError> {
+    if is_owner_only(&access_list(path)?, expected) {
+        return Ok(());
     }
-    if length == 0 {
+    // For example on FAT and exFAT, which have no access lists.
+    Err(io_error(
+        ModelIoOperation::Permissions,
+        io::Error::other("staging is not owner-only"),
+    ))
+}
+
+/// Open a directory itself, and not what a link in its place points to.
+fn open_directory(path: &Path) -> Result<Handle, ModelDownloadError> {
+    let directory = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|error| io_error(ModelIoOperation::Open, error))?;
+    let metadata = directory
+        .metadata()
+        .map_err(|error| io_error(ModelIoOperation::Metadata, error))?;
+    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io_error(
-            ModelIoOperation::Permissions,
-            std::io::Error::other("could not read back directory security descriptor"),
+            ModelIoOperation::Open,
+            io::Error::other("model staging is not a directory"),
         ));
     }
-    Ok(())
+    Handle::from_file(directory).map_err(|error| io_error(ModelIoOperation::Identity, error))
 }
 
-fn open_directory_handle(path: &Path) -> Result<HANDLE, ModelDownloadError> {
-    let wide = wide_path(path);
-    let handle = unsafe {
-        windows_sys::Win32::Storage::FileSystem::CreateFileW(
-            wide.as_ptr(),
-            0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            ptr::null(),
-            OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS,
-            0,
-        )
-    };
-    if handle == INVALID_HANDLE_VALUE {
-        return Err(last_error(ModelIoOperation::Open));
+fn create_directory(destination: &Path) -> Result<PathBuf, ModelDownloadError> {
+    let descriptor = Descriptor::from_sddl(DIRECTORY_SDDL)?;
+    for _ in 0..CREATE_ATTEMPTS {
+        let path = destination.join(random_name("staging"));
+        let name = wide(&path);
+        // SAFETY: `name` ends with a zero, and `descriptor` outlives the attributes that point to it.
+        let ok = unsafe { CreateDirectoryW(name.as_ptr(), &descriptor.attributes()) };
+        if ok != 0 {
+            return Ok(path);
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(io_error(ModelIoOperation::CreateTemporary, error));
+        }
     }
-    Ok(handle)
+    Err(no_free_name(
+        "could not allocate a unique staging directory",
+    ))
+}
+
+fn create_temporary(staging: &Path) -> Result<(File, PathBuf), ModelDownloadError> {
+    let descriptor = Descriptor::from_sddl(FILE_SDDL)?;
+    for _ in 0..CREATE_ATTEMPTS {
+        let path = staging.join(random_name("model"));
+        let name = wide(&path);
+        // SAFETY: `name` ends with a zero, `descriptor` outlives the attributes that point to it, and a template is
+        // optional.
+        let handle = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                &descriptor.attributes(),
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL,
+                ptr::null_mut(),
+            )
+        };
+        if handle != INVALID_HANDLE_VALUE {
+            // SAFETY: the handle is open, and only this file owns it.
+            return Ok((unsafe { File::from_raw_handle(handle) }, path));
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(io_error(ModelIoOperation::CreateTemporary, error));
+        }
+    }
+    Err(no_free_name("could not allocate a unique temporary model"))
+}
+
+fn no_free_name(message: &str) -> ModelDownloadError {
+    io_error(
+        ModelIoOperation::CreateTemporary,
+        io::Error::new(io::ErrorKind::AlreadyExists, message),
+    )
 }
 
 pub(crate) fn create(destination: &Path) -> Result<WindowsStaging, ModelDownloadError> {
-    // Create the staging directory with owner-only ACL.
-    let mut staging_name = String::new();
-    for _ in 0..CREATE_ATTEMPTS {
-        let name = random_name("staging");
-        let path = destination.join(&name);
-        match std::fs::create_dir(&path) {
-            Ok(()) => {
-                if let Err(error) = apply_owner_only_acl(&path, OWNER_ONLY_DIRECTORY_SDDL)
-                    .and_then(|_| verify_owner_only_acl(&path))
-                {
-                    let _ = std::fs::remove_dir(&path);
-                    return Err(error);
-                }
-                staging_name = name;
-                break;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                return Err(io_error(ModelIoOperation::CreateDirectory, error));
-            }
-        }
-    }
-    if staging_name.is_empty() {
-        return Err(io_error(
-            ModelIoOperation::CreateTemporary,
-            std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "could not allocate a unique staging directory",
-            ),
-        ));
-    }
-
-    let directory = destination.join(&staging_name);
-    let staging_handle = match open_directory_handle(&directory) {
-        Ok(handle) => handle,
-        Err(error) => {
-            let _ = std::fs::remove_dir(&directory);
-            return Err(error);
+    let staging = create_directory(destination)?;
+    let prepared = open_directory(&staging).and_then(|identity| {
+        verify_owner_only(&staging, DIRECTORY_SDDL)?;
+        Ok((identity, create_temporary(&staging)?))
+    });
+    let (directory_identity, (file, temporary)) = match prepared {
+        Ok(prepared) => prepared,
+        Err(trigger) => {
+            let cleanup = cleanup_io(std::fs::remove_dir(&staging));
+            return Err(preserve_cleanup(trigger, cleanup));
         }
     };
-
-    // Create the temporary file with owner-only ACL.
-    let mut temporary_name = String::new();
-    let mut temporary_file: Option<File> = None;
-    for _ in 0..CREATE_ATTEMPTS {
-        let name = random_name("model");
-        let path = directory.join(&name);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(file) => {
-                if let Err(error) = apply_owner_only_acl(&path, OWNER_ONLY_FILE_SDDL) {
-                    drop(file);
-                    let _ = std::fs::remove_file(&path);
-                    let _ = std::fs::remove_dir(&directory);
-                    unsafe { CloseHandle(staging_handle) };
-                    return Err(error);
-                }
-                temporary_file = Some(file);
-                temporary_name = name;
-                break;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                let _ = std::fs::remove_dir(&directory);
-                unsafe { CloseHandle(staging_handle) };
-                return Err(io_error(ModelIoOperation::CreateTemporary, error));
-            }
-        }
-    }
-
-    let Some(file) = temporary_file else {
-        let _ = std::fs::remove_dir(&directory);
-        unsafe { CloseHandle(staging_handle) };
-        return Err(io_error(
-            ModelIoOperation::CreateTemporary,
-            std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "could not allocate a unique temporary model",
-            ),
-        ));
-    };
-
-    let temporary_path = directory.join(&temporary_name);
-    let result = (|| {
-        let mut path = TempPath::try_from_path(&temporary_path)
-            .map_err(|error| io_error(ModelIoOperation::CreateTemporary, error))?;
-        path.disable_cleanup(true);
-        let temporary = NamedTempFile::from_parts(file, path);
-        let identity = Handle::from_file(
-            temporary
-                .as_file()
-                .try_clone()
-                .map_err(|error| io_error(ModelIoOperation::Identity, error))?,
-        )
-        .map_err(|error| io_error(ModelIoOperation::Identity, error))?;
-        Ok((temporary, identity))
-    })();
-
-    match result {
-        Ok((temporary, identity)) => Ok(WindowsStaging {
-            directory: directory.clone(),
-            temporary,
+    let named = name_temporary(file, &temporary);
+    match named {
+        Ok((file, identity)) => Ok(WindowsStaging {
+            directory: staging.clone(),
+            temporary: file,
             identity,
             io: WindowsStagingIo {
-                staging_dir: directory,
-                temporary_path,
-                staging_handle,
+                destination: destination.to_path_buf(),
+                staging,
+                temporary,
+                identity: directory_identity,
             },
         }),
-        Err(error) => {
-            let _ = std::fs::remove_file(&temporary_path);
-            let _ = std::fs::remove_dir(&directory);
-            unsafe { CloseHandle(staging_handle) };
-            Err(error)
+        Err(trigger) => {
+            let file = cleanup_io(std::fs::remove_file(&temporary));
+            let directory = cleanup_io(std::fs::remove_dir(&staging));
+            Err(preserve_cleanup(trigger, with_cleanup(file, directory)))
         }
     }
+}
+
+fn name_temporary(file: File, path: &Path) -> Result<(NamedTempFile, Handle), ModelDownloadError> {
+    verify_owner_only(path, FILE_SDDL)?;
+    let mut path = TempPath::try_from_path(path)
+        .map_err(|error| io_error(ModelIoOperation::CreateTemporary, error))?;
+    path.disable_cleanup(true);
+    let identity = file
+        .try_clone()
+        .and_then(Handle::from_file)
+        .map_err(|error| io_error(ModelIoOperation::Identity, error))?;
+    Ok((NamedTempFile::from_parts(file, path), identity))
 }

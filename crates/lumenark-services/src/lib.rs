@@ -41,8 +41,8 @@ pub use add_ons::{
 };
 pub use ai::{
     AiSettings, BuiltinDenoiseProvider, DownloadedModel, MAX_AI_FAILURES, ModelDownloadHandle,
-    OnnxProvider, available_models, build_consent, download_model_with_handle, model_by_id,
-    photo_for_ai, suggest_keywords,
+    OnnxProvider, available_models, build_consent, download_offered_model, photo_for_ai,
+    suggest_keywords,
 };
 pub use api_keys::{ApiKeyStore, SavedKey};
 pub use app_folders::{IS_DEVELOPMENT, app_folders};

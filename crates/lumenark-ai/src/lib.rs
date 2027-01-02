@@ -24,7 +24,7 @@ pub use linear::{
     ChannelOrder, ColorEncoding, ColorPrimaries, InferenceRuntime, LinearAiRequest,
     LinearAiResponse, LinearImageTile, ModelAdapter, TensorLayout,
 };
-pub use model_catalog::{CatalogEntry, catalog_entry, curated_catalog};
+pub use model_catalog::{CatalogEntry, curated_catalog};
 pub use model_download::{
     MAX_MODEL_BYTES, MAX_MODEL_REDIRECTS, ModelCatalogEntry, ModelDownloadError,
     ModelDownloadProgress, ModelDownloadRequest, ModelDownloadResult, ModelDownloadState,

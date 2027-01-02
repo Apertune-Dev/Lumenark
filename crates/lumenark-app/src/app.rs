@@ -2144,9 +2144,7 @@ impl LumenarkApp {
                 TaskResult::AiChecked { id, config, result } => {
                     self.finish_ai_check(&id, &config, result);
                 }
-                TaskResult::ModelDownloaded { catalog_id, result } => {
-                    self.finish_model_download(&catalog_id, result);
-                }
+                TaskResult::ModelDownloaded(result) => self.finish_model_download(result),
             }
         }
     }
@@ -2849,6 +2847,7 @@ impl eframe::App for LumenarkApp {
         self.denoise_tool.cancel();
         self.similar.cancel();
         self.merge.cancel();
+        self.model_download_ui.cancel();
         if let Some(progress) = self.print_state.progress() {
             progress.cancel();
         }

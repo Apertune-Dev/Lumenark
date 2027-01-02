@@ -3486,7 +3486,6 @@ define_messages! {
     // AI model downloads: curated catalog, consent, progress, and cancellation.
     AiModelsHeading => "ai-models-heading" [],
     AiModelsExplanation => "ai-models-explanation" [],
-    AiModelsEmpty => "ai-models-empty" [],
     AiModelDownloaded => "ai-model-downloaded" [],
     AiModelCapability => "ai-model-capability" [],
     AiModelSize => "ai-model-size" [],
@@ -3495,6 +3494,7 @@ define_messages! {
     AiModelDownload => "ai-model-download" [],
     AiModelConsentTitle => "ai-model-consent-title" [],
     AiModelConsentSource => "ai-model-consent-source" [],
+    AiModelConsentRedirects => "ai-model-consent-redirects" [],
     AiModelConsentLicense => "ai-model-consent-license" [],
     AiModelConsentSize => "ai-model-consent-size" [],
     AiModelConsentVerified => "ai-model-consent-verified" [],
@@ -3510,6 +3510,8 @@ define_messages! {
     AiModelStateComplete => "ai-model-state-complete" [],
     AiModelStateFailed => "ai-model-state-failed" [],
     AiModelStateCancelled => "ai-model-state-cancelled" [],
+    /// `technical-details` is a message in English.
+    AiModelDownloadFailed => "ai-model-download-failed" ["technical-details"],
     AiModelCancelDownload => "ai-model-cancel-download" [],
 
     // The assistant audit-log window. Known tools and outcomes use stable

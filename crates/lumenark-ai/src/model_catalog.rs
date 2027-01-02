@@ -21,10 +21,10 @@ use crate::{
 pub struct CatalogEntry {
     /// The reviewed model metadata.
     pub entry: ModelCatalogEntry,
-    /// Whether this entry may be offered for download in the UI.
-    /// Disabled entries are visible but cannot be downloaded.
+    /// Whether this model may be downloaded. The metadata of disabled entries
+    /// can be placeholders, so frontends show nothing but their name.
     pub enabled: bool,
-    /// Reason the entry is disabled, shown in the UI. Empty when enabled.
+    /// Why the entry is disabled, for developers. Empty when enabled.
     pub disabled_reason: String,
 }
 
@@ -57,11 +57,6 @@ impl CatalogEntry {
 /// real ONNX graph on every supported runtime.
 pub fn curated_catalog() -> Vec<CatalogEntry> {
     vec![real_plksr_x2_entry()]
-}
-
-/// Returns a catalog entry by its stable ID, if present.
-pub fn catalog_entry(id: &str) -> Option<CatalogEntry> {
-    curated_catalog().into_iter().find(|e| e.entry.id == id)
 }
 
 /// RealPLKSR ×2 from Darktable's ONNX repository.
@@ -137,18 +132,14 @@ mod tests {
     }
 
     #[test]
-    fn catalog_entry_lookup_by_id() {
-        let entry = catalog_entry("real-plksr-x2");
-        assert!(entry.is_some());
-        assert!(catalog_entry("nonexistent").is_none());
-    }
-
-    #[test]
-    fn placeholder_entry_is_disabled() {
-        // The RealPLKSR entry must stay disabled until its real-model
-        // dependencies pass. This test prevents accidental enablement.
-        let entry = catalog_entry("real-plksr-x2").unwrap();
-        assert!(!entry.enabled);
-        assert!(!entry.entry.commercial_output_approved);
+    fn enabled_entries_are_complete() {
+        for model in curated_catalog().iter().filter(|model| model.enabled) {
+            let entry = &model.entry;
+            entry.validate().unwrap();
+            assert_ne!(entry.blake3, [0; 32], "{}", entry.id);
+            for url in [&entry.source_url, &entry.license_url] {
+                assert!(!url.contains("example.com"), "{url}");
+            }
+        }
     }
 }

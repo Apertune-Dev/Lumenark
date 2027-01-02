@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Poll;
+#[cfg(any(unix, windows))]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use blake3::Hasher;
@@ -31,11 +33,14 @@ pub(crate) mod transport;
 mod unix;
 #[cfg(windows)]
 mod windows;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod windows_tests;
 
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 const WRITE_BUFFER_BYTES: usize = 1024 * 1024;
+/// How many names to try for a staging directory or a temporary file.
+#[cfg(any(unix, windows))]
+const CREATE_ATTEMPTS: usize = 128;
 
 /// HTTP transport used by the download pipeline. Tests can script responses.
 #[async_trait]
@@ -241,6 +246,19 @@ where
     .await
 }
 
+/// A new name for a staging directory or a temporary file.
+#[cfg(any(unix, windows))]
+fn random_name(kind: &str) -> String {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let input = format!("{}:{timestamp}:{id}:{kind}", std::process::id());
+    let hash = blake3::hash(input.as_bytes()).to_hex().to_string();
+    format!(".lumenark-{kind}-{}.tmp", &hash[..32])
+}
+
 pub(crate) fn io_error(operation: ModelIoOperation, error: std::io::Error) -> ModelDownloadError {
     ModelDownloadError::io(operation, error)
 }
@@ -271,7 +289,7 @@ pub(crate) fn with_cleanup<T>(
     }
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(unix))]
 fn cleanup_io(result: std::io::Result<()>) -> Result<(), ModelDownloadError> {
     match result {
         Ok(()) => Ok(()),
@@ -664,7 +682,7 @@ fn create_staging_blocking(destination: &Path) -> Result<StagingCreation, ModelD
 #[cfg(not(any(unix, windows)))]
 fn create_staging_blocking(_destination: &Path) -> Result<StagingCreation, ModelDownloadError> {
     Err(ModelDownloadError::UnsupportedPlatform(
-        "owner-only staging requires a native Windows ACL implementation".to_string(),
+        "owner-only staging is not supported on this platform".to_string(),
     ))
 }
 
@@ -803,20 +821,10 @@ impl StagingGuard {
     ) -> Result<(), ModelDownloadError> {
         self.temporary_path()?;
         let io = Arc::clone(&self.windows);
-        let destination_dir = self
-            .directory
-            .parent()
-            .ok_or_else(|| {
-                io_error(
-                    ModelIoOperation::Persist,
-                    std::io::Error::other("staging directory has no parent"),
-                )
-            })?
-            .to_path_buf();
         let final_name = final_name.to_string();
         let result = persist_using(cancellation, move |worker_cancellation| {
             ensure_active(worker_cancellation)?;
-            io.persist(&destination_dir, &final_name)
+            io.persist(&final_name)
         })
         .await;
         if result.is_ok() {
