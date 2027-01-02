@@ -503,7 +503,8 @@ The system SHALL open and import still WebP and standalone JPEG XL (`.jxl`) phot
 their installed providers are available, preserving dimensions, orientation, ICC color,
 EXIF, and XMP metadata as stored by the format. WebP pixels SHALL use libwebp. JPEG XL
 pixels SHALL use libjxl; `jxl-oxide` SHALL be used only for header and metadata parsing.
-The original file SHALL NOT change.
+The original file SHALL NOT change. JPEG XL photos SHALL have at most 65535 pixels per
+side, and the decoder SHALL NOT allocate more than 1 GiB of memory.
 
 #### Scenario: Installed WebP provider
 - **WHEN** a user imports a still WebP photo and libwebp is installed
@@ -523,6 +524,15 @@ The original file SHALL NOT change.
 #### Scenario: Unsupported JPEG XL variant
 - **WHEN** a JPEG XL file is animated, uses an unsupported color model, or requests JPEG reconstruction
 - **THEN** the import SHALL explain the unsupported variant rather than presenting a partial image
+
+#### Scenario: JPEG XL with excessive dimensions
+- **WHEN** a JPEG XL file declares width or height greater than 65535 pixels
+- **THEN** the import SHALL reject the file with an explanation before any pixel decoding
+- **THEN** no large allocation SHALL be attempted
+
+#### Scenario: JPEG XL exceeding memory limit
+- **WHEN** the decoder reports an output buffer or ICC profile size greater than 1 GiB
+- **THEN** the decode SHALL fail with an error rather than attempting the allocation
 
 ### Requirement: Codec Provider Inventory
 
