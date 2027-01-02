@@ -274,6 +274,13 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
+        if let Some(enlargement) = self.graph.enlargement {
+            // Rendering a large photo can take a minute, only to fail then.
+            let [width, height] = self.graph.geometry.output_size(self.photo.size());
+            let longest_side = enlarge::longest_side(format_of(&path));
+            let old = (width, height);
+            enlarge::check_edited_size(old, enlargement, self.resize, self.enlarges, longest_side)?;
+        }
         self.remove_noise(renderer)?;
         // Files with highlights that are brighter than white need the photo twice.
         let share = if self.options.is_hdr { 0.5 } else { 1.0 };

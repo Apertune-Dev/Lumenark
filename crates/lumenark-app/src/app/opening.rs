@@ -299,7 +299,8 @@ impl LumenarkApp {
         };
         match open_loaded(self.catalog.as_ref(), *photo, Some(id)) {
             Ok(session) => {
-                self.compare_canvas.reset_view();
+                // The reference can already be zoomed in.
+                self.compare_canvas.set_view(self.canvas.view());
                 self.compare_session = Some(session);
             }
             Err(e) => self.show_service_error(MessageId::ErrorOpenComparePhoto, &e),
