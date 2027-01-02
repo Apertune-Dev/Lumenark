@@ -2852,9 +2852,12 @@ define_messages! {
     /// Stable keys: full, long-edge, width, height, percent. `pixels` and
     /// `percent` are raw numbers; unused ones are 0.
     ExportResizeLabel => "export-resize-label" ["kind", "pixels", "percent"],
+    /// `megapixels` is a formatted number, such as 2.5.
+    ExportResizeMegapixels => "export-resize-megapixels" ["megapixels"],
     ExportOwnSizeLongEdge => "export-own-size-long-edge" [],
     ExportOwnSizeWidth => "export-own-size-width" [],
     ExportOwnSizeHeight => "export-own-size-height" [],
+    ExportOwnSizeMegapixels => "export-own-size-megapixels" [],
     ExportOwnSizePercent => "export-own-size-percent" [],
     ExportResizeDragHintEnlarged => "export-resize-drag-hint-enlarged" [],
     ExportResizeDragHintNotEnlarged => "export-resize-drag-hint-not-enlarged" [],

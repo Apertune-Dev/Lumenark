@@ -63,6 +63,12 @@ Resize SHALL be applied in linear light before color space conversion.
 - **THEN** photos SHALL be exported with that size and their proportions, and smaller ones SHALL NOT be enlarged unless **Enlarge with AI** is on
 - **THEN** export presets SHALL keep the size
 
+#### Scenario: Size in megapixels
+- **WHEN** a user chooses megapixels, enters 2.5, and exports photos with different proportions
+- **THEN** each photo SHALL have 2.5 million pixels, as close as whole pixels allow, and keep its proportions
+- **THEN** photos with fewer pixels SHALL NOT be enlarged unless **Enlarge with AI** is on
+- **THEN** export presets SHALL keep the size
+
 ### Requirement: Enlargement in Exports
 
 The system SHALL offer to enlarge exported photos that are smaller than the chosen size with a neural network, to at most four times

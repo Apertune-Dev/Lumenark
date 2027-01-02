@@ -491,6 +491,24 @@ mod tests {
     }
 
     #[test]
+    fn test_files_with_megapixels() {
+        let setup = Setup::new(&[100]);
+        // A tall photo with 1.2 megapixels instead of the tiny one.
+        let original = setup.dir.path().join("100").join("a.png");
+        let export = |tenths| {
+            image::RgbImage::new(1000, 1200).save(&original).unwrap();
+            let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);
+            batch.run.resize = Some(ResizeTarget::Megapixels { tenths });
+            let progress = ExportProgress::default();
+            let report = batch.run(Some(&setup.catalog), &setup.renderer, &progress);
+            assert!(report.failed.is_empty(), "{:?}", report.failed);
+            image::image_dimensions(&report.written[0]).unwrap()
+        };
+        assert_eq!(export(3), (500, 600));
+        assert_eq!(export(50), (1000, 1200), "not enlarged");
+    }
+
+    #[test]
     fn test_stopping_while_enlarging_leaves_no_file() {
         let setup = Setup::new(&[100]);
         let mut run = setup.batch(&setup.items, OverwritePolicy::Error).run;

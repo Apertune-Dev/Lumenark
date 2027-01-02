@@ -53,6 +53,7 @@ const NOT_TRANSLATED: &[&str] = &[
     "ICC",
     "JPEG",
     "WebP",
+    " MP",
     " mm",
     " pt",
     " px",

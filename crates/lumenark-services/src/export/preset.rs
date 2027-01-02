@@ -454,6 +454,22 @@ mod tests {
     }
 
     #[test]
+    fn test_presets_keep_megapixels() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export-presets.json");
+        let preset = ExportPreset {
+            name: "Agency".into(),
+            resize: Some(ResizeTarget::Megapixels { tenths: 25 }),
+            ..builtin_presets().remove(1)
+        };
+        let mut own = PresetStore::load(path.clone());
+        own.upsert(preset.clone());
+        own.save().unwrap();
+        let own = PresetStore::<ExportPreset>::load(path);
+        assert_eq!(own.find("Agency"), Some(&preset));
+    }
+
+    #[test]
     fn test_webp_preset() {
         let presets = builtin_presets();
         let webp = presets.iter().find(|p| p.name == "Web (WebP)").unwrap();
