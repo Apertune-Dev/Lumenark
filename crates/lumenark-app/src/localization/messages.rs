@@ -620,7 +620,7 @@ define_messages! {
 
     // Backup, restore, add-on reports, and Backup-owned closing dialogs.
     BackupWindowTitle => "backup-window-title" [],
-    BackupContent => "backup-content" [],
+    BackupContents => "backup-contents" [],
     BackupFileFilterCatalogs => "backup-file-filter-catalogs" [],
     /// `interval` is a stable BackupInterval key.
     BackupIntervalName => "backup-interval-name" ["interval"],
@@ -688,12 +688,12 @@ define_messages! {
     BackupRestoreAccept => "backup-restore-accept" [],
     BackupRestoreWithSettings => "backup-restore-with-settings" [],
     BackupRestoreWithSettingsHint => "backup-restore-with-settings-hint" [],
-    BackupRestoreMissingAddOns => "backup-restore-missing-add-ons" [],
+    BackupRestoreAddsMissing => "backup-restore-adds-missing" [],
     /// Presence arguments use stable zero/nonzero, missing/other, and
     /// none/present keys. `count` and `added` are numeric plural operands;
     /// `added` is only an aggregate count, never a per-kind breakdown.
     /// `damaged` and `problem` are raw path/complete problem values.
-    BackupRestoreSummary => "backup-restore-summary" ["count", "damaged-kind", "damaged", "settings-kind", "problem-kind", "problem", "added-kind", "added"],
+    BackupRestoreResult => "backup-restore-result" ["count", "damaged-kind", "damaged", "settings-kind", "problem-kind", "problem", "added-kind", "added"],
     /// `technical-details` is the raw I/O diagnostic from RestoredSettings::Failed.
     BackupSettingsRestoreFailed => "backup-settings-restore-failed" [TECHNICAL_DETAILS],
     BackupAddOnsTitle => "backup-add-ons-title" [],
@@ -3505,6 +3505,38 @@ define_messages! {
     /// `server` is the raw provider origin.
     AiKeywordCloudHint => "ai-keyword-cloud-hint" ["server"],
 
+    // AI model downloads: curated catalog, consent, progress, and cancellation.
+    AiModelsHeading => "ai-models-heading" [],
+    AiModelsExplanation => "ai-models-explanation" [],
+    AiModelDownloaded => "ai-model-downloaded" [],
+    AiModelCapability => "ai-model-capability" [],
+    AiModelSize => "ai-model-size" [],
+    AiModelLicense => "ai-model-license" [],
+    AiModelDisabled => "ai-model-disabled" [],
+    AiModelDownload => "ai-model-download" [],
+    AiModelConsentTitle => "ai-model-consent-title" [],
+    AiModelConsentSource => "ai-model-consent-source" [],
+    AiModelConsentRedirects => "ai-model-consent-redirects" [],
+    AiModelConsentLicense => "ai-model-consent-license" [],
+    AiModelConsentSize => "ai-model-consent-size" [],
+    AiModelConsentVerified => "ai-model-consent-verified" [],
+    AiModelConsentDestination => "ai-model-consent-destination" [],
+    AiModelConsentNeedsFolder => "ai-model-consent-needs-folder" [],
+    AiModelConsentPrivacy => "ai-model-consent-privacy" [],
+    AiModelConsentConfirm => "ai-model-consent-confirm" [],
+    AiModelConsentCancel => "ai-model-consent-cancel" [],
+    AiModelStateValidating => "ai-model-state-validating" [],
+    AiModelStateDownloading => "ai-model-state-downloading" [],
+    AiModelStateVerifying => "ai-model-state-verifying" [],
+    AiModelStateCheckingHealth => "ai-model-state-checking-health" [],
+    AiModelStateFinalizing => "ai-model-state-finalizing" [],
+    AiModelStateComplete => "ai-model-state-complete" [],
+    AiModelStateFailed => "ai-model-state-failed" [],
+    AiModelStateCancelled => "ai-model-state-cancelled" [],
+    /// `technical-details` is a message in English.
+    AiModelDownloadFailed => "ai-model-download-failed" ["technical-details"],
+    AiModelCancelDownload => "ai-model-cancel-download" [],
+
     // The assistant audit-log window. Known tools and outcomes use stable
     // keys; unknown tool/detail values remain raw MCP/audit contract data.
     AssistantLogWindowTitle => "assistant-log-window-title" [],
@@ -3690,6 +3722,7 @@ define_messages! {
     PluginErrorNotAPlugin => "plugin-error-not-a-plugin" [],
     PluginErrorManifest => "plugin-error-manifest" [TECHNICAL_DETAILS],
     PluginErrorTooNew => "plugin-error-too-new" [],
+    PluginErrorTooLarge => "plugin-error-too-large" [],
     PluginErrorAccess => "plugin-error-access" [TECHNICAL_DETAILS],
     PluginErrorIncomplete => "plugin-error-incomplete" [TECHNICAL_DETAILS],
     PluginErrorDamaged => "plugin-error-damaged" [TECHNICAL_DETAILS],

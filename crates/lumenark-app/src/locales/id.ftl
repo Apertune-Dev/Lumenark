@@ -631,7 +631,6 @@ closing-print-hint = Jika Anda berhenti sekarang, tidak ada yang dicetak atau di
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Cadangan katalog
-backup-content = Cadangan berisi pustaka Anda, semua edit, preset, dan pengaturan. Juga look yang diimpor, profil kamera dan lensa, plugin, dan profil warna yang Anda pilih, tetapi bukan foto itu sendiri.
 backup-file-filter-catalogs = Katalog
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -773,31 +772,11 @@ backup-restore-question-text = Pustaka dan semua edit kembali seperti saat itu. 
 backup-restore-accept = Pulihkan
 backup-restore-with-settings = Pulihkan juga pengaturan dan preset
 backup-restore-with-settings-hint = Juga menambahkan profil warna (ICC) yang hilang. Pengaturan cadangan tetap seperti adanya
-backup-restore-missing-add-ons = Look, profil kamera, dan plugin yang hilang selalu ditambahkan.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Katalog dipulihkan, dengan { $count ->
-    [one] { $count } foto
-   *[other] { $count } foto
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Yang rusak disimpan sebagai { $damaged }
-}{ $settings-kind ->
-    [missing] . Cadangan tidak berisi pengaturan dan preset
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Ditambahkan { $added ->
-        [one] { $added } look, profil, atau plugin
-       *[other] { $added } look, profil, atau plugin
-    }
-}
 backup-settings-restore-failed = Pengaturan dan preset tidak dipulihkan: { $technical-details }
 backup-add-ons-title = Beberapa foto dapat tampil berbeda
 backup-add-ons-missing-label = Foto menggunakan ini, tetapi tidak ada di komputer ini:

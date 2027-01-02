@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 use uuid::Uuid;
 
+use super::MAX_BUSY;
 use super::connection::HubConnection;
 use super::received_files::{DeletedPhotos, delete_received};
 use super::shared_files::{FileMessage, FileState, FileWorker};
@@ -303,11 +304,7 @@ pub(super) struct Pause {
 
 impl Pause {
     pub fn extend(&mut self, times: &Times, e: &HubError) {
-        let wait = longer_wait(times, self.failures);
-        let wait = match e {
-            HubError::Busy(asked) => wait.max(*asked),
-            _ => wait,
-        };
+        let wait = wait_after(times, self.failures, e);
         self.failures += 1;
         self.until = Some(Instant::now() + wait);
     }
@@ -320,6 +317,17 @@ impl Pause {
 fn longer_wait(times: &Times, failures: u32) -> Duration {
     let [first, longest] = times.retry;
     first.saturating_mul(1 << failures.min(10)).min(longest)
+}
+
+/// How long to wait after a problem. A Hub that answers 429 asks for a pause with `Retry-After`,
+/// but never longer than `MAX_BUSY`, so that a malicious Hub cannot stop the syncing or overflow
+/// the instant that the pause ends at.
+fn wait_after(times: &Times, failures: u32, e: &HubError) -> Duration {
+    let wait = longer_wait(times, failures);
+    match e {
+        HubError::Busy(asked) => wait.max((*asked).min(MAX_BUSY)),
+        _ => wait,
+    }
 }
 
 /// When a project was synced, and why it should be again.
@@ -798,10 +806,7 @@ async fn listen(client: HubClient, times: Times, sender: UnboundedSender<Message
         if start.elapsed() > times.retry[1] {
             failures = 0;
         }
-        let mut wait = longer_wait(&times, failures);
-        if let HubError::Busy(asked) = &problem {
-            wait = wait.max(*asked);
-        }
+        let wait = wait_after(&times, failures, &problem);
         failures += 1;
         if sender.send(Message::Offline(problem)).is_err() {
             return;

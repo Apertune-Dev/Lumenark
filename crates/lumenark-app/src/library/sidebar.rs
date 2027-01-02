@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::app::LumenarkApp;
 use crate::import::file_drop;
-use crate::library::shared_projects::{SIGN_SIZE, ui_sign};
+use crate::library::shared_projects::{SIGN_SIZE, SharedProjects, ui_sign};
 use crate::library::view::{DraggedPhotos, LibraryView};
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::theme;
@@ -155,6 +155,39 @@ impl NodeTree {
                 && !self.contains(node, target.node)
         })
     }
+}
+
+/// Whether photos and folders can be added to `folder`. Not in projects of others that the
+/// user cannot edit; a project whose sharing has ended is a normal folder again.
+fn may_add_to_folder(folders: &NodeTree, shared: &SharedProjects, folder: FolderId) -> bool {
+    let mut node = Some(Node::Folder(folder));
+    while let Some(Node::Folder(id)) = node {
+        if let Some(project) = shared.of_folder(id) {
+            return project.has_ended || project.rights.may_change_all();
+        }
+        node = folders
+            .parents
+            .get(&Node::Folder(id))
+            .and_then(|(parent, _)| *parent);
+    }
+    true
+}
+
+/// Whether `node` may be moved into `target`, where `None` is the top level, by the rights
+/// of shared projects. Both ends must be changeable: a project that the user may not change
+/// locks its folders against moves into it, out of it, and within it. Keywords are never
+/// shared. The tree structure is checked separately with [`NodeTree::accepts`].
+fn may_move_node(
+    folders: &NodeTree,
+    shared: &SharedProjects,
+    node: Node,
+    target: Option<Node>,
+) -> bool {
+    let may_add = |node: Node| match node {
+        Node::Folder(id) => may_add_to_folder(folders, shared, id),
+        Node::Keyword(_) => true,
+    };
+    may_add(node) && target.is_none_or(may_add)
 }
 
 /// A folder or keyword that is dragged in the sidebar.
@@ -379,6 +412,12 @@ impl LumenarkApp {
     }
 
     fn move_node(&mut self, node: Node, parent: Option<Node>) {
+        // Last check next to the drop handlers and the Move-to menu, so that no path
+        // restructures a shared project that the user may not change.
+        if !self.library.may_move(node, parent) {
+            self.show_message(MessageId::LibrarySharedProjectLocked, &MessageArgs::new());
+            return;
+        }
         let result = self.change_library(|library, catalog| match (node, parent) {
             (Node::Folder(id), Some(Node::Folder(parent))) => {
                 library.move_folder(catalog, id, Some(parent))
@@ -398,6 +437,14 @@ impl LumenarkApp {
 
     /// Show photos in a folder as well, or give them a keyword.
     pub(crate) fn add_to_node(&mut self, node: Node, ids: &[ImageId]) {
+        // Last check next to the drop handlers, so that no path adds photos to a shared
+        // project that the user may not change.
+        if let Node::Folder(id) = node
+            && !self.library.may_add_to(id)
+        {
+            self.show_message(MessageId::LibrarySharedProjectLocked, &MessageArgs::new());
+            return;
+        }
         let library = &self.library.library;
         let existing = match node {
             Node::Folder(id) => library.count_in_folder(id, ids),
@@ -501,17 +548,14 @@ impl LibraryView {
     /// Whether photos and folders can be added to a folder. Not in projects of others that the
     /// user cannot edit.
     fn may_add_to(&self, folder: FolderId) -> bool {
-        let mut node = Some(Node::Folder(folder));
-        while let Some(Node::Folder(id)) = node {
-            if let Some(project) = self.shared.of_folder(id) {
-                return project.has_ended || project.rights.may_change_all();
-            }
-            let parents = &self.tree_of(Node::Folder(id)).parents;
-            node = parents
-                .get(&Node::Folder(id))
-                .and_then(|(parent, _)| *parent);
-        }
-        true
+        may_add_to_folder(&self.folders, &self.shared, folder)
+    }
+
+    /// Whether `node` can be moved into `target`, where `None` is the top level. A shared
+    /// project that the user may not change locks its folders against moves in, out, and
+    /// within. The tree structure is checked separately with [`NodeTree::accepts`].
+    fn may_move(&self, node: Node, target: Option<Node>) -> bool {
+        may_move_node(&self.folders, &self.shared, node, target)
     }
 
     /// Show the text field for the name of a folder or keyword.
@@ -581,9 +625,13 @@ impl LibraryView {
         if let Some(dragged) = target.dnd_hover_payload::<DraggedNode>()
             && dragged.0.is_folder() == is_folders
         {
-            paint_target(ui, target.rect);
-            if target.dnd_release_payload::<DraggedNode>().is_some() {
-                *action = Some(Action::Move(dragged.0, None));
+            if self.may_move(dragged.0, None) {
+                paint_target(ui, target.rect);
+                if target.dnd_release_payload::<DraggedNode>().is_some() {
+                    *action = Some(Action::Move(dragged.0, None));
+                }
+            } else {
+                ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
             }
         }
     }
@@ -675,21 +723,29 @@ impl LibraryView {
         }
         response.dnd_set_drag_payload(DraggedNode(node));
         if response.dnd_hover_payload::<DraggedPhotos>().is_some() {
-            if entry.is_smart {
-                ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
-            } else {
+            let may_add = match node {
+                Node::Folder(id) => !entry.is_smart && self.may_add_to(id),
+                Node::Keyword(_) => true,
+            };
+            if may_add {
                 paint_target(ui, response.rect);
                 if let Some(photos) = response.dnd_release_payload::<DraggedPhotos>() {
                     *action = Some(Action::AddPhotos(node, photos.0.clone()));
                 }
+            } else {
+                ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
             }
         }
         if let Some(dragged) = response.dnd_hover_payload::<DraggedNode>()
             && tree.accepts(dragged.0, Some(entry))
         {
-            paint_target(ui, response.rect);
-            if response.dnd_release_payload::<DraggedNode>().is_some() {
-                *action = Some(Action::Move(dragged.0, Some(node)));
+            if self.may_move(dragged.0, Some(node)) {
+                paint_target(ui, response.rect);
+                if response.dnd_release_payload::<DraggedNode>().is_some() {
+                    *action = Some(Action::Move(dragged.0, Some(node)));
+                }
+            } else {
+                ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
             }
         }
         response.context_menu(|ui| {
@@ -731,7 +787,10 @@ impl LibraryView {
                 return;
             }
         }
-        ui_node_menu(ui, tree, entry, is_locked, localization, action);
+        let node = entry.node;
+        ui_node_menu(ui, tree, entry, is_locked, localization, action, |target| {
+            self.may_move(node, target)
+        });
     }
 
     /// Render what can be done to share a project.
@@ -882,6 +941,7 @@ fn ui_node_menu(
     is_locked: bool,
     localization: &Localizer,
     action: &mut Option<Action>,
+    may_move: impl Fn(Option<Node>) -> bool,
 ) {
     let node = entry.node;
     match node {
@@ -931,20 +991,29 @@ fn ui_node_menu(
     {
         *action = Some(Action::StartRenaming(node));
     }
-    ui.menu_button(localization.text(MessageId::LibraryMoveTo), |ui| {
-        if ui
-            .button(localization.text(MessageId::LibraryTopLevel))
-            .clicked()
-        {
-            *action = Some(Action::Move(node, None));
-        }
-        if let Some(target) = ui_target_choice(ui, tree, node) {
-            *action = Some(Action::Move(node, Some(target)));
-        }
-    });
+    let can_move = may_move(None)
+        || tree
+            .all()
+            .iter()
+            .any(|target| tree.accepts(node, Some(target)) && may_move(Some(target.node)));
+    if can_move {
+        ui.menu_button(localization.text(MessageId::LibraryMoveTo), |ui| {
+            if may_move(None)
+                && ui
+                    .button(localization.text(MessageId::LibraryTopLevel))
+                    .clicked()
+            {
+                *action = Some(Action::Move(node, None));
+            }
+            if let Some(target) = ui_target_choice(ui, tree, node, |target| may_move(Some(target)))
+            {
+                *action = Some(Action::Move(node, Some(target)));
+            }
+        });
+    }
     if let Node::Keyword(id) = node {
         ui.menu_button(localization.text(MessageId::LibraryMergeInto), |ui| {
-            if let Some(Node::Keyword(target)) = ui_target_choice(ui, tree, node) {
+            if let Some(Node::Keyword(target)) = ui_target_choice(ui, tree, node, |_| true) {
                 *action = Some(Action::Merge(id, target));
             }
         })
@@ -960,13 +1029,22 @@ fn ui_node_menu(
 }
 
 /// Render all places that a node can be moved to. Returns the clicked one.
-fn ui_target_choice(ui: &mut egui::Ui, tree: &NodeTree, node: Node) -> Option<Node> {
+/// `may_move_to` says whether the rights of shared projects allow the target.
+fn ui_target_choice(
+    ui: &mut egui::Ui,
+    tree: &NodeTree,
+    node: Node,
+    may_move_to: impl Fn(Node) -> bool,
+) -> Option<Node> {
     let mut chosen = None;
     egui::ScrollArea::vertical()
         .max_height(320.0)
         .show(ui, |ui| {
             for target in tree.all() {
-                if tree.accepts(node, Some(target)) && ui.button(tree.path(target.node)).clicked() {
+                if tree.accepts(node, Some(target))
+                    && may_move_to(target.node)
+                    && ui.button(tree.path(target.node)).clicked()
+                {
                     chosen = Some(target.node);
                 }
             }
@@ -1191,5 +1269,85 @@ mod tests {
             tree.accepts(node(3), Some(tree.all()[1])),
             "folder into folder"
         );
+    }
+
+    #[test]
+    fn test_shared_project_rights_lock_moves_and_adds() {
+        use lumenark_catalog::SharedProject;
+
+        let node = |id| Node::Folder(FolderId(id));
+        let mut tree = NodeTree::default();
+        for (id, parent, name, is_project) in [
+            (1, None, "Wedding", true),
+            (2, Some(1), "Planning", false),
+            (3, None, "Trips", false),
+        ] {
+            let entry = Entry {
+                node: node(id),
+                name: name.into(),
+                is_smart: false,
+                is_project,
+            };
+            tree.insert(parent.map(node), entry);
+        }
+        let project = |rights, has_ended| SharedProject {
+            id: Uuid::nil(),
+            server: String::new(),
+            folder: FolderId(1),
+            rights,
+            has_originals: false,
+            deletes_files: false,
+            cursor: 0,
+            has_ended,
+            synced_at: None,
+        };
+        let mut shared = SharedProjects::default();
+
+        // A project of others with View rights locks its folders and their subfolders.
+        shared.list.push(project(MemberRights::View, false));
+        assert!(!may_add_to_folder(&tree, &shared, FolderId(1)));
+        assert!(
+            !may_add_to_folder(&tree, &shared, FolderId(2)),
+            "subfolders inherit the lock"
+        );
+        assert!(may_add_to_folder(&tree, &shared, FolderId(3)));
+        assert!(
+            !may_move_node(&tree, &shared, node(3), Some(node(2))),
+            "nothing into a locked folder"
+        );
+        assert!(
+            !may_move_node(&tree, &shared, node(2), None),
+            "nothing out of a locked project"
+        );
+        assert!(
+            !may_move_node(&tree, &shared, node(2), Some(node(1))),
+            "nothing within a locked project"
+        );
+        assert!(may_move_node(&tree, &shared, node(3), None));
+        assert!(
+            may_move_node(&tree, &shared, node(3), Some(node(3))),
+            "the tree structure is up to accepts"
+        );
+        let keyword = Node::Keyword(KeywordId(9));
+        assert!(may_move_node(&tree, &shared, keyword, None));
+        assert!(may_move_node(&tree, &shared, keyword, Some(keyword)));
+
+        // CommentAndRate cannot change the structure either.
+        shared.list[0].rights = MemberRights::CommentAndRate;
+        assert!(!may_add_to_folder(&tree, &shared, FolderId(2)));
+        assert!(!may_move_node(&tree, &shared, node(2), None));
+
+        // Edit rights allow restructuring again.
+        shared.list[0].rights = MemberRights::Edit;
+        assert!(may_add_to_folder(&tree, &shared, FolderId(1)));
+        assert!(may_add_to_folder(&tree, &shared, FolderId(2)));
+        assert!(may_move_node(&tree, &shared, node(3), Some(node(2))));
+        assert!(may_move_node(&tree, &shared, node(2), None));
+
+        // A project whose sharing has ended is a normal folder again.
+        shared.list[0].rights = MemberRights::View;
+        shared.list[0].has_ended = true;
+        assert!(may_add_to_folder(&tree, &shared, FolderId(2)));
+        assert!(may_move_node(&tree, &shared, node(2), None));
     }
 }

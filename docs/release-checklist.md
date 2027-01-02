@@ -225,6 +225,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 **Export**
 
 - [ ] Watermarks on Windows and macOS: a logo chosen in the file window, and a text in a font of the system, look in the files as in the preview. The list of fonts has no strange names
+- [ ] A watermark with a variable font that is thin by default, such as Raleway from Google Fonts: the text has the regular weight
+- [ ] Watermarks: after choosing a file that cannot be a logo, and then one that can, the status bar does not show the error any more
 - [ ] Every built-in preset, for one photo and for several
 - [ ] WebP with a low and a high quality, and lossless
 - [ ] Exports into folders like in the Library, with names like "a/b" and "日本", and next to the originals on Windows and macOS

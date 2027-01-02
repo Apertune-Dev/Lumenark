@@ -631,7 +631,6 @@ closing-print-hint = Si detienes ahora, no se imprime ni se guarda nada.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Copias de seguridad del catálogo
-backup-content = Una copia de seguridad contiene tu biblioteca, todas las ediciones, preajustes y ajustes. También los looks importados, perfiles de cámara y objetivo, complementos y los perfiles de color que elegiste, pero no las fotos mismas.
 backup-file-filter-catalogs = Catálogos
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -773,31 +772,11 @@ backup-restore-question-text = La biblioteca y todas las ediciones vuelven a com
 backup-restore-accept = Restaurar
 backup-restore-with-settings = Restaurar también ajustes y preajustes
 backup-restore-with-settings-hint = También añade perfiles de color (ICC) que falten. Los ajustes de las copias se quedan como están
-backup-restore-missing-add-ons = Los looks, perfiles de cámara y complementos que falten siempre se añaden.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catálogo restaurado, con { $count ->
-    [one] { $count } foto
-   *[other] { $count } fotos
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . El dañado se conserva como { $damaged }
-}{ $settings-kind ->
-    [missing] . La copia no contiene ajustes ni preajustes
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Añadido { $added ->
-        [one] { $added } look, perfil o complemento
-       *[other] { $added } looks, perfiles o complementos
-    }
-}
 backup-settings-restore-failed = Los ajustes y preajustes no se restauraron: { $technical-details }
 backup-add-ons-title = Algunas fotos pueden verse diferentes
 backup-add-ons-missing-label = Las fotos usan estos, pero no están en este equipo:

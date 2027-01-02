@@ -116,7 +116,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Merging photos | `develop`, `library` | ADR-058 | image: `merge.rs`, `merge/hdr.rs`, `merge/panorama.rs`, `merge/align.rs`, `merge/dng.rs`; services: `develop/photo_merge.rs`; app: `library/merge_window.rs` |
 | Layers and masks, brushes, dodge and burn | `layers`, `masking` | ADR-013, 020, 044, 045, 050, 061, 068, 069 | image: `edge_region.rs`; services: `develop/layers.rs`, `develop/dodge_burn.rs`, `develop/edge_brush.rs`, `develop/color_brush.rs`; app: `develop/layers_panel.rs`, `develop/mask_tools.rs`, `develop/dodge_burn_tool.rs` |
 | Portrait retouching, red eyes | `develop` | ADR-022, 051, 052, 071 | image: `detail.rs`, `red_eye.rs`; people: `blemishes.rs`, `red_eyes.rs`, `soft_areas.rs`, `stray_hair.rs`; services: `develop/people.rs`, `develop/repair_search.rs`; app: `develop/people_tool.rs` |
-| File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
+| File formats | `image-import`, `export` | ADR-016, 040, 041; `docs/cameras.md` | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
 | Export | `export` | ADR-019, 037, 060, 063 | services: `export.rs`, `export/batch.rs`, `print/job.rs`; app: `export.rs`, `export/view.rs`, `print.rs` |
 | Presets, looks, and camera profiles | `presets` | ADR-032, 053 | image: `camera_profile.rs`, `color_chart.rs`; services: `develop/preset.rs`, `develop/layer_template.rs`, `develop/color_chart.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045, 057, 060, 063; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`, `develop/network.rs`, `develop/ai_denoise.rs`, `export/enlarge.rs`; app: `ai_tasks.rs`, `develop/denoise_tool.rs` |
@@ -149,7 +149,8 @@ implementation code without a requirement in one of them. If a requirement is un
      `docs/roadmap.md`
 
 Specs describe the application without phases or words like "this change". They also contain requirements that are not
-implemented yet, so check the known gaps and the code before you rely on one. The archive is history: do not edit it, and
+implemented yet, so check the known gaps and the code before you rely on one. A SHALL says what the system does, so
+check its words against the code, and not only against the issue. The archive is history: do not edit it, and
 do not use it as the current state.
 
 Text for users belongs into `crates/lumenark-app/src/locales/en.ftl`, and also into `de.ftl`, which is always complete. Read

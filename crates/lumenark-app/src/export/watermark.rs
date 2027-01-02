@@ -63,6 +63,30 @@ struct Preview {
     problem: Option<String>,
 }
 
+/// The logos that are being copied, each with a number of its own.
+#[derive(Default)]
+struct LogoCopies {
+    running: HashMap<WatermarkOwner, u64>,
+    last: u64,
+}
+
+impl LogoCopies {
+    fn start(&mut self, owner: WatermarkOwner) -> u64 {
+        self.last += 1;
+        self.running.insert(owner, self.last);
+        self.last
+    }
+
+    /// Returns whether the logo is still wanted. The dialog can be closed since the start.
+    fn finish(&mut self, owner: WatermarkOwner, copy: u64) -> bool {
+        let is_wanted = self.running.get(&owner) == Some(&copy);
+        if is_wanted {
+            self.running.remove(&owner);
+        }
+        is_wanted
+    }
+}
+
 /// State of the fields for watermarks.
 #[derive(Default)]
 pub(crate) struct WatermarkTools {
@@ -70,9 +94,7 @@ pub(crate) struct WatermarkTools {
     fonts: Option<Vec<String>>,
     is_finding_fonts: bool,
     previews: HashMap<WatermarkOwner, Preview>,
-    /// The logos that are being copied, each with a number of its own.
-    copies: HashMap<WatermarkOwner, u64>,
-    last_copy: u64,
+    copies: LogoCopies,
 }
 
 impl LumenarkApp {
@@ -159,10 +181,7 @@ impl LumenarkApp {
             return;
         };
         let folder = logo_folder(catalog);
-        let tools = &mut self.watermark_tools;
-        tools.last_copy += 1;
-        let copy = tools.last_copy;
-        tools.copies.insert(owner, copy);
+        let copy = self.watermark_tools.copies.start(owner);
         let work = move || add_logo(&folder, &path);
         self.tasks
             .run(ctx, work, move |result| TaskResult::LogoAdded {
@@ -174,13 +193,13 @@ impl LumenarkApp {
 
     /// Whether the user chose a logo that cannot be used yet.
     pub(crate) fn is_copying_logo(&self, owner: WatermarkOwner) -> bool {
-        self.watermark_tools.copies.contains_key(&owner)
+        self.watermark_tools.copies.running.contains_key(&owner)
     }
 
     /// Start with new fields, for example in a dialog that was closed before.
     pub(crate) fn forget_watermark_fields(&mut self, owner: WatermarkOwner) {
         self.watermark_tools.previews.remove(&owner);
-        self.watermark_tools.copies.remove(&owner);
+        self.watermark_tools.copies.running.remove(&owner);
     }
 
     /// Use a logo that was copied in the background.
@@ -190,11 +209,9 @@ impl LumenarkApp {
         copy: u64,
         result: Result<WatermarkLogo, TaskError>,
     ) {
-        if self.watermark_tools.copies.get(&owner) != Some(&copy) {
-            // The dialog was closed since then.
+        if !self.watermark_tools.copies.finish(owner, copy) {
             return;
         }
-        self.watermark_tools.copies.remove(&owner);
         let logo = match result {
             Ok(logo) => logo,
             Err(e) => return self.show_task_error(MessageId::ErrorWatermarkLogo, e.as_ref()),
@@ -545,6 +562,21 @@ fn watermark_color_label(localization: &Localizer, color: WatermarkColor) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_logo_of_a_closed_dialog_is_not_used() {
+        let owner = WatermarkOwner::Project(FolderId(1));
+        let mut copies = LogoCopies::default();
+        let first = copies.start(owner);
+        // Closed, and opened again with another logo.
+        copies.running.remove(&owner);
+        assert!(!copies.finish(owner, first));
+        let second = copies.start(owner);
+        assert!(!copies.finish(owner, first));
+        assert!(copies.running.contains_key(&owner), "nothing is saved yet");
+        assert!(!copies.finish(WatermarkOwner::Settings, second));
+        assert!(copies.finish(owner, second) && copies.running.is_empty());
+    }
 
     #[test]
     fn dragging_moves_from_the_start_and_not_too_far() {

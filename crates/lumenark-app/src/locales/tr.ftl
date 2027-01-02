@@ -631,7 +631,6 @@ closing-print-hint = Şimdi durdurursanız hiçbir şey yazdırılmaz veya kayde
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Katalog yedekleri
-backup-content = Bir yedek kitaplığınızı, tüm düzenlemeleri, hazır ayarları ve ayarları içerir. Ayrıca içe aktarılan görünümleri, kamera ve objektif profillerini, eklentileri ve seçtiğiniz renk profillerini içerir, ancak fotoğrafların kendilerini içermez.
 backup-file-filter-catalogs = Kataloglar
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -773,31 +772,11 @@ backup-restore-question-text = Kitaplık ve tüm düzenlemeler o zamanki halleri
 backup-restore-accept = Geri yükle
 backup-restore-with-settings = Ayarları ve hazır ayarları da geri yükle
 backup-restore-with-settings-hint = Eksik renk profillerini (ICC) de ekler. Yedeklerin ayarları oldukları gibi kalır
-backup-restore-missing-add-ons = Eksik görünümler, kamera profilleri ve eklentiler her zaman eklenir.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Katalog geri yüklendi, { $count ->
-    [one] { $count } fotoğrafla
-   *[other] { $count } fotoğrafla
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Hasarlı olan { $damaged } olarak saklandı
-}{ $settings-kind ->
-    [missing] . Yedek ayar ve hazır ayar içermiyor
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Eklendi: { $added ->
-        [one] { $added } görünüm, profil veya eklenti
-       *[other] { $added } görünüm, profil veya eklenti
-    }
-}
 backup-settings-restore-failed = Ayarlar ve hazır ayarlar geri yüklenmedi: { $technical-details }
 backup-add-ons-title = Bazı fotoğraflar farklı görünebilir
 backup-add-ons-missing-label = Fotoğraflar bunları kullanıyor, ancak bu bilgisayarda değiller:

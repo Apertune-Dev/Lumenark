@@ -631,7 +631,6 @@ closing-print-hint = Jos pysäytät nyt, mitään ei tulosteta eikä tallenneta.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Luettelon varmuuskopiot
-backup-content = Varmuuskopio sisältää kirjastosi, kaikki muokkaukset, esiasetukset ja asetukset. Myös tuodut lookit, kamera- ja objektiiviprofiilit, laajennukset ja valitsemasi väriprofiilit, mutta ei itse valokuvia.
 backup-file-filter-catalogs = Luettelot
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -773,31 +772,11 @@ backup-restore-question-text = Kirjasto ja kaikki muokkaukset palautuvat sillois
 backup-restore-accept = Palauta
 backup-restore-with-settings = Palauta myös asetukset ja esiasetukset
 backup-restore-with-settings-hint = Lisää myös puuttuvat väriprofiilit (ICC). Varmuuskopioiden asetukset säilyvät ennallaan
-backup-restore-missing-add-ons = Puuttuvat lookit, kameraprofiilit ja laajennukset lisätään aina.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Luettelo palautettu, mukana { $count ->
-    [one] { $count } valokuva
-   *[other] { $count } valokuvaa
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Vioittunut säilytetään polussa { $damaged }
-}{ $settings-kind ->
-    [missing] . Varmuuskopiossa ei ole asetuksia eikä esiasetuksia
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Lisätty { $added ->
-        [one] { $added } look, profiili tai laajennus
-       *[other] { $added } lookia, profiilia tai laajennusta
-    }
-}
 backup-settings-restore-failed = Asetuksia ja esiasetuksia ei palautettu: { $technical-details }
 backup-add-ons-title = Jotkin valokuvat voivat näyttää erilaiselta
 backup-add-ons-missing-label = Valokuvat käyttävät näitä, mutta niitä ei ole tällä tietokoneella:

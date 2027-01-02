@@ -191,12 +191,24 @@ listed was not confirmed.
 | Hosted AI | Keywords from Mistral AI, Anthropic Claude, or a server with the interface of OpenAI, with progress and a way to stop. Keys are in the keychain, and each server needs permission | 🔍 Implemented and tried on Linux with a simulated server, needs checking with real accounts ([change](../openspec/changes/archive/2026-12-27-hosted-ai/)) |
 | JPEG of RAW and JPEG pairs | The JPEG of the camera can be shown instead of the edited RAW photo, in the Library, in Develop, and in the focus mode, and exported without edits | 🔍 Implemented and tried on Linux. Needs checking by hand with photos of real cameras ([change](../openspec/changes/archive/2026-12-27-show-camera-jpeg/)) |
 | Lumenark Hub | Publish photos to galleries with a link and get the feedback of visitors, and share projects with other computers and people through a server of the user ([guide](hub.md)) | 🔍 Implemented and tried on Linux with two copies of the app and Hub 0.1.1-alpha1. Needs checking by hand on Windows and macOS, and with a Hub on another computer with HTTPS ([change](../openspec/changes/archive/2026-12-27-lumenark-hub/)) |
+| Tested cameras | RAW photos of 103 cameras with all RAW formats were compared with the pictures of the cameras, which can be repeated. The [list](cameras.md) names known problems. Small versions of photos from Fujifilm X-Trans sensors have the right colors, and the lens and ISO value of Panasonic cameras are read | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2027-01-02-tested-cameras/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
 [`vision.md`](vision.md).
 
 The archived task list of M3 was never ticked off. The result is what this file says.
+
+## What a beta version needs
+
+The current versions are alpha versions. The first beta version comes when all of this is true:
+
+1. No known bug loses photos or edits.
+2. Importing, editing, and exporting were tried by hand on Linux, Windows, and macOS.
+3. Common RAW formats were tested with real files of each major brand.
+4. Updating keeps the library, and makes a backup first.
+
+High dynamic range, tethering, and the Lumenark Hub can stay marked as experimental.
 
 ## Known gaps
 
@@ -211,7 +223,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, the photo is coarse while the user moves a slider, and gets sharp a moment later. A calculation that is running cannot be stopped, so a very slow one delays the next | Unassigned |
 | All languages except English were translated by an AI and have not been read by somebody who speaks them well. Details of rare errors are only in English. Languages from right to left cannot be shown yet | [multilingual-support](../openspec/changes/multilingual-support/) |
 | A large RAW photo that was not read in advance takes up to a second to open, more on slow computers. Only the next and the previous photo are read in advance, which slows down editing for a moment without a graphics card | Unassigned |
-| RAW files were tested with four photos from Canon and Nikon, and with lossless compressed RAW photos of a Sony A7 V. Other cameras, and phones, need checking with real files | Before the first release |
+| RAW photos of [103 cameras](cameras.md) were tested, mostly one of each, so other kinds of compression can behave differently. Dark areas at very high ISO values are purple, because `flashraw` cuts off noise below black. A photo of a Fujifilm X-T30 III is too bright for an unknown reason. RWL files of Leica cannot be imported | Unassigned |
+| Panasonic photos that were imported before their lens could be read are not found by it. Exports of photos taken in Adobe RGB keep a few tags about the color space of the camera, although the color profile is right. Small versions of photos from Fujifilm X-Trans sensors are made from the full size, which needs more time and memory than for other cameras | Unassigned |
 | Parts of the map that could not be loaded without a network stay empty or coarse after it is back, until the app starts again or the map is turned off and on in the settings | Unassigned |
 | Table-based profiles of screens are sampled as an approximation. On Wayland, the app assumes that the desktop converts colors from sRGB. After moving a window to another screen, its colors change once the pointer is over it. Thumbnails of the import view keep the colors of the earlier screen | Unassigned |
 | CMYK photos are opened without their color profile, so their colors are not exact. Soft proofs do not simulate the color of the paper, are calculated on the CPU, and are missing in the Library. The absolute and saturation intents are missing | Unassigned |
@@ -223,7 +236,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | There are no separate edits for HDR, and the strength of the brighter highlights cannot be changed. Soft proofs, thumbnails, and layer thumbnails have no highlights brighter than white | Unassigned |
 | HEIC photos need a decoder of the system: on Linux libheif with HEVC, which Fedora only has in RPM Fusion, and on Windows two extensions from the Microsoft Store. The app says so, but cannot install them. Opening them on macOS and Windows was never tried | Trying it before the first release |
 | HEIC files with several pictures, such as bursts, open only the main one, and pictures made of overlapping parts do not open | Unassigned |
-| No real Apple ProRAW file was tested, only a made one with the same kind of data | Before the first release |
+| Apple ProRAW with JPEG XL was only tested with a made file. Files of an iPhone 12 Pro, 14 Pro, and 16 Pro Max with older compression work | Unassigned |
 | Videos have no picture in the library, only a sign for playing. Their size and location are only known for MP4 and MOV files | Unassigned |
 | Videos are not imported from watched folders and tethered sessions | Unassigned |
 | Files dropped from the file browser open the import view on the Library only, not on other modules. On systems other than Wayland, the folder under the pointer is only suggested if the pointer moves after the drop | [drag-and-drop-import](../openspec/changes/archive/2026-12-30-drag-and-drop-import/) |
@@ -235,10 +248,10 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Exports are always resized with Lanczos resampling. Other methods cannot be chosen, and neither can the short edge as the size | Unassigned |
 | AI enlargement is only in exports and prints, and takes minutes without a graphics card. It cannot add an enlarged photo to the library ([measurements](../assets/enlarge/README.md#quality)) | Unassigned |
 | A catalog whose first page is destroyed cannot be repaired, only replaced with a backup. The MCP server only reports damage. A repaired catalog cannot be merged with a backup | Unassigned |
-| Keyword suggestions (Ollama and hosted providers), noise removal, enlargement, and masks of people and the sky are the only user-facing AI features. The ONNX foundation has linear tiles, executable health checks, bounded prepared-model caching, halo-aware scale-aware tiling, direct PixelShuffle, both DepthToSpace modes, and opset-11/13 Pad constant, reflection, and edge support. Sixteen generated fixtures pass on CPU and wgpu. An authorized ONNX Model Zoo ×3 graph also executed on CPU/wgpu with independent output checks, but its fixed 224×224 one-channel input needs YCbCr and fixed-tiling design, and its decomposed PixelShuffle leaves direct-export real-model validation open. A generic explicit model-download domain/service implementation has 39 focused offline Unix service tests and 9 domain tests for verified streaming, hashing, cancellation, identity-checked atomic no-overwrite storage, and executable health checks. It remains crate-private with no compiled registry, settings UI, public app boundary, or real catalog entry. Unix staging uses descriptor-relative creation and no-replace rename, identity-checked directory cleanup, verified mode 0700, and staging/final-validation panic cleanup; Windows fails closed before staging pending a native owner-only ACL and Windows validation. Residual pathname TOCTOU, platform atomicity validation, and forcible blocked-filesystem/native-call termination hardening remain before enablement. Performance work, app settings and buttons for own models, Develop-layer/export integration, and AI sharpening, object removal, culling, and text edits remain missing | Unassigned |
+| Keyword suggestions (Ollama and hosted providers), noise removal, enlargement, and masks of people and the sky are the only user-facing AI features. The ONNX foundation has linear tiles, executable health checks, bounded prepared-model caching, halo-aware scale-aware tiling, direct PixelShuffle, both DepthToSpace modes, and opset-11/13 Pad constant, reflection, and edge support. Sixteen generated fixtures pass on CPU and wgpu. An authorized ONNX Model Zoo ×3 graph also executed on CPU/wgpu with independent output checks, but its fixed 224×224 one-channel input needs YCbCr and fixed-tiling design, and its decomposed PixelShuffle leaves direct-export real-model validation open. Models can be downloaded from a compiled catalog, with consent, progress, and cancellation in Settings, and are verified by hash and with executable health checks. Its only entry, RealPLKSR ×2, is disabled until the real model was validated and its license reviewed, so nobody can download a model yet, and nothing uses downloaded ones. Residual pathname TOCTOU, network drives, and forcible termination of blocked filesystem or native calls remain ([change](../openspec/changes/ai-model-downloads/)). Performance work, app settings and buttons for own models, Develop-layer/export integration, and AI sharpening, object removal, culling, and text edits remain missing | Unassigned |
 | Hosted AI providers only suggest keywords, and were not tried with real accounts. Without a keychain service on Linux, API keys must be entered after every start | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
-| Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
+| Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Besides Canon, Nikon, and Panasonic, manufacturers are read only if they use the standard field, which Pentax and older Samsung cameras do not | Unassigned |
 | Dark corners are not corrected with the data in photos of Sony cameras, because its meaning is not confirmed. The data of Canon cameras is used only as far as `flashraw` knows it | Unassigned |
 | The starting sharpness and noise reduction depend on the ISO value only, not on the camera. They were chosen with four photos | Unassigned |
 | Hot pixels next to each other or in fine structures stay, and so do damaged rows and pixels that are too dark. Removal was never tried with a real photo from an X-Trans sensor | Unassigned |
@@ -316,6 +329,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
 | The example plugins are not a part of releases | Unassigned |
+| A plugin whose compilation takes too long keeps compiling in the background until it finishes, because a thread cannot be stopped. The wait for it is limited to 10 seconds and its file to 8 MiB, but compiling can still use much memory | Unassigned |
 | Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |
 | Six crates in the dependency tree are unmaintained with no safe upgrade: chrono (a direct dependency, to be replaced with jiff), paste, ttf-parser, zvariant, zbus_names, and zvariant_derive. `deny.toml` blocks new unmaintained advisories on direct dependencies | Unassigned |

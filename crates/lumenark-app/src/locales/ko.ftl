@@ -553,7 +553,6 @@ closing-print-hint = 지금 중지하면 아무것도 인쇄되거나 저장되�
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = 카탈로그 백업
-backup-content = 백업에는 라이브러리, 모든 편집 내용, 프리셋 및 설정이 포함됩니다. 가져온 룩, 카메라 및 렌즈 프로필, 플러그인, 선택한 색상 프로필도 포함되지만 사진 자체는 포함되지 않습니다.
 backup-file-filter-catalogs = 카탈로그
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -695,25 +694,11 @@ backup-restore-question-text = 라이브러리와 모든 편집 내용이 당시
 backup-restore-accept = 복원
 backup-restore-with-settings = 설정 및 프리셋도 복원
 backup-restore-with-settings-hint = 누락된 색상 프로필(ICC)도 추가합니다. 백업 설정은 그대로 유지됩니다
-backup-restore-missing-add-ons = 누락된 룩, 카메라 프로필 및 플러그인은 항상 추가됩니다.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = 카탈로그 복원됨, 사진 { $count }장{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . 손상된 것은 { $damaged }(으)로 보관됨
-}{ $settings-kind ->
-    [missing] . 백업에 설정 및 프리셋이 없음
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . 추가됨: 룩, 프로필 또는 플러그인 { $added }개
-}
 backup-settings-restore-failed = 설정 및 프리셋을 복원하지 못했습니다: { $technical-details }
 backup-add-ons-title = 일부 사진이 다르게 보일 수 있습니다
 backup-add-ons-missing-label = 사진이 다음을 사용하지만 이 컴퓨터에 없습니다:

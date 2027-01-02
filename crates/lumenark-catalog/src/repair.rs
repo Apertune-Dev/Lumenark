@@ -312,8 +312,15 @@ fn table_names(conn: &Connection) -> Result<Vec<String>, CatalogError> {
     Ok(names.collect::<Result<_, _>>()?)
 }
 
+/// A name from the schema of a catalog as a quoted SQL identifier. The catalog can be crafted, and
+/// a name can contain a double quote, which would close the quoting and put the rest of the name
+/// into the statement as SQL, so the double quotes inside it are doubled.
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
 fn count(conn: &Connection, table: &str) -> Result<usize, CatalogError> {
-    let count = format!("SELECT COUNT(*) FROM \"{table}\"");
+    let count = format!("SELECT COUNT(*) FROM {}", quoted(table));
     let count: i64 = conn.query_row(&count, [], |row| row.get(0))?;
     Ok(count as usize)
 }
@@ -358,20 +365,23 @@ fn copy_table(
     let names: Vec<_> = own
         .iter()
         .filter(|name| readable.contains(name))
-        .map(|name| format!("\"{name}\""))
+        .map(|name| quoted(name))
         .collect();
     if names.is_empty() {
         return Ok(1);
     }
     let (names, count_of_names) = (names.join(", "), names.len());
     let values = vec!["?"; count_of_names].join(", ");
-    let insert = format!("INSERT OR IGNORE INTO \"{table}\" ({names}) VALUES ({values})");
+    let insert = format!(
+        "INSERT OR IGNORE INTO {} ({names}) VALUES ({values})",
+        quoted(table)
+    );
     let mut writer = Writer {
         insert: target.prepare(&insert)?,
         refused: 0,
     };
     let has_rowid = target
-        .prepare(&format!("SELECT rowid FROM \"{table}\""))
+        .prepare(&format!("SELECT rowid FROM {}", quoted(table)))
         .is_ok();
     let indexes = indexes(source, table).unwrap_or_default();
     let is_complete = if has_rowid {
@@ -391,8 +401,9 @@ fn copy_table(
     let copied = count(target, table)?;
     let expected = indexes.iter().filter_map(|index| {
         let count = format!(
-            "SELECT COUNT(*) FROM \"{table}\" INDEXED BY \"{}\"",
-            index.name
+            "SELECT COUNT(*) FROM {} INDEXED BY {}",
+            quoted(table),
+            quoted(&index.name)
         );
         let count: rusqlite::Result<i64> = source.query_row(&count, [], |row| row.get(0));
         Some(count.ok()? as usize)
@@ -472,14 +483,16 @@ impl<'a> RowReader<'a> {
     ) -> Result<Self, CatalogError> {
         let select = |order: &str| {
             source.prepare(&format!(
-                "SELECT rowid, {names} FROM \"{table}\" WHERE rowid BETWEEN ?1 AND ?2
-                 ORDER BY rowid {order}"
+                "SELECT rowid, {names} FROM {} WHERE rowid BETWEEN ?1 AND ?2
+                 ORDER BY rowid {order}",
+                quoted(table)
             ))
         };
         let in_indexes = indexes.iter().filter_map(|index| {
             let last = format!(
-                "SELECT MAX(rowid) FROM \"{table}\" INDEXED BY \"{}\"",
-                index.name
+                "SELECT MAX(rowid) FROM {} INDEXED BY {}",
+                quoted(table),
+                quoted(&index.name)
             );
             source
                 .query_row(&last, [], |row| row.get::<_, Option<i64>>(0))
@@ -545,8 +558,10 @@ fn copy_ordered_rows(
     for index in indexes {
         for order in ["ASC", "DESC"] {
             let select = source.prepare(&format!(
-                "SELECT {names} FROM \"{table}\" INDEXED BY \"{}\" ORDER BY \"{}\" {order}",
-                index.name, index.first_column
+                "SELECT {names} FROM {} INDEXED BY {} ORDER BY {} {order}",
+                quoted(table),
+                quoted(&index.name),
+                quoted(&index.first_column)
             ));
             let Ok(mut select) = select else { continue };
             if writer.copy(&mut select, None, 0)?.1 {
@@ -570,19 +585,25 @@ fn remove_broken_references(conn: &Connection) -> Result<(), CatalogError> {
                 statement.query_map([table], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
             let references: Vec<(String, String, String)> = references.collect::<Result<_, _>>()?;
             for (column, parent, key) in references {
+                let column = quoted(&column);
                 let is_broken = format!(
-                    "\"{column}\" IS NOT NULL AND \"{column}\" NOT IN (SELECT \"{key}\" FROM \"{parent}\")"
+                    "{column} IS NOT NULL AND {column} NOT IN (SELECT {} FROM {})",
+                    quoted(&key),
+                    quoted(&parent)
                 );
                 if parent == *table {
                     changed += conn.execute(
                         &format!(
-                            "UPDATE OR IGNORE \"{table}\" SET \"{column}\" = NULL WHERE {is_broken}"
+                            "UPDATE OR IGNORE {} SET {column} = NULL WHERE {is_broken}",
+                            quoted(table)
                         ),
                         [],
                     )?;
                 }
-                changed +=
-                    conn.execute(&format!("DELETE FROM \"{table}\" WHERE {is_broken}"), [])?;
+                changed += conn.execute(
+                    &format!("DELETE FROM {} WHERE {is_broken}", quoted(table)),
+                    [],
+                )?;
             }
         }
         if changed == 0 {
@@ -708,7 +729,7 @@ fn lost_files(source: &Connection, target: &Connection) -> Result<Vec<PathBuf>, 
         let Some(index) = index else {
             return Ok(HashSet::new());
         };
-        let select = format!("SELECT path FROM images INDEXED BY \"{}\"", index.name);
+        let select = format!("SELECT path FROM images INDEXED BY {}", quoted(&index.name));
         let mut statement = conn.prepare(&select)?;
         let paths = statement.query_map([], |row| row.get(0))?;
         // The rest of a damaged index is lost.

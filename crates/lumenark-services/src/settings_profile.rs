@@ -16,7 +16,13 @@ const FORMAT: &str = "lumenark-settings-profile";
 const VERSION: u32 = 1;
 
 /// Settings that only make sense on one computer or user. Files do not contain them.
-const LOCAL: [&str; 4] = ["backup", "screens", "collaboration", "language"];
+const LOCAL: [&str; 5] = [
+    "backup",
+    "screens",
+    "collaboration",
+    "language",
+    "downloaded_models",
+];
 
 /// Which setting refers to a file or folder that is missing on this computer.
 /// The app maps the stable [`MissingPathKind::key`] to a catalog message at its
@@ -304,7 +310,7 @@ fn to_map(settings: &impl Serialize) -> Result<Map<String, Value>, ServiceError>
     }
 }
 
-/// Remove what belongs to one user and computer: backups, the collaboration name and UI language,
+/// Remove what belongs to one user and computer: backups, the collaboration name and UI language, downloaded models,
 /// references to API keys, and the permission to send photos to others.
 fn remove_private(settings: &mut Map<String, Value>) {
     settings.retain(|key, _| !LOCAL.contains(&key.as_str()));

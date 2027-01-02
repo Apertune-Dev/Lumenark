@@ -749,7 +749,7 @@ closing-print-hint = Wenn Sie jetzt stoppen, wird nichts gedruckt oder gespeiche
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Katalogsicherungen
-backup-content = Eine Sicherung enthält Ihre Bibliothek, alle Bearbeitungen, Vorgaben und Einstellungen, außerdem importierte Looks, Kamera- und Objektivprofile, Plugins, Logos für Wasserzeichen und die von Ihnen gewählten Farbprofile, aber nicht die Fotos selbst.
+backup-contents = Eine Sicherung enthält Ihre Bibliothek, alle Bearbeitungen, Vorgaben und Einstellungen, außerdem importierte Looks, Kamera- und Objektivprofile, Plugins, Logos für Wasserzeichen und die von Ihnen gewählten Farbprofile, aber nicht die Fotos selbst.
 backup-file-filter-catalogs = Kataloge
 
 # { $interval } is a stable BackupInterval key.
@@ -907,14 +907,14 @@ backup-restore-question-text = Die Bibliothek und alle Bearbeitungen werden auf 
 backup-restore-accept = Wiederherstellen
 backup-restore-with-settings = Auch Einstellungen und Vorgaben wiederherstellen
 backup-restore-with-settings-hint = Fügt auch fehlende Farbprofile (ICC) hinzu. Die Einstellungen der Sicherungen bleiben unverändert
-backup-restore-missing-add-ons = Fehlende Looks, Kameraprofile, Plugins und Logos werden immer hinzugefügt.
+backup-restore-adds-missing = Fehlende Looks, Kameraprofile, Plugins und Logos werden immer hinzugefügt.
 
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary =
+backup-restore-result =
     Katalog wiederhergestellt, mit { $count ->
         [one] { $count } Foto
        *[other] { $count } Fotos
@@ -6099,6 +6099,37 @@ ai-keyword-progress-count = { $done } von { $total }
 ai-keyword-cloud-provider = ☁ { $provider }
 ai-keyword-cloud-hint = Fotos werden an { $server } gesendet
 
+# AI model downloads: curated catalog, explicit consent, verified storage.
+ai-models-heading = KI-Modelle
+ai-models-explanation = Laden Sie geprüfte KI-Modelle für lokale Funktionen herunter. Jedes Modell wird vor dem Angebot auf Lizenz und Sicherheit geprüft.
+ai-model-downloaded = ✓ Heruntergeladen
+ai-model-capability = Für:
+ai-model-size = Größe:
+ai-model-license = Lizenz:
+ai-model-disabled = Noch nicht verfügbar
+ai-model-download = Herunterladen…
+ai-model-consent-title = KI-Modell herunterladen
+ai-model-consent-source = Quelle:
+ai-model-consent-redirects = Diese Adresse kann zu einer anderen weiterleiten, aber nur zu einer verschlüsselten.
+ai-model-consent-license = Lizenz:
+ai-model-consent-size = Downloadgröße:
+ai-model-consent-verified = per Hash verifiziert
+ai-model-consent-destination = Speichern in Ordner:
+ai-model-consent-needs-folder = Geben Sie den vollständigen Pfad eines Ordners ein
+ai-model-consent-privacy = Nur die Modelldatei wird heruntergeladen. Keine Fotos oder Katalogdaten verlassen diesen Computer.
+ai-model-consent-confirm = Herunterladen
+ai-model-consent-cancel = Abbrechen
+ai-model-state-validating = Wird validiert…
+ai-model-state-downloading = Wird heruntergeladen…
+ai-model-state-verifying = Hash wird verifiziert…
+ai-model-state-checking-health = Modell wird geprüft…
+ai-model-state-finalizing = Wird abgeschlossen…
+ai-model-state-complete = Download abgeschlossen
+ai-model-state-failed = Download fehlgeschlagen
+ai-model-state-cancelled = Download abgebrochen
+ai-model-download-failed = Download fehlgeschlagen: { $technical-details }
+ai-model-cancel-download = Abbrechen
+
 # The assistant audit-log window. Known tool and outcome keys are app-owned;
 # unknown tool names and detail payloads stay raw MCP/audit contract data.
 assistant-log-window-title = Änderungen durch Assistenten
@@ -6346,6 +6377,7 @@ plugin-error-raw = { $technical-details }
 plugin-error-not-a-plugin = Das Plugin kann nicht verwendet werden: Es ist kein Plugin für Lumenark
 plugin-error-manifest = Das Plugin kann nicht verwendet werden: Seine Beschreibung ist falsch: { $technical-details }
 plugin-error-too-new = Das Plugin kann nicht verwendet werden: Es braucht eine neuere Version von Lumenark
+plugin-error-too-large = Das Plugin kann nicht verwendet werden: Die Plugin-Datei ist zu groß
 plugin-error-access = Das Plugin kann nicht verwendet werden: Es möchte auf etwas zugreifen, das Lumenark nicht erlaubt: { $technical-details }
 plugin-error-incomplete = Das Plugin kann nicht verwendet werden: Es ist unvollständig: { $technical-details }
 plugin-error-damaged = Das Plugin kann nicht verwendet werden: Es ist beschädigt: { $technical-details }

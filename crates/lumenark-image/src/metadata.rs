@@ -270,12 +270,14 @@ impl Metadata {
         }
     }
 
-    /// The lens in the internal data of Canon and Nikon, whose older cameras store it only
+    /// The lens in the internal data of Canon, Nikon, and Panasonic, whose cameras often store it only
     /// there. `None` if there is none, or if it is damaged.
     fn maker_note_lens(&self) -> Option<String> {
         const CANON_LENS: u16 = 0x95;
         const NIKON_LENS: u16 = 0x84;
         const NIKON_HEADER: usize = 10;
+        const PANASONIC_LENS: u16 = 0x51;
+        const PANASONIC_HEADER: &[u8] = b"Panasonic\0\0\0";
 
         let exif = self.exif.as_ref()?;
         let details = number(exif, entry(exif, number(exif, 4, 4)?, 0x8769)? + 8, 4)?;
@@ -304,14 +306,21 @@ impl Metadata {
             let (focal, aperture) = (range(short, long), range(first, second));
             return Some(format!("{focal} mm f/{aperture}"));
         }
-        let lens = entry(exif, start, CANON_LENS)?;
-        let length = number(exif, lens + 4, 4)?;
-        let text = number(exif, lens + 8, 4)?;
-        let text = exif.get(text..text.checked_add(length)?)?;
-        let text = String::from_utf8_lossy(text.split(|byte| *byte == 0).next()?);
-        let text = text.trim();
+        let text = |directory, tag| {
+            let lens = entry(exif, directory, tag)?;
+            let length = number(exif, lens + 4, 4)?;
+            let text = number(exif, lens + 8, 4)?;
+            let text = exif.get(text..text.checked_add(length)?)?;
+            let text = String::from_utf8_lossy(text.split(|byte| *byte == 0).next()?);
+            Some(text.trim().to_string())
+        };
+        if exif.get(start..)?.starts_with(PANASONIC_HEADER) {
+            // Cameras whose lens cannot be changed write "N/A".
+            return text(start + PANASONIC_HEADER.len(), PANASONIC_LENS)
+                .filter(|lens| lens.contains(|c: char| c.is_ascii_digit()));
+        }
         // Other manufacturers can use the same number for something else.
-        text.contains("mm").then(|| text.to_string())
+        text(start, CANON_LENS).filter(|lens| lens.contains("mm"))
     }
 
     /// EXIF data as separate values. Empty if there is none, or if it is damaged.
@@ -600,20 +609,21 @@ fn tiff_bytes(path: &Path, tag: tiff::tags::Tag) -> Option<Vec<u8>> {
     decoder.get_tag(tag).ok()?.into_u8_vec().ok()
 }
 
+/// What the main directory says about the photo, and not about its pixels.
+const DESCRIPTIONS: [exif::Tag; 7] = [
+    exif::Tag::ImageDescription,
+    exif::Tag::Make,
+    exif::Tag::Model,
+    exif::Tag::Software,
+    exif::Tag::DateTime,
+    exif::Tag::Artist,
+    exif::Tag::Copyright,
+];
+
 /// EXIF data of a TIFF file, which the decoder does not return. `None` for other files.
 ///
 /// It is spread over the file, so it is written again. This would damage the maker note.
 fn tiff_exif(path: &Path) -> Option<Vec<u8>> {
-    const DESCRIPTIONS: [exif::Tag; 7] = [
-        exif::Tag::ImageDescription,
-        exif::Tag::Make,
-        exif::Tag::Model,
-        exif::Tag::Software,
-        exif::Tag::DateTime,
-        exif::Tag::Artist,
-        exif::Tag::Copyright,
-    ];
-
     let mut file = File::open(path).ok()?;
     let mut start = [0; 4];
     file.read_exact(&mut start).ok()?;
@@ -706,7 +716,6 @@ fn capture_time(exif: &exif::Exif) -> Option<ExifCaptureTime> {
 /// Damaged and missing dates stay as they are. Missing offset fields are not added, because moving
 /// data would break manufacturer notes that refer to positions.
 fn replace_time(exif: &mut [u8], time: NaiveDateTime, offset_seconds: Option<i32>) {
-    const DETAILS: u16 = 0x8769;
     let time = time.format("%Y:%m:%d %H:%M:%S").to_string();
     let offset = offset_seconds.and_then(format_utc_offset);
     // The standard describes this for unknown values.
@@ -768,21 +777,62 @@ fn entry(exif: &[u8], directory: usize, tag: u16) -> Option<usize> {
         .find(|entry| number(exif, *entry, 2) == Some(tag.into()))
 }
 
+/// The EXIF data of the `preview` in a RAW file instead of its `own`, if only that has the notes of the manufacturer.
+/// Both cannot be combined, because moving the notes would damage them. So it is not used if something would get lost.
+pub(crate) fn complete_exif(own: Option<Vec<u8>>, preview: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let tags = |exif: &Option<Vec<u8>>| -> Vec<exif::Tag> {
+        let exif = exif.clone().unwrap_or_default();
+        let Ok(exif) = exif::Reader::new().read_raw(exif) else {
+            return Vec::new();
+        };
+        let fields = exif.fields();
+        // The other ones of the main directory describe how the pixels are stored.
+        fields
+            .filter(|field| field.ifd_num == exif::In::PRIMARY)
+            .map(|field| field.tag)
+            .filter(|tag| tag.context() != exif::Context::Tiff || DESCRIPTIONS.contains(tag))
+            .collect()
+    };
+    let (own_tags, preview_tags) = (tags(&own), tags(&preview));
+    let note = exif::Tag::MakerNote;
+    let is_complete = own_tags.iter().all(|tag| preview_tags.contains(tag));
+    if !own_tags.contains(&note) && preview_tags.contains(&note) && is_complete {
+        preview
+    } else {
+        own
+    }
+}
+
+/// State the size of the photo in EXIF data of its preview, which is often smaller.
+pub(crate) fn replace_size(exif: &mut [u8], [width, height]: [u32; 2]) {
+    // Both are missing in many files, and optional.
+    let _ = replace_number(exif, exif::Tag::PixelXDimension, width);
+    let _ = replace_number(exif, exif::Tag::PixelYDimension, height);
+}
+
+/// Where the main directory refers to the one with details about the photo.
+const DETAILS: u16 = 0x8769;
+
 /// Replace the value that tells whether the colors are sRGB. `None` if there is none.
 fn replace_color_space(exif: &mut [u8], value: u16) -> Option<()> {
-    let value_of = |exif: &[u8], directory, tag| Some(entry(exif, directory, tag)? + 8);
-    let pointer = value_of(exif, number(exif, 4, 4)?, 0x8769)?;
-    let position = value_of(
-        exif,
-        number(exif, pointer, 4)?,
-        exif::Tag::ColorSpace.number(),
-    )?;
-    let bytes = if exif.starts_with(b"II") {
-        value.to_le_bytes()
-    } else {
-        value.to_be_bytes()
+    replace_number(exif, exif::Tag::ColorSpace, value.into())
+}
+
+/// Replace a single whole number in the details about the photo. `None` if there is none, or if the new one does not fit.
+fn replace_number(exif: &mut [u8], tag: exif::Tag, value: u32) -> Option<()> {
+    const SHORT: usize = 3;
+    const LONG: usize = 4;
+    let pointer = entry(exif, number(exif, 4, 4)?, DETAILS)? + 8;
+    let entry = entry(exif, number(exif, pointer, 4)?, tag.number())?;
+    let is_little = exif.starts_with(b"II");
+    let bytes = match number(exif, entry + 2, 2)? {
+        SHORT if is_little => u16::try_from(value).ok()?.to_le_bytes().to_vec(),
+        SHORT => u16::try_from(value).ok()?.to_be_bytes().to_vec(),
+        LONG if is_little => value.to_le_bytes().to_vec(),
+        LONG => value.to_be_bytes().to_vec(),
+        _ => return None,
     };
-    exif.get_mut(position..position + 2)?
+    exif.get_mut(entry + 8..entry + 8 + bytes.len())?
         .copy_from_slice(&bytes);
     Some(())
 }
@@ -1019,6 +1069,64 @@ mod tests {
         let shot = Metadata::with_exif(None).shot();
         assert_eq!(shot.iso, None);
         assert_eq!(shot.shutter_speed, None);
+    }
+
+    #[test]
+    fn test_panasonic_stores_the_rest_in_the_preview() {
+        // The main directory at 8 refers to the details at 26, and these to the values at 100.
+        let exif = |details: &[[u8; 12]], values: &[u8]| {
+            let mut exif = b"II\x2a\0\x08\0\0\0\x01\0".to_vec();
+            exif.extend([0x69, 0x87, 4, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0]);
+            exif.extend([details.len() as u8, 0]);
+            exif.extend(details.as_flattened());
+            exif.resize(100, 0);
+            exif.extend(values);
+            exif
+        };
+        let aperture = [0x9d, 0x82, 5, 0, 1, 0, 0, 0, 100, 0, 0, 0];
+        let own = exif(&[aperture], &[28, 0, 0, 0, 10, 0, 0, 0]);
+        let with_lens = |name: &[u8; 16]| {
+            let iso = [0x27, 0x88, 3, 0, 1, 0, 0, 0, 0x80, 2, 0, 0];
+            let note = [0x7c, 0x92, 7, 0, 46, 0, 0, 0, 100, 0, 0, 0];
+            let width = [0x02, 0xa0, 3, 0, 1, 0, 0, 0, 0x80, 7, 0, 0];
+            let height = [0x03, 0xa0, 4, 0, 1, 0, 0, 0, 0, 5, 0, 0];
+            let mut notes = b"Panasonic\0\0\0\x01\0".to_vec();
+            notes.extend([0x51, 0, 2, 0, 16, 0, 0, 0, 130, 0, 0, 0]);
+            notes.resize(30, 0);
+            notes.extend(name);
+            notes.extend([0; 4]);
+            notes.extend([28, 0, 0, 0, 10, 0, 0, 0]);
+            let aperture = [0x9d, 0x82, 5, 0, 1, 0, 0, 0, 150, 0, 0, 0];
+            exif(&[aperture, iso, note, width, height], &notes)
+        };
+        let preview = with_lens(b"LUMIX 14-140/F3\0");
+
+        let complete = complete_exif(Some(own.clone()), Some(preview.clone()));
+        let mut complete = complete.unwrap();
+        replace_size(&mut complete, [5184, 3888]);
+        let metadata = Metadata::with_exif(Some(complete));
+        let shot = metadata.shot();
+        assert_eq!(shot.aperture, Some(2.8));
+        assert_eq!(shot.iso, Some(640.0));
+        assert_eq!(shot.lens.as_deref(), Some("LUMIX 14-140/F3"));
+        let fields = metadata.fields();
+        let side = |tag| fields.iter().find(|f| f.tag == tag)?.value.get_uint(0);
+        assert_eq!(side(exif::Tag::PixelXDimension), Some(5184));
+        assert_eq!(side(exif::Tag::PixelYDimension), Some(3888));
+
+        let fixed = Metadata::with_exif(Some(with_lens(b"N/A\0\0\0\0\0\0\0\0\0\0\0\0\0")));
+        assert_eq!(fixed.shot().lens, None);
+
+        // Nothing gets lost.
+        for other in [None, Some(Vec::new()), Some(own.clone())] {
+            assert_eq!(complete_exif(Some(own.clone()), other), Some(own.clone()));
+        }
+        let speed = [0x9a, 0x82, 5, 0, 1, 0, 0, 0, 100, 0, 0, 0];
+        let faster = exif(&[speed, aperture], &[28, 0, 0, 0, 10, 0, 0, 0]);
+        for other in [exif_with_gps(b'N', b'E'), faster] {
+            let other = Some(other);
+            assert_eq!(complete_exif(other.clone(), Some(preview.clone())), other);
+        }
     }
 
     /// EXIF with a GPS IFD. `lat_ref` and `lon_ref` are "N"/"S" and "E"/"W".

@@ -22,6 +22,21 @@ use crate::profile::FileProfile;
 
 pub(crate) use ffi::{DECODE_MISSING, rescan, status};
 
+/// The format has no more pixels per side. This matches the TIFF limit and is far beyond any
+/// real photograph; it prevents a crafted file from causing an enormous allocation.
+const MAX_SIDE: u32 = 65535;
+
+/// Checks that the dimensions are within the safe limit, returning an error message if not.
+fn check_dimensions(width: u32, height: u32) -> Result<(), String> {
+    if width.max(height) > MAX_SIDE {
+        return Err(format!(
+            "JPEG XL photos can have at most {MAX_SIDE} pixels per side. Choose a smaller size or \
+             another format"
+        ));
+    }
+    Ok(())
+}
+
 /// What the header says, without decoding pixels.
 struct Header {
     /// Stored width and height, before orientation.
@@ -129,8 +144,10 @@ fn header(content: &[u8]) -> Result<Header, String> {
         _ => None,
     };
     let orientation = u8::try_from(metadata.orientation).unwrap_or(1);
+    let (width, height) = (header.size.width, header.size.height);
+    check_dimensions(width, height)?;
     Ok(Header {
-        size: (header.size.width, header.size.height),
+        size: (width, height),
         orientation,
         channels,
         associated_alpha,
@@ -434,5 +451,17 @@ mod tests {
         assert_eq!(pixel[3], 128);
         // A buffer of the wrong size is refused.
         assert!(expand(&[1, 2, 3], (2, 2), 3, false).is_none());
+    }
+
+    #[test]
+    fn test_huge_dimensions_are_rejected() {
+        // A crafted file declaring huge dimensions must be rejected before any allocation.
+        assert!(check_dimensions(60, 40).is_ok());
+        assert!(check_dimensions(MAX_SIDE, MAX_SIDE).is_ok());
+        assert!(check_dimensions(MAX_SIDE + 1, 40).is_err());
+        assert!(check_dimensions(60, MAX_SIDE + 1).is_err());
+        assert!(check_dimensions(100_000, 100_000).is_err());
+        let error = check_dimensions(100_000, 100_000).unwrap_err();
+        assert!(error.contains("65535"), "{error}");
     }
 }

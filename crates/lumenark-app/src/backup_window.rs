@@ -561,7 +561,7 @@ impl LumenarkApp {
             }
             Closing::Asking => (
                 localization.text(MessageId::ClosingBackupQuestion),
-                localization.text(MessageId::BackupContent),
+                localization.text(MessageId::BackupContents),
                 localization.text(MessageId::ClosingBackupAccept),
                 localization.text(MessageId::ClosingBackupWithout),
             ),
@@ -860,7 +860,7 @@ impl LumenarkApp {
                     .with("added", added);
                 let status = StatusMessage::localized_with_problem(
                     &self.localization,
-                    MessageId::BackupRestoreSummary,
+                    MessageId::BackupRestoreResult,
                     &args,
                     problem,
                     false,
@@ -912,7 +912,7 @@ impl LumenarkApp {
                         localization.text(MessageId::BackupRestoreWithSettings),
                     )
                     .on_hover_text(localization.text(MessageId::BackupRestoreWithSettingsHint));
-                    ui.weak(localization.text(MessageId::BackupRestoreMissingAddOns));
+                    ui.weak(localization.text(MessageId::BackupRestoreAddsMissing));
                 });
             if let Some(answer) = answer {
                 let question = self.backup_window.question.take();
@@ -1084,7 +1084,7 @@ fn ui_settings(
     localization: &Localizer,
 ) -> Option<Action> {
     let mut action = None;
-    ui.weak(localization.text(MessageId::BackupContent));
+    ui.weak(localization.text(MessageId::BackupContents));
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(localization.text(MessageId::BackupAskWhenClosing));
@@ -1183,7 +1183,7 @@ pub(crate) fn size_text(bytes: u64) -> String {
     }
 }
 
-fn size_text_localized(localization: &Localizer, bytes: u64) -> String {
+pub(crate) fn size_text_localized(localization: &Localizer, bytes: u64) -> String {
     let kilobytes = bytes as f64 / 1000.0;
     if kilobytes < 1000.0 {
         let size = format!("{kilobytes:.0}");
@@ -1234,7 +1234,7 @@ mod tests {
             .with("added", added);
         StatusMessage::localized_with_problem(
             localization,
-            MessageId::BackupRestoreSummary,
+            MessageId::BackupRestoreResult,
             &args,
             problem,
             false,

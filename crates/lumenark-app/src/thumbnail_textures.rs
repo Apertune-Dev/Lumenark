@@ -301,6 +301,17 @@ mod tests {
     }
 
     #[test]
+    fn pictures_made_from_thumbnails_know_when_they_are_outdated() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut textures = textures(&dir);
+        let first = textures.version();
+        textures.invalidate(ImageId::new());
+        let second = textures.version();
+        textures.invalidate_all();
+        assert!(first != second && second != textures.version());
+    }
+
+    #[test]
     fn only_changes_of_the_watched_photo_are_told_and_only_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut textures = textures(&dir);

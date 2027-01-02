@@ -162,14 +162,22 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
         name: "plugins/x.wasm.gz".into(),
         content: b"damaged".to_vec(),
     });
-    // The content does not fit to the name, which also leads to another folder.
+    // One has other content than its name says, and one leads to another folder.
     let logo = extra_files(&backup.path).unwrap();
     let logo = logo
         .into_iter()
         .find(|file| file.name.starts_with("logos/"));
+    let logo = logo.unwrap();
+    let other = files.iter().find(|file| file.name.starts_with("looks/"));
+    let other = other.unwrap().content.clone();
+    let replaced = logo.name.replace("logos/", "").replace(".gz", "");
+    files.push(ExtraFile {
+        name: logo.name,
+        content: other,
+    });
     files.push(ExtraFile {
         name: "logos/../evil.png.gz".into(),
-        content: logo.unwrap().content,
+        content: logo.content,
     });
     let damaged = dir.path().join("damaged.lumcat");
     copy_catalog(&backup.path, &damaged, &files).unwrap();
@@ -180,6 +188,7 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
         [
             AddOnFailure::Raw("Swapped".into()),
             AddOnFailure::Raw("x.wasm".into()),
+            AddOnFailure::Raw(replaced),
             AddOnFailure::Raw("../evil.png".into()),
         ]
     );

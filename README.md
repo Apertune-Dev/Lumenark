@@ -65,7 +65,8 @@ This is a development build. It has its own library and settings, in folders nam
 Linux needs a few system packages, listed in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-JPEG, PNG, TIFF, and RAW photos (including Apple ProRAW) always work. HEIC,
+JPEG, PNG, TIFF, and RAW photos (including Apple ProRAW) always work. See the
+[list of tested cameras](docs/cameras.md). HEIC,
 AVIF, WebP, and standalone JPEG XL additionally use codec libraries installed
 on the system: libheif, libwebp/libwebpmux, and libjxl. If a codec is missing,
 Lumenark shows a dedicated icon with installation guidance instead of the

@@ -631,7 +631,6 @@ closing-print-hint = இப்போது நிறுத்தினால்,
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = பட்டியல் காப்புப்பிரதிகள்
-backup-content = ஒரு காப்புப்பிரதியில் உங்கள் நூலகம், அனைத்து திருத்தங்கள், முன்னமைவுகள் மற்றும் அமைப்புகள் உள்ளன. இறக்குமதி செய்யப்பட்ட லுக்குகள், கேமரா மற்றும் லென்ஸ் சுயவிவரங்கள், செருகிகள் மற்றும் நீங்கள் தேர்ந்தெடுத்த வண்ண சுயவிவரங்களும் உள்ளன, ஆனால் புகைப்படங்கள் தானே இல்லை.
 backup-file-filter-catalogs = பட்டியல்கள்
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -773,31 +772,11 @@ backup-restore-question-text = நூலகம் மற்றும் அன�
 backup-restore-accept = மீட்டெடு
 backup-restore-with-settings = அமைப்புகள் மற்றும் முன்னமைவுகளையும் மீட்டெடு
 backup-restore-with-settings-hint = காணாமல் போன வண்ண சுயவிவரங்களையும் (ICC) சேர்க்கிறது. காப்புப்பிரதிகளின் அமைப்புகள் அப்படியே இருக்கும்
-backup-restore-missing-add-ons = காணாமல் போன லுக்குகள், கேமரா சுயவிவரங்கள் மற்றும் செருகிகள் எப்போதும் சேர்க்கப்படும்.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = பட்டியல் மீட்டெடுக்கப்பட்டது, உடன் { $count ->
-    [one] { $count } புகைப்படம்
-   *[other] { $count } புகைப்படங்கள்
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . சேதமடைந்தது { $damaged } என்ற பெயரில் வைக்கப்படுகிறது
-}{ $settings-kind ->
-    [missing] . காப்புப்பிரதியில் அமைப்புகள் மற்றும் முன்னமைவுகள் இல்லை
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . சேர்க்கப்பட்டது { $added ->
-        [one] { $added } லுக், சுயவிவரம் அல்லது செருகி
-       *[other] { $added } லுக்குகள், சுயவிவரங்கள் அல்லது செருகிகள்
-    }
-}
 backup-settings-restore-failed = அமைப்புகள் மற்றும் முன்னமைவுகள் மீட்டெடுக்கப்படவில்லை: { $technical-details }
 backup-add-ons-title = சில புகைப்படங்கள் வேறுபட்டுத் தோற்றமளிக்கலாம்
 backup-add-ons-missing-label = புகைப்படங்கள் இவற்றைப் பயன்படுத்துகின்றன, ஆனால் அவை இந்த கணினியில் இல்லை:

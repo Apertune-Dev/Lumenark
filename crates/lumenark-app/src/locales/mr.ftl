@@ -631,7 +631,6 @@ closing-print-hint = तुम्ही आता थांबवल्यास
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = कॅटलॉग बॅकअप
-backup-content = बॅकअपमध्ये तुमची लायब्ररी, सर्व संपादन, प्रीसेट आणि सेटिंग्ज असतात. आयात केलेले लुक्स, कॅमेरा आणि लेन्स प्रोफाइल, प्लगइन आणि तुम्ही निवडलेले रंग प्रोफाइल देखील, पण फोटो स्वतः नव्हे.
 backup-file-filter-catalogs = कॅटलॉग
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -773,31 +772,11 @@ backup-restore-question-text = लायब्ररी आणि सर्व �
 backup-restore-accept = पुनर्संचयित करा
 backup-restore-with-settings = सेटिंग्ज आणि प्रीसेट देखील पुनर्संचयित करा
 backup-restore-with-settings-hint = गहाळ रंग प्रोफाइल (ICC) देखील जोडते. बॅकअपच्या सेटिंग्ज जशा आहेत तशाच राहतात
-backup-restore-missing-add-ons = गहाळ लुक्स, कॅमेरा प्रोफाइल आणि प्लगइन नेहमीच जोडले जातात.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = कॅटलॉग पुनर्संचयित केला, ज्यात { $count ->
-    [one] { $count } फोटो आहे
-   *[other] { $count } फोटो आहेत
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . खराब { $damaged } म्हणून जतन केला आहे
-}{ $settings-kind ->
-    [missing] . बॅकअपमध्ये सेटिंग्ज आणि प्रीसेट नाहीत
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . जोडले { $added ->
-        [one] { $added } लुक, प्रोफाइल किंवा प्लगइन
-       *[other] { $added } लुक्स, प्रोफाइल किंवा प्लगइन
-    }
-}
 backup-settings-restore-failed = सेटिंग्ज आणि प्रीसेट पुनर्संचयित केले नाहीत: { $technical-details }
 backup-add-ons-title = काही फोटो वेगळे दिसू शकतात
 backup-add-ons-missing-label = फोटो हे वापरतात, पण ते या संगणकावर नाहीत:

@@ -624,7 +624,6 @@ closing-print-hint = 如果现在停止，则不会打印或保存任何内容�
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = 目录备份
-backup-content = 备份包含您的图库、所有编辑、预设和设置，还包含导入的外观、相机和镜头配置文件、插件以及您选择的颜色配置文件，但不包含照片本身。
 backup-file-filter-catalogs = 目录
 
 # { $interval } is a stable BackupInterval key.
@@ -782,27 +781,12 @@ backup-restore-question-text = 图库和所有编辑都会恢复到当时的状�
 backup-restore-accept = 恢复
 backup-restore-with-settings = 同时恢复设置和预设
 backup-restore-with-settings-hint = 还会添加缺失的颜色配置文件（ICC）。备份设置保持不变
-backup-restore-missing-add-ons = 缺失的外观、相机配置文件和插件始终会被添加。
 
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary =
-    目录已恢复，包含 { $count } 张照片{ $damaged-kind ->
-        [zero] { "" }
-       *[nonzero] 。损坏的目录保存为 { $damaged }
-    }{ $settings-kind ->
-        [missing] 。备份中没有设置和预设
-       *[other] { "" }
-    }{ $problem-kind ->
-        [none] { "" }
-       *[present] 。{ $problem }
-    }{ $added-kind ->
-        [zero] { "" }
-       *[nonzero] 。已添加 { $added } 个外观、配置文件或插件
-    }
 backup-settings-restore-failed = 设置和预设未恢复：{ $technical-details }
 backup-add-ons-title = 部分照片的外观可能不同
 backup-add-ons-missing-label = 照片使用了以下内容，但它们不在这台计算机上：

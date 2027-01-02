@@ -641,7 +641,6 @@ closing-print-hint = Pokud to teď zastavíte, nic se nevytiskne ani neuloží.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Zálohy katalogu
-backup-content = Záloha obsahuje vaši knihovnu, všechny úpravy, předvolby a nastavení. Také importované looky, profily fotoaparátů a objektivů, zásuvné moduly a barevné profily, které jste vybrali, ale ne samotné fotky.
 backup-file-filter-catalogs = Katalogy
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -783,33 +782,11 @@ backup-restore-question-text = Knihovna a všechny úpravy se vrátí do stavu, 
 backup-restore-accept = Obnovit
 backup-restore-with-settings = Obnovit také nastavení a předvolby
 backup-restore-with-settings-hint = Přidá také chybějící barevné profily (ICC). Nastavení záloh zůstanou beze změny
-backup-restore-missing-add-ons = Chybějící looky, profily fotoaparátů a zásuvné moduly se vždy přidají.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Katalog obnoven, s { $count ->
-    [one] { $count } fotkou
-    [few] { $count } fotkami
-   *[other] { $count } fotkami
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Poškozený soubor je uložen jako { $damaged }
-}{ $settings-kind ->
-    [missing] . Záloha neobsahuje nastavení a předvolby
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Přidáno: { $added ->
-        [one] { $added } look, profil nebo zásuvný modul
-        [few] { $added } looky, profily nebo zásuvné moduly
-       *[other] { $added } looků, profilů nebo zásuvných modulů
-    }
-}
 backup-settings-restore-failed = Nastavení a předvolby nebyly obnoveny: { $technical-details }
 backup-add-ons-title = Některé fotky mohou vypadat jinak
 backup-add-ons-missing-label = Fotky je používají, ale na tomto počítači nejsou:

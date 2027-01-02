@@ -651,7 +651,6 @@ closing-print-hint = Якщо ви зупините зараз, нічого н�
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Резервні копії каталогу
-backup-content = Резервна копія містить вашу бібліотеку, усі редагування, пресети та налаштування. Також імпортовані вигляди, профілі камери й об’єктива, додатки та вибрані вами колірні профілі, але не самі фотографії.
 backup-file-filter-catalogs = Каталоги
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -793,35 +792,11 @@ backup-restore-question-text = Бібліотека та всі редагува
 backup-restore-accept = Відновити
 backup-restore-with-settings = Також відновити налаштування та пресети
 backup-restore-with-settings-hint = Також додає відсутні колірні профілі (ICC). Налаштування резервних копій залишаються як є
-backup-restore-missing-add-ons = Відсутні вигляди, профілі камер і додатки завжди додаються.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Каталог відновлено, з { $count ->
-    [one] { $count } фотографією
-    [few] { $count } фотографіями
-    [many] { $count } фотографіями
-   *[other] { $count } фотографією
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Пошкоджений зберігається як { $damaged }
-}{ $settings-kind ->
-    [missing] . Резервна копія не містить налаштувань і пресетів
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Додано { $added ->
-        [one] { $added } вигляд, профіль або додаток
-        [few] { $added } вигляди, профілі або додатки
-        [many] { $added } виглядів, профілів або додатків
-       *[other] { $added } вигляду, профілю або додатка
-    }
-}
 backup-settings-restore-failed = Налаштування та пресети не відновлено: { $technical-details }
 backup-add-ons-title = Деякі фотографії можуть виглядати інакше
 backup-add-ons-missing-label = Фотографії використовують це, але цього немає на цьому комп’ютері:

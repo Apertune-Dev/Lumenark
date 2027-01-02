@@ -21,6 +21,7 @@ It is the same for the watermark of all exports and for that of a project, and a
 
 - `lumenark-core`, `lumenark-image`, `lumenark-services`, and `lumenark-app`. `lumenark-services` now uses `fontique`,
   which the app had already. No other library, font, or asset
-- Watermarks that are saved already look the same, except for texts that were cut off at the edge. The format of the
+- Watermarks that are saved already look the same, except for texts that were cut off at the edge, and the
+  margin in images that are wider than 5:1. The format of the
   catalog does not change, because it stores watermarks as JSON, where the new values are optional
 - An older version ignores what it does not know: it has no watermark where a logo is used

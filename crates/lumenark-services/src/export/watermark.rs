@@ -348,6 +348,23 @@ mod tests {
     }
 
     #[test]
+    fn test_fonts_without_outlines_are_not_offered() {
+        const FONT: &[u8] = include_bytes!("../../../../assets/fonts/Roboto-Regular.ttf");
+        let outlines = FONT.windows(4).position(|name| name == b"glyf").unwrap();
+        let mut without = FONT.to_vec();
+        without[outlines..outlines + 4].copy_from_slice(b"xxxx");
+        for (font, is_usable) in [(FONT.to_vec(), true), (without, false)] {
+            let mut collection = Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: false,
+            });
+            collection.register_fonts(font.into(), None);
+            let found = find_font(&mut collection, &mut SourceCache::default(), "Roboto");
+            assert_eq!(found.is_some(), is_usable);
+        }
+    }
+
+    #[test]
     fn test_preview_keeps_proportions_and_tells_about_missing_characters() {
         let config = WatermarkConfig {
             text: "東京".into(),

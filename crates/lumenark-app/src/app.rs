@@ -1732,6 +1732,7 @@ pub struct LumenarkApp {
     pub(crate) settings_window: crate::settings::window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
     pub(crate) key_entry: KeyEntry,
+    pub(crate) model_download_ui: crate::settings::ai_model_downloads::ModelDownloadUi,
     pub(crate) hub: HubPage,
     pub(crate) galleries: Galleries,
     /// AI providers get one photo at a time.
@@ -1905,6 +1906,7 @@ impl LumenarkApp {
             settings_window: Default::default(),
             ai_check: AiCheck::default(),
             key_entry: KeyEntry::default(),
+            model_download_ui: Default::default(),
             hub: HubPage::default(),
             galleries: Galleries::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
@@ -2189,6 +2191,7 @@ impl LumenarkApp {
                 TaskResult::AiChecked { id, config, result } => {
                     self.finish_ai_check(&id, &config, result);
                 }
+                TaskResult::ModelDownloaded(result) => self.finish_model_download(result),
             }
         }
     }
@@ -2891,6 +2894,7 @@ impl eframe::App for LumenarkApp {
         self.denoise_tool.cancel();
         self.similar.cancel();
         self.merge.cancel();
+        self.model_download_ui.cancel();
         if let Some(progress) = self.print_state.progress() {
             progress.cancel();
         }
@@ -2915,6 +2919,7 @@ impl eframe::App for LumenarkApp {
         self.library.shared.stop();
         self.tether.end();
         self.watch.end();
+        self.model_download_ui.end();
         // Not after `run_native`, which does not return on macOS.
         self.problem_reports.end_session();
     }

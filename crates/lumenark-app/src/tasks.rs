@@ -17,10 +17,10 @@ use lumenark_core::{
 use lumenark_image::ChartArea;
 use lumenark_services::{
     AddedByImport, BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
-    FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library, LoadedImportJobs,
-    LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, ProjectFolderCheck, RepairCopyReport,
-    RepairOutcome, RestoreReport, SavedKey, SavedSidecars, ServiceError, SidecarReport,
-    StoredImportJob, TemplateReport, WatermarkPreview,
+    DownloadedModel, FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library,
+    LoadedImportJobs, LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, ProjectFolderCheck,
+    RepairCopyReport, RepairOutcome, RestoreReport, SavedKey, SavedSidecars, ServiceError,
+    SidecarReport, StoredImportJob, TemplateReport, WatermarkPreview,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -224,6 +224,8 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Vec<String>, TaskError>,
     },
+    /// The download of an AI model ended.
+    ModelDownloaded(Result<DownloadedModel, TaskError>),
 }
 
 /// Runs tasks and collects their results.
