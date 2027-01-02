@@ -30,7 +30,7 @@
   `lumenark-people` downloads. They are not part of the repository. `cargo run --release -p lumenark-services --example
   portraits` writes the photos before and after
 - [x] Measure whether single hairs can be found at the resolution of the masks of people: no, so the search uses the photo.
-  In 19 of the 24 photos, 1 to 29 hairs were found. The first version also took the gaps of a wall for hairs (29 of 53 in
+  In 19 of the 24 photos, 1 to 15 hairs were found in the end. The first version also took the gaps of a wall for hairs (29 of 53 in
   one photo), so lines that are common farther away in the background no longer count
 - [x] Measure how exact a mask for the skin below the eyes can be: it follows the lower eyelid also for laughing, turned,
   and closed eyes and behind glasses. A red nose that hid half of a face moved it

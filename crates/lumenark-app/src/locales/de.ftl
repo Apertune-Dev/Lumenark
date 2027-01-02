@@ -4148,7 +4148,7 @@ develop-canvas-note-edge-brush = Beginnen Sie auf dem, was Sie auswählen möcht
 develop-canvas-note-color-brush = Beginnen Sie auf der Farbe, die Sie auswählen möchten. Alt radiert
 
 # The people tool and the retouch menu. The part and retouch names that are
-# stored as layer names stay raw through parts_name and Retouch::name; these
+# stored as layer names stay raw through parts_name and Step::name; these
 # selects are the display mapping with stable keys.
 # { $part } is a stable select key of a person part.
 develop-person-part-name =
@@ -4199,7 +4199,7 @@ develop-people-remove-stray-hairs = Abstehende Haare entfernen
 develop-people-remove-stray-hairs-hint = Einzelne Haare reparieren, die von der Frisur abstehen. Danach können Sie jede Reparatur ändern
 
 # { $retouch } is a stable select key. The English branches are
-# byte-identical to Retouch::name, which stays the stored layer name.
+# byte-identical to Step::name, which stays the stored layer name.
 develop-retouch-name =
     { $retouch ->
         [smooth-skin] Haut glätten

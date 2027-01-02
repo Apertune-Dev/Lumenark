@@ -3979,7 +3979,7 @@ develop-canvas-note-edge-brush = Start on what you want to select. Alt erases
 develop-canvas-note-color-brush = Start on the color to select. Alt erases
 
 # The people tool and the retouch menu. The part and retouch names that are
-# stored as layer names stay raw through parts_name and Retouch::name; these
+# stored as layer names stay raw through parts_name and Step::name; these
 # selects are the display mapping with stable keys.
 # { $part } is a stable select key of a person part.
 develop-person-part-name = { $part ->
@@ -4025,7 +4025,7 @@ develop-people-remove-red-eyes-hint = Make pupils dark that are red from a flash
 develop-people-remove-stray-hairs = Remove stray hairs
 develop-people-remove-stray-hairs-hint = Repair single hairs that stick out from the hair. Then you can change each repair
 # { $retouch } is a stable select key. The English branches are
-# byte-identical to Retouch::name, which stays the stored layer name.
+# byte-identical to Step::name, which stays the stored layer name.
 develop-retouch-name = { $retouch ->
     [smooth-skin] Smooth skin
     [brighten-eyes] Brighten eyes

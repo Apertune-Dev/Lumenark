@@ -2358,7 +2358,7 @@ define_messages! {
     DevelopCanvasNoteColorBrush => "develop-canvas-note-color-brush" [],
 
     // The people tool and the retouch menu. The part and retouch names that
-    // are stored as layer names stay raw through parts_name and Retouch::name;
+    // are stored as layer names stay raw through parts_name and Step::name;
     // these selects are the display mapping with stable keys.
     /// `part` is a stable select key of a person part.
     DevelopPersonPartName => "develop-person-part-name" ["part"],

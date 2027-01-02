@@ -291,19 +291,17 @@ fn test_soft_areas_of_a_face() {
     assert!(nobody.stray_hairs(&grey, 1.0).unwrap().is_empty());
 }
 
+/// Two bent hairs at the sides of the hair.
+fn two_hairs([x, y]: [f32; 2]) -> Option<[u8; 3]> {
+    let left = (y - 120.0 - (x - 200.0).powi(2) / 180.0).abs() < 0.7;
+    let right = (y - 130.0 - (x - 400.0).powi(2) / 220.0).abs() < 0.7;
+    let is_hair = (left && (165.0..225.0).contains(&x)) || (right && (375.0..440.0).contains(&x));
+    is_hair.then_some([70, 45, 30])
+}
+
 #[test]
 fn test_finds_hairs_that_stick_out() {
-    const DARK: [u8; 3] = [70, 45, 30];
-
-    // Two bent hairs at the sides of the hair.
-    let hairs = |[x, y]: [f32; 2]| {
-        let left = (y - 120.0 - (x - 200.0).powi(2) / 180.0).abs() < 0.7;
-        let right = (y - 130.0 - (x - 400.0).powi(2) / 220.0).abs() < 0.7;
-        let is_hair =
-            (left && (165.0..225.0).contains(&x)) || (right && (375.0..440.0).contains(&x));
-        is_hair.then_some(DARK)
-    };
-    let image = person(hairs);
+    let image = person(two_hairs);
     let people = find_drawn();
     let found = people.stray_hairs(&image, 0.5).unwrap();
     for [x, y] in [[185.0, 121.25], [425.0, 132.8]] {
@@ -323,6 +321,23 @@ fn test_finds_hairs_that_stick_out() {
     }
     assert!(found.len() <= 4, "{found:?}");
     assert!(found.iter().all(|line| line.radius * (SIZE as f32) < 5.0));
+}
+
+#[test]
+fn test_hairs_in_front_of_skin_and_clothes_stay() {
+    let image = person(two_hairs);
+    let mut people = find_drawn();
+    assert!(!people.stray_hairs(&image, 0.5).unwrap().is_empty());
+    // The same lines, but what is behind them is not the background.
+    for class in [Class::FaceSkin, Class::BodySkin, Class::Clothes] {
+        people.areas = Areas::known([SIZE as usize; 2], |at| {
+            let at = at.map(|value| value as f32);
+            let is_hair = is_in_ellipse(at, [300.0, 215.0], [112.0, 130.0]);
+            Some(if is_hair { Class::Hair } else { class })
+        });
+        let found = people.stray_hairs(&image, 0.5).unwrap();
+        assert!(found.is_empty(), "{class:?}: {found:?}");
+    }
 }
 
 #[test]
