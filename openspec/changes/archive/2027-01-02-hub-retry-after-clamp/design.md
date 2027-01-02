@@ -39,5 +39,6 @@ pattern of `gallery.rs`, where the bound is a decision of the waiting code.
   panics.
 - A unit test asserts that a `Busy` delay above `MAX_BUSY` is clamped and one below it is kept
   as asked.
-- The existing tests of `project_watch` run against a fake Hub and keep passing, among them the
-  ones that answer 429.
+- The existing tests of `project_watch` and `gallery` keep passing. Among them
+  `test_busy_hub_and_lost_answers_do_not_fail_photos` in `gallery`, which answers 429 with a
+  `Retry-After` header; no test of `project_watch` answers 429.

@@ -27,7 +27,12 @@
   delay above `MAX_BUSY` is clamped to it, one below it is kept as asked, and other errors keep
   the growing wait as before. It covers `listen()` through the shared helper `wait_after`.
 - All 16 tests of `project_watch` and all 13 of `gallery` pass, among them
-  `test_busy_hub_and_lost_answers_do_not_fail_photos`.
+  `test_busy_hub_and_lost_answers_do_not_fail_photos` in `gallery`, which answers 429 with a
+  `Retry-After` header.
+- The review-change agent reverted the clamp in a copy and saw both new tests fail there (the
+  overflow panic, and `left: 3600s, right: 900s`), and pass on the committed state. It also
+  found that the thread for shared files calls the same `Pause::extend`, so the clamp covers it
+  too.
 - Not tried by hand in the running app: making a Hub answer 429 with a huge `Retry-After`
   needs a manipulated server, and the wait that follows would be 15 minutes long. The tests
   run the real code of `Pause::extend` and `wait_after` against the real `HubError`.
