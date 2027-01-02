@@ -17,7 +17,7 @@ use crate::toggle::ToggleUi;
 
 const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 8] = [
+const WITHOUT: [&str; 9] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
@@ -25,6 +25,7 @@ const WITHOUT: [&str; 8] = [
     "shows_map",
     "content_credentials",
     "library_order",
+    "downloaded_models",
     LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
@@ -63,11 +64,12 @@ fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
     }
 }
 
-/// Undo restores the other settings, but never an older local language choice or order of the
-/// library.
+/// Undo restores the other settings, but never an older local language choice, order of the
+/// library, or list of downloaded models.
 fn with_current_choices(current: &Settings, mut snapshot: Settings) -> Settings {
     snapshot.language = current.language.clone();
     snapshot.library_order = current.library_order;
+    snapshot.downloaded_models = current.downloaded_models.clone();
     snapshot
 }
 
@@ -830,5 +832,39 @@ mod tests {
         assert!(rejected.is_empty());
         assert!(!applied.soft_proof.enabled && applied.ai.allowed_servers.is_empty());
         assert!(profile_is_used(&profile, &current, &["ai", "dock"]));
+    }
+
+    #[test]
+    fn downloaded_models_stay_with_this_computer() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        let model = lumenark_services::DownloadedModel {
+            catalog_id: "model".into(),
+            version: "1".into(),
+            path: PathBuf::from("/home/anna/model.onnx"),
+            blake3: [1; 32],
+            review_fingerprint: [2; 32],
+        };
+        let mut settings = Settings::default();
+        let models = &mut settings.downloaded_models;
+        models.insert(model.catalog_id.clone(), model.clone());
+
+        // A profile from before the download neither removes it nor counts as changed.
+        let (applied, _) = apply_profile(&profile, &settings).unwrap();
+        assert_eq!(applied.downloaded_models.get("model"), Some(&model));
+        assert!(profile_is_used(&profile, &settings, &IGNORED));
+        let restored = with_current_choices(&settings, Settings::default());
+        assert_eq!(restored.downloaded_models.get("model"), Some(&model));
+
+        // Others do not get the path, also not from a profile that somebody changed.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.lumprofile");
+        let everything = SettingsProfile::new("B".into(), &settings, &[]).unwrap();
+        everything.export(&file).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("anna"));
+
+        // After a restart.
+        let text = serde_json::to_string(&settings).unwrap();
+        let read: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.downloaded_models, settings.downloaded_models);
     }
 }

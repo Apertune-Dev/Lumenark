@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -8,21 +6,24 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use lumenark_ai::{
-    AiCapability, ModelAdapter, ModelCatalogEntry, ModelDownloadError, ModelDownloadProgress,
-    ModelDownloadRequest, ModelDownloadResult, ModelDownloadState, ModelIoOperation,
-    ModelLicenseAcknowledgment,
+    AiCapability, CatalogEntry, ModelAdapter, ModelCatalogEntry, ModelDownloadError,
+    ModelDownloadProgress, ModelDownloadRequest, ModelDownloadResult, ModelDownloadState,
+    ModelIoOperation, ModelLicenseAcknowledgment,
 };
 use reqwest::Url;
 use same_file::Handle;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(unix)]
+use crate::ai::model_download::create_staging_with_hook;
 use crate::ai::model_download::health::OnnxModelHealthCheck;
 use crate::ai::model_download::{
-    FinalPathCleaner, ModelDownloadTransport, ModelHealthCheck, TransportResponse, catch_unwind,
-    check_final_path, check_final_path_with_cleaner, cleanup_staging_with, create_staging,
-    create_staging_with_hook, download_model, persist_using, run_fs, with_cleanup,
+    FinalPathCleaner, ModelDownloadTransport, ModelHealthCheck, StagingCreation, TransportResponse,
+    catch_unwind, check_final_path, check_final_path_with_cleaner, cleanup_staging_with,
+    create_staging, download_model, persist_using, run_fs, with_cleanup,
 };
+use crate::ai::model_download_api::{ModelDownloadHandle, consent_for, download_from};
 use crate::ai::onnx::fixtures::write_identity;
 
 struct FakeBody {
@@ -1341,14 +1342,13 @@ async fn staging_symlink_swap_cannot_change_or_populate_the_target() {
     assert_empty(destination.path());
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn staging_directory_cleanup_rejects_replaced_or_missing_pathname() {
     let destination = tempfile::tempdir().unwrap();
     let creation = create_staging(destination.path(), &CancellationToken::new())
         .await
         .unwrap();
-    let crate::ai::model_download::unix::UnixStaging {
+    let StagingCreation {
         directory,
         temporary,
         identity: _,
@@ -1378,7 +1378,7 @@ async fn staging_directory_cleanup_rejects_replaced_or_missing_pathname() {
     assert!(matches!(
         error,
         ModelDownloadError::Io {
-            operation: ModelIoOperation::Metadata,
+            operation: ModelIoOperation::Metadata | ModelIoOperation::Open,
             ..
         }
     ));
@@ -1564,7 +1564,7 @@ async fn cancelled_stalled_persistence_is_cleaned_after_the_worker_finishes() {
     let creation = create_staging(destination.path(), &CancellationToken::new())
         .await
         .unwrap();
-    let crate::ai::model_download::unix::UnixStaging {
+    let StagingCreation {
         directory,
         mut temporary,
         identity,
@@ -1787,4 +1787,48 @@ async fn symbolic_link_destinations_are_not_followed() {
     assert_eq!(std::fs::read(target).unwrap(), bytes);
     assert!(transport.requests().is_empty());
     assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn frontends_can_only_download_offered_models() {
+    let bytes = identity_bytes();
+    let entry = entry(&bytes);
+    let directory = tempfile::tempdir().unwrap();
+    let consent = consent_for(&entry, directory.path().to_path_buf()).unwrap();
+    let handle = ModelDownloadHandle::default();
+    let transport = FakeTransport::new(vec![response(&bytes)]);
+    let (_, progress) = progress_recorder();
+
+    let disabled = [CatalogEntry::disabled(entry.clone(), "not reviewed")];
+    for catalog in [&disabled[..], &[]] {
+        let (health, _) = FakeHealth::new(vec![]);
+        let consent = consent.clone();
+        let result = download_from(catalog, &transport, &health, &handle, consent, &progress);
+        assert!(matches!(
+            result.await,
+            Err(ModelDownloadError::InvalidRequest(_))
+        ));
+    }
+    assert!(transport.requests().is_empty());
+    assert_empty(directory.path());
+
+    let catalog = [CatalogEntry::enabled(entry.clone())];
+    let health = OnnxModelHealthCheck;
+    let result = download_from(
+        &catalog,
+        &transport,
+        &health,
+        &handle,
+        consent.clone(),
+        &progress,
+    );
+    let model = result.await.unwrap();
+    assert_eq!(model.path, directory.path().join(&entry.file_name));
+    assert_eq!(std::fs::read(&model.path).unwrap(), bytes);
+    assert_eq!(model.review_fingerprint, consent.review_fingerprint);
+    assert!(model.is_version_of(&entry));
+
+    let mut changed = entry;
+    changed.license_name = "Other".to_string();
+    assert!(!model.is_version_of(&changed));
 }
