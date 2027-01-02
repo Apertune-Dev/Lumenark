@@ -40,6 +40,10 @@ const PLUGINS: &str = "plugins/";
 const PACKED: &str = ".gz";
 /// Much more than any file has. A damaged backup must not fill the memory.
 const MAX_SIZE: u64 = 256 << 20;
+/// Aggregate bounds for looks and plugins in a backup, so a crafted backup cannot
+/// exhaust memory with many highly-compressed entries (CWE-409).
+const MAX_ADDON_FILES: usize = 1024;
+const MAX_ADDON_TOTAL_BYTES: u64 = 256 << 20;
 
 /// Folders with files that the user added to the app.
 #[derive(Debug, Clone)]
@@ -176,7 +180,13 @@ impl AddOns {
     /// camera profiles for new photos.
     pub(crate) fn restore(&self, files: &[ExtraFile], with_settings: bool) -> RestoredAddOns {
         let mut report = RestoredAddOns::default();
-        let looks = unpack_all(files, LOOKS, &mut report);
+        let looks = unpack_all(
+            files,
+            LOOKS,
+            &mut report,
+            MAX_ADDON_TOTAL_BYTES,
+            MAX_ADDON_FILES,
+        );
         if !looks.is_empty() {
             LookLibrary::load(self.looks.clone()).restore(&looks, with_settings, &mut report);
         }
@@ -191,7 +201,13 @@ impl AddOns {
             let mut library = LensProfileLibrary::load(self.lens_profiles.clone());
             library.restore(profiles, &mut report);
         }
-        let plugins = unpack_all(files, PLUGINS, &mut report);
+        let plugins = unpack_all(
+            files,
+            PLUGINS,
+            &mut report,
+            MAX_ADDON_TOTAL_BYTES,
+            MAX_ADDON_FILES,
+        );
         if !plugins.is_empty() {
             Plugins::load(self.plugins.clone()).restore(plugins, &mut report);
         }
@@ -302,16 +318,35 @@ pub(crate) fn unpack_limited(content: &[u8], limit: u64) -> std::io::Result<Vec<
     Ok(unpacked)
 }
 
-/// All files of a folder in the backup.
-fn unpack_all(files: &[ExtraFile], folder: &str, report: &mut RestoredAddOns) -> Files {
+/// All files of a folder in the backup, with aggregate bounds on total bytes and
+/// entry count so a crafted backup cannot exhaust memory (CWE-409).
+fn unpack_all(
+    files: &[ExtraFile],
+    folder: &str,
+    report: &mut RestoredAddOns,
+    total_limit: u64,
+    file_limit: usize,
+) -> Files {
     let mut unpacked = Files::new();
+    let mut total = 0u64;
+    let mut count = 0usize;
     for file in files {
         let name = file.name.strip_prefix(folder);
         let Some(name) = name.and_then(|name| name.strip_suffix(PACKED)) else {
             continue;
         };
-        match unpack(&file.content) {
+        if count >= file_limit {
+            // Looks are reported with their own names.
+            if folder == PLUGINS {
+                report.failed.push(AddOnFailure::Raw(name.to_string()));
+            }
+            break;
+        }
+        count += 1;
+        let remaining = total_limit.saturating_sub(total);
+        match unpack_limited(&file.content, remaining) {
             Ok(content) => {
+                total = total.saturating_add(content.len() as u64);
                 unpacked.insert(name.to_string(), content);
             }
             Err(e) => {
@@ -319,6 +354,9 @@ fn unpack_all(files: &[ExtraFile], folder: &str, report: &mut RestoredAddOns) ->
                 // Looks are reported with their own names.
                 if folder == PLUGINS {
                     report.failed.push(AddOnFailure::Raw(name.to_string()));
+                }
+                if e.kind() == ErrorKind::FileTooLarge {
+                    break;
                 }
             }
         }
@@ -421,5 +459,48 @@ mod tests {
         let unpacked = unpack_all_limited(&files(), "lens-profiles/", &mut report, 100, 1);
         assert_eq!(unpacked.len(), 1);
         assert_eq!(report.failed.len(), 1);
+    }
+
+    fn plugin_files() -> Vec<ExtraFile> {
+        ["a", "b"]
+            .into_iter()
+            .map(|name| ExtraFile {
+                name: format!("plugins/{name}.gz"),
+                content: pack(b"1234").unwrap(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unpack_all_enforces_total_bytes_and_file_count() {
+        // Total bytes bound: only the first file fits in 5 bytes.
+        let mut report = RestoredAddOns::default();
+        let unpacked = unpack_all(&plugin_files(), PLUGINS, &mut report, 5, 10);
+        assert_eq!(unpacked.len(), 1);
+        assert_eq!(report.failed.len(), 1);
+
+        // File count bound: only the first file is accepted.
+        let mut report = RestoredAddOns::default();
+        let unpacked = unpack_all(&plugin_files(), PLUGINS, &mut report, 100, 1);
+        assert_eq!(unpacked.len(), 1);
+        assert_eq!(report.failed.len(), 1);
+    }
+
+    #[test]
+    fn unpack_all_does_not_report_look_failures() {
+        // Looks are reported with their own names by LookLibrary::restore,
+        // so unpack_all must not push look failures into the report.
+        let look_files: Vec<ExtraFile> = ["a", "b"]
+            .into_iter()
+            .map(|name| ExtraFile {
+                name: format!("looks/{name}.gz"),
+                content: pack(b"1234").unwrap(),
+            })
+            .collect();
+
+        let mut report = RestoredAddOns::default();
+        let unpacked = unpack_all(&look_files, LOOKS, &mut report, 5, 10);
+        assert_eq!(unpacked.len(), 1);
+        assert_eq!(report.failed.len(), 0);
     }
 }
