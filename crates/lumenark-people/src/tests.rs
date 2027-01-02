@@ -83,6 +83,45 @@ fn test_finds_a_face() {
 }
 
 #[test]
+fn test_tells_how_far_eyes_are_open() {
+    let open = drawing(|x, y| [x as f32, y as f32]);
+    // The upper eyelid reaches down to the lashes.
+    let closed = drawing_of(
+        |[x, y]| {
+            for [across, down] in EYES {
+                let lid = [across, down + 2.0];
+                if is_in_ellipse([x, y], lid, [19.0, 7.0]) {
+                    return [205, 150, 120];
+                } else if y > down && is_in_ellipse([x, y], lid, [20.0, 10.0]) {
+                    return [50, 30, 20];
+                } else if is_in_ellipse([x, y], [across, down], [20.0, 11.0]) {
+                    return [224, 172, 140];
+                }
+            }
+            color([x, y])
+        },
+        |x, y| [x as f32, y as f32],
+    );
+    let [open, closed] = [open, closed].map(|image| {
+        let faces = find_faces(&image).unwrap();
+        assert_eq!(faces.len(), 1);
+        faces[0]
+    });
+    assert!((open.center[0] - 0.5).abs() < 0.03 && (0.25..0.5).contains(&open.size));
+    let [open, closed] = [open, closed].map(|face| face.openness.unwrap());
+    assert!(are_eyes_closed(closed, open), "{closed} {open}");
+    assert!(!are_eyes_closed(open, open), "{open}");
+
+    // The same face is small in a wide photo.
+    let small = LinearImage::from(RgbaImage::from_fn(SIZE * 12, SIZE, |x, y| {
+        let [red, green, blue] = color([x as f32, y as f32]);
+        Rgba([red, green, blue, 255])
+    }));
+    let faces = find_faces(&small).unwrap();
+    assert!(faces.iter().all(|face| face.openness.is_none()));
+}
+
+#[test]
 fn test_finds_a_face_in_a_photo_that_has_to_be_turned() {
     // Its left side has to be at the top.
     let last = SIZE - 1;
@@ -180,4 +219,165 @@ fn test_no_sky_in_a_photo_of_grass() {
     let grass = |[x, y]: [f32; 2]| landscape([x, SIZE as f32 * 0.5 + y * 0.09]);
     let image = drawing_of(grass, |x, y| [x as f32, y as f32]);
     assert!(find_sky(&image, 0).unwrap().is_none());
+}
+
+/// The color of each place, if something is there.
+type Background = dyn Fn([f32; 2]) -> Option<[u8; 3]>;
+
+/// The drawing of a person with something in the background, and with twice as many pixels.
+fn person(background: impl Fn([f32; 2]) -> Option<[u8; 3]>) -> LinearImage {
+    let image = RgbaImage::from_fn(2 * SIZE, 2 * SIZE, |x, y| {
+        let at = [x as f32 / 2.0, y as f32 / 2.0];
+        let color = color(at);
+        let is_background = color == [150, 170, 190];
+        let [red, green, blue] = background(at).filter(|_| is_background).unwrap_or(color);
+        Rgba([red, green, blue, 255])
+    });
+    image.into()
+}
+
+/// Find the person of the drawing, with its hair, face, and clothes.
+fn find_drawn() -> People {
+    let mut people = People::find(&drawing(|x, y| [x as f32, y as f32]), 0).unwrap();
+    assert_eq!(people.portraits().count(), 1);
+    people.areas = Areas::known([SIZE as usize; 2], |at| {
+        let at = at.map(|value| value as f32);
+        if is_in_ellipse(at, [300.0, 240.0], [85.0, 112.0]) {
+            Some(Class::FaceSkin)
+        } else if is_in_ellipse(at, [300.0, 215.0], [112.0, 130.0]) {
+            Some(Class::Hair)
+        } else {
+            is_in_ellipse(at, [300.0, 560.0], [210.0, 180.0]).then_some(Class::Clothes)
+        }
+    });
+    people
+}
+
+#[test]
+fn test_soft_areas_of_a_face() {
+    let people = find_drawn();
+    let mask = |part| people.mask(&[part], &[]).unwrap();
+    let parts = [
+        PersonPart::UnderEyes,
+        PersonPart::FaceHighlights,
+        PersonPart::FaceShadows,
+    ];
+    let masks = parts.map(mask);
+    let at = |number: usize, [x, y]: [f32; 2]| {
+        let mask: &MaskImage = &masks[number];
+        mask.values()[y as usize * mask.width() as usize + x as usize]
+    };
+    for [x, y] in EYES {
+        assert!(at(0, [x, y + 20.0]) > 100, "below the eye");
+        assert_eq!(at(0, [x, y]), 0, "the eye");
+        assert_eq!(at(0, [x, y - 23.0]), 0, "the eyebrow");
+    }
+    assert!(at(1, [300.0, 170.0]) > 100, "forehead");
+    let side = |number: usize, from: f32, to: f32| {
+        let places = (from as u32..to as u32).map(|x| at(number, [x as f32, 285.0]));
+        places.max().unwrap()
+    };
+    assert!(side(2, 215.0, 260.0) > 60 && side(2, 340.0, 385.0) > 60);
+    assert!(side(1, 290.0, 310.0) == 0);
+    for number in 0..parts.len() {
+        for place in [[300.0, 100.0], [30.0, 30.0], [300.0, 560.0], MOUTH] {
+            assert_eq!(at(number, place), 0, "{number} {place:?}");
+        }
+    }
+    // Without people, there is nothing to select.
+    let grey = LinearImage::from(RgbaImage::from_pixel(90, 60, Rgba([90, 90, 90, 255])));
+    let nobody = People::find(&grey, 0).unwrap();
+    assert!(nobody.mask(&parts, &[]).is_none());
+    assert!(nobody.stray_hairs(&grey, 1.0).unwrap().is_empty());
+}
+
+/// Two bent hairs at the sides of the hair.
+fn two_hairs([x, y]: [f32; 2]) -> Option<[u8; 3]> {
+    let left = (y - 120.0 - (x - 200.0).powi(2) / 180.0).abs() < 0.7;
+    let right = (y - 130.0 - (x - 400.0).powi(2) / 220.0).abs() < 0.7;
+    let is_hair = (left && (165.0..225.0).contains(&x)) || (right && (375.0..440.0).contains(&x));
+    is_hair.then_some([70, 45, 30])
+}
+
+#[test]
+fn test_finds_hairs_that_stick_out() {
+    let image = person(two_hairs);
+    let people = find_drawn();
+    let found = people.stray_hairs(&image, 0.5).unwrap();
+    for [x, y] in [[185.0, 121.25], [425.0, 132.8]] {
+        let is_near = |line: &Line| {
+            line.points.windows(2).any(|pair| {
+                (0..=20).any(|step| {
+                    let part = step as f32 / 20.0;
+                    let [a, b] = [0, 1].map(|axis| {
+                        let [from, to] = [pair[0][axis], pair[1][axis]];
+                        (from + (to - from) * part) * SIZE as f32
+                    });
+                    (a - x).hypot(b - y) < 4.0
+                })
+            })
+        };
+        assert!(found.iter().any(is_near), "{x} {y} {found:?}");
+    }
+    assert!(found.len() <= 4, "{found:?}");
+    assert!(found.iter().all(|line| line.radius * (SIZE as f32) < 5.0));
+}
+
+#[test]
+fn test_hairs_in_front_of_skin_and_clothes_stay() {
+    let image = person(two_hairs);
+    let mut people = find_drawn();
+    assert!(!people.stray_hairs(&image, 0.5).unwrap().is_empty());
+    // The same lines, but what is behind them is not the background.
+    for class in [Class::FaceSkin, Class::BodySkin, Class::Clothes] {
+        people.areas = Areas::known([SIZE as usize; 2], |at| {
+            let at = at.map(|value| value as f32);
+            let is_hair = is_in_ellipse(at, [300.0, 215.0], [112.0, 130.0]);
+            Some(if is_hair { Class::Hair } else { class })
+        });
+        let found = people.stray_hairs(&image, 0.5).unwrap();
+        assert!(found.is_empty(), "{class:?}: {found:?}");
+    }
+}
+
+#[test]
+fn test_other_lines_are_no_hairs() {
+    // Each drawing has only one reason why its lines are no hairs.
+    let leaves = |[x, y]: [f32; 2]| {
+        let bent = y + 7.0 * (x / 12.0).sin();
+        let is_line = bent.rem_euclid(16.0) < 1.5 && x.rem_euclid(60.0) < 50.0;
+        is_line.then_some([70, 45, 30])
+    };
+    let edge = |[x, y]: [f32; 2]| {
+        let is_line = (y - 150.0 - 0.1 * x).abs() < 0.7 && x > 140.0;
+        is_line.then_some([70, 45, 30])
+    };
+    let away = |[x, y]: [f32; 2]| {
+        let line = (y - 60.0 - (x - 60.0).powi(2) / 150.0).abs() < 0.7;
+        (line && x < 100.0).then_some([70, 45, 30])
+    };
+    // The mask of the hair can end a bit before the hair.
+    let outline = |at: [f32; 2]| {
+        let is_within = |more: f32| is_in_ellipse(at, [300.0, 215.0], [112.0 + more, 130.0 + more]);
+        let is_part = (205.0..270.0).contains(&at[0]) && at[1] < 215.0;
+        (is_part && is_within(4.7) && !is_within(3.3)).then_some([70, 45, 30])
+    };
+    let short = |[x, y]: [f32; 2]| {
+        let is_line = (y - 150.0 - 0.15 * x).abs() < 0.7 && (170.0..205.0).contains(&x);
+        is_line.then_some([70, 45, 30])
+    };
+    let empty = |_: [f32; 2]| None;
+    let backgrounds: [(&str, &Background); 6] = [
+        ("nothing", &empty),
+        ("leaves", &leaves),
+        ("an edge", &edge),
+        ("a short edge", &short),
+        ("a line that is not at the head", &away),
+        ("a strand along the hair", &outline),
+    ];
+    let people = find_drawn();
+    for (name, background) in backgrounds {
+        let found = people.stray_hairs(&person(background), 0.5).unwrap();
+        assert!(found.is_empty(), "{name}: {found:?}");
+    }
 }

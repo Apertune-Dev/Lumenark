@@ -322,12 +322,19 @@ impl LumenarkApp {
     /// Put a layer on top of the others and select it.
     pub(crate) fn add_new_layer(&mut self, layer: Layer) -> Option<LayerId> {
         let name = layer.name.clone();
+        self.add_new_layers(vec![layer], &name)
+    }
+
+    /// Put layers on top of the others in one step, and select the highest one. `name` is for all of
+    /// them.
+    pub(crate) fn add_new_layers(&mut self, layers: Vec<Layer>, name: &str) -> Option<LayerId> {
         let id = self.edit_localized(MessageId::DevelopErrorLayerAdd, |session| {
-            Ok(add_layer(session, layer))
-        })?;
+            let ids = layers.into_iter().map(|layer| add_layer(session, layer));
+            Ok(ids.last())
+        })??;
         self.select_layers(vec![id]);
         // The raw layer name stays verbatim in its argument.
-        let args = MessageArgs::new().with("name", name.as_str());
+        let args = MessageArgs::new().with("name", name);
         self.show_message(MessageId::DevelopStatusLayerAdded, &args);
         Some(id)
     }

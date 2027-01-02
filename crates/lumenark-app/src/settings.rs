@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
+use lumenark_core::PhotoOrder;
 use lumenark_core::{
     ExportColor, ImageFormat, OutputSharpening, PrinterProfile, RenderingIntent, ResizeTarget,
     SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings,
@@ -43,6 +44,7 @@ use crate::toggle::ToggleUi;
 pub mod ai_settings;
 pub mod codecs;
 pub mod collaboration;
+pub mod content_credentials;
 pub mod custom_fields;
 pub mod custom_templates;
 pub mod hub_settings;
@@ -144,10 +146,17 @@ pub struct Settings {
     /// Whether the photo info shows a map, which asks OpenStreetMap for the area. Not a part of
     /// settings profiles, so that switching them never turns it on again.
     pub shows_map: bool,
+    /// Whether the trust lists of Content Credentials are updated from the internet. Belongs to
+    /// this computer, so it is not a part of settings profiles, and a profile never turns it on.
+    pub content_credentials: lumenark_services::ContentCredentialsSettings,
     /// Whether new RAW photos start with sharpening and noise reduction.
     pub sharpens_new_raw: bool,
     /// Whether new RAW photos start with a corrected lens, if its profile is known.
     pub corrects_lens_of_new_raw: bool,
+    /// The order of the photos in the Library. Not a part of settings profiles, because it is
+    /// changed while working.
+    #[serde(deserialize_with = "order_or_default")]
+    pub library_order: PhotoOrder,
     /// Which tools the Develop module shows.
     #[serde(deserialize_with = "tab_or_default")]
     pub develop_tab: DevelopTab,
@@ -269,11 +278,13 @@ impl Default for Settings {
             reads_ahead: true,
             histogram_style: HistogramStyle::default(),
             shows_map: true,
+            content_credentials: lumenark_services::ContentCredentialsSettings::default(),
             sharpens_new_raw: true,
             corrects_lens_of_new_raw: false,
             active_profile: None,
             language: LanguagePreference::System,
             start_module: Module::Library,
+            library_order: PhotoOrder::default(),
             develop_tab: DevelopTab::default(),
             dock: default_dock(),
             shortcuts: crate::shortcuts::Shortcuts::default(),
@@ -615,6 +626,12 @@ fn tab_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DevelopT
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+/// The same for the order of photos.
+fn order_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PhotoOrder, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 /// Only the layout is lost if it comes from an incompatible version, or if it
 /// lacks a panel, which could not be opened again.
 fn dock_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DockState<Tab>, D::Error> {
@@ -696,7 +713,7 @@ impl SettingsFile {
 mod tests {
     use lumenark_services::theme::Palette;
 
-    use lumenark_core::ColorSpace;
+    use lumenark_core::{ColorSpace, SortKey};
 
     use crate::settings::collaboration::os_default_name;
 
@@ -891,6 +908,26 @@ mod tests {
         settings.import.finds_similar = false;
         let import = serde_json::to_string(&settings.import).unwrap();
         assert!(!load(&import).import.finds_similar);
+    }
+
+    #[test]
+    fn test_order_of_the_library_is_restored() {
+        let order = PhotoOrder {
+            key: SortKey::Rating,
+            is_reversed: true,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (mut file, mut settings) = SettingsFile::load(path.clone());
+        settings.library_order = order;
+        file.save(&settings).unwrap();
+        assert_eq!(SettingsFile::load(path).1.library_order, order);
+
+        // A newer version can have others, which must not damage the other settings.
+        let newer = r#"{"library_order": {"key": "sharpness"}, "export_quality": 61}"#;
+        let settings: Settings = serde_json::from_str(newer).unwrap();
+        assert_eq!(settings.library_order, PhotoOrder::default());
+        assert_eq!(settings.export_quality, 61);
     }
 
     #[test]

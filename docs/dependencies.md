@@ -60,6 +60,8 @@ safe Rust wrappers but are flagged below.
 | Temporary model path types | `tempfile` | MIT OR Apache-2.0 | Cleanup-disabled `NamedTempFile`/`TempPath` for health-check paths and diagnostics; staging chmod, creation, and persistence use descriptor-relative operations |
 | Descriptor-relative staging (Unix) | `rustix` 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe `openat`/`fchmod`/`fstat`/`statat`, `renameat_with(NOREPLACE)`, and `unlinkat` wrappers for staging creation, persistence, temporary removal, and identity-checked directory cleanup; remaining pathname races are documented in the active change; no new unsafe code |
 | OS trash/recycle bin | `trash` 5.4.2 | MIT | Moves files to the Linux/macOS/Windows trash behind the replaceable service `TrashMover` trait; never a permanent-delete fallback. Source: https://github.com/Byron/trash-rs and https://crates.io/crates/trash/5.4.2. Upstream is marked **unmaintained**; isolate and review/replace before release. MIT permits commercial use of user works and software redistribution, with no copyleft or output restriction |
+| Content Credentials (C2PA) | `c2pa` 0.92.10 (`rust_native_crypto`, no default features) | MIT OR Apache-2.0 | Reads and checks the Content Credentials of a photo offline (ADR-065). No OpenSSL and no HTTP code, so a photo cannot make the app connect anywhere. Brings about 130 crates; `rsa` 0.9 inside it has a reviewed exception in `deny.toml` (RUSTSEC-2023-0071, checking only, never signing with RSA; ends when `c2pa` allows `rsa` 0.10). Only `lumenark-services/src/credentials.rs` uses it. The bundled trust lists in `assets/c2pa/` are CC BY 4.0 by the C2PA |
+| Certificates for tests | `rcgen` 0.14 | MIT OR Apache-2.0 | Dev-dependency only: makes the test certificates that sign photos in the tests of Content Credentials |
 
 ## Plugins
 
@@ -80,6 +82,7 @@ safe Rust wrappers but are flagged below.
 | Colors of screens on Windows | `windows-sys` | MIT OR Apache-2.0 | ADR-034, ADR-035. Already used by other dependencies |
 | Printing on Windows (Print module) | `windows-sys` (`Win32_Graphics_Printing`, `Win32_Storage_Xps`) | MIT OR Apache-2.0 | GDI print API: `EnumPrintersW` for discovery, `CreateDCW`/`StartDocW`/`StretchDIBits` for submission. Same crate as above; features added for the Print module |
 | Ejecting memory cards on Windows | `windows-sys` (`Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`) | MIT OR Apache-2.0 | Locks, dismounts, and ejects the volume of a card after an import. Same crate as above |
+| Ejecting memory cards on Linux | `zbus` 6.12; its features `p2p` and `service` in tests only | MIT | Asks UDisks by D-Bus to eject a card after an import. Already used by `zbus-secret-service-keyring-store`. Source: https://github.com/z-galaxy/zbus |
 | Colors of screens on X11 | `x11rb` | MIT OR Apache-2.0 | ADR-035. Already used by `winit` |
 | Pens of drawing tablets on Wayland | `wayland-client`, `wayland-protocols`, `smithay-client-toolkit`, `raw-window-handle`, `rustix`; `wayland-server` (tests only) | MIT, Apache-2.0, Zlib | ADR-043. All already used by `winit`. `wayland-server` (MIT) is used in tests only |
 | Display P3 on macOS | `objc2`, `objc2-app-kit`, `objc2-core-graphics`, `objc2-foundation`, `objc2-quartz-core` | MIT, or Zlib OR Apache-2.0 OR MIT | ADR-035. Already used by `wgpu` and others |
@@ -167,6 +170,7 @@ OS language detection adds no packages. Linux reads the process locale directly.
 | Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/lumenark.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
 | PDF writing (Print module) | `printpdf` 0.14 (`jpeg` feature only) | MIT AND BSD-3-Clause | Pure-Rust PDF writer. Page rasters are embedded as JPEG at their physical size. Default features disabled (avoids the html layout engine) |
+| ICC profiles in PDF files | `lopdf` 0.48 | MIT | Pure Rust, and already a part of `printpdf`, which cannot store profiles of pictures. Update both together |
 | IPP printing (Print module, Linux/macOS) | `ipp` 8 (`client` feature only) | MIT/Apache-2.0 | Pure-Rust IPP protocol client. Talks to the local CUPS server for printer discovery and job submission. No libcups linked. Blocking client uses `ureq` 3 (MIT OR Apache-2.0); default features disabled (avoids the async client and its reqwest 0.13) |
 
 ## Reviewed for planned features

@@ -16,4 +16,4 @@ It is only a hint, with the same measurement and limits as in the import view
 ## Out of scope
 
 - Storing the sharpness in the catalog
-- Faces and closed eyes ([change](../../faces-and-eyes/))
+- Faces and closed eyes ([change](../2027-01-01-faces-and-eyes/))

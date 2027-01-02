@@ -1,5 +1,6 @@
 //! Finds people in photos, and the parts that they consist of: hair, skin, eyes, and more.
-//! Also finds the sky ([`find_sky`]).
+//! Also finds the sky ([`find_sky`]), and only the faces with how far their eyes are open
+//! ([`find_faces`]), which is faster.
 //!
 //! Three small neural networks run on this computer (ADR-045). They come with the app, see
 //! `assets/people/README.md`. The first one finds faces, the second one the shape of the eyes
@@ -12,11 +13,15 @@ mod areas;
 mod blemishes;
 mod crop;
 mod faces;
+mod looks;
 mod models;
 mod owners;
+mod plane;
 mod red_eyes;
 mod shapes;
 mod sky;
+mod soft_areas;
+mod stray_hair;
 
 use lumenark_core::{MaskImage, PersonPart};
 use lumenark_image::LinearImage;
@@ -27,6 +32,7 @@ use crate::faces::Face;
 use crate::owners::Owners;
 use crate::shapes::Canvas;
 
+pub use crate::looks::{FaceLook, are_eyes_closed, find_faces};
 pub use crate::sky::find_sky;
 
 /// A round place, such as a blemish or an eye. Both values are fractions of the photo.
@@ -34,6 +40,14 @@ pub use crate::sky::find_sky;
 pub struct Circle {
     pub center: [f32; 2],
     /// As a fraction of the width.
+    pub radius: f32,
+}
+
+/// A thin line, such as a single hair. All values are fractions of the photo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub points: Vec<[f32; 2]>,
+    /// Half of its width, as a fraction of the photo's width.
     pub radius: f32,
 }
 
@@ -116,6 +130,17 @@ impl People {
         Some(middle / self.size[0] as f32)
     }
 
+    /// How many pixels the longer side of the photo needs so that all faces have this many.
+    fn side_for(&self, face: f32) -> u32 {
+        /// Enough for groups. More takes long, and needs much memory.
+        const MOST: f32 = 6000.0;
+
+        let sizes = self.faces.iter().map(|face| face.size);
+        let smallest = sizes.fold(f32::INFINITY, f32::min);
+        let longest = self.size[0].max(self.size[1]) as f32;
+        (longest * face / smallest).clamp(longest, MOST.max(longest)) as u32
+    }
+
     /// The number of the face that is closest to a position.
     pub fn closest(&self, position: [f32; 2]) -> Option<usize> {
         let distance = |face: &Face| {
@@ -194,6 +219,9 @@ impl People {
             PersonPart::Eyebrows => self.feature(chosen, Face::eyebrows),
             PersonPart::Lips => self.feature(chosen, Face::lips),
             PersonPart::Teeth => self.feature(chosen, Face::teeth),
+            PersonPart::UnderEyes => self.soft_area(chosen, &soft_areas::UNDER_EYES),
+            PersonPart::FaceHighlights => self.soft_area(chosen, &soft_areas::HIGHLIGHTS),
+            PersonPart::FaceShadows => self.soft_area(chosen, &soft_areas::SHADOWS),
         }
     }
 

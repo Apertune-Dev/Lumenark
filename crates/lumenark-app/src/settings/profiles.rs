@@ -17,12 +17,14 @@ use crate::toggle::ToggleUi;
 
 const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 6] = [
+const WITHOUT: [&str; 8] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
     "collaboration",
     "shows_map",
+    "content_credentials",
+    "library_order",
     LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
@@ -61,9 +63,11 @@ fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
     }
 }
 
-/// Undo restores the other settings, but never an older local language choice.
-fn with_current_language(current: &Settings, mut snapshot: Settings) -> Settings {
+/// Undo restores the other settings, but never an older local language choice or order of the
+/// library.
+fn with_current_choices(current: &Settings, mut snapshot: Settings) -> Settings {
     snapshot.language = current.language.clone();
+    snapshot.library_order = current.library_order;
     snapshot
 }
 
@@ -302,7 +306,7 @@ impl LumenarkApp {
             }
             ProfileAction::Undo => {
                 if let Some(previous) = profiles.previous.take() {
-                    let previous = with_current_language(&self.settings, *previous);
+                    let previous = with_current_choices(&self.settings, *previous);
                     let (_, problem) = self.use_settings(ctx, previous);
                     if let Some(problem) = problem {
                         self.show_status_message(problem.clone());
@@ -731,7 +735,7 @@ mod tests {
             language: LanguagePreference::Explicit("de".into()),
             ..Settings::default()
         };
-        let restored = with_current_language(&current, snapshot);
+        let restored = with_current_choices(&current, snapshot);
         assert_eq!(restored.export_quality, 61);
         assert_eq!(restored.language, LanguagePreference::Explicit("it".into()));
 
@@ -761,6 +765,33 @@ mod tests {
         assert!(profile_is_used(&profile, &without_map, &IGNORED));
         let (applied, _) = apply_profile(&profile, &without_map).unwrap();
         assert!(!applied.shows_map);
+    }
+
+    /// Switching a profile must not move the photos that the user looks at.
+    #[test]
+    fn test_profiles_keep_the_order_of_the_library() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        let mut sorted = Settings::default();
+        sorted.library_order.is_reversed = true;
+        assert!(profile_is_used(&profile, &sorted, &IGNORED));
+        let (applied, _) = apply_profile(&profile, &sorted).unwrap();
+        assert!(applied.library_order.is_reversed);
+        // Neither does going back to the settings before the switch.
+        let restored = with_current_choices(&sorted, Settings::default());
+        assert!(restored.library_order.is_reversed);
+    }
+
+    /// A profile must not turn on updates of the trust lists, which connect to
+    /// the internet.
+    #[test]
+    fn test_profiles_do_not_turn_on_credential_updates() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        assert!(!profile.settings.contains_key("content_credentials"));
+
+        let without_updates = Settings::default();
+        assert!(profile_is_used(&profile, &without_updates, &IGNORED));
+        let (applied, _) = apply_profile(&profile, &without_updates).unwrap();
+        assert!(!applied.content_credentials.updates_enabled);
     }
 
     /// Exporting relies on the names of settings.

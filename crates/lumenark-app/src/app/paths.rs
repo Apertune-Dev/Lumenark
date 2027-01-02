@@ -98,6 +98,12 @@ pub(super) fn settings_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("lumenark-settings.json"))
 }
 
+/// The configuration directory of this computer, where downloaded trust lists
+/// are stored next to the settings. `None` if the user has no home folder.
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    app_folders().map(|dirs| dirs.config_dir().to_path_buf())
+}
+
 /// Location of develop presets in the user's configuration directory.
 pub(super) fn presets_path() -> PathBuf {
     app_folders()

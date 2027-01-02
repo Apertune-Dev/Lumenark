@@ -84,6 +84,8 @@ directories = "6"
 # Only the jpeg feature: page rasters are embedded as JPEG. No default
 # features (avoids the heavy html layout engine).
 printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
+# Adds ICC profiles to PDF files. Same version as in printpdf. MIT, pure Rust.
+lopdf = { version = "0.48", default-features = false }
 # IPP client for printing on Linux/macOS (CUPS). MIT/Apache-2.0, pure Rust.
 # Only the blocking client feature (uses ureq, not reqwest). No default
 # features (avoids the async client and its reqwest 0.13 dependency).
@@ -98,6 +100,10 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 blake3 = "1"
 same-file = "1"
+# Content Credentials (C2PA), read and checked offline (ADR-065). No default
+# features: no OpenSSL and no HTTP code, so a photo cannot make the app connect
+# anywhere. Only one module in lumenark-services uses it.
+c2pa = { version = "0.92.10", default-features = false, features = ["rust_native_crypto"] }
 # Moves files to the OS trash/recycle bin behind the service TrashMover trait.
 # MIT; currently marked unmaintained upstream, so keep the adapter replaceable.
 trash = "5.4.2"
@@ -120,8 +126,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_FileSystem",
     "Win32_Storage_Xps", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_ColorSystem",
 ] }
-# Decodes HEIC photos on Windows, same version as in wgpu (ADR-040)
-windows = { version = "0.62", default-features = false, features = [
+# Decodes HEIC photos on Windows with WIC (ADR-048). wgpu-hal still uses windows 0.62
+# for DX12, but no types cross between the two, so the versions are independent.
+windows = { version = "0.101", default-features = false, features = [
     "std", "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com",
 ] }
 # Asks for the dynamic range of screens on Wayland, same versions as in winit (ADR-037)
@@ -169,6 +176,8 @@ keyring-core = "1.1"
 apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 windows-native-keyring-store = { version = "1.1", default-features = false }
 zbus-secret-service-keyring-store = { version = "2.0", features = ["crypto-rust"] }
+# Ejects memory cards on Linux. The same version and features as in the store above.
+zbus = { version = "6.12", default-features = false, features = ["default-rt"] }
 # HTTP client for hosted AI providers, Ollama, and a Lumenark Hub. Also trusts the certificates that are
 # installed in the system, because servers in the own network often use their own (ADR-056).
 reqwest = { version = "0.12", default-features = false, features = [

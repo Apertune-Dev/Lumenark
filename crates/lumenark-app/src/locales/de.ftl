@@ -177,6 +177,51 @@ settings-page-color = Bildschirm und Druck
 settings-page-pen = Stift und Tablet
 settings-page-export = Export
 settings-page-codecs = Codecs
+settings-page-content-credentials = Inhaltsnachweise
+
+# Content Credentials: updating the trust lists (ADR-065). Updates are off by
+# default; the request contains nothing about photos, the user, or the library.
+content-credentials-updates-description = Inhaltsnachweise sagen, wer ein Foto signiert hat und was geändert wurde. Das Prüfen geschieht auf diesem Computer, ohne Verbindung. Die Liste der vertrauenswürdigen Signierer kommt mit dem Programm; Updates laden eine neuere Liste von der Adresse, an der C2PA sie veröffentlicht, über eine verschlüsselte Verbindung. Nichts über Fotos, Sie oder Ihre Bibliothek wird gesendet.
+content-credentials-updates = Liste der Signierer aktualisieren
+content-credentials-update-now = Jetzt aktualisieren
+# { $date } is the issue date of the trust list that is used, as YYYY-MM-DD.
+content-credentials-list-date = Verwendete Liste, vom { $date }
+# { $error } is the raw, untranslated reason why an update failed.
+content-credentials-update-failed = Das Update ist fehlgeschlagen: { $error }. Die bisherige Liste wird weiter verwendet.
+# { $date } is the issue date of the new list, as YYYY-MM-DD.
+content-credentials-updated = Die Liste der Signierer wurde auf { $date } aktualisiert
+# { $date } is the issue date of the list in use, as YYYY-MM-DD.
+content-credentials-already-newest = Die verwendete Liste ist bereits die neueste (vom { $date }); es wurde nichts geändert
+# { $error } is the problem that kept the downloaded lists from being removed.
+content-credentials-remove-failed = Die heruntergeladenen Listen konnten nicht entfernt werden: { $error }. Sie werden weiter verwendet.
+
+# Content Credentials of a photo. Names, times, and edit labels come from the
+# file and stay raw values, shown as plain text. The app never says that
+# content is "real" or "authentic": a signature says who signed, not whether
+# the content is true.
+# { $signer } is the name the signer gave, from the file.
+credentials-mark-signed = Signiert von { $signer }
+credentials-mark-signed-no-name = Signiert
+credentials-mark-unknown-signer = Von einem unbekannten Signierer signiert
+credentials-mark-changed = Nach dem Signieren geändert
+credentials-mark-unreadable = Die Inhaltsnachweise können nicht gelesen werden
+credentials-mark-stored-elsewhere = Die Inhaltsnachweise sind woanders gespeichert
+credentials-details-title = Inhaltsnachweise
+credentials-details-state-trusted = Die Signatur passt, und der Signierer steht auf der Vertrauensliste
+credentials-details-state-unknown = Die Signatur passt, aber der Signierer steht nicht auf der Vertrauensliste. Der angegebene Name ist nicht bestätigt
+credentials-details-state-changed = Das Foto oder seine Inhaltsnachweise wurden nach dem Signieren geändert
+credentials-signer = Signierer
+credentials-signer-issuer = Ausgestellt von
+credentials-signing-time = Signiert am
+credentials-generator = Gerät oder Programm
+credentials-actions = Bearbeitungen
+credentials-ai-used = KI wurde verwendet
+credentials-ingredients = Frühere Versionen
+credentials-ingredient-valid = Signatur passt
+credentials-ingredient-changed = nach dem Signieren geändert
+credentials-ingredient-unknown = konnte nicht geprüft werden
+# { $date } is the issue date of the trust list that was used, as YYYY-MM-DD.
+credentials-trust-list-date = Vertrauensliste vom { $date }
 
 # Codec settings. Provider/library names and versions stay raw at call sites.
 # Availability and operation use stable domain keys.
@@ -1121,6 +1166,21 @@ library-any-lens = Alle Objektive
 library-selected-cameras = { $count } Kameras
 library-selected-lenses = { $count } Objektive
 library-clear-filter = Filter löschen
+library-sort-chosen = { $key } · { $direction }
+library-sort-hint = Die Reihenfolge der Fotos, auch im Filmstreifen. Nach neuen Bewertungen oder Farben noch einmal wählen, um neu zu sortieren
+library-sort-capture-time = Aufnahmezeit
+library-sort-import-time = Importzeit
+library-sort-file-name = Dateiname
+library-sort-rating = Bewertung
+library-sort-color-label = Farbmarkierung
+library-sort-latest = Neueste zuerst
+library-sort-oldest = Älteste zuerst
+library-sort-a-to-z = A bis Z
+library-sort-z-to-a = Z bis A
+library-sort-highest = Höchste zuerst
+library-sort-lowest = Niedrigste zuerst
+library-sort-red = Rot zuerst
+library-sort-magenta = Magenta zuerst
 library-shown-selected = { $shown } von { $total } angezeigt, { $selected } ausgewählt
 library-select-all = Alle auswählen
 library-select-none = Auswahl aufheben
@@ -2427,7 +2487,7 @@ import-summary-with-card =
 import-report-title = Importbericht
 import-report-not-imported = Nicht importiert
 import-report-not-removed = Importiert, aber noch auf der Kamera oder Karte
-import-report-not-ejected = Nicht ausgeworfen. Schließen Sie Programme, die die Karte verwenden, und werfen Sie sie im Dateimanager aus, bevor Sie sie entfernen
+import-report-not-ejected = Nicht ausgeworfen. Schließen Sie Programme, die die Karte verwenden, auch Fenster des Dateimanagers, die sie zeigen. Werfen Sie sie dann im Dateimanager aus, bevor Sie sie entfernen
 import-report-failed-sidecars = Ohne XMP-Begleitdatei importiert
 import-report-comment-issues = Ohne Kommentare importiert (Standardmetadaten blieben erhalten)
 import-report-foreign-edits-title = Bearbeitungen anderer Programme gefunden
@@ -2931,6 +2991,24 @@ import-group-with-key = { $action } ({ $key })
 # The title of a photo that is clearly sharper than others of its group.
 import-group-sharpest = { $title } · Schärfer
 import-sharpest-hint = Deutlich schärfer als andere Fotos dieser Gruppe. Prüfen Sie Gesichter selbst, weil auch ein scharfer Hintergrund zählt
+# Faces in similar photos. These are only guesses, so the texts say "seem".
+faces-sharper = Gesicht schärfer
+faces-sharper-hint = Die Gesichter sind deutlich schärfer als in anderen Fotos dieser Gruppe
+faces-closed-eyes = Augen zu: { $count }
+faces-closed-eyes-hint =
+    { $count ->
+        [one] Eine Person scheint die Augen geschlossen zu haben
+       *[other] { $count } Personen scheinen die Augen geschlossen zu haben
+    }
+# The title of a photo, and something that is known about it.
+faces-title = { $title } · { $hint }
+# On the face of somebody who seems to have closed eyes.
+faces-closed = Augen zu?
+faces-large = Gesichter
+faces-large-hint = Gesichter groß statt der Fotos zeigen, oder wieder die Fotos
+faces-measuring = Schärfe und Gesichter werden verglichen…
+import-find-faces = Gesichter ähnlicher Fotos vergleichen
+import-find-faces-hint = Markiert Fotos mit schärferen Gesichtern oder geschlossenen Augen, auch in der Bibliothek. Das geschieht auf Ihrem Computer, und niemand wird erkannt
 import-group-identical-hint = Nur eine dieser Dateien wird importiert, wenn Sie nicht mehr behalten
 import-groups-all-decided = Sie haben über alle Gruppen entschieden
 
@@ -3151,6 +3229,15 @@ develop-channel-name =
 develop-channel-edited = { $name } •
 develop-curve-remove-point = Punkt entfernen
 develop-curve-remove-point-hint = Klicken Sie auf die Kurve, um einen Punkt hinzuzufügen oder auszuwählen
+# { $region } is a stable select key of a range of tones that a slider below the
+# curve makes brighter or darker, not display text. From bright to dark.
+develop-curve-region-name =
+    { $region ->
+        [highlights] Lichter
+        [lights] Helle Töne
+        [darks] Dunkle Töne
+       *[shadows] Tiefen
+    }
 develop-mixer-not-used-bw = In Schwarzweiß nicht verwendet
 develop-sharpening-amount = Betrag
 develop-sharpening-radius = Radius
@@ -4061,7 +4148,7 @@ develop-canvas-note-edge-brush = Beginnen Sie auf dem, was Sie auswählen möcht
 develop-canvas-note-color-brush = Beginnen Sie auf der Farbe, die Sie auswählen möchten. Alt radiert
 
 # The people tool and the retouch menu. The part and retouch names that are
-# stored as layer names stay raw through parts_name and Retouch::name; these
+# stored as layer names stay raw through parts_name and Step::name; these
 # selects are the display mapping with stable keys.
 # { $part } is a stable select key of a person part.
 develop-person-part-name =
@@ -4094,6 +4181,12 @@ develop-person-part-hint =
         [lips] Ohne das Innere des Mundes
        *[teeth] Das Innere eines offenen Mundes
     }
+develop-person-part-under-eyes = Unter den Augen
+develop-person-part-under-eyes-hint = Die Haut, auf der Augenringe sind, ohne die Lider
+develop-person-part-face-highlights = Lichter im Gesicht
+develop-person-part-face-highlights-hint = Was hervortritt: Stirn, Wangenknochen, Nase und Kinn
+develop-person-part-face-shadows = Schatten im Gesicht
+develop-person-part-face-shadows-hint = Was zurückliegt: Schläfen, Wangenmulden, Seiten der Nase und Kiefer
 
 # Also the "People" menu button of the layers panel.
 develop-people-name = Personen
@@ -4102,9 +4195,11 @@ develop-people-remove-blemishes = Unreinheiten entfernen
 develop-people-remove-blemishes-hint = Pickel und kleine Flecken in Gesichtern reparieren. Danach können Sie jede Reparatur ändern
 develop-people-remove-red-eyes = Rote Augen entfernen
 develop-people-remove-red-eyes-hint = Durch Blitzlicht rote Pupillen abdunkeln
+develop-people-remove-stray-hairs = Abstehende Haare entfernen
+develop-people-remove-stray-hairs-hint = Einzelne Haare reparieren, die von der Frisur abstehen. Danach können Sie jede Reparatur ändern
 
 # { $retouch } is a stable select key. The English branches are
-# byte-identical to Retouch::name, which stays the stored layer name.
+# byte-identical to Step::name, which stays the stored layer name.
 develop-retouch-name =
     { $retouch ->
         [smooth-skin] Haut glätten
@@ -4121,6 +4216,10 @@ develop-retouch-hint =
         [brighten-eyes] Eine Ebene hinzufügen, die alle Augen heller und klarer macht
        *[whiten-teeth] Eine Ebene hinzufügen, die Zähne heller und weniger gelb macht
     }
+develop-retouch-dark-circles = Augenringe entfernen
+develop-retouch-dark-circles-hint = Eine Ebene hinzufügen, die die Haut unter allen Augen heller und ebenmäßiger macht
+develop-retouch-contour = Gesichter konturieren
+develop-retouch-contour-hint = Zwei Ebenen hinzufügen, eine mit Licht und eine mit Schatten, die die Form der Gesichter betonen. Nichts wird verschoben
 develop-people-choose = Personen wählen…
 develop-people-choose-hint = Die Personen in diesem Foto erneut suchen, um nur einige davon auszuwählen
 develop-people-everyone = Alle
@@ -4408,6 +4507,9 @@ develop-repair-search-find-blemishes = Unreinheiten suchen
 develop-repair-search-eyes = Augen
 develop-repair-search-red-eyes-hint = Durch Blitzlicht rote Pupillen abdunkeln. Um eine von Hand zu korrigieren, wählen Sie oben „Rotes Auge“ und klicken darauf
 develop-repair-search-find-red-eyes = Rote Augen suchen
+develop-repair-search-hair = Haare
+develop-repair-search-stray-hairs-hint = Einzelne Haare vor dem Hintergrund um Köpfe reparieren. Klicken Sie auf eine Linie, um eine Reparatur zu ändern oder zu löschen
+develop-repair-search-find-stray-hairs = Abstehende Haare suchen
 develop-repair-search-all = Alle Reparaturen
 develop-repair-search-copy = Kopieren
 develop-repair-search-copy-hint = Für andere Fotos mit demselben Staub. Um sie in mehrere Fotos einzufügen, wählen Sie diese in der Bibliothek aus und klicken mit der rechten Maustaste auf eines davon
@@ -4416,6 +4518,7 @@ develop-repair-search-paste-hint = Dieselben Stellen des Kamerasensors in diesem
 develop-status-looking-for-dust = Staub wird gesucht…
 develop-status-looking-for-blemishes = Unreinheiten werden gesucht…
 develop-status-looking-for-red-eyes = Rote Augen werden gesucht…
+develop-status-looking-for-stray-hairs = Abstehende Haare werden gesucht…
 develop-status-pasting-repairs = Reparaturen werden eingefügt…
 develop-status-no-repairs-to-copy = Es gibt nichts zu kopieren. Rote Augen sind in anderen Fotos an anderer Stelle
 
@@ -4639,6 +4742,11 @@ develop-tool-mask-help-no-shortcut =
 print-no-photos = Wählen Sie zum Drucken Fotos in der Bibliothek aus, oder öffnen Sie eines unter „Entwickeln“.
 print-photos-not-loaded = Die ausgewählten Fotos konnten nicht geladen werden.
 print-photos-to-print = Zu druckende Fotos:
+print-photos-missing =
+    { $count ->
+        [one] { $count } Foto konnte nicht geladen werden und wird nicht gedruckt
+       *[other] { $count } Fotos konnten nicht geladen werden und werden nicht gedruckt
+    }
 print-photo-number = Foto { $number }
 print-save-as-pdf = Als PDF speichern…
 print-print = Drucken
@@ -4669,6 +4777,31 @@ print-layout-template =
        *[picture-package] Bildpaket
     }
 print-rotate-to-fit = Passend drehen
+# Was unter jedem Foto gedruckt wird.
+print-caption = Text darunter
+print-caption-value =
+    { $text ->
+       *[none] Keiner
+        [title] Titel
+        [caption] Beschreibung
+        [file-name] Dateiname
+    }
+print-caption-size-prefix = { "Größe: " }
+print-caption-missing =
+    { $count ->
+        [one] { $count } Foto hat diesen Text nicht
+       *[other] { $count } Fotos haben diesen Text nicht
+    }
+print-caption-no-room =
+    { $count ->
+        [one] Der Text von { $count } Foto ist zu groß für die Seite und fehlt im Druck
+       *[other] Die Texte von { $count } Fotos sind zu groß für die Seite und fehlen im Druck
+    }
+print-caption-unknown-characters =
+    { $count ->
+        [one] Der Text von { $count } Foto enthält Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+       *[other] Die Texte von { $count } Fotos enthalten Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+    }
 print-alignment = Ausrichtung
 print-alignment-value =
     { $alignment ->
@@ -4686,6 +4819,8 @@ print-add-cell = + Zelle hinzufügen
 print-page = Seite
 print-paper = Papier
 print-paper-custom = Eigenes
+print-paper-width-prefix = { "Breite: " }
+print-paper-height-prefix = { "Höhe: " }
 print-orientation = Seitenformat
 print-orientation-value =
     { $orientation ->
@@ -4702,6 +4837,10 @@ print-margin-side =
     }
 print-output = Ausgabe
 print-dpi-prefix = { "DPI: " }
+print-colors = Farben
+print-colors-hint = Behalten Sie sRGB, wenn sich der Drucker um die Farben kümmert. Schalten Sie mit einem Profil die Farbkorrektur des Druckers aus.
+print-profile-hint = Eine ICC-Datei für Ihren Drucker und Ihr Papier verwenden
+error-print-cmyk-profile = Dieses Profil ist für CMYK. Zum Drucken ist eines für RGB nötig
 print-sharpening = Schärfung
 print-sharpening-value =
     { $preset ->
@@ -4780,6 +4919,12 @@ export-action-publish-hint = Fragt zuerst nach der Galerie und danach, was Besuc
 export-action-not-ready-hint = Fügen Sie zuerst Fotos hinzu, und wählen Sie, wo sie gespeichert werden
 export-action-export = Exportieren
 export-action-export-hint = Die Fotos in der Liste exportieren
+# { $count } is how many queued photos have Content Credentials.
+# DNG exports are copies and keep them, so they get no warning.
+export-credentials-lost = { $count ->
+    [one] Dieser Export behält die Inhaltsnachweise eines Fotos nicht
+   *[other] Dieser Export behält die Inhaltsnachweise von { $count } Fotos nicht
+}
 export-camera-jpeg = Kamera-JPEG von RAW+JPEG-Paaren
 export-camera-jpeg-publish-hint = Veröffentlicht das JPEG der Kamera, ohne Ihre Bearbeitungen
 export-camera-jpeg-hint = Exportiert das JPEG der Kamera, ohne Ihre Bearbeitungen, aber mit allen Einstellungen unten. Andere Fotos werden wie üblich exportiert.
@@ -4871,9 +5016,11 @@ export-resize-label =
         [height] Höhe { $pixels } px
        *[percent] { $percent } % der Größe
     }
+export-resize-megapixels = { $megapixels } MP
 export-own-size-long-edge = Lange Seite…
 export-own-size-width = Breite…
 export-own-size-height = Höhe…
+export-own-size-megapixels = Megapixel…
 export-own-size-percent = Prozent…
 export-resize-drag-hint-enlarged = Klicken Sie, um eine Zahl einzugeben, oder ziehen Sie. Kleinere Fotos werden mit KI vergrößert
 export-resize-drag-hint-not-enlarged = Klicken Sie, um eine Zahl einzugeben, oder ziehen Sie. Kleinere Fotos werden nicht vergrößert
@@ -4906,6 +5053,27 @@ export-status-summary =
     }{ $remaining-kind ->
         [zero] { "" }
        *[nonzero] { ", " }{ $remaining } nicht exportiert
+    }
+# Like export-status-summary, repeated with the Content Credentials that the
+# export did not keep. { $credentials } is how many photos had them; the
+# parenthetical count needs no plural.
+# { $credentials-kind } is zero or nonzero and gates the clause.
+export-status-summary-credentials-lost =
+    { $start ->
+        [stopped] Export gestoppt
+       *[finished] Export beendet
+    }: { $written } exportiert{ $skipped-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }{ $skipped } übersprungen
+    }{ $failed-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }{ $failed } fehlgeschlagen
+    }{ $remaining-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }{ $remaining } nicht exportiert
+    }{ $credentials-kind ->
+        [zero] { "" }
+       *[nonzero] { ", " }Inhaltsnachweise nicht behalten ({ $credentials })
     }
 export-progress-photos = { $done } von { $total }
 export-progress-enlarging = { $done } von { $total }, Vergrößern { $percent } %

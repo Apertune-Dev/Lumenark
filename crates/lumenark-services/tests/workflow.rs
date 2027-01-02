@@ -19,7 +19,7 @@ use lumenark_services::{
     BitDepth, CheckedLensProfiles, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome,
     ImportJob, ImportOptions, ImportProgress, ImportSource, LensProfileLibrary, Library,
     LookLibrary, OutputColor, OverwritePolicy, ProfileCheck, Renderer, RepairCopyJob,
-    RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
+    RepairSettings, Retouch, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
     clear_repairs, export_image, export_image_with_policy, finish_repair_copy, load_photo,
     move_repair_source, open_image, open_loaded, reimport_sidecars, remove_repair,
     set_repair_settings, write_sidecars,
@@ -1395,4 +1395,23 @@ fn removed_metadata_does_not_come_back_from_the_photo() {
     let description = &library.image(id).unwrap().description;
     assert_eq!(description.title.as_deref(), Some(""));
     assert_eq!(description.location, None);
+}
+
+/// Retouching says that nobody is there, and changes nothing.
+#[test]
+fn retouching_needs_a_face() {
+    let dir = tempfile::tempdir().unwrap();
+    let renderer = Renderer::cpu();
+    let path = dir.path().join("wall.png");
+    RgbaImage::from_pixel(300, 200, Rgba([120, 110, 100, 255]))
+        .save(&path)
+        .unwrap();
+    let session = open_image(None, &renderer, &path).unwrap();
+    let found = session.people_search().run().unwrap();
+    for retouch in Retouch::ALL {
+        let result = found.retouch(retouch, session.photo_size()[0]);
+        assert!(matches!(result, Err(ServiceError::NoFaces)), "{retouch:?}");
+    }
+    let result = session.stray_hair_search(1.0).run();
+    assert!(matches!(result, Err(ServiceError::NoFaces)));
 }

@@ -23,6 +23,7 @@ use crate::import::project_files::{self, ProjectFiles};
 use crate::import::similar::NewGroup;
 use crate::import::stacks::{Stacks, ui_stacks};
 use crate::import::{ImportSettings, ui_files};
+use crate::library::face_views::hint_texts;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::{
     FOOTER, paint_badge, paint_missing_codec_localized, paint_no_preview_text, paint_pair_badge,
@@ -119,6 +120,8 @@ pub(crate) struct PhotoList {
     pub visible: Vec<usize>,
     /// How the grid shows them.
     pub stacks: Stacks,
+    /// Whether the user wants no hints about faces. Those that were found stay for later.
+    pub hides_faces: bool,
     only_new: bool,
     format: Option<ImageFormat>,
     /// Formats of all photos. Empty if there is only one.
@@ -455,6 +458,19 @@ pub(crate) struct ImportView {
 }
 
 impl ImportView {
+    /// Whether the faces of a group are still compared, which happens next from now on.
+    pub fn waits_for_hints(&self, group: usize, finds_faces: bool) -> bool {
+        let (Some(scan), Some(options)) = (&self.scan, &self.scanned) else {
+            return false;
+        };
+        let is_camera = matches!(options.source, ImportSource::Camera(_));
+        let waits = finds_faces && !is_camera && !self.photos.groups[group].has_all_hints;
+        if waits {
+            scan.request_hints(group);
+        }
+        waits
+    }
+
     /// End the scan. Waits for a camera, which other programs could not use otherwise.
     pub fn close(self) {
         if let Some(scan) = self.scan
@@ -507,6 +523,12 @@ impl ImportView {
                 }
                 ScanUpdate::Copied { index, copy } => self.copies.add(index, copy),
                 ScanUpdate::Grouped { groups } => self.photos.set_groups(groups),
+                ScanUpdate::Hints { group, hints } => {
+                    // The next key of the user is about the photos that they see.
+                    let is_shown =
+                        (self.new_review.as_ref()).is_some_and(|review| review.shown().0 == group);
+                    self.photos.set_hints(group, hints, !is_shown);
+                }
                 ScanUpdate::Thumbnail { index, result } => {
                     let item = &mut self.photos.items[index];
                     match result {
@@ -993,9 +1015,11 @@ pub(crate) fn ui_item(
     let item = &photos.items[index];
     let new_badge = photos.new_badge(index, localization);
     let (mut response, badge) = ui_photo(ui, item, index, rect, new_badge, localization);
-    if photos.is_sharpest(index) {
-        response =
-            response.on_hover_text_at_pointer(localization.text(MessageId::ImportSharpestHint));
+    let hints = photos.hint(index);
+    let hints = hints.map_or_else(Vec::new, |hint| hint_texts(hint, localization));
+    let hints: Vec<_> = hints.into_iter().map(|hint| hint.help).collect();
+    for hint in &hints {
+        response = response.on_hover_text_at_pointer(hint);
     }
     if response.clicked() {
         actions.clicked = Some(GridClick {
@@ -1013,10 +1037,10 @@ pub(crate) fn ui_item(
             localization.text(MessageId::ImportCompareWithLibrary),
         )
     } else {
-        (
-            Comparison::New(index),
-            localization.text(MessageId::ImportCompareWithSimilarNew),
-        )
+        // Also why it has this mark.
+        let action = localization.text(MessageId::ImportCompareWithSimilarNew);
+        let lines: Vec<_> = hints.into_iter().chain([action]).collect();
+        (Comparison::New(index), lines.join("\n"))
     };
     if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, &hint)) {
         actions.compared = Some(comparison);
@@ -1359,6 +1383,11 @@ impl ImportSettings {
             localization.text(MessageId::ImportLookForSimilar),
         )
         .on_hover_text(localization.text(MessageId::ImportFindSimilarHint));
+        ui.toggle(
+            &mut self.finds_faces,
+            localization.text(MessageId::ImportFindFaces),
+        )
+        .on_hover_text(localization.text(MessageId::ImportFindFacesHint));
     }
 
     fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool, localization: &Localizer) {
@@ -1600,7 +1629,13 @@ impl LumenarkApp {
             return;
         };
         let source = view.chosen_source(&self.settings.import);
+        let finds_faces = self.settings.import.finds_faces;
         if source == view.scanned {
+            // A new scan would forget what the user decided.
+            if let Some(scan) = &view.scan {
+                scan.set_finds_faces(finds_faces);
+            }
+            view.photos.hides_faces = !finds_faces;
             return;
         }
         view.scanned.clone_from(&source);
@@ -1640,9 +1675,10 @@ impl LumenarkApp {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        view.scan = Some(ImportScan::start(
-            catalog, renderer, options, previous, on_change,
-        ));
+        let scan = ImportScan::start(catalog, renderer, options, previous, on_change);
+        scan.set_finds_faces(finds_faces);
+        view.photos.hides_faces = !finds_faces;
+        view.scan = Some(scan);
     }
 
     fn start_import(&mut self, ctx: &egui::Context) {
@@ -1813,6 +1849,20 @@ import-folder-missing = Fehlender Ordner: { $path }
         assert!(view.can_eject(&settings), "they are always copied");
         settings.destination = "/media/card/library".into();
         assert!(!view.can_eject(&settings), "the library would be gone");
+    }
+
+    #[test]
+    fn test_hints_about_faces_need_no_other_scan() {
+        let view = ImportView {
+            source: "/media/card/DCIM".into(),
+            checked_source: "/media/card/DCIM".into(),
+            ..Default::default()
+        };
+        let mut settings = ImportSettings::default();
+        let source = view.chosen_source(&settings);
+        assert!(source.is_some());
+        settings.finds_faces = !settings.finds_faces;
+        assert_eq!(view.chosen_source(&settings), source, "choices are lost");
     }
 
     #[test]

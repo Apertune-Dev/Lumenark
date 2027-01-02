@@ -169,11 +169,20 @@ must all be met.
 ### Requirement: Full-Text Search
 
 The system SHALL provide full-text search across filenames, keywords, captions,
-EXIF data (camera model, lens), and custom metadata fields.
+EXIF data (camera maker, camera model, lens), and custom metadata fields. Each word SHALL be
+found as a part of any of them, without regard to upper and lower case.
 
 #### Scenario: Search by camera
 - **WHEN** a user searches for "EOS R5"
 - **THEN** all images captured with that camera SHALL be returned
+
+#### Scenario: Search by maker and lens
+- **WHEN** a user searches for "canon 50mm"
+- **THEN** images captured with a camera of that maker and a lens whose name contains "50mm" SHALL be returned
+
+#### Scenario: Camera in the rule of a smart folder
+- **WHEN** a user saves a search for a camera as a smart folder
+- **THEN** the smart folder SHALL contain the images captured with that camera
 
 #### Scenario: Combined search
 - **WHEN** a user searches for "Paris sunset rating:5"
@@ -397,6 +406,51 @@ because of its perceptual hash without a decision of the user.
   after an interruption
 - **THEN** a file that changed since then SHALL NOT get the hash
 
+### Requirement: Faces in Similar Photos
+
+The system SHALL help the user to find the photos of a group of similar photos that have sharp faces and open eyes.
+The results SHALL only be hints. The system SHALL NOT skip, deselect, rate, or delete a photo because of them. It SHALL
+NOT recognize who a person is. Photos and results SHALL NOT leave the computer.
+
+#### Scenario: Blurred face in front of a sharp background
+- **WHEN** similar photos show the same face, and it is clearly sharper in one of them
+- **THEN** that photo SHALL be marked, even if the background is sharper in another one
+
+#### Scenario: Closed eyes
+- **WHEN** a person has closed eyes in one photo of a group, and open eyes in another one
+- **THEN** the first photo SHALL have a mark that says how many people seem to have closed eyes
+
+#### Scenario: Narrow eyes
+- **WHEN** the eyes of a person are open but narrow in all photos of a group
+- **THEN** they SHALL NOT be marked as closed
+
+#### Scenario: Several people
+- **WHEN** no photo of a group shows all people with open eyes
+- **THEN** the photos with the fewest closed eyes SHALL be preferred
+
+#### Scenario: Start of a comparison
+- **WHEN** the user compares a group with people
+- **THEN** the comparison SHALL start with a photo that has open eyes and sharp faces, if there is one, unless the
+  search did not reach the group until then or the user decided about it already
+- **THEN** the user SHALL be able to see the faces of both photos at a large size
+
+#### Scenario: Faces that cannot be judged
+- **WHEN** a face is too small, covered, or turned away
+- **THEN** there SHALL NOT be a hint about it
+
+#### Scenario: Photos without faces
+- **WHEN** a group shows no faces
+- **THEN** the sharpness of the whole photo SHALL be compared
+
+#### Scenario: Large imports
+- **WHEN** many new photos are searched for faces
+- **THEN** the user SHALL be able to select, compare, and import photos during the search
+- **THEN** only photos in groups SHALL be searched
+
+#### Scenario: Turned off
+- **WHEN** the user turns off hints about faces
+- **THEN** photos SHALL NOT be searched for faces because of similar photos
+
 ### Requirement: Catalog Backup and Restore
 
 The system SHALL support creating timestamped backups of the catalog file and
@@ -409,7 +463,7 @@ SHALL contain the settings and presets of the application.
 - **THEN** the application SHALL ask whether to create a backup
 - **THEN** it SHALL close after the backup is created, or without one if the user chooses that
 - **THEN** old backups SHALL be pruned according to the retention policy after a new one is created,
-  except for manual ones and those from before a change of the format
+  except for manual ones and those from before an update
 
 #### Scenario: No reason to ask
 - **WHEN** neither the catalog nor the presets changed since the last backup, contains no photos, or the user turned
@@ -429,8 +483,15 @@ SHALL contain the settings and presets of the application.
 - **THEN** the catalog SHALL be backed up in its old format before anything in it changes
 - **THEN** the latest three of these backups SHALL be kept, no matter how many other backups there are
 
+#### Scenario: Update of the format of saved edits
+- **WHEN** the application or the MCP server opens a catalog that was last used by a version with an older format of saved
+  edits, also if the format of the catalog is the same
+- **THEN** the catalog SHALL be backed up in the same way, because the older version cannot open photos that are imported or
+  edited from now on
+- **THEN** opening it again with the same version SHALL NOT create another one of these backups
+
 #### Scenario: Backup before an update fails
-- **WHEN** the backup before a change of the format cannot be created
+- **WHEN** the backup before a change of the format of the catalog or of saved edits cannot be created
 - **THEN** the application SHALL NOT change the catalog until the user chooses to try again or to continue without a
   backup
 - **THEN** the MCP server SHALL stop with the reason
@@ -438,6 +499,7 @@ SHALL contain the settings and presets of the application.
 #### Scenario: No backup without consent
 - **WHEN** the user did not ask for a backup or agree to one
 - **THEN** none SHALL be created, except for the ones before restoring and before a change of the format
+  of the catalog or of saved edits
 
 #### Scenario: Restore a backup
 - **WHEN** a user restores a backup
@@ -610,6 +672,49 @@ controls for the most common filters.
 #### Scenario: A rule with a camera that is not in the library
 - **WHEN** the rule of a smart folder contains a camera without photos in the library
 - **THEN** the menu SHALL still show it, so that the user can remove it
+
+### Requirement: Order of the Library
+
+The library SHALL let the user choose the order of the photos above the grid: by capture time, import time, file name,
+rating, or color label, each in both directions. By default, it SHALL show the photos taken last first. Photos that are
+equal in the chosen order SHALL have the latest first. A photo without a capture time SHALL use the time of its import.
+
+#### Scenario: Sort by rating
+- **WHEN** a user chooses the rating as order
+- **THEN** the grid SHALL show the photos with the highest rating first
+- **THEN** it SHALL show those with the lowest first once the user chooses the other direction
+
+#### Scenario: Same order everywhere
+- **WHEN** a user chooses another order, and then goes to the next photo in the loupe view or in the filmstrip
+- **THEN** it SHALL be the photo that is next in the grid
+
+#### Scenario: Selected photos
+- **WHEN** photos are selected and the user chooses another order
+- **THEN** they SHALL stay selected, and the grid SHALL scroll to the one that was clicked last without Shift
+- **THEN** the controls above the grid SHALL stay where they are
+
+#### Scenario: Numbers in file names
+- **WHEN** photos named "IMG_2.jpg" and "img_10.jpg" are sorted by file name
+- **THEN** "IMG_2.jpg" SHALL be first
+
+#### Scenario: Photos without a color label
+- **WHEN** a user sorts by color label in any direction
+- **THEN** photos without a label SHALL be after all others
+
+#### Scenario: Changing what the photos are sorted by
+- **WHEN** the library is sorted by rating or color label, and the user rates or labels one photo after another
+- **THEN** each photo SHALL stay where it is, so that the next one is the one beside it
+- **THEN** the photos SHALL be sorted again once the user chooses the order again, another filter, or another folder, when
+  photos are added, and after a restart
+
+#### Scenario: Filters and folders
+- **WHEN** a user changes the filter, clears it, or chooses another folder
+- **THEN** the order SHALL stay as it was chosen
+
+#### Scenario: Order after a restart
+- **WHEN** a user chooses an order and starts the application again
+- **THEN** the library SHALL have this order
+- **THEN** switching the settings profile, and taking that back, SHALL NOT change it
 
 ### Requirement: Folder Tree Panel
 

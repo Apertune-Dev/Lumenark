@@ -1,5 +1,5 @@
 //! Repairs that the app places by itself: copied from another photo, on dust, on blemishes of
-//! skin, or on red eyes.
+//! skin, on red eyes, or on single hairs around a head.
 //!
 //! Dust is on the sensor, so it is at the same place in many photos, however the camera was
 //! held. What replaces it is chosen for each photo again. That takes a while, so all of it can
@@ -121,6 +121,8 @@ enum Wanted {
     Blemishes(f32, u8),
     /// How the photo is turned.
     RedEyes(u8),
+    /// With this sensitivity, from 0 to 1, and how the photo is turned.
+    StrayHairs(f32, u8),
 }
 
 /// Finds repairs for the open photo, which can run on another thread.
@@ -149,6 +151,10 @@ impl RepairSearch {
             }
             Wanted::RedEyes(quarter_turns) => {
                 let wanted = self.red_eyes(quarter_turns)?;
+                FoundRepairs::new(&self.photo, &wanted, &self.existing)
+            }
+            Wanted::StrayHairs(sensitivity, quarter_turns) => {
+                let wanted = self.stray_hairs(sensitivity, quarter_turns)?;
                 FoundRepairs::new(&self.photo, &wanted, &self.existing)
             }
         })
@@ -182,18 +188,41 @@ impl RepairSearch {
         self.repairs(RepairKind::RedEye, people.red_eyes(&image))
     }
 
-    fn repairs(&self, kind: RepairKind, places: Vec<Circle>) -> Result<Vec<Repair>, ServiceError> {
-        let range = Repair::RADIUS_RANGE;
-        let repairs = places.into_iter().map(|place| {
-            Ok(Repair {
-                kind,
-                points: vec![self.photo.original_position(place.center, &self.lens)?],
-                radius: place.radius.clamp(*range.start(), *range.end()),
-                softness: Repair::DEFAULT_SOFTNESS,
-                offset: [0.0, 0.0],
-            })
-        });
+    fn stray_hairs(&self, sensitivity: f32, turns: u8) -> Result<Vec<Repair>, ServiceError> {
+        let people = self.people(turns)?;
+        let side = people.hair_side();
+        let image = self.photo.corrected(&self.lens, &self.existing, side)?;
+        let hairs = people.stray_hairs(&image, sensitivity)?;
+        let repairs = hairs
+            .into_iter()
+            .map(|hair| self.repair(RepairKind::Heal, &hair.points, hair.radius));
         repairs.collect()
+    }
+
+    fn repairs(&self, kind: RepairKind, places: Vec<Circle>) -> Result<Vec<Repair>, ServiceError> {
+        let repairs = places
+            .into_iter()
+            .map(|place| self.repair(kind, &[place.center], place.radius));
+        repairs.collect()
+    }
+
+    fn repair(
+        &self,
+        kind: RepairKind,
+        points: &[[f32; 2]],
+        radius: f32,
+    ) -> Result<Repair, ServiceError> {
+        let range = Repair::RADIUS_RANGE;
+        let points = points
+            .iter()
+            .map(|point| self.photo.original_position(*point, &self.lens));
+        Ok(Repair {
+            kind,
+            points: points.collect::<Result<_, _>>()?,
+            radius: radius.clamp(*range.start(), *range.end()),
+            softness: Repair::DEFAULT_SOFTNESS,
+            offset: [0.0, 0.0],
+        })
     }
 }
 
@@ -221,6 +250,13 @@ impl ImageSession {
     /// Prepare to find eyes that are red from a flash.
     pub fn red_eye_search(&self) -> RepairSearch {
         self.repair_search(Wanted::RedEyes(self.graph.geometry.quarter_turns))
+    }
+
+    /// Prepare to find single hairs that stick out from the hair. A higher sensitivity, from 0 to 1,
+    /// also finds weaker ones.
+    pub fn stray_hair_search(&self, sensitivity: f32) -> RepairSearch {
+        let turns = self.graph.geometry.quarter_turns;
+        self.repair_search(Wanted::StrayHairs(sensitivity, turns))
     }
 
     fn repair_search(&self, wanted: Wanted) -> RepairSearch {

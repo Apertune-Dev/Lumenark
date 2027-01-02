@@ -163,6 +163,70 @@ define_messages! {
     SettingsPagePen => "settings-page-pen" [],
     SettingsPageExport => "settings-page-export" [],
     SettingsPageCodecs => "settings-page-codecs" [],
+    SettingsPageContentCredentials => "settings-page-content-credentials" [],
+    // Content Credentials: updating the trust lists (ADR-065).
+    /// Where the lists come from, that nothing about photos is sent, and that
+    /// updates are off by default.
+    ContentCredentialsUpdatesDescription => "content-credentials-updates-description" [],
+    /// The toggle for updating the lists.
+    ContentCredentialsUpdates => "content-credentials-updates" [],
+    /// The button that downloads the lists now.
+    ContentCredentialsUpdateNow => "content-credentials-update-now" [],
+    /// The issue date of the list that is used.
+    ContentCredentialsListDate => "content-credentials-list-date" ["date"],
+    /// The last problem with an update.
+    ContentCredentialsUpdateFailed => "content-credentials-update-failed" ["error"],
+    /// Status message after a successful update.
+    ContentCredentialsUpdated => "content-credentials-updated" ["date"],
+    /// Status message when the list in use is already the newest.
+    ContentCredentialsAlreadyNewest => "content-credentials-already-newest" ["date"],
+    /// Status message when turning updates off could not remove the lists.
+    ContentCredentialsRemoveFailed => "content-credentials-remove-failed" ["error"],
+    // Content Credentials of a photo: the mark in the info panel and the
+    // window with the details. All names and texts come from the file and
+    // stay raw values, shown as plain text.
+    /// The mark when the signature fits and the signer is trusted.
+    CredentialsMarkSigned => "credentials-mark-signed" ["signer"],
+    /// The mark when the signature fits but the signer gave no name.
+    CredentialsMarkSignedNoName => "credentials-mark-signed-no-name" [],
+    /// The mark when the signer is not on the trust list.
+    CredentialsMarkUnknownSigner => "credentials-mark-unknown-signer" [],
+    /// The mark when the photo was changed after it was signed.
+    CredentialsMarkChanged => "credentials-mark-changed" [],
+    /// The mark when the credentials cannot be read.
+    CredentialsMarkUnreadable => "credentials-mark-unreadable" [],
+    /// The mark when the photo names an address for its credentials.
+    CredentialsMarkStoredElsewhere => "credentials-mark-stored-elsewhere" [],
+    /// The title of the window with the details.
+    CredentialsDetailsTitle => "credentials-details-title" [],
+    /// The state line when the signer is trusted.
+    CredentialsDetailsStateTrusted => "credentials-details-state-trusted" [],
+    /// The state line when the signer is not on the trust list.
+    CredentialsDetailsStateUnknown => "credentials-details-state-unknown" [],
+    /// The state line when the photo was changed after signing.
+    CredentialsDetailsStateChanged => "credentials-details-state-changed" [],
+    /// Row label for the name of the signer.
+    CredentialsSigner => "credentials-signer" [],
+    /// Row label for the issuer of the certificate.
+    CredentialsSignerIssuer => "credentials-signer-issuer" [],
+    /// Row label for the time of the signature.
+    CredentialsSigningTime => "credentials-signing-time" [],
+    /// Row label for the device or program that made the credentials.
+    CredentialsGenerator => "credentials-generator" [],
+    /// Row label for the kinds of edits in the credentials.
+    CredentialsActions => "credentials-actions" [],
+    /// Shown when the credentials say that AI was used.
+    CredentialsAiUsed => "credentials-ai-used" [],
+    /// Heading for the earlier versions in the credentials.
+    CredentialsIngredients => "credentials-ingredients" [],
+    /// State of an earlier version whose signature fits.
+    CredentialsIngredientValid => "credentials-ingredient-valid" [],
+    /// State of an earlier version that was changed after signing.
+    CredentialsIngredientChanged => "credentials-ingredient-changed" [],
+    /// State of an earlier version that could not be checked.
+    CredentialsIngredientUnknown => "credentials-ingredient-unknown" [],
+    /// The issue date of the trust list that was used.
+    CredentialsTrustListDate => "credentials-trust-list-date" ["date"],
     // Codec settings and neutral capability/guidance descriptors.
     /// Stable keys: built-in, installed, fallback, not-offered, missing.
     CodecAvailability => "codec-availability" ["status"],
@@ -793,6 +857,21 @@ define_messages! {
     LibrarySelectedCameras => "library-selected-cameras" ["count"],
     LibrarySelectedLenses => "library-selected-lenses" ["count"],
     LibraryClearFilter => "library-clear-filter" [],
+    LibrarySortChosen => "library-sort-chosen" ["key", "direction"],
+    LibrarySortHint => "library-sort-hint" [],
+    LibrarySortCaptureTime => "library-sort-capture-time" [],
+    LibrarySortImportTime => "library-sort-import-time" [],
+    LibrarySortFileName => "library-sort-file-name" [],
+    LibrarySortRating => "library-sort-rating" [],
+    LibrarySortColorLabel => "library-sort-color-label" [],
+    LibrarySortLatest => "library-sort-latest" [],
+    LibrarySortOldest => "library-sort-oldest" [],
+    LibrarySortAToZ => "library-sort-a-to-z" [],
+    LibrarySortZToA => "library-sort-z-to-a" [],
+    LibrarySortHighest => "library-sort-highest" [],
+    LibrarySortLowest => "library-sort-lowest" [],
+    LibrarySortRed => "library-sort-red" [],
+    LibrarySortMagenta => "library-sort-magenta" [],
     LibraryShownSelected => "library-shown-selected" ["shown", "total", "selected"],
     LibrarySelectAll => "library-select-all" [],
     LibrarySelectNone => "library-select-none" [],
@@ -1594,6 +1673,19 @@ define_messages! {
     ImportGroupWithKey => "import-group-with-key" ["action", "key"],
     ImportGroupSharpest => "import-group-sharpest" ["title"],
     ImportSharpestHint => "import-sharpest-hint" [],
+    FacesSharper => "faces-sharper" [],
+    FacesSharperHint => "faces-sharper-hint" [],
+    FacesClosedEyes => "faces-closed-eyes" ["count"],
+    FacesClosedEyesHint => "faces-closed-eyes-hint" ["count"],
+    /// The title of a photo, with one thing that is known about it.
+    FacesTitle => "faces-title" ["title", "hint"],
+    /// On the face of somebody who seems to have closed eyes.
+    FacesClosed => "faces-closed" [],
+    FacesLarge => "faces-large" [],
+    FacesLargeHint => "faces-large-hint" [],
+    FacesMeasuring => "faces-measuring" [],
+    ImportFindFaces => "import-find-faces" [],
+    ImportFindFacesHint => "import-find-faces-hint" [],
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
 
@@ -1745,6 +1837,8 @@ define_messages! {
     DevelopChannelEdited => "develop-channel-edited" ["name"],
     DevelopCurveRemovePoint => "develop-curve-remove-point" [],
     DevelopCurveRemovePointHint => "develop-curve-remove-point-hint" [],
+    /// `region` is a stable select key of a range of tones that bends a curve.
+    DevelopCurveRegionName => "develop-curve-region-name" ["region"],
     DevelopMixerNotUsedBw => "develop-mixer-not-used-bw" [],
     DevelopSharpeningAmount => "develop-sharpening-amount" [],
     DevelopSharpeningRadius => "develop-sharpening-radius" [],
@@ -2264,12 +2358,18 @@ define_messages! {
     DevelopCanvasNoteColorBrush => "develop-canvas-note-color-brush" [],
 
     // The people tool and the retouch menu. The part and retouch names that
-    // are stored as layer names stay raw through parts_name and Retouch::name;
+    // are stored as layer names stay raw through parts_name and Step::name;
     // these selects are the display mapping with stable keys.
     /// `part` is a stable select key of a person part.
     DevelopPersonPartName => "develop-person-part-name" ["part"],
     /// `part` is a stable select key of a person part.
     DevelopPersonPartHint => "develop-person-part-hint" ["part"],
+    DevelopPersonPartUnderEyes => "develop-person-part-under-eyes" [],
+    DevelopPersonPartUnderEyesHint => "develop-person-part-under-eyes-hint" [],
+    DevelopPersonPartFaceHighlights => "develop-person-part-face-highlights" [],
+    DevelopPersonPartFaceHighlightsHint => "develop-person-part-face-highlights-hint" [],
+    DevelopPersonPartFaceShadows => "develop-person-part-face-shadows" [],
+    DevelopPersonPartFaceShadowsHint => "develop-person-part-face-shadows-hint" [],
     /// Also the "People" menu button of the layers panel.
     DevelopPeopleName => "develop-people-name" [],
     DevelopPeopleRetouchLabel => "develop-people-retouch-label" [],
@@ -2277,10 +2377,16 @@ define_messages! {
     DevelopPeopleRemoveBlemishesHint => "develop-people-remove-blemishes-hint" [],
     DevelopPeopleRemoveRedEyes => "develop-people-remove-red-eyes" [],
     DevelopPeopleRemoveRedEyesHint => "develop-people-remove-red-eyes-hint" [],
+    DevelopPeopleRemoveStrayHairs => "develop-people-remove-stray-hairs" [],
+    DevelopPeopleRemoveStrayHairsHint => "develop-people-remove-stray-hairs-hint" [],
     /// `retouch` is a stable select key ("smooth-skin"/"brighten-eyes"/"whiten-teeth").
     DevelopRetouchName => "develop-retouch-name" ["retouch"],
     /// `retouch` is a stable select key, shared with DevelopRetouchName.
     DevelopRetouchHint => "develop-retouch-hint" ["retouch"],
+    DevelopRetouchDarkCircles => "develop-retouch-dark-circles" [],
+    DevelopRetouchDarkCirclesHint => "develop-retouch-dark-circles-hint" [],
+    DevelopRetouchContour => "develop-retouch-contour" [],
+    DevelopRetouchContourHint => "develop-retouch-contour-hint" [],
     DevelopPeopleChoose => "develop-people-choose" [],
     DevelopPeopleChooseHint => "develop-people-choose-hint" [],
     DevelopPeopleEveryone => "develop-people-everyone" [],
@@ -2459,6 +2565,9 @@ define_messages! {
     DevelopRepairSearchEyes => "develop-repair-search-eyes" [],
     DevelopRepairSearchRedEyesHint => "develop-repair-search-red-eyes-hint" [],
     DevelopRepairSearchFindRedEyes => "develop-repair-search-find-red-eyes" [],
+    DevelopRepairSearchHair => "develop-repair-search-hair" [],
+    DevelopRepairSearchStrayHairsHint => "develop-repair-search-stray-hairs-hint" [],
+    DevelopRepairSearchFindStrayHairs => "develop-repair-search-find-stray-hairs" [],
     DevelopRepairSearchAll => "develop-repair-search-all" [],
     DevelopRepairSearchCopy => "develop-repair-search-copy" [],
     DevelopRepairSearchCopyHint => "develop-repair-search-copy-hint" [],
@@ -2467,6 +2576,7 @@ define_messages! {
     DevelopStatusLookingForDust => "develop-status-looking-for-dust" [],
     DevelopStatusLookingForBlemishes => "develop-status-looking-for-blemishes" [],
     DevelopStatusLookingForRedEyes => "develop-status-looking-for-red-eyes" [],
+    DevelopStatusLookingForStrayHairs => "develop-status-looking-for-stray-hairs" [],
     DevelopStatusPastingRepairs => "develop-status-pasting-repairs" [],
     DevelopStatusNoRepairsToCopy => "develop-status-no-repairs-to-copy" [],
     /// `count` is the raw number of copied repairs.
@@ -2582,6 +2692,7 @@ define_messages! {
     PrintNoPhotos => "print-no-photos" [],
     PrintPhotosNotLoaded => "print-photos-not-loaded" [],
     PrintPhotosToPrint => "print-photos-to-print" [],
+    PrintPhotosMissing => "print-photos-missing" ["count"],
     /// `number` is the 1-based position of the photo in the filmstrip.
     PrintPhotoNumber => "print-photo-number" ["number"],
     PrintSaveAsPdf => "print-save-as-pdf" [],
@@ -2612,6 +2723,13 @@ define_messages! {
     PrintAlignment => "print-alignment" [],
     /// Stable keys: center, top-left.
     PrintAlignmentValue => "print-alignment-value" ["alignment"],
+    PrintCaption => "print-caption" [],
+    /// Stable keys: none, title, caption, file-name.
+    PrintCaptionValue => "print-caption-value" ["text"],
+    PrintCaptionSizePrefix => "print-caption-size-prefix" [],
+    PrintCaptionMissing => "print-caption-missing" ["count"],
+    PrintCaptionNoRoom => "print-caption-no-room" ["count"],
+    PrintCaptionUnknownCharacters => "print-caption-unknown-characters" ["count"],
     PrintRowsPrefix => "print-rows-prefix" [],
     PrintColumnsPrefix => "print-columns-prefix" [],
     PrintSpacingPrefix => "print-spacing-prefix" [],
@@ -2622,6 +2740,8 @@ define_messages! {
     PrintPage => "print-page" [],
     PrintPaper => "print-paper" [],
     PrintPaperCustom => "print-paper-custom" [],
+    PrintPaperWidthPrefix => "print-paper-width-prefix" [],
+    PrintPaperHeightPrefix => "print-paper-height-prefix" [],
     PrintOrientation => "print-orientation" [],
     /// Stable keys: portrait, landscape.
     PrintOrientationValue => "print-orientation-value" ["orientation"],
@@ -2631,6 +2751,10 @@ define_messages! {
     PrintMarginSide => "print-margin-side" ["side"],
     PrintOutput => "print-output" [],
     PrintDpiPrefix => "print-dpi-prefix" [],
+    PrintColors => "print-colors" [],
+    PrintColorsHint => "print-colors-hint" [],
+    PrintProfileHint => "print-profile-hint" [],
+    ErrorPrintCmykProfile => "error-print-cmyk-profile" [],
     PrintSharpening => "print-sharpening" [],
     /// Stable keys: none, print-glossy, print-matte, screen.
     PrintSharpeningValue => "print-sharpening-value" ["preset"],
@@ -2674,6 +2798,9 @@ define_messages! {
     ExportActionNotReadyHint => "export-action-not-ready-hint" [],
     ExportActionExport => "export-action-export" [],
     ExportActionExportHint => "export-action-export-hint" [],
+    /// Warning before an export that does not keep the Content Credentials
+    /// of queued photos. { $count } is how many photos have credentials.
+    ExportCredentialsLost => "export-credentials-lost" ["count"],
     ExportCameraJpeg => "export-camera-jpeg" [],
     ExportCameraJpegPublishHint => "export-camera-jpeg-publish-hint" [],
     ExportCameraJpegHint => "export-camera-jpeg-hint" [],
@@ -2741,9 +2868,12 @@ define_messages! {
     /// Stable keys: full, long-edge, width, height, percent. `pixels` and
     /// `percent` are raw numbers; unused ones are 0.
     ExportResizeLabel => "export-resize-label" ["kind", "pixels", "percent"],
+    /// `megapixels` is a formatted number, such as 2.5.
+    ExportResizeMegapixels => "export-resize-megapixels" ["megapixels"],
     ExportOwnSizeLongEdge => "export-own-size-long-edge" [],
     ExportOwnSizeWidth => "export-own-size-width" [],
     ExportOwnSizeHeight => "export-own-size-height" [],
+    ExportOwnSizeMegapixels => "export-own-size-megapixels" [],
     ExportOwnSizePercent => "export-own-size-percent" [],
     ExportResizeDragHintEnlarged => "export-resize-drag-hint-enlarged" [],
     ExportResizeDragHintNotEnlarged => "export-resize-drag-hint-not-enlarged" [],
@@ -2764,6 +2894,10 @@ define_messages! {
     /// `start` is stopped/finished; the `*-kind` arguments are zero/nonzero
     /// and gate their raw count argument.
     ExportStatusSummary => "export-status-summary" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining"],
+    /// The same summary, repeated with how many exported photos had Content
+    /// Credentials that the export did not keep. Used only when that number
+    /// is above zero; `credentials-kind` gates the raw `credentials` count.
+    ExportStatusSummaryCredentialsLost => "export-status-summary-credentials-lost" ["start", "written", "skipped-kind", "skipped", "failed-kind", "failed", "remaining-kind", "remaining", "credentials-kind", "credentials"],
     ExportProgressPhotos => "export-progress-photos" ["done", "total"],
     /// `percent` is the raw formatted enlargement percentage.
     ExportProgressEnlarging => "export-progress-enlarging" ["done", "total", "percent"],
@@ -4257,6 +4391,29 @@ mod tests {
         assert_eq!(
             summary("finished", 2, 1, 0, 0),
             "Export finished: 2 exported, 1 skipped"
+        );
+        let summary_lost = |start: &str, written: usize, credentials: usize| {
+            let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+            let args = MessageArgs::new()
+                .with("start", start)
+                .with("written", written)
+                .with("skipped-kind", "zero")
+                .with("skipped", 0_usize)
+                .with("failed-kind", "zero")
+                .with("failed", 0_usize)
+                .with("remaining-kind", "zero")
+                .with("remaining", 0_usize)
+                .with("credentials-kind", kind(credentials))
+                .with("credentials", credentials);
+            localization.format(MessageId::ExportStatusSummaryCredentialsLost, &args)
+        };
+        assert_eq!(
+            summary_lost("finished", 2, 1),
+            "Export finished: 2 exported, Content Credentials not kept (1)"
+        );
+        assert_eq!(
+            summary_lost("stopped", 1, 3),
+            "Export stopped: 1 exported, Content Credentials not kept (3)"
         );
         let args = MessageArgs::new().with(TECHNICAL_DETAILS, "disk full");
         assert_eq!(

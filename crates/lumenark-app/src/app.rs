@@ -55,6 +55,7 @@ use crate::import::Import;
 use crate::import::file_drop::FileDrop;
 use crate::import::watch::Watch;
 use crate::library::description_editor::DescriptionReader;
+use crate::library::face_views::FaceViews;
 use crate::library::merge_window::PhotoMerge;
 use crate::library::missing_files::MissingFiles;
 use crate::library::sidecar_writer::SidecarWriter;
@@ -1723,7 +1724,7 @@ pub struct LumenarkApp {
     /// The photo of the library that the user chose, until it is shown.
     pub(crate) opening: Option<ImageId>,
     /// The photo that the filmstrip has scrolled to.
-    pub(crate) shown_in_filmstrip: Option<ImageId>,
+    pub(crate) shown_in_filmstrip: Option<(ImageId, usize)>,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Cached thumbnails for the layer stack panel.
@@ -1750,6 +1751,8 @@ pub struct LumenarkApp {
     pub(crate) lens_panel: LensPanel,
     /// The map in the photo info.
     pub(crate) map_panel: crate::develop::map_panel::MapPanel,
+    /// The Content Credentials shown in the photo info.
+    pub(crate) credentials: crate::develop::credentials::CredentialsView,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
     /// State of the Print module.
@@ -1780,6 +1783,8 @@ pub struct LumenarkApp {
     pub(crate) compare_canvas: ImageCanvas,
     /// The preview texture for the right side of the compare view.
     pub(crate) compare_preview: PreviewTexture,
+    /// The faces of two similar photos.
+    pub(crate) face_views: FaceViews,
     /// Last known zoom of the left canvas, for change detection.
     pub(crate) compare_last_left_view: (f32, egui::Vec2),
     /// Last known zoom of the right canvas, for change detection.
@@ -1894,6 +1899,7 @@ impl LumenarkApp {
             denoise_tool: DenoiseTool::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
             map_panel: crate::develop::map_panel::MapPanel::new(),
+            credentials: crate::develop::credentials::CredentialsView::default(),
             export_state: crate::export::run::ExportState::default(),
             print_state: crate::print::PrintState::new(),
             copied_adjustments: None,
@@ -1911,6 +1917,7 @@ impl LumenarkApp {
             compare_loading: false,
             compare_canvas: ImageCanvas::default(),
             compare_preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            face_views: FaceViews::new(cc.wgpu_render_state.clone()),
             compare_last_left_view: ImageCanvas::default().view(),
             compare_last_right_view: ImageCanvas::default().view(),
             snapshot_name: String::new(),
@@ -1934,7 +1941,9 @@ impl LumenarkApp {
         };
 
         app.library.layer_templates = app.layer_templates.names();
+        app.library.show_in_order(app.settings.library_order);
         app.start_catalog(&cc.egui_ctx);
+        app.update_trust_lists_at_startup(&cc.egui_ctx);
         app.apply_screen();
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
@@ -2081,6 +2090,13 @@ impl LumenarkApp {
                 TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
+                TaskResult::TrustListsUpdated(result) => self.finish_trust_list_update(result),
+                TaskResult::CredentialsRead { image, result } => {
+                    self.finish_credentials_read(image, result);
+                }
+                TaskResult::ExportCredentialsChecked { ids, format, with } => {
+                    self.finish_export_credentials_check(ids, format, with);
+                }
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::SourceCards(result) => self.show_source_cards(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
@@ -2186,6 +2202,7 @@ impl LumenarkApp {
     pub(crate) fn show_other_effects(&mut self) {
         self.invalidate_previews();
         self.compare_preview.invalidate();
+        self.face_views.invalidate();
         self.layer_thumbnails.clear();
         self.histogram.invalidate();
     }
@@ -2530,6 +2547,9 @@ impl LumenarkApp {
         self.settings_window.collaboration.cancel();
         self.ai_check = AiCheck::default();
         self.key_entry = KeyEntry::default();
+        if self.settings.library_order != previous.library_order {
+            self.library.show_in_order(self.settings.library_order);
+        }
         theme::apply(ctx, &self.settings.theme);
         let placeholder = StatusMessage::legacy(&self.localization, String::new(), false);
         let before = std::mem::replace(&mut self.status, placeholder);
@@ -2624,6 +2644,7 @@ impl LumenarkApp {
         self.unsaved_edits = true;
         self.show_before = false;
         self.camera_jpeg.close();
+        self.print_state.reload_photos();
         self.invalidate_open_photo();
         self.histogram.invalidate();
     }
@@ -2776,6 +2797,7 @@ impl eframe::App for LumenarkApp {
         self.ui_shared_projects(ctx);
         self.ui_publish_dialog(ctx);
         self.ui_about(ctx);
+        self.ui_credentials_window(ctx);
         self.ui_problem_reports(ctx);
         self.ui_second_window(ctx);
 
@@ -4409,9 +4431,7 @@ mod tests {
             ServiceError::Image(lumenark_image::ImageError::LensDatabase(
                 "db error".to_string(),
             )),
-            ServiceError::Image(lumenark_image::ImageError::Watermark(
-                "wm error".to_string(),
-            )),
+            ServiceError::Image(lumenark_image::ImageError::Text("wm error".to_string())),
             ServiceError::Image(lumenark_image::ImageError::Effect {
                 name: "blur".to_string(),
                 message: "effect error".to_string(),

@@ -10,6 +10,7 @@ mod api_keys;
 mod app_folders;
 mod assistants;
 mod backup;
+mod credentials;
 mod develop;
 mod error;
 mod export;
@@ -48,6 +49,12 @@ pub use assistants::{AssistantChange, AssistantImport, AssistantSettings, Assist
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RepairOutcome,
     RestoreReport, RestoredSettings, UsableBackup, back_up_before_update,
+};
+pub use credentials::{
+    BUNDLED_TRUST_LIST_DATE, ContentCredentialsSettings, Credentials, CredentialsState,
+    IngredientCredentials, IngredientState, SignatureState, TRUST_LIST_BASE_URL, TrustListUpdate,
+    TrustListUpdateError, TrustLists, bundled_trust_lists, has_credentials, read_credentials,
+    remove_stored_trust_lists, trust_lists, update_trust_lists,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DenoiseJob,
@@ -103,15 +110,15 @@ pub use import::{
 };
 pub use library::camera_jpeg::open_camera_jpeg;
 pub use library::{
-    FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library, LibraryStepKind,
-    NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, PhotoDetails, ProjectFolderCheck,
-    ProjectPlace, SeparateReport, SimilarGroup, SimilarNewPhoto, SimilarPhoto, SystemTrash,
-    TimeChange, TrashFailure, TrashMover, TrashProblem, TrashReport, UndoneStep, add_comment,
-    calculate_perceptual_hashes, can_use_file_of, check_project_folder, combine_pairs,
-    comment_projection, delete_comment, delete_comment_at_revision, edit_comment,
-    edit_comment_at_revision, export_folders_inside, find_missing_files, find_pairs,
-    find_similar_photos, list_comments, missing_photos, parse_library_query, photo_details,
-    prepare_new_files, separate_pairs, sharpest_photos,
+    FaceHint, FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library,
+    LibraryStepKind, NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, PhotoDetails,
+    PhotoHint, ProjectFolderCheck, ProjectPlace, SeparateReport, SharpPart, SimilarGroup,
+    SimilarNewPhoto, SimilarPhoto, SystemTrash, TimeChange, TrashFailure, TrashMover, TrashProblem,
+    TrashReport, UndoneStep, add_comment, calculate_perceptual_hashes, can_use_file_of,
+    check_project_folder, combine_pairs, comment_projection, delete_comment,
+    delete_comment_at_revision, edit_comment, edit_comment_at_revision, export_folders_inside,
+    find_missing_files, find_pairs, find_similar_photos, list_comments, missing_photos,
+    parse_library_query, photo_details, photo_hints, prepare_new_files, separate_pairs,
 };
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
@@ -151,12 +158,13 @@ pub use preview::{
     validate_encoded_preview,
 };
 pub use print::{
-    Alignment, ContactSheetOptions, LayoutTemplate, MM_PER_INCH, Orientation, PageSetup, PaperSize,
-    PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintError, PrintJob, PrintPage,
-    PrintPhoto, PrintPreset, PrintProgress, PrintRun, PrintSettings, PrintTarget, PrinterInfo,
-    RenderedPage, SingleImageOptions, builtin_print_presets, compute_placements, find_print_preset,
-    page_to_print_page, photos_to_enlarge, platform_backend, render_pages, render_preview,
-    write_pdf,
+    Alignment, CaptionCheck, CaptionOptions, CaptionText, ContactSheetOptions, LayoutTemplate,
+    MM_PER_INCH, Orientation, PageSetup, PaperSize, PhotoSize, PicturePackageOptions, Placement,
+    PrintBackend, PrintError, PrintJob, PrintPage, PrintPhoto, PrintPreset, PrintProgress,
+    PrintRun, PrintSettings, PrintTarget, PrintTexts, PrinterInfo, RenderedPage,
+    SingleImageOptions, builtin_print_presets, check_captions, find_print_preset,
+    page_to_print_page, photos_to_enlarge, platform_backend, print_placements, render_pages,
+    render_preview, write_pdf,
 };
 pub use problem_report::{
     CrashedSession, ProblemFacts, ProblemLog, ReportedSession, log_graphics_card, log_opened_photo,

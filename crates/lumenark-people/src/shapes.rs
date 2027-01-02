@@ -12,6 +12,20 @@ const EYES: [&[usize]; 2] = [
         263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466,
     ],
 ];
+/// Around both eyes with their eyelids.
+pub const EYE_SURROUNDINGS: [&[usize]; 2] = [
+    &[
+        130, 25, 110, 24, 23, 22, 26, 112, 243, 190, 56, 28, 27, 29, 30, 247,
+    ],
+    &[
+        359, 255, 339, 254, 253, 252, 256, 341, 463, 414, 286, 258, 257, 259, 260, 467,
+    ],
+];
+/// Both corners of each eye, and points of the lower and the upper eyelid that are above each other.
+pub const EYELIDS: [([usize; 2], [[usize; 2]; 3]); 2] = [
+    ([33, 133], [[144, 160], [145, 159], [153, 158]]),
+    ([362, 263], [[380, 385], [374, 386], [373, 387]]),
+];
 /// The center, and four points around it.
 const IRISES: [[usize; 5]; 2] = [[468, 469, 470, 471, 472], [473, 474, 475, 476, 477]];
 const EYEBROWS: [&[usize]; 2] = [
@@ -70,7 +84,7 @@ impl Canvas {
         }
     }
 
-    fn add(&mut self, outline: &[[f32; 2]]) {
+    pub fn add(&mut self, outline: &[[f32; 2]]) {
         self.draw(outline, |place| contains(outline, place), f32::max);
     }
 

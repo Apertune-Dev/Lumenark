@@ -128,6 +128,10 @@ the address of the form that it opens.
 - **THEN** the report SHALL NOT show the home folder and the name of the user in them
 - **THEN** it SHALL say that names of photos and folders can still be in it
 
+#### Scenario: Private places
+- **WHEN** the log says that parts of the map for a photo with a location could not be loaded
+- **THEN** the report SHALL NOT say which area they show
+
 #### Scenario: Long log
 - **WHEN** the log is longer than an issue on GitHub can be
 - **THEN** the report SHALL have its start and its end, and say that lines are left out

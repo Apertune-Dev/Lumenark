@@ -79,6 +79,7 @@ bundle before signing the enclosing app.
 - [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does. Each choice goes on to the next photo, Ctrl+Z takes it back, and Enter after the last one only opens the question. If some photos of a burst are blurred, the others are marked as **Sharper**, and one of them stays
 - [ ] A camera connected by USB: a burst becomes one stack in the import view, and a double click shows a photo large after a moment. The camera works with other programs again after the view was closed
 - [ ] The import view finds a burst and a renamed copy on the same memory card and shows each as one stack that opens below its row. If some photos of a burst are blurred, the others are marked as **Sharper**, and the comparison starts with one of them. **Review groups…** compares them: X, P, and B go on to the next photo, Enter skips the rest, and Ctrl+Z takes it back. Skipped photos are not imported, and the Library does not find those again that were kept together
+- [ ] Own bursts of people, with somebody who blinks, and one that is focused on the background: **Closed eyes** and **Sharper faces** are on the right photos, before the import and with **Find similar photos…**. Also with glasses, sunglasses, narrow eyes, children, and laughing people, and with a group of ten. **F** shows the faces large without waiting noticeably. The import view stays usable during the search, and no photo is marked with **Compare faces in similar photos** turned off. In German and in a window with half the width of the screen, all buttons of both comparisons and the marks on the small photos are readable, and the mark of a photo in an open stack explains itself when the pointer is on it
 
 ## Develop
 
@@ -90,6 +91,8 @@ bundle before signing the enclosing app.
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
 - [ ] The **History** tab shows the camera data below the steps, and for a photo with a location a map with pictures of the area. Focus area and distance are there for a photo of a Nikon or another camera that stores them. For a locked photo of a shared project, the steps cannot be clicked, but the data can be read
+- [ ] The map in the **History** tab shows an area that was seen before also without a network, after a restart. With **Show a map for photos with a location** turned off in the settings, only the coordinates and the name of the place are there
+- [ ] A photo with Content Credentials shows a mark below the camera data in the **History** tab of Develop, and clicking the mark opens the window with the details. A photo without credentials shows no mark
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there
 - [ ] A profile made from a photo of a Calibrite ColorChecker Passport Photo 2: the chart is found, its colors look right, other photos in the same light too, and another app can open the file
 - [ ] Colors look like in another color-managed app. On a wide-gamut screen, saturated colors are visible without choosing anything
@@ -115,8 +118,12 @@ bundle before signing the enclosing app.
 - [ ] **Wheel** in Develop selects the colors that the wheel shows, also in a RAW photo. Its range can be turned, made wider, and limited to strong or pale colors, and a click on the photo moves it
 - [ ] **Dodge and burn** in Develop makes own portraits and landscapes lighter and darker little by little, without visible edges of the strokes, also with the pressure of a pen. Shadows, midtones, and highlights react as expected, also in RAW photos, and painting stays smooth after about a hundred strokes
 - [ ] **AI noise removal** in the Detail tab makes own photos with a high ISO value clean without losing details, for each camera and also for a JPEG. It uses the graphics card on Windows, macOS, and Linux, takes a few seconds, and the app stays usable. Exports, also of several photos that got the edits pasted, look the same
-- [ ] **Enlarge with AI** in Export makes own photos larger with sharp edges and natural skin, leaves, and letters, at 200% and 400%, also from a RAW photo and a strong crop. It uses the graphics card on Windows, macOS, and Linux and takes seconds, the app stays usable, and **Cancel** stops it. A print of the result looks better than one of the normal export
+- [ ] **Enlarge with AI** in Export makes own photos larger with sharp edges and natural skin, leaves, and letters, at 200%, 400%, and 400 megapixels, also from a RAW photo and a strong crop. It uses the graphics card on Windows, macOS, and Linux and takes seconds, the app stays usable, and **Cancel** stops it. A print of the result looks better than one of the normal export
 - [ ] **Enlarge with AI** in Print makes a strong crop on A4 sharper than without it, on paper and in a PDF file. The app stays usable meanwhile, and **Cancel** stops it without a print. Turned and cropped photos keep their shape, and the page has the chosen size on Windows, macOS, and Linux
+- [ ] **Print** on a real printer, on Linux, Windows, and macOS each: the default printer is chosen, a photo on A4 has the margins of the preview on all sides, a page in landscape format fills the paper and is not squeezed, paper of 10 × 15 cm works, two copies of two pages come out as often as chosen, and with two-sided printing turned on in the printer, two copies of one page come out on two sheets
+- [ ] **Print** with the ICC profile of a real printer and paper, and the color correction of the printer turned off, looks like the soft proof
+- [ ] In Print, **Text below** shows a new title after typing one for several photos in the Library and confirming the question. Undo with Ctrl+Z changes the preview
+- [ ] **Text below** in Print is sharp and easy to read on paper, also below a photo that was turned
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why
@@ -124,6 +131,7 @@ bundle before signing the enclosing app.
 ## Export
 
 - [ ] The folder window opens, and exported files open in other apps with the same colors
+- [ ] An export of a photo with Content Credentials warns above the export button that the credentials are not kept, and the report after the export says so; a DNG export shows no warning
 - [ ] An HDR JPEG is bright in Chrome on an HDR screen, and looks like the ordinary photo elsewhere
 - [ ] A folder with letters like "ä" or "日本" in its name works
 - [ ] Closing during an export asks what to do, and the rest can be continued after the next start
@@ -135,13 +143,13 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 **Library and import**
 
-- [ ] Import from a real camera and memory card, also with RAW and JPEG pairs, presets, duplicates, and videos
+- [ ] Import from a real camera by USB and from a memory card, on Linux, Windows, and macOS, also with RAW and JPEG pairs, presets, duplicates, and videos. Only an ordinary import from a memory card on Fedora is done
 - [ ] Files and a single folder dragged from the file browser of the system onto the Library open the import view with exactly them, and dropping them while an import runs asks to wait
 - [ ] The same on Wayland (GNOME and KDE), X11, Windows, and macOS: the folder under the pointer is highlighted on Wayland, and suggested in the import view. Copying and pasting text still works afterwards, also with the second window open
 - [ ] Show the camera JPEG of RAW and JPEG pairs (J) in the Library and in Develop, also HEIC and photos in portrait
       format, and export it
 - [ ] While more than 10,000 photos are imported, with the catalog on a hard disk if possible, the window stays responsive in Library and Develop, and no error about the catalog appears
-- [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a card reader and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser, the next card in the same reader is recognized, and with a file of the card open in another program, the report says why it was not ejected
+- [ ] **Eject the memory card after the import** on Windows, macOS, and Linux, with a USB card reader, a card slot built into a computer, and, if possible, a camera that appears as a drive, and once with the folder of the card chosen with **Choose…**: the card is gone from the file browser (on Linux, not with a built-in slot or a USB reader that cannot eject), the next card in the same reader is recognized, and with a file of the card open in another program, or the card open in the file browser, either it is ejected or the report says why not
 - [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
 - [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
 - [ ] RAW photos of real cameras, one of each that is at hand, and HEIC photos appear a few seconds after copying them into a watched
@@ -184,6 +192,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 **Develop**
 
 - [ ] **People > Retouch** with own portraits: blemishes are repaired and moles stay, smooth skin looks natural at 100%, and eyes and teeth look right, for light and dark skin, a beard, a group, and a RAW photo
+- [ ] **Remove dark circles**, **Contour faces**, and **Remove stray hairs** with own portraits, for light and dark skin, glasses, a beard, a turned head, a group, and a RAW photo: the result looks natural at 100%, no edges or gray spots are visible on the skin, and single hairs are gone without marks in the background
 - [ ] **Remove red eyes** with own photos taken with a flash: pupils look natural, the reflection stays, and normal eyes, also brown ones, do not change. The same by hand with **Red eye** in the repair tool
 - [ ] **Merge to HDR…** with own photos, taken from a tripod and by hand, with people or leaves that move, and with a camera of each manufacturer: edges are sharp, nothing appears twice, and colors are like in the photo with the middle exposure. The DNG file opens in another application
 - [ ] **Merge to Panorama…** with own photos taken by hand, in one row, in two rows, and all around, also with automatic exposure and people who walk: the horizon is level, and no seam is visible at 100%
@@ -229,8 +238,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 ## Closing
 
-- [ ] The first start with a library from the previous release creates a backup "Before an update", and the previous
-      release can open that backup
+- [ ] The first start with a library from the previous release creates a backup "Before an update", also if only the format
+      of saved edits is newer. The previous release can open that backup, and its photos
 - [ ] **Custom fields…** below the metadata of a photo: add a field, fill it in for several photos, find them with the
       search, and undo it
 - [ ] A template for custom fields fills in only fields without a value, with **Fill in** below the metadata and at import
@@ -240,4 +249,5 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       backup. Without backups, it offers an empty library. A `damaged` file is next to the catalog each time
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 
-Report what fails with the system, the graphics card, and the steps.
+Report what fails with the system, the graphics card, and the steps. What was tried goes into the table
+[Checked by hand](roadmap.md#checked-by-hand).

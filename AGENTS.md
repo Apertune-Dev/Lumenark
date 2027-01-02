@@ -109,13 +109,13 @@ requirements by their headings (`### Requirement:`), because some specs are long
 |---|---|---|---|
 | Import, cameras, watched folders | `image-import`, `tethering` | ADR-015, 017, 028, 029, 030, 067 | services: `import.rs`, `import/photo_import.rs`, `import/scan.rs`, `import/jobs.rs`, `tethering.rs`; app: `import.rs`, `import/view.rs`, `import/file_drop.rs`, `screens/latest_capture.rs` |
 | Library, search, metadata | `library` | ADR-002, 015, 027, 036, 047, 059, 064 | services: `library.rs`, `metadata.rs`, `metadata/sidecar.rs`, `metadata/xmp.rs`; `lumenark-catalog`; app: `library.rs`, `library/view.rs` |
-| Similar photos | `library`, `image-import` | ADR-046 | services: `library/similar_photos.rs`, `library/sharpest_photos.rs`, `import/scan.rs`; app: `library/similar_review.rs`, `import/similar.rs`, `import/group_review.rs`, `import/stacks.rs`; image: `perceptual_hash.rs`, `sharpness.rs` |
+| Similar photos | `library`, `image-import` | ADR-046 | services: `library/similar_photos.rs`, `library/photo_hints.rs`, `import/scan.rs`; app: `library/similar_review.rs`, `library/face_views.rs`, `import/similar.rs`, `import/group_review.rs`, `import/stacks.rs`; image: `perceptual_hash.rs`, `sharpness.rs`; people: `looks.rs` |
 | Adjustments and rendering | `develop`, `gpu-compute` | ADR-004, 005, 012, 014, 018, 019, 022, 023, 026; "Non-destructive editing model" in `docs/architecture.md` | image: `plan.rs`, `adjust.rs`, `gpu/`, `cpu/`; services: `develop.rs`; app: `develop.rs`, `develop/editor.rs`, `develop/adjustments_panel.rs` |
 | Color, screens, HDR | `develop`, `export` | ADR-019, 032, 033, 034, 035, 037, 039 | image: `output_color.rs`, `profile.rs`, `hdr.rs`; app: `screens.rs`; `lumenark-screen` |
 | Crop, lens, repairs | `develop` | ADR-020, 021, 024, 025, 038, 042 | core: `geometry.rs`, `lens.rs`, `repair.rs`; services: `develop/repairs.rs`, `develop/mask_moves.rs`, `add_ons/lens_profiles.rs` |
 | Merging photos | `develop`, `library` | ADR-058 | image: `merge.rs`, `merge/hdr.rs`, `merge/panorama.rs`, `merge/align.rs`, `merge/dng.rs`; services: `develop/photo_merge.rs`; app: `library/merge_window.rs` |
 | Layers and masks, brushes, dodge and burn | `layers`, `masking` | ADR-013, 020, 044, 045, 050, 061, 068, 069 | image: `edge_region.rs`; services: `develop/layers.rs`, `develop/dodge_burn.rs`, `develop/edge_brush.rs`, `develop/color_brush.rs`; app: `develop/layers_panel.rs`, `develop/mask_tools.rs`, `develop/dodge_burn_tool.rs` |
-| Portrait retouching, red eyes | `develop` | ADR-022, 051, 052 | image: `detail.rs`, `red_eye.rs`; people: `blemishes.rs`, `red_eyes.rs`; services: `develop/people.rs`, `develop/repair_search.rs`; app: `develop/people_tool.rs` |
+| Portrait retouching, red eyes | `develop` | ADR-022, 051, 052, 071 | image: `detail.rs`, `red_eye.rs`; people: `blemishes.rs`, `red_eyes.rs`, `soft_areas.rs`, `stray_hair.rs`; services: `develop/people.rs`, `develop/repair_search.rs`; app: `develop/people_tool.rs` |
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
 | Export | `export` | ADR-019, 037, 060, 063 | services: `export.rs`, `export/batch.rs`, `print/job.rs`; app: `export.rs`, `export/view.rs`, `print.rs` |
 | Presets, looks, and camera profiles | `presets` | ADR-032, 053 | image: `camera_profile.rs`, `color_chart.rs`; services: `develop/preset.rs`, `develop/layer_template.rs`, `develop/color_chart.rs`, `add_ons/look_library.rs` |
@@ -164,7 +164,8 @@ Format: `### Requirement: <name>` with SHALL or MUST, then `#### Scenario: <name
 
 `<type>/<short-kebab-case-description>` from an up-to-date `main`, one for each pull request. Types: `feat`, `fix`,
 `docs`, `refactor` (same behavior), `perf`, `test` (only tests), `chore` (dependencies, tooling, CI), and `spec`
-(proposals). If the work implements an OpenSpec change, use the name of the change.
+(proposals). If the work implements an OpenSpec change, use the name of the change. CI checks the name. If your
+environment gives you a branch with another name, use a new one.
 
 ## Code
 

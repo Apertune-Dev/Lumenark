@@ -99,6 +99,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [050](050-an-own-small-model-finds-the-sky.md) | An own small model finds the sky. It may only be trained with photos that allow commercial use and changes |
 | [051](051-skin-is-retouched-without-a-model.md) | Skin is retouched without a model of its own: a filter that keeps pores, repairs that are found by contrast, and normal layers |
 | [052](052-red-eyes-are-a-kind-of-repair.md) | Red eyes are a kind of repair that only changes red pixels, by hand or found on faces |
+| [071](071-contouring-and-stray-hairs-use-the-points-of-a-face.md) | Contouring and dark circles use masks between the points of a face, and stray hairs are found as thin lines. No new model, and nothing moves |
 | [055](055-the-app-and-the-mcp-server-share-the-catalog.md) | The app and the MCP server (`lumenark mcp`) use the catalog at the same time. Edits are saved with `History::save`, which never replaces unknown ones |
 | [062](062-releases-contain-the-mcp-server-only-in-the-app.md) | Releases contain the MCP server only as `lumenark mcp` in the app. The program `lumenark-mcp` is for development and tests |
 | [009](009-rmcp-for-mcp-server.md) | `rmcp` for the MCP server |
