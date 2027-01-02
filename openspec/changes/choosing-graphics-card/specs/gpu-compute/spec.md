@@ -8,16 +8,25 @@ The system SHALL automatically select the best available GPU backend at
 startup, with manual override available in settings. **Automatic** SHALL be the
 default, including for settings saved by older versions. The General page of
 Settings SHALL offer **Automatic** and the hardware graphics adapters reported
-by `wgpu`, with their
-names, backends, and available device information so that similar names can be
-distinguished. Software CPU adapters SHALL NOT be explicit choices.
+by `wgpu`, with their names, backends, and available device information so
+that similar names can be distinguished. Software CPU adapters SHALL NOT be
+explicit choices.
 
 A manual choice SHALL identify a card/backend pair and SHALL be saved on this
-computer for the next start. Settings profiles and `.lumprofile` files SHALL
-NOT contain, import, or apply the choice. Because the desktop window and image
-renderer share one device, the choice SHALL apply to both after a restart. A
-new choice SHALL NOT replace the device of the running session, and Settings
-SHALL say that a restart is required and show which adapter is active.
+computer for the next start. The choice SHALL govern only the device that
+performs image processing (previews, histograms, thumbnails, and exports); the
+window SHALL keep its automatically selected adapter. Settings profiles and
+`.lumprofile` files SHALL NOT contain, import, or apply the choice. A new
+choice SHALL NOT replace the device of the running session, and Settings SHALL
+say that a restart is required and SHALL show which adapter computes now.
+
+When the chosen card is the same physical adapter as the window's, the image
+renderer SHALL share the window's device and SHALL display previews without
+copies. When the chosen card is a different adapter, image processing SHALL
+run on a second, independent device, and displayed results SHALL cross to the
+window device through a CPU readback, because `wgpu` cannot copy textures
+between devices. Interactive previews on a different-card choice MAY update
+more slowly than the performance targets.
 
 When multiple GPU backends are available, automatic selection SHALL prefer
 backends in this order:
@@ -26,12 +35,12 @@ backends in this order:
 3. DirectX 12 (Windows)
 4. OpenGL ES (fallback)
 
-Automatic selection SHALL prefer discrete GPUs over integrated GPUs. If a saved
-card is unavailable, cannot drive the window surface, or matches more than one
-adapter because no unique stable identity is exposed, the system SHALL use
-automatic selection instead of failing startup or guessing. It SHALL inform the
-user and SHALL keep the saved choice so that a later restart can use the card
-when it becomes available and identifiable.
+Automatic selection SHALL prefer discrete GPUs over integrated GPUs. If a
+saved card is unavailable or matches more than one adapter because no unique
+stable identity is exposed, the system SHALL use automatic selection instead
+of failing startup or guessing. It SHALL inform the user and SHALL keep the
+saved choice so that a later restart can use the card when it becomes
+available and identifiable.
 
 #### Scenario: Backend priority
 - **WHEN** multiple GPU backends are available and **Automatic** is selected
@@ -43,15 +52,16 @@ when it becomes available and identifiable.
 - **THEN** the discrete GPU SHALL be preferred for compute workloads in
   **Automatic** mode
 - **THEN** the user SHALL be able to select a specific card/backend entry in
-  settings
+  settings for image processing
 - **WHEN** the user restarts after selecting that entry
-- **THEN** the selected adapter SHALL draw the desktop window and perform the
-  image rendering that shares its device
+- **THEN** the selected adapter SHALL perform the image rendering, and the
+  window SHALL keep its automatically selected adapter
 
 #### Scenario: Same card exposed through different backends
 - **WHEN** one physical card is reported through more than one backend
 - **THEN** Settings SHALL distinguish the entries by backend
-- **THEN** choosing an entry SHALL select both that card and that backend
+- **THEN** choosing an entry SHALL select both that card and that backend for
+  image processing
 
 #### Scenario: Similar card names
 - **WHEN** adapters have the same or similar names, including on the same
@@ -61,13 +71,32 @@ when it becomes available and identifiable.
 - **THEN** if no unique stable identity exists, the identical-adapter fallback
   scenario applies
 
+#### Scenario: Choice governs compute only
+- **WHEN** a user selects a card/backend entry in Settings
+- **THEN** image processing SHALL use that card after the next restart
+- **THEN** the window SHALL keep its automatically selected adapter, before
+  and after the restart
+
+#### Scenario: Same card shares the window device
+- **WHEN** the chosen card is the same physical adapter as the window's
+- **THEN** the image renderer SHALL share the window's device
+- **THEN** previews SHALL be displayed without copies
+
+#### Scenario: Different card uses a CPU readback
+- **WHEN** the chosen card is a different adapter than the window's
+- **THEN** image processing SHALL run on a second, independent device
+- **THEN** displayed results SHALL cross to the window device through a CPU
+  readback
+- **THEN** exports, histograms, and thumbnails SHALL be unaffected apart from
+  which GPU does the work
+
 #### Scenario: Choice waits for restart
 - **WHEN** a user changes the graphics-card choice while the app is running
 - **THEN** the new choice SHALL be saved
 - **THEN** the current window and image renderer SHALL keep their current
-  adapter
-- **THEN** Settings SHALL say that the change applies after a restart and SHALL
-  continue to show the active adapter
+  adapters
+- **THEN** Settings SHALL say that the change applies after a restart and
+  SHALL continue to show the active compute adapter
 
 #### Scenario: Older settings
 - **WHEN** settings from an older version contain no graphics-card choice
@@ -84,14 +113,7 @@ when it becomes available and identifiable.
 - **THEN** the user SHALL be informed of the fallback
 - **THEN** the saved choice SHALL be retained
 - **WHEN** the card is connected again and the app restarts
-- **THEN** the saved card SHALL be selected if it is uniquely identifiable and
-  supports the window surface
-
-#### Scenario: Selected card cannot drive the window
-- **WHEN** the saved card is present but does not support the compatible window
-  surface
-- **THEN** the system SHALL start with automatic selection and inform the user
-- **THEN** the saved choice SHALL be retained
+- **THEN** the saved card SHALL be selected if it is uniquely identifiable
 
 #### Scenario: Identical adapters cannot be distinguished
 - **WHEN** the saved identity matches more than one usable adapter
@@ -110,4 +132,61 @@ when it becomes available and identifiable.
 - **WHEN** a user saves, switches, imports, or undoes a settings profile,
   including a legacy or hand-edited profile that contains a graphics-card value
 - **THEN** the computer's saved graphics-card choice SHALL NOT change
-- **THEN** the running adapter SHALL NOT change
+- **THEN** the running adapters SHALL NOT change
+
+### Requirement: Cross-Vendor GPU Support
+
+The GPU pipeline SHALL support all generally available GPU vendors:
+
+- **NVIDIA** — via Vulkan, DirectX 12, and Metal (macOS eGPU)
+- **AMD** — via Vulkan, DirectX 12, and Metal
+- **Intel** — via Vulkan, DirectX 12, Metal (Apple Silicon), and OpenGL ES
+- **Apple Silicon** — via Metal (M1, M2, M3, M4 and later)
+
+The abstraction layer SHALL use `wgpu` which provides a unified API across
+Vulkan, Metal, DirectX 12, and OpenGL ES backends.
+
+#### Scenario: NVIDIA GPU on Windows
+- **WHEN** the application runs on Windows with an NVIDIA GPU
+- **THEN** the DirectX 12 or Vulkan backend SHALL be selected
+- **THEN** all GPU compute operations SHALL execute on the NVIDIA GPU
+
+#### Scenario: AMD GPU on Linux
+- **WHEN** the application runs on Linux with an AMD GPU
+- **THEN** the Vulkan backend SHALL be selected (via AMDVLK or RADV)
+- **THEN** all GPU compute operations SHALL execute on the AMD GPU
+
+#### Scenario: Intel integrated GPU
+- **WHEN** the application runs on a system with only Intel integrated graphics
+- **THEN** the appropriate backend (Vulkan, DirectX 12, or Metal) SHALL be selected
+- **THEN** GPU compute SHALL function correctly, with automatic quality/performance
+  scaling for the lower-power hardware
+
+#### Scenario: Apple Silicon Mac
+- **WHEN** the application runs on macOS with Apple Silicon
+- **THEN** the Metal backend SHALL be selected
+- **THEN** all GPU compute operations SHALL execute via Metal compute shaders
+- **THEN** unified memory architecture SHALL be leveraged for zero-copy texture
+  access when the image renderer shares the window's device
+
+### Requirement: Performance Targets
+
+The GPU pipeline SHALL meet the following performance targets on mid-range
+hardware (e.g. NVIDIA GTX 1660 / AMD RX 6600 / Intel Arc A380 / Apple M1) when
+the image renderer shares the window's device (**Automatic** or a same-card
+manual choice):
+
+| Operation | Target |
+|---|---|
+| Preview render (25 MP, full edit stack) | < 100 ms |
+| Slider drag update (preview resolution) | < 50 ms |
+| Histogram computation | < 10 ms |
+| Export render (50 MP, full edit stack) | < 5 seconds |
+| RAW demosaic + base development | < 500 ms |
+| Layer composite (10 layers with masks) | < 200 ms |
+
+#### Scenario: Interactive editing performance
+- **WHEN** a user drags any adjustment slider and the image renderer shares
+  the window's device
+- **THEN** the preview SHALL update at minimum 20 FPS
+- **THEN** on high-end hardware, the preview SHALL update at 60 FPS
