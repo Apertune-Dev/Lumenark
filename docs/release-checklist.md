@@ -192,6 +192,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 **Develop**
 
 - [ ] **People > Retouch** with own portraits: blemishes are repaired and moles stay, smooth skin looks natural at 100%, and eyes and teeth look right, for light and dark skin, a beard, a group, and a RAW photo
+- [ ] **Remove dark circles**, **Contour faces**, and **Remove stray hairs** with own portraits, for light and dark skin, glasses, a beard, a turned head, a group, and a RAW photo: the result looks natural at 100%, no edges or gray spots are visible on the skin, and single hairs are gone without marks in the background
 - [ ] **Remove red eyes** with own photos taken with a flash: pupils look natural, the reflection stays, and normal eyes, also brown ones, do not change. The same by hand with **Red eye** in the repair tool
 - [ ] **Merge to HDR…** with own photos, taken from a tripod and by hand, with people or leaves that move, and with a camera of each manufacturer: edges are sharp, nothing appears twice, and colors are like in the photo with the middle exposure. The DNG file opens in another application
 - [ ] **Merge to Panorama…** with own photos taken by hand, in one row, in two rows, and all around, also with automatic exposure and people who walk: the horizon is level, and no seam is visible at 100%

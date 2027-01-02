@@ -246,7 +246,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 26;
+    pub const CURRENT_VERSION: u32 = 27;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -462,8 +462,9 @@ impl EditGraph {
                 // version 19 no smoothing of skin, which has a default, version 20 no red
                 // eyes, version 21 no removal of noise by a network, which is optional,
                 // version 23 no brush that stops at edges, and no compressed masks, version 24
-                // no brush that selects similar colors, and version 25 no regions of curves, which
-                // have a default.
+                // no brush that selects similar colors, version 25 no regions of curves, which
+                // have a default, and version 26 no skin below the eyes and no light and shadow
+                // of faces in the masks of people.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -479,7 +480,7 @@ impl EditGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mask::{MaskCombine, MaskComponent, MaskShape};
+    use crate::mask::{MaskCombine, MaskComponent, MaskShape, PersonPart};
 
     #[test]
     fn test_graphs_without_looks_are_upgraded() {
@@ -645,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn test_masks_before_the_latest_brushes_stay_as_they_are() {
+    fn test_masks_before_the_latest_shapes_stay_as_they_are() {
         let stroke = crate::BrushStroke {
             points: vec![[0.1, 0.2], [0.3, 0.4]],
             radius: 0.05,
@@ -657,6 +658,7 @@ mod tests {
             strengths: Vec::new(),
         };
         let image = std::sync::Arc::new(crate::MaskImage::new(2, 1, vec![0, 255]).unwrap());
+        let people = std::sync::Arc::clone(&image);
         let component = |shape| MaskComponent {
             combine: MaskCombine::Add,
             shape,
@@ -693,6 +695,20 @@ mod tests {
             colors: vec![[0.8, 0.1, 0.2]],
             tolerance: 0.2,
             smoothness: 0.1,
+        }));
+        let mut saved = serde_json::to_value(&graph).unwrap();
+        saved["version"] = 26.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), graph);
+
+        let mask = graph.layers[0].mask.as_mut().unwrap();
+        mask.components.push(component(MaskShape::People {
+            image: people,
+            parts: vec![
+                PersonPart::UnderEyes,
+                PersonPart::FaceHighlights,
+                PersonPart::FaceShadows,
+            ],
+            people: Vec::new(),
         }));
         let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
         assert_eq!(restored, graph);

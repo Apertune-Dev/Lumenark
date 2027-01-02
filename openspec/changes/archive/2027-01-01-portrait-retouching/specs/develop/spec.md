@@ -35,6 +35,7 @@ layers with masks, and the user SHALL be able to change everything about them.
 - **WHEN** a user contours a portrait
 - **THEN** parts of the face SHALL become lighter or darker, such as the cheekbones lighter and their hollows darker
 - **THEN** the outline of the face SHALL stay where it is
+- **THEN** bright skin SHALL change less, and skin that is almost white SHALL stay, so that no gray or green spots appear
 
 #### Scenario: Only the face
 - **WHEN** a user contours a portrait
@@ -57,7 +58,7 @@ everything about these layers.
 #### Scenario: Skin below the eyes
 - **WHEN** a user chooses "Remove dark circles" for a portrait
 - **THEN** a layer SHALL make the skin below the eyes brighter and more even
-- **THEN** the eyes, the eyelids, and the hair SHALL stay as they are
+- **THEN** the eyes, the eyelids, and the hair SHALL stay as they are, and so SHALL skin that is almost white
 
 #### Scenario: No faces
 - **WHEN** a user chooses "Remove dark circles" and the photo has no faces
@@ -74,8 +75,13 @@ SHALL be able to choose the sensitivity, and to change or delete every repair.
 - **THEN** the hair itself SHALL stay
 
 #### Scenario: Thin lines that are not hairs
-- **WHEN** a thin line is part of the hair or of another structure
+- **WHEN** a thin line is part of the hair or of another structure, such as leaves, bricks, or an edge
 - **THEN** it SHOULD NOT be repaired
+- **THEN** a straight hair MAY stay, because it looks like an edge
+
+#### Scenario: Hairs in front of skin
+- **WHEN** a hair lies on the face, other skin, or clothes
+- **THEN** it SHALL stay, because wrinkles and folds look the same
 
 #### Scenario: No people
 - **WHEN** a photo has no people
