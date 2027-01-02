@@ -3,7 +3,8 @@
 //! `lumenark-services` downloads and checks the models. This module only shows widgets.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use eframe::egui;
 use lumenark_ai::{
@@ -20,6 +21,9 @@ use crate::backup_window::size_text_localized;
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 
+/// How long closing the app waits for the removal of temporary files. A network drive can block it forever.
+const LONGEST_END: Duration = Duration::from_secs(10);
+
 /// What the download reports from its own thread.
 type SharedProgress = Arc<Mutex<Option<ModelDownloadProgress>>>;
 
@@ -30,11 +34,17 @@ struct Question {
     destination: String,
 }
 
+struct Running {
+    handle: ModelDownloadHandle,
+    /// Disconnected once the download has ended and removed its temporary files.
+    end: mpsc::Receiver<()>,
+}
+
 #[derive(Default)]
 pub(crate) struct ModelDownloadUi {
     question: Option<Question>,
     /// Stops the running download, if there is one.
-    running: Option<ModelDownloadHandle>,
+    running: Option<Running>,
     /// Stays after a download, to say how it ended.
     progress: SharedProgress,
     /// Why the last download failed, in English and without private details.
@@ -42,10 +52,20 @@ pub(crate) struct ModelDownloadUi {
 }
 
 impl ModelDownloadUi {
-    /// Stop the running download. Its temporary files are removed before its task ends.
     pub(crate) fn cancel(&self) {
-        if let Some(handle) = &self.running {
-            handle.cancel();
+        if let Some(running) = &self.running {
+            running.handle.cancel();
+        }
+    }
+
+    /// Stop the download, and wait until its temporary files are removed. The app drops async tasks when it ends,
+    /// which would leave them behind.
+    pub(crate) fn end(&mut self) {
+        self.cancel();
+        if let Some(running) = self.running.take()
+            && running.end.recv_timeout(LONGEST_END) == Err(mpsc::RecvTimeoutError::Timeout)
+        {
+            tracing::warn!("Temporary files of an AI model could not be removed in time");
         }
     }
 
@@ -103,7 +123,7 @@ impl LumenarkApp {
                 });
                 return;
             }
-            let downloaded = self.settings.ai.downloaded_models.get(&entry.id);
+            let downloaded = self.settings.downloaded_models.get(&entry.id);
             ui.horizontal(|ui| {
                 ui.strong(&entry.name);
                 ui.weak(&entry.version);
@@ -121,6 +141,9 @@ impl LumenarkApp {
                 ui.weak(localization.text(MessageId::AiModelLicense));
                 ui.hyperlink_to(&entry.license_name, &entry.license_url);
             });
+            let downloaded_folder = downloaded
+                .and_then(|model| model.path.parent())
+                .map(Path::to_path_buf);
             if let Some(model) = downloaded {
                 ui.weak(model.path.display().to_string());
             }
@@ -130,7 +153,8 @@ impl LumenarkApp {
             if ui.add_enabled(can_download, button).clicked() {
                 self.model_download_ui.question = Some(Question {
                     catalog_id: entry.id.clone(),
-                    destination: default_folder()
+                    destination: downloaded_folder
+                        .or_else(default_folder)
                         .map(|folder| folder.display().to_string())
                         .unwrap_or_default(),
                 });
@@ -207,7 +231,11 @@ impl LumenarkApp {
             }
         };
         let handle = ModelDownloadHandle::default();
-        download.running = Some(handle.clone());
+        let (ended, end) = mpsc::channel();
+        download.running = Some(Running {
+            handle: handle.clone(),
+            end,
+        });
         let shared = Arc::clone(&download.progress);
         let repaint = ctx.clone();
         let show = move |progress| {
@@ -219,6 +247,8 @@ impl LumenarkApp {
         self.tasks.run_async(
             ctx,
             async move {
+                // Dropped after the download.
+                let _ended: mpsc::Sender<()> = ended;
                 download_offered_model(&handle, consent, show)
                     .await
                     .map_err(TaskError::from)
@@ -230,7 +260,7 @@ impl LumenarkApp {
     /// A model that failed does not replace the one from before.
     pub(crate) fn finish_model_download(&mut self, result: Result<DownloadedModel, TaskError>) {
         if let Some(model) = self.model_download_ui.finish(result) {
-            let models = &mut self.settings.ai.downloaded_models;
+            let models = &mut self.settings.downloaded_models;
             models.insert(model.catalog_id.clone(), model);
             self.save_settings();
         }
@@ -336,7 +366,10 @@ mod tests {
             message: None,
         };
         ModelDownloadUi {
-            running: Some(ModelDownloadHandle::default()),
+            running: Some(Running {
+                handle: ModelDownloadHandle::default(),
+                end: mpsc::channel().1,
+            }),
             progress: Arc::new(Mutex::new(Some(progress))),
             ..Default::default()
         }
@@ -365,10 +398,30 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_app_stops_a_download() {
-        let download = running(ModelDownloadState::Downloading);
-        download.cancel();
-        assert!(download.running.unwrap().is_cancelled());
+    fn closing_the_app_waits_for_the_removal_of_temporary_files() {
+        let mut download = running(ModelDownloadState::Downloading);
+        let (ended, end) = mpsc::channel::<()>();
+        let handle = ModelDownloadHandle::default();
+        download.running = Some(Running {
+            handle: handle.clone(),
+            end,
+        });
+        let is_removed = Arc::new(Mutex::new(false));
+        let removed = Arc::clone(&is_removed);
+        let mut tasks = crate::tasks::Tasks::new().unwrap();
+        let work = async move {
+            let _ended = ended;
+            while !handle.is_cancelled() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            *removed.lock().unwrap() = true;
+            Err(ModelDownloadError::Cancelled.into())
+        };
+        tasks.run_async(&egui::Context::default(), work, TaskResult::ModelDownloaded);
+        download.end();
+        drop(tasks);
+        assert!(*is_removed.lock().unwrap());
     }
 
     #[test]

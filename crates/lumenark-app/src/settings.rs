@@ -5,7 +5,7 @@
 //! and [`custom_templates`]. Pens and screens have their pages in [`crate::pen`]
 //! and [`crate::screens`]. [`profiles`] switches between named sets of settings.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -19,8 +19,8 @@ use lumenark_core::{
 use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
 use lumenark_services::{
-    AiSettings, BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportFiles,
-    ExportPreset, OutputColor, SidecarSettings, was_lossless,
+    AiSettings, BackupSettings, BitDepth, DownloadedModel, EncodeOptions, ExportDestination,
+    ExportFiles, ExportPreset, OutputColor, SidecarSettings, was_lossless,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -158,6 +158,9 @@ pub struct Settings {
     /// changed while working.
     #[serde(deserialize_with = "order_or_default")]
     pub library_order: PhotoOrder,
+    /// AI models that were downloaded to this computer, by their ID in the catalog. Not a part of settings
+    /// profiles, because they contain local paths and what this user agreed to.
+    pub downloaded_models: HashMap<String, DownloadedModel>,
     /// Which tools the Develop module shows.
     #[serde(deserialize_with = "tab_or_default")]
     pub develop_tab: DevelopTab,
@@ -286,6 +289,7 @@ impl Default for Settings {
             language: LanguagePreference::System,
             start_module: Module::Library,
             library_order: PhotoOrder::default(),
+            downloaded_models: HashMap::new(),
             develop_tab: DevelopTab::default(),
             dock: default_dock(),
             shortcuts: crate::shortcuts::Shortcuts::default(),

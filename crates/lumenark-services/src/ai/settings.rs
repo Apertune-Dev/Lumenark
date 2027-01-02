@@ -60,9 +60,6 @@ pub struct AiSettings {
     /// Like `allowed_servers`, but for photos that an assistant chooses through the MCP server. The user has to allow
     /// both.
     pub servers_for_assistants: HashMap<String, String>,
-    /// Locally downloaded AI models, keyed by catalog ID. Only paths and
-    /// acknowledged hashes are stored, never model weights.
-    pub downloaded_models: HashMap<String, DownloadedModel>,
 }
 
 impl AiSettings {
@@ -238,24 +235,5 @@ mod tests {
         // After the app was started again.
         settings.update_names();
         assert!(provider(&settings, id).is_err());
-    }
-
-    #[test]
-    fn test_downloaded_models_are_kept_without_their_weights() {
-        let model = DownloadedModel {
-            catalog_id: "model".to_string(),
-            version: "1".to_string(),
-            path: PathBuf::from("models").join("model.onnx"),
-            blake3: [1; 32],
-            review_fingerprint: [2; 32],
-        };
-        let mut settings = AiSettings::default();
-        let models = &mut settings.downloaded_models;
-        models.insert(model.catalog_id.clone(), model);
-        let text = serde_json::to_string(&settings).unwrap();
-        assert_eq!(serde_json::from_str::<AiSettings>(&text).unwrap(), settings);
-        // Settings of earlier versions have none.
-        let earlier: AiSettings = serde_json::from_str("{}").unwrap();
-        assert!(earlier.downloaded_models.is_empty());
     }
 }

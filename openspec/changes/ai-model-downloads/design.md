@@ -35,8 +35,9 @@ The settings UI (`lumenark-app/src/settings/ai_model_downloads.rs`) provides:
 - Consent dialog showing source, redirects, license, size, and destination.
   Only absolute destinations can be confirmed
 - Progress bar with state labels and cancellation button. Closing the app
-  cancels the download too
-- Downloaded model persistence in `AiSettings.downloaded_models`
+  cancels the download too, and waits up to 10 seconds for its cleanup
+- Downloaded model persistence in the settings of this computer.
+  They are not a part of settings profiles, which others can get
 
 Unix staging is explicitly restricted to mode 0700 and read back for
 verification. Windows staging has a protected access list for its owner only,
@@ -170,8 +171,8 @@ check for updates.
    directory on the destination filesystem. Unix uses `openat` with
    `NOFOLLOW`, descriptor-based `fchmod`/`fstat` to enforce and read back mode
    0700, and `openat` with `CREATE | EXCL | NOFOLLOW` for the temporary file.
-   Windows creates both with `D:P(A;OICI;FA;;;OW)` and `D:P(A;;FA;;;OW)`, which
-   only allow the owner and keep inherited rights out, and reads them back.
+   Windows creates both with a protected access list, which
+   only allows the current user by name and keeps inherited rights out, and reads it back.
    Filesystems without access lists, such as exFAT, are therefore rejected. Enforce the entry's exact byte
    limit while streaming and hash with BLAKE3. A declared content length that
    disagrees fails immediately.

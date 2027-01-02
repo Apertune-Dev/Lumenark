@@ -2872,6 +2872,7 @@ impl eframe::App for LumenarkApp {
         self.library.shared.stop();
         self.tether.end();
         self.watch.end();
+        self.model_download_ui.end();
         // Not after `run_native`, which does not return on macOS.
         self.problem_reports.end_session();
     }
