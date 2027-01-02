@@ -360,6 +360,9 @@ impl LumenarkApp {
             main
         };
         let Some(session) = session else { return };
+        let enlarged_size = session.enlarged(size);
+        let enlargement = session.graph().enlargement;
+        window.canvas.set_enlargement(enlargement, &ctx, area, size);
         window.canvas.fingers_move = self.settings.second_window.fingers_move;
         let view = window.canvas.view();
         window.canvas.ui(ui, size, |view| {
@@ -395,11 +398,11 @@ impl LumenarkApp {
             // The bar has a button for the full screen.
             self.second_window
                 .canvas
-                .ui_zoom_localized(ui, &localization, area, size);
+                .ui_zoom_localized(ui, &localization, area, enlarged_size);
         } else if ui.rect_contains_pointer(area) {
             self.second_window
                 .canvas
-                .ui_zoom_localized(ui, &localization, area, size);
+                .ui_zoom_localized(ui, &localization, area, enlarged_size);
             self.ui_second_window_tools(ui, area);
         }
     }

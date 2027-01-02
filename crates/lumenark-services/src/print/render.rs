@@ -13,7 +13,7 @@ use lumenark_image::{
 
 use crate::develop::DenoiseJob;
 use crate::error::ServiceError;
-use crate::export::enlarge::enlarge_to;
+use crate::export::enlarge::{check_network, enlarge_to};
 use crate::print::job::PrintProgress;
 use crate::print::layout::{
     Alignment, CaptionOptions, CaptionText, LayoutTemplate, MM_PER_INCH, PageSetup, Placement,
@@ -400,7 +400,14 @@ impl Composer<'_> {
         if progress.is_cancelled() {
             return Err(ServiceError::Cancelled);
         }
-        let size = self.sizes[index].filter(|_| self.settings.enlarges);
+        // The edits of a photo can ask for it as well.
+        let enlargement = print_photo.graph.enlargement;
+        let times = if self.settings.enlarges {
+            Some(MOST_ENLARGEMENT)
+        } else {
+            enlargement.map(|enlargement| enlargement.times)
+        };
+        let size = self.sizes[index].filter(|_| times.is_some());
         let size = size.filter(|size| is_too_small(print_photo.dimensions(), *size));
         // How much of the progress of this photo is the removal of noise.
         let share = if size.is_some() { 0.3 } else { 1.0 };
@@ -412,15 +419,15 @@ impl Composer<'_> {
             first = share;
         }
         let mut image = self.renderer.render_full(&photo, &print_photo.graph)?;
-        if let Some((width, height)) = size {
+        if let Some(((width, height), times)) = size.zip(times) {
+            if let Some(enlargement) = enlargement {
+                check_network(enlargement)?;
+            }
             // The usual interpolation does the rest.
             let (old_width, old_height) = image.dimensions();
-            let size = (
-                width.min(old_width * MOST_ENLARGEMENT),
-                height.min(old_height * MOST_ENLARGEMENT),
-            );
+            let size = (width.min(old_width * times), height.min(old_height * times));
             let on_progress = |done| progress.set_part(first + done * (1.0 - first));
-            image = enlarge_to(&image, size, &on_progress)?;
+            image = enlarge_to(&image, size, &on_progress)?.0;
         }
         progress.finish_photo();
         Ok(image)
@@ -606,21 +613,28 @@ mod tests {
     #[test]
     fn test_enlarged_photos_have_sharper_edges() {
         let mut settings = small_page();
-        let photos = [halves(25, 50)];
+        let mut photos = [halves(25, 50)];
         // How much the middle of the edge changes from one pixel to the next.
-        let steepest = |settings: &PrintSettings| {
+        let steepest = |settings: &PrintSettings, photos: &[PrintPhoto]| {
             let progress = PrintProgress::default();
-            let pages = render_pages(settings, &photos, &Renderer::cpu(), &progress).unwrap();
+            let pages = render_pages(settings, photos, &Renderer::cpu(), &progress).unwrap();
             assert_eq!(progress.photos(), (1, 1));
             let light = |x| pages[0].image.get(x, 100)[0];
             (30..70)
                 .map(|x| light(x + 1) - light(x))
                 .fold(0.0, f32::max)
         };
-        let without = steepest(&settings);
+        let without = steepest(&settings, &photos);
         settings.enlarges = true;
-        let with = steepest(&settings);
+        let with = steepest(&settings, &photos);
         assert!(with > without * 1.2, "{with} {without}");
+        // The edits can ask for it as well.
+        settings.enlarges = false;
+        photos[0].graph.enlargement = Some(lumenark_core::Enlargement {
+            times: 4,
+            ..Default::default()
+        });
+        assert_eq!(steepest(&settings, &photos), with);
     }
 
     #[test]

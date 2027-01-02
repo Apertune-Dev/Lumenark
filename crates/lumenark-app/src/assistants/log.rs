@@ -55,6 +55,7 @@ enum KnownTool {
     AskedForKeywords,
     AiKeywords,
     AiDenoise,
+    AiEnlarge,
     ServerSettings,
 }
 
@@ -76,6 +77,7 @@ impl KnownTool {
             Self::AskedForKeywords => "asked-for-keywords",
             Self::AiKeywords => "ai-keywords",
             Self::AiDenoise => "ai-denoise",
+            Self::AiEnlarge => "ai-enlarge",
             Self::ServerSettings => "server-settings",
         }
     }
@@ -96,6 +98,7 @@ impl KnownTool {
             Self::AskedForKeywords => Some("provider"),
             Self::AiKeywords => Some("tags"),
             Self::AiDenoise => Some("amount"),
+            Self::AiEnlarge => Some("times"),
         }
     }
 }
@@ -195,6 +198,7 @@ fn title(tool: &str, detail: &str) -> EntryTitle {
         "ai_auto_tag" => KnownTool::AskedForKeywords,
         "ai_keywords_added" => KnownTool::AiKeywords,
         "ai_denoise" => KnownTool::AiDenoise,
+        "ai_enlarge" => KnownTool::AiEnlarge,
         "ai_mask_subject" | "ai_mask_sky" | "ai_mask_people" => KnownTool::NewLayer,
         "settings_set" => KnownTool::ServerSettings,
         // A newer server can have other tools; its name is raw contract data.
@@ -467,6 +471,7 @@ mod tests {
                 "AI keywords: a, b",
             ),
             ("ai_denoise", "amount=50", "AI noise removal: 50"),
+            ("ai_enlarge", "times=3", "AI enlargement: 3"),
             ("ai_mask_sky", r#"name="Sky""#, "New layer: Sky"),
             ("new_tool", "", "new_tool"),
         ] {

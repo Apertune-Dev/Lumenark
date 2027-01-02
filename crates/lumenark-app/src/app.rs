@@ -825,6 +825,10 @@ fn remaining_service_error_message(
             MessageId::ErrorUnknownDenoiseNetwork,
             OwnedMessageArgs::default(),
         ),
+        ServiceError::UnknownEnlargementNetwork => (
+            MessageId::ErrorUnknownEnlargementNetwork,
+            OwnedMessageArgs::default(),
+        ),
         ServiceError::Cancelled => (MessageId::ErrorCancelled, OwnedMessageArgs::default()),
         _ => mixed_service_error_message(fallback, error),
     }
@@ -3177,7 +3181,7 @@ mod tests {
     #[test]
     fn remaining_unit_service_errors_map_byte_identical() {
         let localization = Localizer::bootstrap();
-        let cases: [(ServiceError, MessageId, &str); 17] = [
+        let cases: [(ServiceError, MessageId, &str); 18] = [
             (
                 ServiceError::StillShared,
                 MessageId::ErrorStillShared,
@@ -3222,6 +3226,11 @@ mod tests {
                 ServiceError::UnknownDenoiseNetwork,
                 MessageId::ErrorUnknownDenoiseNetwork,
                 "The noise of this photo was removed with a newer version of the app",
+            ),
+            (
+                ServiceError::UnknownEnlargementNetwork,
+                MessageId::ErrorUnknownEnlargementNetwork,
+                "This photo was enlarged with a newer version of the app",
             ),
             (
                 ServiceError::Cancelled,

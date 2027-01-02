@@ -86,7 +86,8 @@ pub use develop_import::{
     skipped_lightroom_global,
 };
 pub use edit_graph::{
-    AiDenoise, BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, StartingDetail,
+    AiDenoise, BlendMode, ColorTag, EditGraph, Enlargement, Layer, LayerId, LayerType,
+    StartingDetail,
 };
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;

@@ -261,6 +261,7 @@ impl LumenarkApp {
             // What a RAW photo started with is not an edit.
             let edited = graph.edited_categories();
             return graph.ai_denoise.is_some()
+                || graph.enlargement.is_some()
                 || edited.iter().any(|kind| tab.adjustments().contains(kind));
         }
         let adjustments = match layer.map(|layer| &layer.layer_type) {
@@ -304,6 +305,11 @@ impl LumenarkApp {
         let known = self.library.library.image(image.id);
         let capture_time = known.unwrap_or(image);
         let size = session.size();
+        let enlarged = session.graph().enlargement;
+        let enlarged = enlarged.map(|enlargement| {
+            let [width, height] = enlargement.enlarged(size);
+            format!("{width} × {height}")
+        });
         let focus = session.focus();
         let position = shot.position;
         let place = position.and_then(lumenark_services::place_name);
@@ -337,6 +343,7 @@ impl LumenarkApp {
                 MessageId::DevelopInfoCropped,
                 (size != session.photo_size()).then(|| format!("{} × {}", size[0], size[1])),
             ),
+            (MessageId::DevelopInfoEnlarged, enlarged),
             (MessageId::DevelopInfoHdr, hdr),
             (
                 MessageId::DevelopInfoTaken,

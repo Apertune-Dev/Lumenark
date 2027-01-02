@@ -43,7 +43,7 @@ impl AssistantChange {
                 .iter()
                 .filter_map(|id| id.parse().ok().map(ImageId))
                 .collect(),
-            changes_edits: ["develop_", "ai_mask_", "ai_denoise"]
+            changes_edits: ["develop_", "ai_mask_", "ai_denoise", "ai_enlarge"]
                 .iter()
                 .any(|start| entry.tool.starts_with(start)),
         })

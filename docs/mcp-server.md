@@ -272,13 +272,15 @@ does not enter the write-audit boundary because it is a read operation. Error
 | Tool | Operation |
 |---|---|
 | `ai_denoise` | Set how much noise the built-in network removes, from 0 to 100 (default 85, 0 turns it off); returns per-image results |
+| `ai_enlarge` | Enlarge the result of all edits 2 to 4 times in width and height with the built-in network (default 2, 1 turns it off); returns per-image results |
 | `ai_mask_sky` | Find the sky, and add a layer that only changes it |
 | `ai_mask_subject` | The same for what stands out inside of a box |
 | `ai_mask_people` | The same for `parts` of everyone in the photo, such as `face_skin`, `hair`, or `eyes` |
 | `ai_auto_tag` | Suggest keywords for up to 20 photos with the provider that the user chose, and add them with `apply` |
 
 All except `ai_auto_tag` run on this computer and need no setup. `ai_denoise` only stores the amount. The network runs when a
-photo is rendered or exported, so previews larger than thumbnails take longer then.
+photo is rendered or exported, so previews larger than thumbnails take longer then. `ai_enlarge` only stores the
+factor, which exports and prints use. Previews do not show it.
 
 The mask tools take an optional `layer` with a `name`, `adjustments`, `opacity`, and `blend_mode`, and return the ID of
 the new layer. `adjustments` only needs the values that are not neutral, such as `{"light": {"exposure": -0.5}}`. The

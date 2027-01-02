@@ -23,7 +23,7 @@ use tracing::info;
 
 use crate::develop::network::OnProgress;
 use crate::develop::session::ImageSession;
-use crate::develop::{DenoiseJob, DenoiseProgress};
+use crate::develop::{DenoiseJob, NetworkProgress};
 use crate::error::ServiceError;
 use crate::metadata::custom_metadata::custom_metadata_projection;
 use crate::metadata::sidecar::metadata_of;
@@ -235,6 +235,7 @@ impl ExportJob {
     fn without_edits(mut self) -> Self {
         self.parts.edits = false;
         self.denoise = None;
+        self.graph.enlargement = None;
         self
     }
 
@@ -309,7 +310,7 @@ impl ExportJob {
     /// Remove the noise if the edits ask for it. An export never shows less than the edits.
     fn remove_noise(&mut self, renderer: &Renderer) -> Result<(), ServiceError> {
         if let Some(job) = self.denoise.take() {
-            self.photo = job.run(renderer, &DenoiseProgress::default())?.into_photo();
+            self.photo = job.run(renderer, &NetworkProgress::default())?.into_photo();
         }
         Ok(())
     }
@@ -320,7 +321,17 @@ impl ExportJob {
         mut image: LinearImage,
         on_progress: OnProgress<'_>,
     ) -> Result<LinearImage, ServiceError> {
-        if let Some(target) = self.resize {
+        if let Some(enlargement) = self.graph.enlargement {
+            let longest_side = enlarge::longest_side(format_of(&self.destination));
+            image = enlarge::enlarge_edited(
+                image,
+                enlargement,
+                self.resize,
+                self.enlarges,
+                longest_side,
+                on_progress,
+            )?;
+        } else if let Some(target) = self.resize {
             let enlarged = if self.enlarges {
                 let format = format_of(&self.destination);
                 enlarge::enlarge(&image, target, enlarge::longest_side(format), on_progress)?

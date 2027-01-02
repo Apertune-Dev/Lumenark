@@ -58,6 +58,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Retouch a portrait | **People**, then **Remove dark circles**, **Contour faces**, and **Remove stray hairs** | One layer, two layers, and repairs along single hairs. Each click is one step of undo, and everything can be changed | `develop`: Retouching Portraits, Dark Circles, Contouring, Stray Hair |
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |
 | Remove noise | **AI noise removal** in **Detail** | Progress, a clean photo, and an app that stays usable | `develop`: AI Noise Removal |
+| Enlarge a photo | **AI enlargement** in **Detail**, then zooming in, then **Export** | Progress, more details in the visible part, and a file with the size that Develop shows | `develop`: AI Enlargement in Develop; `export`: Exports and Prints of Enlarged Edits |
 | Edit many photos alike | Copying the edits of a photo, then pasting them to a selection | All of them changed, and undo works | `presets`: Copy and Paste Adjustments, Edits of Several Photos |
 | Use an own preset | **Looks**, then **Save as preset…**, then another photo | The same adjustments there, and the preset after a restart | `presets`: Develop Presets, Apply Preset |
 | Render without a graphics card | Starting on a computer without one | The same photo, only slower, and a hint in the status bar | `gpu-compute`: CPU Fallback, Matching Renderers |

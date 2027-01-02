@@ -582,6 +582,33 @@ mod tests {
         assert_eq!(own, b"mine");
     }
 
+    /// The edits are enough. Nobody has to turn it on in the export as well.
+    #[test]
+    fn test_enlarged_edits_are_exported_with_their_size() {
+        let setup = Setup::new(&[100, 50]);
+        let photo = setup.dir.path().join("100").join("a.png");
+        let mut session = open_image(Some(&setup.catalog), &setup.renderer, &photo).unwrap();
+        session.set_enlargement(Some(lumenark_core::Enlargement {
+            times: 3,
+            ..Default::default()
+        }));
+        session.finish_step();
+        session.save(&setup.catalog).unwrap();
+        let sizes = |resize| {
+            let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);
+            batch.run.resize = resize;
+            let progress = ExportProgress::default();
+            let report = batch.run(Some(&setup.catalog), &setup.renderer, &progress);
+            assert_eq!(report.failed, [""; 0]);
+            let sizes = report.written.iter();
+            let sizes = sizes.map(|path| image::image_dimensions(path).unwrap());
+            sizes.collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(None), [(18, 12), (6, 4)]);
+        assert_eq!(sizes(Some(ResizeTarget::LongEdge(12))), [(12, 8), (6, 4)]);
+        assert_eq!(sizes(Some(ResizeTarget::LongEdge(3))), [(3, 2), (3, 2)]);
+    }
+
     #[test]
     fn test_camera_jpeg_is_exported_without_edits() {
         let mut setup = Setup::new(&[10, 100]);
@@ -600,6 +627,7 @@ mod tests {
         setup.catalog.set_rating(&[setup.items[0].id], 4).unwrap();
         let mut session = open_image(Some(&setup.catalog), &setup.renderer, &photo).unwrap();
         session.graph_mut().geometry.quarter_turns = 1;
+        session.set_enlargement(Some(Default::default()));
         session.save(&setup.catalog).unwrap();
 
         let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);

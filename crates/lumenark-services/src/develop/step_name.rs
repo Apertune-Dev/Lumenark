@@ -50,6 +50,7 @@ pub enum HistoryPartDescriptor {
     CameraProfile,
     /// AI noise removal changed.
     AiNoiseRemoval,
+    AiEnlargement,
     /// Repairs changed.
     Repair,
     /// The lens correction changed.
@@ -197,6 +198,9 @@ impl Changes {
         }
         if before.ai_denoise != after.ai_denoise {
             parts.push(HistoryPartDescriptor::AiNoiseRemoval);
+        }
+        if before.enlargement != after.enlargement {
+            parts.push(HistoryPartDescriptor::AiEnlargement);
         }
         if before.repairs != after.repairs {
             parts.push(HistoryPartDescriptor::Repair);

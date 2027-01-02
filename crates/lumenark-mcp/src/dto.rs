@@ -733,6 +733,15 @@ pub struct AiDenoiseRequest {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct AiEnlargeRequest {
+    #[serde(alias = "image_ids")]
+    pub ids: Vec<String>,
+    /// How many times larger the width and height become, from 2 to 4. Defaults to 2, and 1 turns it off.
+    pub times: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AutoTagRequest {
     /// 1-20 photos.
     #[serde(alias = "image_ids")]

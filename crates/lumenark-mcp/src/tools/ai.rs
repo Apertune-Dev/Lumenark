@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use lumenark_ai::{AiCapability, AiError, AiProvider};
 use lumenark_catalog::AuditOutcome;
-use lumenark_core::{Adjustments, AiDenoise, ImageId, PersonPart};
+use lumenark_core::{Adjustments, AiDenoise, Enlargement, ImageId, PersonPart};
 use lumenark_services::{
     ApiKeyStore, DevelopCommand, MAX_AI_FAILURES, MaskSearch, NewLayer, WantedMask, add_found_mask,
     apply_develop_command_detailed, photo_for_ai, suggest_keywords,
@@ -18,8 +18,9 @@ use tokio_util::sync::CancellationToken;
 use super::develop::{merge_adjustments, parse_blend_mode};
 use super::{collection_audit_field, edit_each, raw_audit_field};
 use crate::dto::{
-    AiDenoiseRequest, ApplyPresetResponse, AutoTagRequest, AutoTagResponse, CreateLayerResponse,
-    MaskLayer, MaskPeopleRequest, MaskSkyRequest, MaskSubjectRequest, SuggestedKeywords,
+    AiDenoiseRequest, AiEnlargeRequest, ApplyPresetResponse, AutoTagRequest, AutoTagResponse,
+    CreateLayerResponse, MaskLayer, MaskPeopleRequest, MaskSkyRequest, MaskSubjectRequest,
+    SuggestedKeywords,
 };
 use crate::server::{
     LumenarkMcp, McpState, WriteSuccess, catalog_error, internal, invalid, service_error,
@@ -58,6 +59,34 @@ impl LumenarkMcp {
             let note = format!("amount={amount}");
             Ok(edit_each(state, &ids, &note, |catalog, id| {
                 let command = DevelopCommand::SetAiDenoise(wanted);
+                let outcome = apply_develop_command_detailed(catalog, id, command)?;
+                Ok((outcome.changed, outcome.catalog_changed))
+            }))
+        })?;
+        Ok(Json(response))
+    }
+
+    /// Enlarge the result of all edits with the network that is part of the app.
+    #[tool(
+        name = "ai_enlarge",
+        description = "Enlarge photos 2 to 4 times in width and height with a neural network on this computer, after all other edits. Only stores the factor as an edit that can be undone, so it is fast; the network runs when a photo is exported or printed, which can take minutes without a graphics card. Rendered previews do not show it. Returns per-image results; batches are not atomic."
+    )]
+    pub(super) fn ai_enlarge(
+        &self,
+        Parameters(request): Parameters<AiEnlargeRequest>,
+    ) -> Result<Json<ApplyPresetResponse>, ErrorData> {
+        let targets = request.ids.clone();
+        let response = self.write("ai_enlarge", &targets, move |state| {
+            let ids = Self::parse_ids(&request.ids)?;
+            let times = request.times.unwrap_or(*Enlargement::TIMES.start());
+            if times != 1 && !Enlargement::TIMES.contains(&times) {
+                return Err(invalid("times must be between 1 and 4"));
+            }
+            Self::ensure_images(state, &ids)?;
+            let wanted = (times > 1).then_some(times);
+            let note = format!("times={times}");
+            Ok(edit_each(state, &ids, &note, |catalog, id| {
+                let command = DevelopCommand::SetEnlargement(wanted);
                 let outcome = apply_develop_command_detailed(catalog, id, command)?;
                 Ok((outcome.changed, outcome.catalog_changed))
             }))

@@ -259,7 +259,7 @@ impl LumenarkApp {
             let args = MessageArgs::new().with("name", name.as_str());
             localization.format(MessageId::DevelopFocusOpening, &args)
         } else if let Some(session) = &self.session {
-            let size = session.size();
+            let size = session.enlarged_size();
             let zoom = self.canvas.zoom_text(&localization, ui.ctx(), area, size);
             let args = MessageArgs::new()
                 .with("name", name.as_str())

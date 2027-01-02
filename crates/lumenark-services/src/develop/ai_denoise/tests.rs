@@ -68,7 +68,7 @@ fn shown(job: &RenderJob, size: [u32; 2]) -> RgbImage {
 
 fn run(session: &mut ImageSession) {
     let job = session.denoise_job().unwrap();
-    let progress = DenoiseProgress::default();
+    let progress = NetworkProgress::default();
     let result = job.run(&Renderer::cpu(), &progress).unwrap();
     assert_eq!(
         progress.get(),
@@ -185,13 +185,13 @@ fn test_stopping_and_results_of_other_photos() {
     let dir = tempfile::tempdir().unwrap();
     let mut first = session(dir.path(), 40, 30);
     first.set_ai_denoise(Some(AiDenoise::default()));
-    let progress = DenoiseProgress::default();
+    let progress = NetworkProgress::default();
     progress.cancel();
     let job = first.denoise_job().unwrap();
     let result = job.clone().run(&Renderer::cpu(), &progress);
     assert!(matches!(result, Err(ServiceError::Cancelled)));
 
-    let result = job.run(&Renderer::cpu(), &DenoiseProgress::default());
+    let result = job.run(&Renderer::cpu(), &NetworkProgress::default());
     let mut second = session(dir.path(), 40, 30);
     second.set_ai_denoise(Some(AiDenoise::default()));
     assert!(!second.show_denoised(result.unwrap()));
@@ -202,7 +202,7 @@ fn test_stopping_and_results_of_other_photos() {
         ..AiDenoise::default()
     });
     let job = second.denoise_job().unwrap();
-    let result = job.run(&Renderer::cpu(), &DenoiseProgress::default());
+    let result = job.run(&Renderer::cpu(), &NetworkProgress::default());
     assert!(matches!(result, Err(ServiceError::UnknownDenoiseNetwork)));
 }
 
@@ -213,7 +213,7 @@ fn test_squares_fit_together() {
     let step = SIDE_ON_PROCESSOR - 2 * MARGIN;
     let session = session(dir.path(), step + 100, 64);
     let photo = &session.photo;
-    let progress = DenoiseProgress::default();
+    let progress = NetworkProgress::default();
     let on_progress = |done| {
         progress.set(done);
         true

@@ -5,12 +5,11 @@
 //! wait for it.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lumenark_core::{AiDenoise, EditGraph, ImageId, NoiseReduction};
 use lumenark_image::{NoiseChange, Photo, Renderer};
 
-use crate::develop::network::{Network, NetworkFile, OnProgress, SquareWork};
+use crate::develop::network::{Network, NetworkFile, NetworkProgress, OnProgress, SquareWork};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
@@ -50,35 +49,6 @@ impl SquareWork for FindNoise<'_> {
 
     fn add(&self, change: &mut NoiseChange, start: [i32; 2], side: u32, values: &[f32]) {
         change.set_square(start, side, MARGIN, values);
-    }
-}
-
-/// How far a [`DenoiseJob`] is, for the user, who can also stop it.
-#[derive(Default)]
-pub struct DenoiseProgress {
-    /// In thousandths.
-    done: AtomicUsize,
-    is_cancelled: AtomicBool,
-}
-
-impl DenoiseProgress {
-    /// From 0 to 1.
-    pub fn get(&self) -> f32 {
-        self.done.load(Ordering::Relaxed) as f32 / 1000.0
-    }
-
-    fn set(&self, done: f32) {
-        self.done
-            .fetch_max((done * 1000.0) as usize, Ordering::Relaxed);
-    }
-
-    /// Stop soon. The job returns [`ServiceError::Cancelled`] then.
-    pub fn cancel(&self) {
-        self.is_cancelled.store(true, Ordering::Relaxed);
-    }
-
-    fn is_cancelled(&self) -> bool {
-        self.is_cancelled.load(Ordering::Relaxed)
     }
 }
 
@@ -141,7 +111,7 @@ impl DenoiseJob {
     pub fn run(
         self,
         renderer: &Renderer,
-        progress: &DenoiseProgress,
+        progress: &NetworkProgress,
     ) -> Result<DenoisedPhoto, ServiceError> {
         self.run_while(renderer, &|done| {
             progress.set(done);

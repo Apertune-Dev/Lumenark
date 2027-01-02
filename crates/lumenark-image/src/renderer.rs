@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use half::f16;
 use image::RgbaImage;
 use lumenark_core::{
-    Adjustments, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask, MaskImage,
+    Adjustments, EditGraph, Geometry, ImageId, Layer, LayerType, LensCorrection, Mask, MaskImage,
     MixerColor, Repair, RepairKind, Upright,
 };
 use tracing::{info, warn};
@@ -327,6 +327,42 @@ impl Renderer {
             }
             self.render_preview(photo, &patches, &plan, view, display)
         })
+    }
+
+    /// Like [`preview_on`](Self::preview_on), but in linear light and without the soft proof, for another step that comes
+    /// before the screen. [`preview_finished`](Self::preview_finished) does the rest.
+    pub fn render_for_preview(
+        &self,
+        display: &Display,
+        photo: &Photo,
+        graph: &EditGraph,
+        view: View,
+        shown_mask: Option<&Mask>,
+    ) -> Result<LinearImage, ImageError> {
+        let patches = photo.patches(&graph.repairs);
+        self.without_failing_effects(photo, graph, |plan| {
+            let mut plan = plan.clone();
+            self.brighten_for(display, photo, &graph.repairs, &mut plan);
+            if let Some(mask) = shown_mask {
+                plan.show_mask(mask);
+            }
+            self.on_repaired(photo, &plan, &patches, |gpu, source| {
+                gpu.render_to_image(source, &plan, view)
+            })
+            .unwrap_or_else(|| cpu::render_plan(&photo.repaired(&patches), &plan, view))
+        })
+    }
+
+    /// Show a part of a picture that has all edits already.
+    pub fn preview_finished(
+        &self,
+        display: &Display,
+        image: LinearImage,
+        view: View,
+    ) -> Result<Preview, ImageError> {
+        let photo = self.prepare(image, None);
+        let graph = EditGraph::new(ImageId::new());
+        self.preview_on(display, &photo, &graph, view, None)
     }
 
     fn render_preview(

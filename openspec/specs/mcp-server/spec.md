@@ -167,6 +167,7 @@ The MCP server SHALL expose export operations:
 The MCP server SHALL offer the AI features that the application has, and only those:
 
 - `ai_denoise` — remove noise with the built-in network
+- `ai_enlarge` — enlarge the result of all edits with the built-in network
 - `ai_mask_sky` — add a layer for the sky
 - `ai_mask_subject` — add a layer for what stands out in a box
 - `ai_mask_people` — add a layer for parts of people

@@ -1,7 +1,7 @@
 //! Using the same edits for several photos of the library.
 
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{AiDenoise, CameraProfile, EditGraph, ImageId};
+use lumenark_core::{AiDenoise, CameraProfile, EditGraph, Enlargement, ImageId};
 
 use crate::develop::history::History;
 use crate::develop::preset::{CopiedAdjustments, DevelopPreset};
@@ -16,6 +16,8 @@ pub struct CopiedEdits {
     pub profile: Option<CameraProfile>,
     /// Removal of noise by a network.
     pub denoise: Option<AiDenoise>,
+    /// More pixels from a network.
+    pub enlargement: Option<Enlargement>,
 }
 
 impl CopiedEdits {
@@ -27,6 +29,7 @@ impl CopiedEdits {
             adjustments: CopiedAdjustments::from_graph(graph),
             profile: profile.filter(|profile| *profile != CameraProfile::Standard),
             denoise: graph.ai_denoise,
+            enlargement: graph.enlargement,
         };
         (copied.count() > 0).then_some(copied)
     }
@@ -37,6 +40,7 @@ impl CopiedEdits {
             adjustments: None,
             profile: Some(profile),
             denoise: None,
+            enlargement: None,
         }
     }
 
@@ -46,6 +50,7 @@ impl CopiedEdits {
         adjustments.map_or(0, CopiedAdjustments::count)
             + usize::from(self.profile.is_some())
             + usize::from(self.denoise.is_some())
+            + usize::from(self.enlargement.is_some())
     }
 
     fn paste_to_graph(&self, graph: &mut EditGraph) {
@@ -58,6 +63,9 @@ impl CopiedEdits {
         if self.denoise.is_some() {
             graph.ai_denoise = self.denoise;
         }
+        if self.enlargement.is_some() {
+            graph.enlargement = self.enlargement;
+        }
     }
 }
 
@@ -67,6 +75,7 @@ impl From<CopiedAdjustments> for CopiedEdits {
             adjustments: Some(adjustments),
             profile: None,
             denoise: None,
+            enlargement: None,
         }
     }
 }
