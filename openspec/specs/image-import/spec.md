@@ -497,6 +497,11 @@ alpha, grid, and gain-map handling.
 - **WHEN** a photo is stored in HDR10 or HLG
 - **THEN** light above white SHALL be kept, and SHALL be recoverable by making the photo darker
 
+#### Scenario: Damaged HEIC or AVIF file
+- **WHEN** the parts of a photo in a HEIC or AVIF file are together longer than the file, because they share its bytes
+- **THEN** the photo SHALL be refused as damaged before its parts are copied, so that a small file cannot use up the memory
+- **THEN** an import SHALL list it as failed, and SHALL continue
+
 ### Requirement: WebP and Standalone JPEG XL Photos
 
 The system SHALL open and import still WebP and standalone JPEG XL (`.jxl`) photos when

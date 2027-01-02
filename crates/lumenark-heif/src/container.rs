@@ -202,14 +202,29 @@ impl<'a> Container<'a> {
         &self.items
     }
 
-    /// The content of an item.
-    pub fn content(&self, id: u32) -> Option<Vec<u8>> {
+    /// How long the content of an item is. `None` if it is longer than the file.
+    fn content_length(&self, id: u32) -> Option<usize> {
         let extents = &self.item(id)?.extents;
         // Parts can overlap in damaged files.
-        let length: usize = extents.iter().map(Range::len).sum();
-        if extents.is_empty() || length > self.file.len() {
-            return None;
-        }
+        let length = extents
+            .iter()
+            .try_fold(0_usize, |sum, r| sum.checked_add(r.len()))?;
+        (!extents.is_empty() && length <= self.file.len()).then_some(length)
+    }
+
+    /// Whether the contents of all these items together are not longer than the file. Otherwise
+    /// many items of a small, damaged file could share the same bytes, and need gigabytes once
+    /// they are copied.
+    pub fn contents_fit(&self, ids: impl IntoIterator<Item = u32>) -> bool {
+        let mut lengths = ids.into_iter().map(|id| self.content_length(id));
+        let sum = lengths.try_fold(0_usize, |sum, length| sum.checked_add(length?));
+        sum.is_some_and(|sum| sum <= self.file.len())
+    }
+
+    /// The content of an item.
+    pub fn content(&self, id: u32) -> Option<Vec<u8>> {
+        self.content_length(id)?;
+        let extents = &self.item(id)?.extents;
         let parts: Option<Vec<_>> = extents.iter().map(|r| self.file.get(r.clone())).collect();
         Some(parts?.concat())
     }
