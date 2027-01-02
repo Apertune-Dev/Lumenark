@@ -396,8 +396,10 @@ mod tests {
     fn test_compiling_takes_too_long() {
         let engine = engine().unwrap();
         let wasm = wat::parse_str("(module (func (export \"f\")))").unwrap();
-        // No compilation finishes within no time: creating the worker thread
-        // alone takes longer than the wait on the channel that follows it.
+        // A zero deadline is not met in practice: the worker needs
+        // microseconds to start and compile, while the wait on the channel
+        // follows the spawn within nanoseconds. A caller preempted exactly
+        // there could theoretically lose the race.
         let result = compile_limited(engine, &wasm, Duration::ZERO);
         assert!(matches!(result, Err(PluginError::TooSlow)));
         // A generous deadline lets the same module compile.

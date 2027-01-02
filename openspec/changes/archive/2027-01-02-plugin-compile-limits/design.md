@@ -50,8 +50,9 @@ Two layers of defense in `lumenark-plugin`, so that every caller is covered:
 ## Residual risk
 A compilation that passes the deadline keeps running on its worker thread until it finishes;
 its result is dropped. Rust cannot kill a thread. The damage is bounded: one worker per plugin
-(the failure is cached), input of at most 8 MiB, and the calling thread is never blocked longer
-than the deadline. A separate process remains the stronger bound if this is ever not enough.
+and session (the failure is cached), input of at most 8 MiB, and the calling thread is never
+blocked longer than the deadline. A separate process remains the stronger bound if this is ever
+not enough.
 
 ## The tests
 - `test_too_large` builds a file of `MAX_WASM_SIZE + 1` bytes and expects `TooLarge` from

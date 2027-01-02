@@ -52,9 +52,9 @@ fn darken(image: &mut Image, values: &[f32]) {
   others, or there will be visible lines.
 - **The same input must give the same result.** Nothing is remembered between calls. Random patterns must
   depend on the position.
-- **Limits:** 1 GB of memory and 10 seconds for each part. Compiling the whole plugin may take at most 10
-  seconds, and its file may be at most 8 MiB. Previews are rendered while the user moves a slider,
-  so an effect should need much less.
+- **Limits:** 1 GB of memory and 10 seconds for each part. Lumenark waits at most 10 seconds for
+  compiling the whole plugin, and its file may be at most 8 MiB. Previews are rendered while the
+  user moves a slider, so an effect should need much less.
 
 ## Manifest
 

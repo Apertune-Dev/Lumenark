@@ -27,7 +27,7 @@ The system SHALL let users install plugins from a file, switch them on and off, 
 
 A plugin SHALL NOT have access to anything but its own memory and the pixels and settings that it
 gets. Compiling a plugin SHALL be limited like running it: a file larger than 8 MiB SHALL be
-refused, and compiling SHALL stop after 10 seconds.
+refused, and waiting for a compilation SHALL stop after 10 seconds.
 
 #### Scenario: Access to the computer
 - **WHEN** a plugin needs a function from outside, such as reading a file

@@ -16,5 +16,5 @@
 - A compilation past the deadline is reported as `TooSlow`, the same error as a run past its
   deadline, and is cached in the plugin so that later uses fail at once.
 - The worker thread of a timed-out compilation keeps running until it finishes; its result is
-  dropped. This is bounded by the size limit and happens at most once per plugin, and is listed
-  in the known gaps of `docs/roadmap.md`.
+  dropped. This is bounded by the size limit and happens at most once per plugin and session, and is
+  listed in the known gaps of `docs/roadmap.md`.

@@ -149,7 +149,8 @@ implementation code without a requirement in one of them. If a requirement is un
      `docs/roadmap.md`
 
 Specs describe the application without phases or words like "this change". They also contain requirements that are not
-implemented yet, so check the known gaps and the code before you rely on one. The archive is history: do not edit it, and
+implemented yet, so check the known gaps and the code before you rely on one. A SHALL says what the system does, so
+check its words against the code, and not only against the issue. The archive is history: do not edit it, and
 do not use it as the current state.
 
 Text for users belongs into `crates/lumenark-app/src/locales/en.ftl`, and also into `de.ftl`, which is always complete. Read
