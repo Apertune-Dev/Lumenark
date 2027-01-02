@@ -348,6 +348,7 @@ impl LumenarkApp {
         let size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
+        let mut is_rendered = true;
         let is_followed = self.second_window_moves_main();
         let window = &mut self.second_window;
         if follows_latest && window.latest.is_other_photo(id) {
@@ -369,6 +370,7 @@ impl LumenarkApp {
             let preview = &mut window.preview;
             let frame;
             (frame, result) = preview.update(&ctx, &self.renderer, session, view, shown);
+            is_rendered = frame.is_some();
             frame
         });
         let drawn = window.canvas.image_rect(area, size);
@@ -378,7 +380,8 @@ impl LumenarkApp {
         }
         if let Err(e) = result {
             self.show_message_error(MessageId::ErrorSecondWindowUpdate, &*e);
-            if follows_latest {
+            // Without the details of an enlargement, the photo can still be seen.
+            if follows_latest && !is_rendered {
                 self.second_window.latest.fail_to_render();
             }
         }

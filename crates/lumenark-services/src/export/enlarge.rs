@@ -163,6 +163,16 @@ pub(crate) fn is_too_large([width, height]: [u32; 2]) -> bool {
     has_too_many_pixels(width, height) || width.max(height) > longest_side(None)
 }
 
+/// This size, or the largest one with the same shape that the network may have.
+pub(crate) fn largest_possible((width, height): (u32, u32)) -> (u32, u32) {
+    let scale = (MOST_PIXELS as f64 / (f64::from(width) * f64::from(height))).sqrt();
+    if scale >= 1.0 {
+        return (width, height);
+    }
+    let scaled = |side: u32| ((f64::from(side) * scale) as u32).max(1);
+    (scaled(width), scaled(height))
+}
+
 /// Enlarge a photo to exactly this size, with new details. At most four times the width and height. Also returns why
 /// the graphics card was not used, although there is one.
 pub(crate) fn enlarge_to(
@@ -222,6 +232,16 @@ mod tests {
         assert_eq!(enlarged_size(most, (15_000, 26_664)), None);
         // Other sizes are exact, or refused.
         assert!(is_too_large(ResizeTarget::Width(20_001), (10_000, 10_000)));
+    }
+
+    #[test]
+    fn test_sizes_for_very_large_prints() {
+        assert_eq!(largest_possible((9000, 6000)), (9000, 6000));
+        assert_eq!(largest_possible((20_000, 20_000)), (20_000, 20_000));
+        let (width, height) = largest_possible((19_866, 28_087));
+        assert!(!has_too_many_pixels(width, height) && width > 16_000);
+        let change = f64::from(width) / f64::from(height) - 19_866.0 / 28_087.0;
+        assert!(change.abs() < 0.001, "{change}");
     }
 
     #[test]

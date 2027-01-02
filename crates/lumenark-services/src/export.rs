@@ -291,14 +291,18 @@ impl ExportJob {
         Ok(ExportOutcome::Written(path))
     }
 
-    /// Render into memory, with the same steps as a file.
+    /// Render into memory, with the same steps as a file. `on_progress` can stop the networks.
     fn picture(
         mut self,
         renderer: &Renderer,
         format: ImageFormat,
+        on_progress: OnProgress<'_>,
     ) -> Result<Picture, ServiceError> {
-        self.remove_noise(renderer)?;
-        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?, &|_| true)?;
+        if let Some(job) = self.denoise.take() {
+            self.photo = job.run_while(renderer, on_progress)?.into_photo();
+        }
+        let image = renderer.render_full(&self.photo, &self.graph)?;
+        let image = self.finish(image, on_progress)?;
         let metadata = self.exported_metadata()?;
         Ok(Picture {
             size: (image.width(), image.height()),

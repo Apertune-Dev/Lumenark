@@ -13,7 +13,7 @@ use lumenark_image::{
 
 use crate::develop::DenoiseJob;
 use crate::error::ServiceError;
-use crate::export::enlarge::{check_network, enlarge_to};
+use crate::export::enlarge::{check_network, enlarge_to, largest_possible};
 use crate::print::job::PrintProgress;
 use crate::print::layout::{
     Alignment, CaptionOptions, CaptionText, LayoutTemplate, MM_PER_INCH, PageSetup, Placement,
@@ -424,8 +424,12 @@ impl Composer<'_> {
                 check_network(enlargement)?;
             }
             // The usual interpolation does the rest.
-            let (old_width, old_height) = image.dimensions();
-            let size = (width.min(old_width * times), height.min(old_height * times));
+            let old = image.dimensions();
+            let mut size = (width.min(old.0 * times), height.min(old.1 * times));
+            if !self.settings.enlarges {
+                // Nobody asked for it on this page, so a very large one is printed all the same.
+                size = largest_possible(size);
+            }
             let on_progress = |done| progress.set_part(first + done * (1.0 - first));
             image = enlarge_to(&image, size, &on_progress)?.0;
         }

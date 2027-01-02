@@ -122,6 +122,10 @@ pub struct PreviewTexture {
     /// Only used if rendering is slow.
     running: Option<Running>,
     enlarging: Option<Enlarging>,
+    /// Whether it shows the details of enlargements.
+    has_details: bool,
+    /// Whether something used it since [`stop_if_unseen`](Self::stop_if_unseen).
+    is_seen: bool,
     /// Why the network did not run on the graphics card.
     network_problem: Option<String>,
     /// Seconds that the last slow preview took for each pixel.
@@ -144,10 +148,27 @@ impl PreviewTexture {
             current: None,
             running: None,
             enlarging: None,
+            has_details: true,
+            is_seen: false,
             network_problem: None,
             cost: None,
             gpu_slot: None,
             cpu_texture: None,
+        }
+    }
+
+    /// Show enlarged photos without their new details, where many photos are shown at once.
+    pub fn without_details(self) -> Self {
+        Self {
+            has_details: false,
+            ..self
+        }
+    }
+
+    /// Stop the network that enlarges if nothing used the preview since the last call, such as after leaving Develop.
+    pub fn stop_if_unseen(&mut self) {
+        if !std::mem::take(&mut self.is_seen) {
+            self.enlarging = None;
         }
     }
 
@@ -202,6 +223,7 @@ impl PreviewTexture {
         view: View,
         shown: Shown,
     ) -> (Option<Frame>, Result<(), TaskError>) {
+        self.is_seen = true;
         if self.wanted != Some((view, shown)) {
             self.invalidate();
             self.wanted = Some((view, shown));
@@ -311,7 +333,8 @@ impl PreviewTexture {
             self.progress = Progress::Enlarged;
             return Ok(());
         }
-        let Some(job) = session.enlarge_view_job(&shown, view) else {
+        let job = session.enlarge_view_job(&shown, view);
+        let Some(job) = job.filter(|_| self.has_details) else {
             return Ok(());
         };
         let pause = self.wanted_since.elapsed();
@@ -522,6 +545,7 @@ impl From<Preview> for RenderedImage {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Color32, pos2};
+    use lumenark_core::Enlargement;
 
     use super::*;
 
@@ -739,5 +763,69 @@ mod tests {
         assert_eq!((draft.origin, draft.size), (VIEW.origin, VIEW.size));
         preview.cost = Some(60.0 / pixels);
         assert_eq!(preview.draft_of(VIEW).unwrap().output, [200, 100]);
+    }
+
+    #[test]
+    fn test_enlargement_stops_when_nobody_sees_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let renderer = Arc::new(Renderer::cpu());
+        let mut session = lumenark_services::open_image(None, &renderer, &path).unwrap();
+        session.set_enlargement(Some(Enlargement::default()));
+        let ctx = egui::Context::default();
+        let view = View {
+            output: [80, 40],
+            ..View::full([40, 20])
+        };
+        let shown = Shown {
+            geometry: session.graph().geometry,
+            mask: None,
+            is_unedited: false,
+        };
+        // Until the network runs, or until it should.
+        let show = |preview: &mut PreviewTexture, session: &ImageSession| {
+            let start = Instant::now();
+            loop {
+                let (frame, result) = preview.update(&ctx, &renderer, session, view, shown);
+                let is_late = preview.progress == Progress::Finished && start.elapsed() > PAUSE * 2;
+                if result.is_err() || preview.enlarging.is_some() || is_late {
+                    return (frame, result);
+                }
+                assert!(start.elapsed() < Duration::from_secs(20), "no preview");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+        let mut preview = PreviewTexture::new(None);
+        show(&mut preview, &session).1.unwrap();
+        let progress = Arc::clone(&preview.enlarging.as_ref().unwrap().progress);
+        preview.stop_if_unseen();
+        assert!(!progress.is_cancelled(), "it was just shown");
+        preview.stop_if_unseen();
+        assert!(progress.is_cancelled() && preview.enlarging.is_none());
+        show(&mut preview, &session).1.unwrap();
+        assert!(preview.enlarging.is_some(), "it starts again");
+
+        let mut faces = PreviewTexture::new(None).without_details();
+        show(&mut faces, &session).1.unwrap();
+        assert!(faces.enlarging.is_none());
+
+        // The photo stays visible without the details.
+        session.set_enlargement(Some(Enlargement {
+            network: 99,
+            ..Enlargement::default()
+        }));
+        preview.invalidate();
+        show(&mut preview, &session).1.unwrap();
+        for _ in 0..500 {
+            let (frame, result) = preview.update(&ctx, &renderer, &session, view, shown);
+            if result.is_err() {
+                assert!(frame.is_some());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("an unknown network must fail");
     }
 }

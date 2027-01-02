@@ -2184,6 +2184,19 @@ impl LumenarkApp {
         crate::settings::resolve_watermark(project, &self.settings.watermark)
     }
 
+    /// Networks that enlarge photos need the whole computer without a graphics card.
+    fn stop_unseen_enlargements(&mut self) {
+        for preview in [
+            &mut self.preview,
+            &mut self.preview_before,
+            &mut self.compare_preview,
+            &mut self.loupe.texture,
+            &mut self.second_window.preview,
+        ] {
+            preview.stop_if_unseen();
+        }
+    }
+
     /// Render everything that shows the photo again.
     pub(crate) fn invalidate_previews(&mut self) {
         self.invalidate_open_photo();
@@ -2804,6 +2817,7 @@ impl eframe::App for LumenarkApp {
         self.ui_credentials_window(ctx);
         self.ui_problem_reports(ctx);
         self.ui_second_window(ctx);
+        self.stop_unseen_enlargements();
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();

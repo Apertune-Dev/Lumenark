@@ -5734,7 +5734,6 @@ assistant-log-title = { $tool ->
     [asked-for-keywords] Asked for keywords
     [ai-keywords] AI keywords
     [ai-denoise] AI noise removal
-    [ai-enlarge] AI enlargement
     [server-settings] Settings of the server
    *[other] { $tool }
 }
@@ -5752,9 +5751,10 @@ assistant-log-title-value = { $tool ->
     [asked-for-keywords] Asked for keywords: { $value }
     [ai-keywords] AI keywords: { $value }
     [ai-denoise] AI noise removal: { $value }
-    [ai-enlarge] AI enlargement: { $value }
    *[other] { $tool }: { $value }
 }
+# { $times } is how many times larger the width and height are now.
+assistant-log-enlargement = AI enlargement: { $times }
 assistant-log-outcome = { $outcome ->
     [started] Not finished yet
     [partial] Only a part of it worked

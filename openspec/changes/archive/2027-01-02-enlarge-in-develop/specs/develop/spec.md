@@ -20,6 +20,22 @@ stay usable meanwhile, and show the photo without them until they are ready.
 - **WHEN** a user changes an edit or moves the view while the network runs
 - **THEN** it SHALL stop, and start again when nothing has changed for a moment
 
+#### Scenario: Leave the photo
+- **WHEN** nothing shows the photo any more while the network runs, such as after going back to the grid
+- **THEN** it SHALL stop
+
+#### Scenario: Turn it off in a close view
+- **WHEN** a user turns it off while zoomed in, or compares such a photo with another one
+- **THEN** the same part SHALL stay visible in the same size, also if the other photo could not be seen so closely
+
+#### Scenario: View at 100%
+- **WHEN** the tab **Detail** shows a part of an enlarged photo at 100%
+- **THEN** it SHALL show one pixel of the enlarged photo for each pixel of the screen, with the new details
+
+#### Scenario: Network fails
+- **WHEN** the network cannot run, or only a later version of the app knows it
+- **THEN** the app SHALL say why, and every view SHALL keep the photo without the new details
+
 #### Scenario: Take it back
 - **WHEN** a user undoes the step, or turns it off
 - **THEN** the photo SHALL have its size from before, and the history SHALL name the step

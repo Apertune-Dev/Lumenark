@@ -6116,7 +6116,6 @@ assistant-log-title =
         [asked-for-keywords] Nach Stichwörtern gefragt
         [ai-keywords] KI-Stichwörter
         [ai-denoise] KI-Entrauschen
-        [ai-enlarge] KI-Vergrößerung
         [server-settings] Einstellungen des Servers
        *[other] { $tool }
     }
@@ -6135,9 +6134,10 @@ assistant-log-title-value =
         [asked-for-keywords] Nach Stichwörtern gefragt: { $value }
         [ai-keywords] KI-Stichwörter: { $value }
         [ai-denoise] KI-Entrauschen: { $value }
-        [ai-enlarge] KI-Vergrößerung: { $value }
        *[other] { $tool }: { $value }
     }
+# { $times } is how many times larger the width and height are now.
+assistant-log-enlargement = KI-Vergrößerung: { $times }
 assistant-log-outcome =
     { $outcome ->
         [started] Noch nicht abgeschlossen

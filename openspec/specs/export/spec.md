@@ -115,7 +115,11 @@ AI**, a photo SHALL be enlarged to at most four times its width and height.
 
 #### Scenario: Print
 - **WHEN** the place of such a photo on the page needs more pixels than the edited photo has
-- **THEN** the network SHALL add them, up to the factor of the edit
+- **THEN** the network SHALL add them, up to the factor of the edit and 400 million pixels, and the usual interpolation the rest
+
+#### Scenario: Stop an upload
+- **WHEN** a user stops publishing a gallery while the network enlarges one of its photos
+- **THEN** the network SHALL stop as well
 
 ### Requirement: Print Layouts
 

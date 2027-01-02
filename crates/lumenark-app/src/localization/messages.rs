@@ -3508,6 +3508,8 @@ define_messages! {
     AssistantLogTitle => "assistant-log-title" ["tool"],
     /// `tool` is a stable known-tool key; `value` is raw audit data.
     AssistantLogTitleValue => "assistant-log-title-value" ["tool", "value"],
+    /// `times` is raw audit data.
+    AssistantLogEnlargement => "assistant-log-enlargement" ["times"],
     /// `outcome` is a stable AuditOutcome key.
     AssistantLogOutcome => "assistant-log-outcome" ["outcome"],
     /// `count` is numeric and uses the complete plural message.

@@ -381,7 +381,7 @@ impl LumenarkApp {
         self.ui_focus_points_button(ui, false);
         self.ui_second_window_button(ui, false);
         ui.separator();
-        if let Some(size) = self.session.as_ref().map(ImageSession::size) {
+        if let Some(size) = self.session.as_ref().map(ImageSession::enlarged_size) {
             // The buttons are made for a corner on the right.
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             let place = vec2(132.0, ui.available_height());

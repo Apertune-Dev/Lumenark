@@ -55,7 +55,6 @@ enum KnownTool {
     AskedForKeywords,
     AiKeywords,
     AiDenoise,
-    AiEnlarge,
     ServerSettings,
 }
 
@@ -77,7 +76,6 @@ impl KnownTool {
             Self::AskedForKeywords => "asked-for-keywords",
             Self::AiKeywords => "ai-keywords",
             Self::AiDenoise => "ai-denoise",
-            Self::AiEnlarge => "ai-enlarge",
             Self::ServerSettings => "server-settings",
         }
     }
@@ -98,7 +96,6 @@ impl KnownTool {
             Self::AskedForKeywords => Some("provider"),
             Self::AiKeywords => Some("tags"),
             Self::AiDenoise => Some("amount"),
-            Self::AiEnlarge => Some("times"),
         }
     }
 }
@@ -110,6 +107,8 @@ enum EntryTitle {
         tool: KnownTool,
         value: Option<String>,
     },
+    /// How many times larger. Languages that do not know it yet would show the wrong entry of the list of tools.
+    Enlargement(String),
     Unknown(String),
 }
 
@@ -117,6 +116,10 @@ impl EntryTitle {
     fn render(&self, localization: &Localizer) -> String {
         match self {
             Self::Unknown(tool) => tool.clone(),
+            Self::Enlargement(times) => {
+                let args = MessageArgs::new().with("times", times.as_str());
+                localization.format(MessageId::AssistantLogEnlargement, &args)
+            }
             Self::Known {
                 tool,
                 value: Some(value),
@@ -198,7 +201,9 @@ fn title(tool: &str, detail: &str) -> EntryTitle {
         "ai_auto_tag" => KnownTool::AskedForKeywords,
         "ai_keywords_added" => KnownTool::AiKeywords,
         "ai_denoise" => KnownTool::AiDenoise,
-        "ai_enlarge" => KnownTool::AiEnlarge,
+        "ai_enlarge" => {
+            return EntryTitle::Enlargement(value(detail, "times").unwrap_or_default());
+        }
         "ai_mask_subject" | "ai_mask_sky" | "ai_mask_people" => KnownTool::NewLayer,
         "settings_set" => KnownTool::ServerSettings,
         // A newer server can have other tools; its name is raw contract data.

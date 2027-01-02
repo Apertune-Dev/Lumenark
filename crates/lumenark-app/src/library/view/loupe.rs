@@ -96,6 +96,7 @@ impl LumenarkApp {
             let image_size = geometry.output_size(photo_size);
             let preview = &mut self.preview;
             let canvas = &mut self.canvas;
+            canvas.set_enlargement(session.graph().enlargement, &ctx, area, image_size);
             ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
                     let frame;
@@ -113,6 +114,7 @@ impl LumenarkApp {
             let image_size = geometry.output_size(photo_size);
             let preview = &mut self.compare_preview;
             let canvas = &mut self.compare_canvas;
+            canvas.set_enlargement(session.graph().enlargement, &ctx, area, image_size);
             ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
                     let frame;

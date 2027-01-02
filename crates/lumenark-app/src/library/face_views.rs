@@ -196,7 +196,7 @@ impl FaceViews {
         let cells = cells(place, people.len());
         let textures = &mut self.textures[index];
         while textures.len() < people.len() {
-            textures.push(PreviewTexture::new(self.render_state.clone()));
+            textures.push(PreviewTexture::new(self.render_state.clone()).without_details());
         }
         for ((person, cell), texture) in people.iter().zip(cells).zip(textures) {
             let mut faces = photo.hint.faces.iter();

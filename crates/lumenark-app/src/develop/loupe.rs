@@ -45,6 +45,21 @@ impl Loupe {
         }
     }
 
+    /// Show as much as fits into `available` screen pixels, if the edits make the photo `times` as large. Returns
+    /// what to render.
+    fn fit(&mut self, available: Vec2, photo: [u32; 2], times: f32) -> View {
+        // Small photos do not fill the whole area.
+        let size = available.min(vec2(photo[0] as f32, photo[1] as f32) * times);
+        let size = size.floor().max(Vec2::splat(1.0));
+        self.size = (size / times).into();
+        View {
+            origin: self.origin(photo),
+            size: self.size,
+            output: [size.x as u32, size.y as u32],
+            full_detail: false,
+        }
+    }
+
     /// The first shown pixel. Stays inside the photo, if that is large enough.
     fn origin(&self, photo: [u32; 2]) -> [f32; 2] {
         std::array::from_fn(|axis| {
@@ -69,28 +84,25 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let photo = session.size();
         let scale = ui.ctx().pixels_per_point();
-        // Small photos do not fill the whole area.
+        // One pixel of the screen for each of an export.
+        let enlargement = session.graph().enlargement;
+        let times = enlargement.map_or(1.0, |enlargement| enlargement.times as f32);
         let available = vec2(ui.available_width(), HEIGHT) * scale;
-        let size = available.min(vec2(photo[0] as f32, photo[1] as f32));
-        let size = size.floor().max(Vec2::splat(1.0));
-        self.loupe.size = size.into();
+        self.loupe.fit(available, photo, times);
 
         let space = vec2(ui.available_width(), HEIGHT);
         let (area, response) = ui.allocate_exact_size(space, Sense::drag());
         let response = response.on_hover_text(self.localization.text(MessageId::DevelopLoupeHint));
         if response.dragged() {
-            self.loupe.move_by(-response.drag_delta() * scale, photo);
+            self.loupe
+                .move_by(-response.drag_delta() * scale / times, photo);
         }
         if response.hovered() || response.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::Move);
         }
 
-        let view = View {
-            origin: self.loupe.origin(photo),
-            size: size.into(),
-            output: [size.x as u32, size.y as u32],
-            full_detail: false,
-        };
+        let view = self.loupe.fit(available, photo, times);
+        let size = vec2(view.output[0] as f32, view.output[1] as f32);
         let shown = Shown {
             geometry: session.graph().geometry,
             mask: None,
@@ -176,6 +188,18 @@ mod tests {
         // The photo is as small as the loupe.
         loupe.size = [100.0, 80.0];
         assert_eq!(loupe.origin([100, 80]), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn test_loupe_shows_each_pixel_of_enlarged_photos() {
+        let mut loupe = Loupe::new(None);
+        let view = loupe.fit(vec2(300.5, 150.0), [1000, 800], 1.0);
+        assert_eq!((view.size, view.output), ([300.0, 150.0], [300, 150]));
+        let view = loupe.fit(vec2(300.5, 150.0), [1000, 800], 4.0);
+        assert_eq!((view.size, view.output), ([75.0, 37.5], [300, 150]));
+        // A small photo fills more of the area.
+        let view = loupe.fit(vec2(300.0, 150.0), [50, 20], 4.0);
+        assert_eq!((view.size, view.output), ([50.0, 20.0], [200, 80]));
     }
 
     #[test]

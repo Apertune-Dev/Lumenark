@@ -293,15 +293,20 @@ impl ExportRun {
         Ok((session, job))
     }
 
-    /// Export a photo with its saved edits into memory. Also returns what its camera stored.
+    /// Export a photo with its saved edits into memory. Also returns what its camera stored. Networks can need minutes
+    /// for the edits, so they ask `goes_on` again and again.
     pub(crate) fn picture(
         &self,
         catalog: &Catalog,
         renderer: &Renderer,
         id: ImageId,
+        goes_on: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Picture, Shot), ServiceError> {
         let (session, job) = self.open(catalog, renderer, id, Path::new(""))?;
-        Ok((job.picture(renderer, self.format)?, session.shot().clone()))
+        Ok((
+            job.picture(renderer, self.format, &|_| goes_on())?,
+            session.shot().clone(),
+        ))
     }
 
     /// Create the folder of a file inside of the chosen one. That one must exist: its drive could
@@ -607,6 +612,13 @@ mod tests {
         assert_eq!(sizes(None), [(18, 12), (6, 4)]);
         assert_eq!(sizes(Some(ResizeTarget::LongEdge(12))), [(12, 8), (6, 4)]);
         assert_eq!(sizes(Some(ResizeTarget::LongEdge(3))), [(3, 2), (3, 2)]);
+
+        // Pictures for a Hub run the network as well, and can be stopped.
+        let run = setup.batch(&setup.items, OverwritePolicy::Error).run;
+        let id = setup.items[0].id;
+        let picture = |goes_on: bool| run.picture(&setup.catalog, &setup.renderer, id, &|| goes_on);
+        assert_eq!(picture(true).unwrap().0.size, (18, 12));
+        assert!(matches!(picture(false), Err(ServiceError::Cancelled)));
     }
 
     #[test]

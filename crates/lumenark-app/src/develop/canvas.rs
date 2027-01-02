@@ -61,11 +61,6 @@ impl ImageCanvas {
         self.pan = Vec2::ZERO;
     }
 
-    /// Set the zoom factor (1.0 = fit to view).
-    pub fn set_zoom(&mut self, zoom: f32) {
-        self.zoom = self.limited(zoom);
-    }
-
     /// Allow such a close look at an image that edits enlarge that each of its new pixels can be seen, however large it
     /// is.
     /// `image_size` is without the enlargement.
@@ -97,9 +92,9 @@ impl ImageCanvas {
         (self.zoom, self.pan)
     }
 
-    /// Show the same part as another canvas.
+    /// Show the same part as another canvas, also if only its photo is enlarged and can be seen so closely.
     pub fn set_view(&mut self, (zoom, pan): (f32, Vec2)) {
-        self.set_zoom(zoom);
+        self.zoom = zoom.max(*ZOOM_RANGE.start());
         self.pan = pan;
     }
 
@@ -553,6 +548,9 @@ mod tests {
         canvas.set_enlargement(None, &ctx, AREA, IMAGE);
         canvas.zoom_by(2.0);
         assert_eq!(canvas.zoom, closest, "the same part stays visible");
+        let mut compared = ImageCanvas::default();
+        compared.set_view(canvas.view());
+        assert_eq!(compared.view(), canvas.view());
         canvas.reset_view();
         canvas.zoom_by(1000.0);
         assert_eq!(canvas.zoom, 10.0);
@@ -597,7 +595,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut canvas = ImageCanvas::full();
         canvas.fingers_move = true;
-        canvas.set_zoom(2.0);
+        canvas.zoom_by(2.0);
         crate::pen::tests::use_fingers(&ctx);
         let mut frame = |events| {
             let input = egui::RawInput {
@@ -660,7 +658,7 @@ mod tests {
     fn test_middle_button_moves_the_image() {
         let ctx = egui::Context::default();
         let mut canvas = ImageCanvas::default();
-        canvas.set_zoom(2.0);
+        canvas.zoom_by(2.0);
         let mut frame = |events| {
             let input = egui::RawInput {
                 screen_rect: Some(AREA),
@@ -719,7 +717,7 @@ mod tests {
         assert_eq!(canvas.image_rect(AREA, IMAGE).center(), AREA.center());
         assert_eq!(canvas.image_rect(AREA, IMAGE).height(), AREA.height());
 
-        canvas.set_zoom(4.0);
+        canvas.zoom = 4.0;
         let rect = canvas.image_rect(AREA, IMAGE);
         assert_close(
             [rect.center().x - AREA.center().x, 0.0],
@@ -727,7 +725,7 @@ mod tests {
         );
         assert_eq!(rect.bottom(), AREA.bottom());
         // The same part stays in the middle.
-        canvas.set_zoom(8.0);
+        canvas.zoom = 8.0;
         let rect = canvas.image_rect(AREA, IMAGE);
         assert_close(
             [rect.center().x - AREA.center().x, 0.0],
