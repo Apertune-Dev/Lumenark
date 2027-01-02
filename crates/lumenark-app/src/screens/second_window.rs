@@ -9,6 +9,7 @@ use lumenark_services::{ImageSession, Shown};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::canvas::ImageCanvas;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::tool_bar::{Icon, view_button};
 use crate::icon;
@@ -385,6 +386,7 @@ impl LumenarkApp {
                 self.second_window.latest.fail_to_render();
             }
         }
+        paint_enlarging(ui, area, &self.second_window.preview, &self.localization);
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         if !follows_latest {
             self.paint_focus_points(ui, area, &map);

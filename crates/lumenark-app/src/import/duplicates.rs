@@ -533,6 +533,8 @@ pub(crate) fn ui_compared_side_localized(
                 is_unedited: false,
             };
             let size = geometry.output_size(session.photo_size());
+            let enlargement = session.graph().enlargement;
+            side.canvas.set_enlargement(enlargement, &ctx, area, size);
             let mut result = Ok(());
             side.canvas.ui(ui, size, |view| {
                 let frame;
@@ -542,6 +544,7 @@ pub(crate) fn ui_compared_side_localized(
             if let Err(e) = result {
                 tracing::warn!(error = %e, "Failed to show a photo to compare");
             }
+            let size = session.enlarged(size);
             side.canvas.ui_zoom_localized(ui, localization, area, size);
             return;
         }

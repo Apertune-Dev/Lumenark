@@ -274,13 +274,7 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
-        if let Some(enlargement) = self.graph.enlargement {
-            // Rendering a large photo can take a minute, only to fail then.
-            let [width, height] = self.graph.geometry.output_size(self.photo.size());
-            let longest_side = enlarge::longest_side(format_of(&path));
-            let old = (width, height);
-            enlarge::check_edited_size(old, enlargement, self.resize, self.enlarges, longest_side)?;
-        }
+        self.check_size(format_of(&path))?;
         self.remove_noise(renderer)?;
         // Files with highlights that are brighter than white need the photo twice.
         let share = if self.options.is_hdr { 0.5 } else { 1.0 };
@@ -298,6 +292,17 @@ impl ExportJob {
         Ok(ExportOutcome::Written(path))
     }
 
+    /// Rendering a large photo can take a minute, only to fail then.
+    fn check_size(&self, format: Option<ImageFormat>) -> Result<(), ServiceError> {
+        if let Some(enlargement) = self.graph.enlargement {
+            let [width, height] = self.graph.geometry.output_size(self.photo.size());
+            let longest_side = enlarge::longest_side(format);
+            let old = (width, height);
+            enlarge::check_edited_size(old, enlargement, self.resize, self.enlarges, longest_side)?;
+        }
+        Ok(())
+    }
+
     /// Render into memory, with the same steps as a file. `on_progress` can stop the networks.
     fn picture(
         mut self,
@@ -305,6 +310,7 @@ impl ExportJob {
         format: ImageFormat,
         on_progress: OnProgress<'_>,
     ) -> Result<Picture, ServiceError> {
+        self.check_size(Some(format))?;
         if let Some(job) = self.denoise.take() {
             self.photo = job.run_while(renderer, on_progress)?.into_photo();
         }

@@ -3,11 +3,12 @@
 
 use std::time::Duration;
 
-use eframe::egui;
+use eframe::egui::{self, Align2, Color32, FontId, Rect, vec2};
 use lumenark_core::Enlargement;
 
 use crate::app::LumenarkApp;
 use crate::controls::segmented;
+use crate::develop::preview::PreviewTexture;
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::toggle::ToggleUi;
 
@@ -60,15 +61,43 @@ impl LumenarkApp {
         }
     }
 
-    /// Tell the user if the graphics card could not run the network for the preview.
+    /// Tell the user if the graphics card could not run the network for one of the previews.
     pub(crate) fn report_enlargement_problem(&mut self) {
-        let Some(problem) = self.preview.take_network_problem() else {
+        let previews = [
+            &mut self.preview,
+            &mut self.compare_preview,
+            &mut self.loupe.texture,
+            &mut self.second_window.preview,
+        ];
+        let problems = previews.map(PreviewTexture::take_network_problem);
+        let Some(problem) = problems.into_iter().flatten().next() else {
             return;
         };
         let problem = problem.lines().next().unwrap_or_default();
         let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem);
         self.show_message(MessageId::DevelopStatusEnlargeFallback, &args);
     }
+}
+
+/// Tell in a corner of a photo how far its new details are. Nothing else says why it is still soft.
+pub(crate) fn paint_enlarging(
+    ui: &egui::Ui,
+    area: Rect,
+    preview: &PreviewTexture,
+    localization: &Localizer,
+) {
+    let Some(done) = preview.enlarging() else {
+        return;
+    };
+    let painter = ui.painter_at(area);
+    let text = progress_text(localization, done);
+    let text = painter.layout_no_wrap(text, FontId::proportional(12.0), Color32::WHITE);
+    // Above the note of a tool.
+    let corner = area.left_bottom() + vec2(14.0, -48.0);
+    let place = Align2::LEFT_BOTTOM.anchor_size(corner, text.size());
+    painter.rect_filled(place.expand(4.0), 3.0, Color32::from_black_alpha(150));
+    painter.galley(place.min, text, Color32::WHITE);
+    ui.ctx().request_repaint_after(Duration::from_millis(200));
 }
 
 fn times_text(localization: &Localizer, times: u32) -> String {
