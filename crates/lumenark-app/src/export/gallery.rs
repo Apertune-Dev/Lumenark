@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::app::LumenarkApp;
 use crate::controls::{choice_row, segmented};
 use crate::export::view::missing_encoder;
+use crate::export::watermark::watermark_label;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::toggle::ToggleUi;
 
@@ -296,7 +297,7 @@ impl PublishDialog {
                 ui.horizontal(|ui| {
                     match watermark {
                         Some(watermark) => {
-                            let label = watermark.label();
+                            let label = watermark_label(localization, watermark);
                             let args = MessageArgs::new().with("text", label.as_str());
                             ui.label(localization.format(MessageId::GalleryWatermarkValue, &args))
                         }

@@ -107,8 +107,8 @@ impl LibraryView {
 
 impl ProjectSettingsDialog {
     fn settings(&self) -> ProjectSettings {
-        // Serialize the watermark to JSON when enabled and not empty.
-        let has_watermark = self.watermark_enabled && !self.watermark.is_empty();
+        // Serialize the watermark to JSON when enabled. One of the other kind is kept as well.
+        let has_watermark = self.watermark_enabled && self.watermark.has_content();
         let watermark = has_watermark.then(|| serde_json::to_string(&self.watermark).ok());
         let text = |text: &String| (!text.is_empty()).then(|| text.clone());
         let path = self.disk_folder.trim();
@@ -240,6 +240,7 @@ impl LumenarkApp {
             .watermark
             .as_deref()
             .and_then(|json| serde_json::from_str::<WatermarkConfig>(json).ok());
+        let watermark_enabled = watermark.is_some();
         let watermark = watermark.unwrap_or_default();
         let library = &self.library.library;
         let photos = library.photos(Place::Folder(id), &PhotoFilter::default());
@@ -248,7 +249,7 @@ impl LumenarkApp {
             image.is_some_and(|image| !image.format.is_video())
         };
         let photo = photos.into_iter().find(is_photo);
-        self.forget_watermark_preview(WatermarkOwner::Project(id));
+        self.forget_watermark_fields(WatermarkOwner::Project(id));
         let saved_folder = (settings.disk_folder.as_ref()).map(|folder| folder.path.clone());
         if let Some(folder) = saved_folder.clone() {
             let photos = self.library.library.files_in_folder(id);
@@ -263,7 +264,7 @@ impl LumenarkApp {
             folder_id: id,
             develop_preset: settings.default_develop_preset.unwrap_or_default(),
             export_preset: settings.export_preset.unwrap_or_default(),
-            watermark_enabled: !watermark.is_empty(),
+            watermark_enabled,
             watermark,
             photo,
             disk_folder: folder.path.display().to_string(),
@@ -317,6 +318,7 @@ impl LumenarkApp {
         let mut shows_elsewhere = false;
 
         // The buttons stay visible in small windows.
+        let owner = WatermarkOwner::Project(dialog.folder_id);
         let max_height = (ctx.content_rect().height() - 110.0).max(100.0);
         egui::Window::new(localization.text(MessageId::LibraryProjectSettingsTitle))
             // The title is display-only; this salt preserves the window
@@ -354,7 +356,6 @@ impl LumenarkApp {
                         localization.text(MessageId::SettingsWatermarkEnabled),
                     );
                     if dialog.watermark_enabled {
-                        let owner = WatermarkOwner::Project(dialog.folder_id);
                         let photo = dialog.photo;
                         self.ui_watermark_fields(ui, owner, &mut dialog.watermark, photo);
                     }
@@ -365,10 +366,10 @@ impl LumenarkApp {
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(localization.text(MessageId::ActionSave))
-                        .clicked()
-                    {
+                    // Otherwise, the new logo would be lost.
+                    let can_save = !self.is_copying_logo(owner);
+                    let text = localization.text(MessageId::ActionSave);
+                    if ui.add_enabled(can_save, egui::Button::new(text)).clicked() {
                         save = true;
                     }
                     if ui
@@ -474,7 +475,7 @@ fn ui_optional_choice(
 #[cfg(test)]
 mod tests {
     use lumenark_catalog::Catalog;
-    use lumenark_core::{ImageFormat, ImageRef};
+    use lumenark_core::{ImageFormat, ImageRef, WatermarkKind};
     use lumenark_services::{Library, Thumbnails};
 
     use super::*;
@@ -524,6 +525,17 @@ mod tests {
             check: None,
         };
         assert_eq!(dialog.settings(), ProjectSettings::default());
+
+        // Neither kind gets lost by switching to the other one before saving.
+        dialog.watermark_enabled = true;
+        dialog.watermark.text = "Studio".into();
+        dialog.watermark.kind = WatermarkKind::Logo;
+        let saved = dialog.settings().watermark.unwrap();
+        let saved: WatermarkConfig = serde_json::from_str(&saved).unwrap();
+        assert_eq!(saved, dialog.watermark);
+        dialog.watermark.text.clear();
+        dialog.watermark.kind = WatermarkKind::Text;
+        assert_eq!(dialog.settings().watermark, None);
 
         dialog.disk_folder = "/photos/smith ".into();
         let folder = dialog.settings().disk_folder.unwrap();

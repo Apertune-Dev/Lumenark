@@ -57,6 +57,12 @@ impl TextFont {
         self.0.glyph_id(character) != GlyphId(0)
     }
 
+    /// Whether it is also possible to draw the character.
+    pub fn draws(&self, character: char) -> bool {
+        let id = self.0.glyph_id(character);
+        id != GlyphId(0) && self.0.font.outline(id).is_some()
+    }
+
     /// The glyphs of a line, with their distance from its start, and the width of the line.
     fn glyphs(&self, text: &str) -> (Vec<(GlyphId, f32)>, f32) {
         let mut width = 0.0;

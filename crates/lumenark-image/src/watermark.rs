@@ -4,7 +4,7 @@
 //! output sharpening and before encoding. The original file and the catalog
 //! edit are never modified. [`crate::text`] draws the text.
 
-use ab_glyph::{FontArc, FontVec};
+use ab_glyph::{Font, FontArc, FontRef, FontVec, VariableFont};
 use half::f16;
 use lumenark_core::{WatermarkConfig, WatermarkPosition};
 
@@ -15,8 +15,25 @@ use crate::text::{TextFont, blend, bundled_font};
 
 /// Gap between the watermark and the image edge, as a fraction of the width.
 const MARGIN_FRACTION: f32 = 0.02;
+/// The same as a fraction of the height, for very wide images.
+const MAX_MARGIN_FRACTION: f32 = 0.1;
 /// Smaller text cannot be read.
 const MIN_TEXT_HEIGHT: f32 = 6.0;
+
+/// A font that is not the one of the app.
+pub struct FontFile {
+    pub content: Vec<u8>,
+    /// The number of the font in the file.
+    pub index: u32,
+    /// The values of its axes, such as `wght`, if it is a variable font.
+    pub axes: Vec<([u8; 4], f32)>,
+}
+
+/// Whether text can be drawn with a font. Some have only pictures of their characters.
+pub fn has_outlines(content: &[u8], index: u32) -> bool {
+    FontRef::try_from_slice_and_index(content, index)
+        .is_ok_and(|font| (font.codepoint_ids()).any(|(id, _)| font.outline(id).is_some()))
+}
 
 /// A watermark with everything that it needs, for any number of images.
 pub struct Watermark {
@@ -35,13 +52,17 @@ enum Content {
 }
 
 impl Watermark {
-    /// The text of `config`. `font` is the content of a font file and the number of the font in it.
-    /// Without one, the text has the font of the app.
-    pub fn text(config: WatermarkConfig, font: Option<(Vec<u8>, u32)>) -> Result<Self, ImageError> {
+    /// The text of `config`. Without a `font`, it has the font of the app.
+    pub fn text(config: WatermarkConfig, font: Option<FontFile>) -> Result<Self, ImageError> {
         let font = match font {
-            Some((content, index)) => FontVec::try_from_vec_and_index(content, index)
-                .map(FontArc::new)
-                .map_err(|e| ImageError::Text(format!("unusable font: {e}")))?,
+            Some(file) => {
+                let mut font = FontVec::try_from_vec_and_index(file.content, file.index)
+                    .map_err(|e| ImageError::Text(format!("unusable font: {e}")))?;
+                for (axis, value) in &file.axes {
+                    font.set_variation(axis, *value);
+                }
+                FontArc::new(font)
+            }
             None => bundled_font()?,
         };
         Ok(Self {
@@ -72,14 +93,14 @@ impl Watermark {
         }
     }
 
-    /// Whether the text has characters that its font does not have, which are shown as boxes.
+    /// Whether the text has characters that its font does not have. They are boxes, or not visible.
     pub fn has_unknown_characters(&self) -> bool {
         let Content::Text(font) = &self.content else {
             return false;
         };
         let font = TextFont::new(font.clone(), 1.0);
         let mut visible = (self.config.text.chars()).filter(|it| !it.is_whitespace());
-        visible.any(|it| !it.is_control() && !font.has(it))
+        visible.any(|it| !it.is_control() && !font.draws(it))
     }
 
     /// Render the watermark onto the image in place. It is made smaller if it does not fit.
@@ -185,7 +206,7 @@ impl Watermark {
 
     /// The upper left corner of a watermark of this size, and its offset.
     fn place(&self, size: [f32; 2], image: [f32; 2]) -> ([f32; 2], [f32; 2]) {
-        let margin = image[0] * MARGIN_FRACTION;
+        let margin = margin(image);
         let (column, row) = grid_place(self.config.position);
         let place = |cell, axis: usize| {
             let space = image[axis] - size[axis];
@@ -194,18 +215,22 @@ impl Watermark {
                 1 => space / 2.0,
                 _ => space - margin,
             };
-            let moved = start + self.config.offset[axis] * image[0];
+            let moved = start + self.config.offset[axis] * image[axis];
             let place = moved.min(space).max(0.0);
-            (place, (place - start) / image[0])
+            (place, (place - start) / image[axis])
         };
         let ((left, x), (top, y)) = (place(column, 0), place(row, 1));
         ([left, top], [x, y])
     }
 }
 
+fn margin(image: [f32; 2]) -> f32 {
+    (image[0] * MARGIN_FRACTION).min(image[1] * MAX_MARGIN_FRACTION)
+}
+
 /// How much smaller something must be to fit between the margins. At most 1.
 fn fitting_scale(size: [f32; 2], image: [f32; 2]) -> f32 {
-    let margin = image[0] * MARGIN_FRACTION;
+    let margin = margin(image);
     let fit = |axis: usize| (image[axis] - 2.0 * margin).max(1.0) / size[axis];
     fit(0).min(fit(1)).min(1.0)
 }
@@ -241,6 +266,14 @@ mod tests {
 
     fn apply(image: &mut LinearImage, config: &WatermarkConfig) {
         Watermark::text(config.clone(), None).unwrap().apply(image);
+    }
+
+    fn font_file(content: &[u8]) -> FontFile {
+        FontFile {
+            content: content.to_vec(),
+            index: 0,
+            axes: vec![(*b"wght", 400.0)],
+        }
     }
 
     /// The columns and rows with changed pixels: left, top, right, and bottom.
@@ -395,7 +428,7 @@ mod tests {
         };
         let mut image = gray_image(400, 200, 0.0);
         let offset = Watermark::logo(moved, logo).apply(&mut image).unwrap();
-        assert!((offset[0] + 0.1).abs() < 1e-4 && (offset[1] - 0.02).abs() < 1e-4);
+        assert!((offset[0] + 0.1).abs() < 1e-4 && (offset[1] - 0.04).abs() < 1e-4);
         // 40 to the left, and down only to the edge.
         assert_eq!(changed(&image, 0.0), [252, 150, 351, 199]);
     }
@@ -474,6 +507,36 @@ mod tests {
     }
 
     #[test]
+    fn test_very_wide_images_have_a_visible_watermark() {
+        let mut image = gray_image(4000, 160, 0.0);
+        apply(
+            &mut image,
+            &WatermarkConfig {
+                scale: 0.03,
+                position: WatermarkPosition::BottomRight,
+                ..config("Hi")
+            },
+        );
+        let [_, top, _, bottom] = changed(&image, 0.0);
+        assert!(bottom - top > 40, "{top} to {bottom}");
+    }
+
+    #[test]
+    fn test_offset_reaches_all_sides() {
+        let logo = half_red_logo(20, 20);
+        for (width, height) in [(200, 400), (400, 200)] {
+            let mut image = gray_image(width, height, 1.0);
+            let config = WatermarkConfig {
+                position: WatermarkPosition::BottomRight,
+                offset: [-1.0; 2],
+                ..config("")
+            };
+            Watermark::logo(config, logo.clone()).apply(&mut image);
+            assert_eq!(changed(&image, 1.0)[..2], [0, 0]);
+        }
+    }
+
+    #[test]
     fn test_lines_end_at_the_side_of_the_watermark() {
         let config = WatermarkConfig {
             position: WatermarkPosition::BottomRight,
@@ -497,7 +560,7 @@ mod tests {
     #[test]
     fn test_font_of_a_file() {
         let font = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
-        let watermark = Watermark::text(config("Größe"), Some((font.to_vec(), 0))).unwrap();
+        let watermark = Watermark::text(config("Größe"), Some(font_file(font))).unwrap();
         assert!(!watermark.has_unknown_characters());
         let (mut image, mut bundled) = (gray_image(400, 200, 0.0), gray_image(400, 200, 0.0));
         watermark.apply(&mut image);
@@ -506,7 +569,7 @@ mod tests {
 
         let other = Watermark::text(config("東京\n"), None).unwrap();
         assert!(other.has_unknown_characters());
-        let damaged = Watermark::text(config("Hi"), Some((b"no font".to_vec(), 0)));
+        let damaged = Watermark::text(config("Hi"), Some(font_file(b"no font")));
         assert!(damaged.is_err());
     }
 }

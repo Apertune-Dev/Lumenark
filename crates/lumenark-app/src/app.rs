@@ -626,22 +626,6 @@ pub(crate) fn service_error_message(
                 owned_text_argument("path", &path),
             )
         }
-        ServiceError::LogoMissing(name) => (
-            MessageId::ErrorWatermarkLogoMissing,
-            owned_text_argument("name", name),
-        ),
-        ServiceError::LogoFormat(name) => (
-            MessageId::ErrorWatermarkLogoFormat,
-            owned_text_argument("name", name),
-        ),
-        ServiceError::LogoTooLarge(name) => (
-            MessageId::ErrorWatermarkLogoTooLarge,
-            owned_text_argument("name", name),
-        ),
-        ServiceError::FontMissing(font) => (
-            MessageId::ErrorWatermarkFontMissing,
-            owned_text_argument("font", font),
-        ),
         ServiceError::ProjectFolderNotFound { project, path } => {
             let path = path.display().to_string();
             let args = MessageArgs::new()
@@ -748,6 +732,39 @@ pub(crate) fn service_error_message(
                 owned_text_argument("version", &version),
             )
         }
+        _ => watermark_error_message(fallback, error),
+    }
+}
+
+fn watermark_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        ServiceError::LogoMissing(name) => (
+            MessageId::ErrorWatermarkLogoMissing,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::LogoNotChosen => (
+            MessageId::ErrorWatermarkLogoNotChosen,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::LogoInvisible(name) => (
+            MessageId::ErrorWatermarkLogoInvisible,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::LogoFormat(name) => (
+            MessageId::ErrorWatermarkLogoFormat,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::LogoTooLarge(name) => (
+            MessageId::ErrorWatermarkLogoTooLarge,
+            owned_text_argument("name", name),
+        ),
+        ServiceError::FontMissing(font) => (
+            MessageId::ErrorWatermarkFontMissing,
+            owned_text_argument("font", font),
+        ),
         _ => remaining_service_error_message(fallback, error),
     }
 }
@@ -2093,7 +2110,11 @@ impl LumenarkApp {
                     self.library.set_folder_check(project, check);
                 }
                 TaskResult::FontsFound(result) => self.finish_finding_fonts(result),
-                TaskResult::LogoAdded { owner, result } => self.finish_adding_logo(owner, result),
+                TaskResult::LogoAdded {
+                    owner,
+                    copy,
+                    result,
+                } => self.finish_adding_logo(owner, copy, result),
                 TaskResult::WatermarkPreview {
                     owner,
                     shown,
@@ -2976,6 +2997,16 @@ mod tests {
                 ServiceError::LogoMissing("Studio.png".into()),
                 MessageId::ErrorWatermarkLogoMissing,
                 "The logo “Studio.png” is missing. Choose it again",
+            ),
+            (
+                ServiceError::LogoNotChosen,
+                MessageId::ErrorWatermarkLogoNotChosen,
+                "The watermark has no logo yet. Choose one, or turn the watermark off",
+            ),
+            (
+                ServiceError::LogoInvisible("Studio.png".into()),
+                MessageId::ErrorWatermarkLogoInvisible,
+                "“Studio.png” is completely transparent. Choose another logo",
             ),
             (
                 ServiceError::LogoFormat("Studio.svg".into()),

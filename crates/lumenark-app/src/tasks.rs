@@ -95,6 +95,7 @@ pub enum TaskResult {
     /// The app has a copy of a logo for a watermark.
     LogoAdded {
         owner: WatermarkOwner,
+        copy: u64,
         result: Result<WatermarkLogo, TaskError>,
     },
     /// How a watermark looks.

@@ -8,6 +8,7 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::export::view::{format_label, resize_label};
+use crate::export::watermark::watermark_label;
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::toggle::ToggleUi;
 
@@ -72,7 +73,7 @@ fn summary(preset: &ExportPreset, localization: &Localizer) -> String {
     }
     let watermark = preset.watermark.as_ref();
     if let Some(watermark) = watermark.and_then(|watermark| watermark.active()) {
-        let label = watermark.label();
+        let label = watermark_label(localization, watermark);
         let args = MessageArgs::new().with("text", label.as_str());
         lines.push(localization.format(MessageId::ExportPresetSummaryWatermark, &args));
     }

@@ -1319,7 +1319,7 @@ mod tests {
         );
         assert_eq!(
             summary(&localization, 2, Some("/tmp/damaged.lumcat"), true, None, 1,),
-            "Catalog restored, with 2 photos. The damaged one is kept as /tmp/damaged.lumcat. The backup contains no settings and presets. Added 1 look, profile, or plugin"
+            "Catalog restored, with 2 photos. The damaged one is kept as /tmp/damaged.lumcat. The backup contains no settings and presets. Added 1 look, profile, plugin, or logo"
         );
         assert_eq!(
             summary(
@@ -1330,7 +1330,7 @@ mod tests {
                 Some(settings_problem(&localization, "disk full")),
                 2,
             ),
-            "Catalog restored, with 0 photos. The settings and presets were not restored: disk full. Added 2 looks, profiles, or plugins"
+            "Catalog restored, with 0 photos. The settings and presets were not restored: disk full. Added 2 looks, profiles, plugins, or logos"
         );
         assert_eq!(
             summary(
@@ -1341,7 +1341,7 @@ mod tests {
                 Some(settings_problem(&localization, "ICC missing")),
                 4,
             ),
-            "Catalog restored, with 3 photos. The damaged one is kept as damaged.lumcat. The backup contains no settings and presets. The settings and presets were not restored: ICC missing. Added 4 looks, profiles, or plugins"
+            "Catalog restored, with 3 photos. The damaged one is kept as damaged.lumcat. The backup contains no settings and presets. The settings and presets were not restored: ICC missing. Added 4 looks, profiles, plugins, or logos"
         );
     }
 

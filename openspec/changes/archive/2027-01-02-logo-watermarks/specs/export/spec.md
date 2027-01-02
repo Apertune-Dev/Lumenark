@@ -22,6 +22,7 @@ project SHALL replace it for exports from this project.
 - **WHEN** the logo or the font of a watermark is not on the computer, and the user exports a photo
 - **THEN** the export of this photo SHALL fail with a message that names what is missing, and there SHALL be no file
   without the watermark
+- **THEN** the same SHALL happen if the user wants a logo but did not choose one yet
 
 #### Scenario: Several lines and other fonts
 - **WHEN** a user enters a text with two lines, chooses a font of the system, and a position at the right
@@ -33,7 +34,7 @@ project SHALL replace it for exports from this project.
 
 #### Scenario: Custom offset
 - **WHEN** a user drags the watermark in the preview, or changes its offset
-- **THEN** it SHALL be at this place in exported images, and SHALL NOT leave the image
+- **THEN** it SHALL be at this place in exported images, at any place of the image, and SHALL NOT leave it
 
 #### Scenario: Larger than the image
 - **WHEN** the text or the logo does not fit into an exported image
@@ -43,6 +44,7 @@ project SHALL replace it for exports from this project.
 - **WHEN** a user changes a watermark
 - **THEN** the application SHALL show it on the first photo that is exported or in the project, or on a gray picture
   without one, and as it will be in the file
+- **THEN** the preview SHALL follow later edits of this photo
 - **THEN** the window SHALL stay responsive
 
 #### Scenario: Global watermark

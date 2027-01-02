@@ -45,6 +45,12 @@ pub enum ServiceError {
     #[error("The logo {0} is missing. Choose it again for the watermark")]
     LogoMissing(String),
 
+    #[error("No logo is chosen for the watermark")]
+    LogoNotChosen,
+
+    #[error("{0} is completely transparent")]
+    LogoInvisible(String),
+
     #[error("{0} cannot be a logo. Choose a PNG, JPEG, WebP, or TIFF file")]
     LogoFormat(String),
 

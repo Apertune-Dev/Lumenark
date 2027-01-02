@@ -76,7 +76,10 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
     install(&mut plugins, dir.path(), "org.example.b", "1");
     plugins.set_enabled("org.example.b", false).unwrap();
     let picture = dir.path().join("Studio.png");
-    image::RgbaImage::new(4, 2).save(&picture).unwrap();
+    let white = image::Rgba([255; 4]);
+    image::RgbaImage::from_pixel(4, 2, white)
+        .save(&picture)
+        .unwrap();
     let logo = add_logo(&old.join("logos"), &picture).unwrap();
 
     // Two photos that use them, and things that nobody has.

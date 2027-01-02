@@ -113,8 +113,8 @@ pub struct WatermarkConfig {
     pub logo: Option<WatermarkLogo>,
     /// Where on the image to place it.
     pub position: WatermarkPosition,
-    /// How far it is moved from there to the right and down, as fractions of the image width. It
-    /// always stays inside of the image.
+    /// How far it is moved from there to the right and down, as fractions of the image width and
+    /// height. It always stays inside of the image.
     pub offset: [f32; 2],
     /// Height of a line of text as a fraction of the image width (e.g. 0.03 = 3%).
     /// Clamped to a sane range when rendering.
@@ -143,12 +143,15 @@ impl Default for WatermarkConfig {
 }
 
 impl WatermarkConfig {
-    /// Whether there is nothing to render.
+    /// Whether the user wants none. A logo that is not chosen yet does not count, because photos must
+    /// not be exported without it by accident.
     pub fn is_empty(&self) -> bool {
-        match self.kind {
-            WatermarkKind::Text => self.text.trim().is_empty(),
-            WatermarkKind::Logo => self.logo.is_none(),
-        }
+        self.kind == WatermarkKind::Text && self.text.trim().is_empty()
+    }
+
+    /// Whether something was entered that must not get lost, also for the other kind.
+    pub fn has_content(&self) -> bool {
+        self.kind == WatermarkKind::Logo || !self.text.trim().is_empty() || self.logo.is_some()
     }
 
     /// The text in one line, or the name of the logo.
@@ -232,13 +235,17 @@ mod tests {
         };
         assert_eq!(config.label(), "Studio Example");
         config.kind = WatermarkKind::Logo;
-        assert!(config.is_empty(), "the text does not count");
+        assert!(!config.is_empty(), "the logo is not chosen yet");
+        assert_eq!(config.label(), "");
         config.logo = Some(WatermarkLogo {
             file: "0a1b.png".into(),
             name: "Studio.png".into(),
         });
         assert!(!config.is_empty());
         assert_eq!(config.label(), "Studio.png");
+        config.kind = WatermarkKind::Text;
+        config.text.clear();
+        assert!(config.is_empty() && config.has_content());
     }
 
     #[test]

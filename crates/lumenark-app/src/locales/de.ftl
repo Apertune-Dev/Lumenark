@@ -442,6 +442,7 @@ settings-watermark-font-standard = Standard
 settings-watermark-choose-logo = Logo auswählen…
 settings-watermark-choose-logo-hint = Eine PNG-, JPEG-, WebP- oder TIFF-Datei. Transparente Teile bleiben transparent. Lumenark behält eine Kopie davon.
 settings-watermark-no-logo = Noch kein Logo
+settings-watermark-copying-logo = Das Logo wird kopiert…
 settings-watermark-logo-filter = Bilder
 settings-watermark-size-hint = Die Höhe einer Textzeile oder die Breite eines Logos, verglichen mit der Breite des Fotos
 settings-watermark-move-sideways = Seitlich verschieben
@@ -513,6 +514,8 @@ error-file-missing = Die Datei fehlt, oder ihr Laufwerk ist nicht verbunden: { $
 error-watermark-logo = Das Logo konnte nicht hinzugefügt werden: { $technical-details }
 error-watermark-preview = Das Wasserzeichen kann nicht angezeigt werden: { $technical-details }
 error-watermark-logo-missing = Das Logo „{ $name }“ fehlt. Wählen Sie es erneut aus
+error-watermark-logo-not-chosen = Das Wasserzeichen hat noch kein Logo. Wählen Sie eines aus, oder schalten Sie das Wasserzeichen aus
+error-watermark-logo-invisible = „{ $name }“ ist vollständig durchsichtig. Wählen Sie ein anderes Logo
 error-watermark-logo-format = „{ $name }“ kann kein Logo sein. Wählen Sie eine PNG-, JPEG-, WebP- oder TIFF-Datei
 error-watermark-logo-too-large = „{ $name }“ ist zu groß für ein Logo. Es kann bis zu 64 MB haben
 error-watermark-font-missing = Die Schrift „{ $font }“ ist nicht auf diesem Computer. Wählen Sie eine andere
@@ -746,7 +749,7 @@ closing-print-hint = Wenn Sie jetzt stoppen, wird nichts gedruckt oder gespeiche
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Katalogsicherungen
-backup-content = Eine Sicherung enthält Ihre Bibliothek, alle Bearbeitungen, Vorgaben und Einstellungen, außerdem importierte Looks, Kamera- und Objektivprofile, Plugins und die von Ihnen gewählten Farbprofile, aber nicht die Fotos selbst.
+backup-content = Eine Sicherung enthält Ihre Bibliothek, alle Bearbeitungen, Vorgaben und Einstellungen, außerdem importierte Looks, Kamera- und Objektivprofile, Plugins, Logos für Wasserzeichen und die von Ihnen gewählten Farbprofile, aber nicht die Fotos selbst.
 backup-file-filter-catalogs = Kataloge
 
 # { $interval } is a stable BackupInterval key.
@@ -904,7 +907,7 @@ backup-restore-question-text = Die Bibliothek und alle Bearbeitungen werden auf 
 backup-restore-accept = Wiederherstellen
 backup-restore-with-settings = Auch Einstellungen und Vorgaben wiederherstellen
 backup-restore-with-settings-hint = Fügt auch fehlende Farbprofile (ICC) hinzu. Die Einstellungen der Sicherungen bleiben unverändert
-backup-restore-missing-add-ons = Fehlende Looks, Kameraprofile und Plugins werden immer hinzugefügt.
+backup-restore-missing-add-ons = Fehlende Looks, Kameraprofile, Plugins und Logos werden immer hinzugefügt.
 
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
@@ -927,8 +930,8 @@ backup-restore-summary =
     }{ $added-kind ->
         [zero] { "" }
        *[nonzero] . Hinzugefügt: { $added ->
-                [one] { $added } Look, Profil oder Plugin
-               *[other] { $added } Looks, Profile oder Plugins
+                [one] { $added } Look, Profil, Plugin oder Logo
+               *[other] { $added } Looks, Profile, Plugins oder Logos
             }
     }
 backup-settings-restore-failed = Die Einstellungen und Vorgaben wurden nicht wiederhergestellt: { $technical-details }

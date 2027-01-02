@@ -25,8 +25,9 @@ use crate::toggle::ToggleUi;
 const PREVIEW: egui::Vec2 = vec2(360.0, 260.0);
 /// Width and height of a button for a position.
 const CELL: f32 = 24.0;
-/// How far a watermark can be moved from its position, in percent of the image width.
-const OFFSETS: std::ops::RangeInclusive<f32> = -50.0..=50.0;
+/// How far a watermark can be moved from its position, in percent of the width and height of the
+/// image. This reaches the opposite side.
+const OFFSETS: std::ops::RangeInclusive<f32> = -100.0..=100.0;
 
 /// Whose watermark it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -42,6 +43,8 @@ struct Shown {
     config: WatermarkConfig,
     /// `None` for a gray picture.
     photo: Option<ImageId>,
+    /// Increases when photos or the colors of the screen change.
+    version: u64,
 }
 
 #[derive(Default)]
@@ -67,6 +70,9 @@ pub(crate) struct WatermarkTools {
     fonts: Option<Vec<String>>,
     is_finding_fonts: bool,
     previews: HashMap<WatermarkOwner, Preview>,
+    /// The logos that are being copied, each with a number of its own.
+    copies: HashMap<WatermarkOwner, u64>,
+    last_copy: u64,
 }
 
 impl LumenarkApp {
@@ -120,7 +126,9 @@ impl LumenarkApp {
                     ui_text(ui, config, fonts, &localization);
                 }
                 WatermarkKind::Logo => {
-                    if let Some(path) = ui_logo(ui, config.logo.as_ref(), &localization) {
+                    let is_copying = self.is_copying_logo(owner);
+                    let logo = config.logo.as_ref();
+                    if let Some(path) = ui_logo(ui, logo, is_copying, &localization) {
                         self.add_logo(ui.ctx(), owner, path);
                     }
                 }
@@ -151,20 +159,42 @@ impl LumenarkApp {
             return;
         };
         let folder = logo_folder(catalog);
+        let tools = &mut self.watermark_tools;
+        tools.last_copy += 1;
+        let copy = tools.last_copy;
+        tools.copies.insert(owner, copy);
         let work = move || add_logo(&folder, &path);
         self.tasks
             .run(ctx, work, move |result| TaskResult::LogoAdded {
                 owner,
+                copy,
                 result,
             });
+    }
+
+    /// Whether the user chose a logo that cannot be used yet.
+    pub(crate) fn is_copying_logo(&self, owner: WatermarkOwner) -> bool {
+        self.watermark_tools.copies.contains_key(&owner)
+    }
+
+    /// Start with new fields, for example in a dialog that was closed before.
+    pub(crate) fn forget_watermark_fields(&mut self, owner: WatermarkOwner) {
+        self.watermark_tools.previews.remove(&owner);
+        self.watermark_tools.copies.remove(&owner);
     }
 
     /// Use a logo that was copied in the background.
     pub(crate) fn finish_adding_logo(
         &mut self,
         owner: WatermarkOwner,
+        copy: u64,
         result: Result<WatermarkLogo, TaskError>,
     ) {
+        if self.watermark_tools.copies.get(&owner) != Some(&copy) {
+            // The dialog was closed since then.
+            return;
+        }
+        self.watermark_tools.copies.remove(&owner);
         let logo = match result {
             Ok(logo) => logo,
             Err(e) => return self.show_task_error(MessageId::ErrorWatermarkLogo, e.as_ref()),
@@ -173,16 +203,23 @@ impl LumenarkApp {
             WatermarkOwner::Settings => Some(&mut self.settings.watermark.config),
             WatermarkOwner::Project(project) => self.library.project_watermark(project),
         };
-        // The dialog of the project may be closed.
         if let Some(config) = config {
             config.logo = Some(logo);
+        }
+        for problem in [
+            MessageId::ErrorWatermarkLogo,
+            MessageId::ErrorWatermarkLogoFormat,
+            MessageId::ErrorWatermarkLogoInvisible,
+            MessageId::ErrorWatermarkLogoTooLarge,
+        ] {
+            self.forget_message(problem);
         }
         // A missing logo can be there again under the same name.
         self.forget_watermark_preview(owner);
     }
 
     /// Render the preview again the next time.
-    pub(crate) fn forget_watermark_preview(&mut self, owner: WatermarkOwner) {
+    fn forget_watermark_preview(&mut self, owner: WatermarkOwner) {
         if let Some(preview) = self.watermark_tools.previews.get_mut(&owner) {
             preview.shown = None;
         }
@@ -199,6 +236,7 @@ impl LumenarkApp {
         let wanted = Shown {
             config: config.clone(),
             photo,
+            version: self.library.thumbnails.version(),
         };
         self.request_watermark_preview(ui.ctx(), owner, wanted);
         let Some(preview) = self.watermark_tools.previews.get_mut(&owner) else {
@@ -220,7 +258,7 @@ impl LumenarkApp {
             if let Some(from) = preview.dragged_from
                 && let Some(moved) = response.total_drag_delta()
             {
-                config.offset = dragged_offset(from, moved / rect.width().max(1.0));
+                config.offset = dragged_offset(from, moved / rect.size().max(vec2(1.0, 1.0)));
             }
             if response.drag_stopped() {
                 preview.dragged_from = None;
@@ -307,7 +345,7 @@ impl LumenarkApp {
 /// What a finished preview is about.
 pub struct WatermarkShown(Shown);
 
-/// The offset after dragging a watermark. `moved` is a part of the width of the photo.
+/// The offset after dragging a watermark. `moved` is in parts of the photo.
 fn dragged_offset(from: [f32; 2], moved: egui::Vec2) -> [f32; 2] {
     let (least, most) = (OFFSETS.start() / 100.0, OFFSETS.end() / 100.0);
     [from[0] + moved.x, from[1] + moved.y].map(|offset| offset.clamp(least, most))
@@ -352,13 +390,16 @@ fn ui_text(
 fn ui_logo(
     ui: &mut egui::Ui,
     logo: Option<&WatermarkLogo>,
+    is_copying: bool,
     localization: &Localizer,
 ) -> Option<PathBuf> {
     ui.horizontal(|ui| {
         let choose = localization.text(MessageId::SettingsWatermarkChooseLogo);
         let hint = localization.text(MessageId::SettingsWatermarkChooseLogoHint);
-        let is_clicked = ui.button(choose).on_hover_text(hint).clicked();
+        let button = ui.add_enabled(!is_copying, egui::Button::new(choose));
+        let is_clicked = button.on_hover_text(hint).clicked();
         match logo {
+            _ if is_copying => ui.weak(localization.text(MessageId::SettingsWatermarkCopyingLogo)),
             Some(logo) => ui.add(egui::Label::new(&logo.name).truncate()),
             None => ui.weak(localization.text(MessageId::SettingsWatermarkNoLogo)),
         };
@@ -461,6 +502,14 @@ fn ui_position(ui: &mut egui::Ui, label: &str, is_chosen: bool) -> egui::Respons
     response.on_hover_text(label)
 }
 
+/// What a watermark shows, in one line.
+pub(crate) fn watermark_label(localization: &Localizer, config: &WatermarkConfig) -> String {
+    match config.kind == WatermarkKind::Logo && config.logo.is_none() {
+        true => localization.text(MessageId::SettingsWatermarkNoLogo),
+        false => config.label(),
+    }
+}
+
 /// Stable select key for a watermark position; serialized names stay in core.
 fn watermark_position_key(position: WatermarkPosition) -> &'static str {
     match position {
@@ -503,7 +552,7 @@ mod tests {
             dragged_offset([0.25, 0.0], vec2(-0.5, 0.125)),
             [-0.25, 0.125]
         );
-        assert_eq!(dragged_offset([0.25, 0.0], vec2(2.0, -2.0)), [0.5, -0.5]);
+        assert_eq!(dragged_offset([0.25, 0.0], vec2(2.0, -2.0)), [1.0, -1.0]);
     }
 
     #[test]
