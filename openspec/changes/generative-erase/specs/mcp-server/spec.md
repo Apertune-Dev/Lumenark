@@ -38,3 +38,7 @@ be edits that can be undone, with one history step for each call and photo.
 - **WHEN** an MCP client calls `ai_erase` with the strokes that cover an object
 - **THEN** the photo SHALL get one repair that replaces it
 - **THEN** other requests SHALL be possible while the network runs
+
+#### Scenario: The file changes while erasing
+- **WHEN** the file of the photo is replaced before the network is done
+- **THEN** no repair SHALL be added

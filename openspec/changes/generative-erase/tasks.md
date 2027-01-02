@@ -31,6 +31,6 @@
 
 - "Non-destructive, for the whole picture" was understood like this: an erased object is part of the edits of the photo
   and is not limited to a layer. It was a wish for AI sharpening, object removal, and more masks together. The other two are not
-  part of this change.
+  part of this change, and are not specified here.
 - `ai-integration` says that content-aware remove is applied as a layer. This change makes it a repair, because masks,
   pickers, and the lens correction must see the photo without the object.

@@ -2,7 +2,7 @@
 
 ## ADDED Requirements
 
-### Requirement: Built-in Network for Erasing
+### Requirement: Network for Erasing
 
 Erasing objects SHALL work without a provider, and SHALL NOT send the photo anywhere. The network SHALL run on the graphics
 card, and on the processor if there is none or if the card fails. The user SHALL be told if the card failed.

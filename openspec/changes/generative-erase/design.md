@@ -8,9 +8,16 @@ Which network to use, and how users get it:
 
 | Option | For | Against |
 |---|---|---|
-| LaMa inside of the app (suggested) | Works at once and offline, like noise removal | The app gets about 50 MB larger, and the file stays in the history of the repository |
-| LaMa as a download on first use | A smaller app | Needs a connection once, a place for the file, and the consent and checks of model downloads |
+| LaMa inside of the app | Works at once and offline, like noise removal | Trained with photos that only allow research. The app gets about 50 MB larger, and the file stays in the history of the repository |
+| LaMa as a download on first use | A smaller app | The same training photos. Needs a connection once, a place for the file, and the consent and checks of model downloads |
 | A network of our own | Full control over the training photos | Much work, and probably worse for a long time |
+
+**LaMa would depart from earlier decisions.** Its license fits, but the project rejected networks that were trained with
+research-only photos for people ([ADR-045](../../../docs/decisions/045-small-models-find-people-and-are-part-of-the-app.md)), for the sky
+([ADR-050](../../../docs/decisions/050-an-own-small-model-finds-the-sky.md)), and for noise
+([ADR-057](../../../docs/decisions/057-an-own-network-removes-noise-before-all-edits.md)). The requester asked for a ready-made network with a
+fitting license, and did not decide about its training photos. Whoever accepts LaMa must say in the new decision why this
+case is different.
 
 ## Networks that were compared
 
@@ -20,8 +27,7 @@ Which network to use, and how users get it:
 | [MI-GAN](https://github.com/Picsart-AI-Research/MI-GAN) | MIT | Smaller, but visibly worse on the same photos |
 
 Both were trained with the photos of Places, whose terms allow only research and education. The licenses of the networks
-do not mention this. Whether that is acceptable belongs to the decision above, with
-[`docs/licensing.md`](../../../docs/licensing.md).
+do not mention this.
 
 ## What was measured
 
@@ -41,6 +47,8 @@ do not mention this. Whether that is acceptable belongs to the decision above, w
   from similar parts of the photo, always the same way, each time when the photo is shown.
 - **Place in the edits:** a repair, so it is below the lens correction, all adjustments, and all layers. Masks and
   pickers see the photo without the object.
+- **Noise removal** comes before repairs. If it changes later, the saved picture stays, but the details around its pixels
+  come from the photo as it is then.
 - **Colors:** the network gets colors with a limited brightness, scaled for each square, so that light above white
   does not get lost.
 - **Long objects,** such as power lines, are painted in several squares, one after the other.

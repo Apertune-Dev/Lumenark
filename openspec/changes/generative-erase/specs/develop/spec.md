@@ -32,7 +32,7 @@ user SHALL see that it runs and be able to stop it. The original file SHALL NOT 
 ### Requirement: Erased Objects Are Saved with the Edits
 
 What replaces an erased object SHALL be saved with the edits of the photo, as one of its repairs. Showing and exporting the
-photo SHALL NOT run the network again. An erased object SHALL NOT be copied to other photos with other repairs.
+photo SHALL NOT run the network again.
 
 #### Scenario: Open the photo again
 - **WHEN** a user opens a photo with an erased object, or exports it
@@ -45,3 +45,27 @@ photo SHALL NOT run the network again. An erased object SHALL NOT be copied to o
 #### Scenario: Adjustments and lens correction
 - **WHEN** a user changes the exposure or the lens correction after erasing
 - **THEN** the erased area SHALL change like its surroundings
+
+## MODIFIED Requirements
+
+### Requirement: Copying Repairs
+
+The system SHALL copy repairs to other photos, at the same place of the camera sensor. A fitting
+source SHALL be chosen for each photo again. Erased objects SHALL be left out, because what replaces them fits only to
+their photo.
+
+#### Scenario: Camera held differently
+- **WHEN** repairs of a landscape photo are pasted into a portrait photo of the same camera
+- **THEN** they SHALL cover the same dust
+
+#### Scenario: Paste again
+- **WHEN** a photo already has a repair at that place
+- **THEN** it SHALL NOT get another one
+
+#### Scenario: Photo that is not open
+- **WHEN** repairs are pasted into photos of the Library
+- **THEN** they SHALL be saved as a step in the history of each photo
+
+#### Scenario: Erased objects
+- **WHEN** a user copies the repairs of a photo with dust and an erased object
+- **THEN** only the repairs of the dust SHALL be copied
