@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::container::{Container, Kind};
+use crate::container::{Container, Kind, MOST_TILES};
 
 /// Properties without which any picture cannot be decoded. The compression
 /// configuration (`hvcC` or `av1C`) is selected for each item below.
@@ -13,8 +13,13 @@ const NEEDED: [&Kind; 2] = [b"ispe", b"pixi"];
 
 /// A file with the item `id`, and the parts that it consists of. `None` if something is missing.
 pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
+    let parts = container.references_from(id, b"dimg");
+    // More parts than any camera writes. The decoder would run over all of them.
+    if parts.len() > MOST_TILES {
+        return None;
+    }
     let mut sources = vec![id];
-    sources.extend(container.references_from(id, b"dimg"));
+    sources.extend(parts);
     let numbers: BTreeMap<u32, u16> = {
         let unique: std::collections::BTreeSet<_> = sources.iter().copied().collect();
         // The picture itself is the first one.
@@ -290,5 +295,78 @@ mod tests {
         // The output file should be valid and openable.
         let output = result.unwrap();
         assert!(crate::is_heif(&output), "output should be a HEIF file");
+    }
+
+    /// A file with two items, where the primary item refers to the second one `count` times.
+    /// Both items point their content at the `ftyp` box so that `content()` succeeds.
+    fn file_with_repeated_parts(count: u16) -> Vec<u8> {
+        let boxed = |kind: &[u8; 4], content: &[u8]| {
+            let size = (content.len() as u32 + 8).to_be_bytes();
+            [&size[..], kind, content].concat()
+        };
+
+        let mut ispe = vec![0, 0, 0, 0];
+        ispe.extend(64_u32.to_be_bytes());
+        ispe.extend(64_u32.to_be_bytes());
+        let ipco = boxed(b"ipco", &boxed(b"ispe", &ispe));
+        let mut ipma_content = vec![0, 0, 0, 0];
+        ipma_content.extend(2_u32.to_be_bytes());
+        for id in 1..=2_u16 {
+            ipma_content.extend(id.to_be_bytes());
+            ipma_content.push(1);
+            ipma_content.push(1);
+        }
+        let iprp = boxed(b"iprp", &[ipco, boxed(b"ipma", &ipma_content)].concat());
+
+        let mut iinf_content = vec![0, 0, 0, 0];
+        iinf_content.extend(2_u16.to_be_bytes());
+        for id in 1..=2_u16 {
+            let mut infe = vec![2, 0, 0, 0];
+            infe.extend(id.to_be_bytes());
+            infe.extend([0, 0]);
+            infe.extend(b"av01");
+            infe.push(0);
+            iinf_content.extend(boxed(b"infe", &infe));
+        }
+        let iinf = boxed(b"iinf", &iinf_content);
+
+        let mut iloc_content = vec![0, 0, 0, 0, 0x44, 0];
+        iloc_content.extend(2_u16.to_be_bytes());
+        for id in 1..=2_u16 {
+            iloc_content.extend(id.to_be_bytes());
+            iloc_content.extend([0, 0]);
+            iloc_content.extend(1_u16.to_be_bytes());
+            iloc_content.extend(0_u32.to_be_bytes());
+            iloc_content.extend(8_u32.to_be_bytes());
+        }
+        let iloc = boxed(b"iloc", &iloc_content);
+
+        let mut dimg = 1_u16.to_be_bytes().to_vec();
+        dimg.extend(count.to_be_bytes());
+        for _ in 0..count {
+            dimg.extend(2_u16.to_be_bytes());
+        }
+        let iref = boxed(b"iref", &[vec![0, 0, 0, 0], boxed(b"dimg", &dimg)].concat());
+
+        let pitm = boxed(b"pitm", &[0, 0, 0, 0, 0, 1]);
+        let meta = boxed(
+            b"meta",
+            &[vec![0, 0, 0, 0], pitm, iinf, iloc, iref, iprp].concat(),
+        );
+        [boxed(b"ftyp", b"avif\0\0\0\0"), meta].concat()
+    }
+
+    #[test]
+    fn test_more_parts_than_any_camera_writes_are_refused() {
+        let file = file_with_repeated_parts(MOST_TILES as u16 + 1);
+        let photo = HeifPhoto::open(&file).expect("file should parse");
+        assert!(single_picture(&photo.container, 1).is_none());
+    }
+
+    #[test]
+    fn test_as_many_parts_as_any_camera_writes_are_allowed() {
+        let file = file_with_repeated_parts(MOST_TILES as u16);
+        let photo = HeifPhoto::open(&file).expect("file should parse");
+        assert!(single_picture(&photo.container, 1).is_some());
     }
 }

@@ -3,12 +3,16 @@
 //! A file contains numbered items, such as pictures and metadata, properties of these items, and
 //! references between them. Only what photos need is read.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// More than any camera writes. Damaged files must not use much time or memory.
 const MOST_ITEMS: usize = 4096;
 const MOST_PROPERTIES: usize = 16384;
 const MOST_EXTENTS: usize = 65536;
+
+/// More tiles than any camera writes. Damaged files must not keep the decoder busy.
+pub(crate) const MOST_TILES: usize = 4096;
 
 /// Four letters that say what something is.
 pub type Kind = [u8; 4];
@@ -242,6 +246,15 @@ impl<'a> Container<'a> {
         let references = self.references.iter();
         references
             .filter(|reference| reference.kind == *kind && reference.to.contains(&to))
+            .map(|reference| reference.from)
+            .collect()
+    }
+
+    /// The items that have references of this kind to other items.
+    pub fn referencing(&self, kind: &Kind) -> HashSet<u32> {
+        self.references
+            .iter()
+            .filter(|reference| reference.kind == *kind)
             .map(|reference| reference.from)
             .collect()
     }

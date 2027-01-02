@@ -5,7 +5,7 @@ use std::collections::hash_map::Entry;
 
 use image::{DynamicImage, GenericImage, GenericImageView, ImageBuffer};
 
-use crate::container::{Container, Kind};
+use crate::container::{Container, Kind, MOST_TILES};
 use crate::single::single_picture;
 use crate::yuv::Coding;
 use crate::{HeifError, hevc, libheif};
@@ -18,9 +18,6 @@ const TRANSPARENCY: [&[u8]; 2] = [
 
 /// More pixels than any camera has. Damaged files must not use all memory.
 const MOST_PIXELS: u64 = 1 << 28;
-
-/// More tiles than any camera writes. Damaged files must not keep the decoder busy.
-const MOST_TILES: usize = 4096;
 
 /// Colors and curve of a picture, as the codes in ITU-T H.273.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +218,12 @@ impl<'a> HeifPhoto<'a> {
         }
         let grid = self.grid(id).ok_or(HeifError::Damaged)?;
         let tiles = self.container.references_from(id, b"dimg");
+        // A tile must be a plain picture. An item with its own parts would hand those parts
+        // to the decoder, which would run over them, and the tile cap does not count them.
+        let derived = self.container.referencing(b"dimg");
+        if tiles.iter().any(|tile| derived.contains(tile)) {
+            return Err(HeifError::Damaged);
+        }
         assemble_grid(&grid, &tiles, decode)
     }
 
@@ -665,5 +668,137 @@ mod tests {
         };
         let result = assemble_grid(&small_grid(), &[1, 2, 3, 4], decode);
         assert_eq!(result.unwrap_err(), HeifError::Damaged);
+    }
+
+    /// A file whose primary item is a grid of two cells: a plain AV1 tile (item 2) and a grid
+    /// that itself refers to that tile (item 3). The tile is a real 64×64 AV1 picture, so
+    /// that without the guard in `decode_av1` the whole file decodes to 128×64.
+    fn nested_grid_file() -> Vec<u8> {
+        let boxed = |kind: &[u8; 4], content: &[u8]| {
+            let size = (content.len() as u32 + 8).to_be_bytes();
+            [&size[..], kind, content].concat()
+        };
+        // A 64×64 red AV1 picture and its properties, as ffmpeg writes them.
+        const PAYLOAD: &[u8] = &[
+            0x0a, 0x0a, 0x00, 0x00, 0x00, 0x02, 0xaf, 0xff, 0x9b, 0x5f, 0x20, 0x08, 0x32, 0x14,
+            0x10, 0x00, 0xc0, 0x00, 0x00, 0x02, 0x80, 0x00, 0x00, 0x0a, 0x05, 0x79, 0x52, 0x6e,
+            0x43, 0xd9, 0x3a, 0x46, 0x02, 0x28,
+        ];
+        const AV1C: &[u8] = &[0x81, 0x00, 0x0c, 0x00];
+        const PIXI: &[u8] = &[0, 0, 0, 0, 3, 8, 8, 8];
+        const FTYP: &[u8] = b"avif\0\0\0\0avifmif1miafMA1B";
+        let ispe = |width: u32, height: u32| {
+            let mut content = vec![0, 0, 0, 0];
+            content.extend(width.to_be_bytes());
+            content.extend(height.to_be_bytes());
+            content
+        };
+        // The grid descriptors: version, flags, rows − 1, columns − 1, width, height (u16).
+        let outer = [0, 0, 0, 1, 0, 128, 0, 64];
+        let inner = [0, 0, 0, 0, 0, 64, 0, 64];
+
+        let infe = |id: u16, kind: &[u8; 4]| {
+            let mut content = vec![2, 0, 0, 0];
+            content.extend(id.to_be_bytes());
+            content.extend([0, 0]);
+            content.extend(kind);
+            content.push(0);
+            boxed(b"infe", &content)
+        };
+        let iinf = boxed(
+            b"iinf",
+            &[
+                vec![0, 0, 0, 0],
+                3_u16.to_be_bytes().to_vec(),
+                infe(1, b"grid"),
+                infe(2, b"av01"),
+                infe(3, b"grid"),
+            ]
+            .concat(),
+        );
+        let pitm = boxed(b"pitm", &[0, 0, 0, 0, 0, 1]);
+
+        // The property pool: ispe 128×64, ispe 64×64, pixi, av1C.
+        let ipco = boxed(
+            b"ipco",
+            &[
+                boxed(b"ispe", &ispe(128, 64)),
+                boxed(b"ispe", &ispe(64, 64)),
+                boxed(b"pixi", PIXI),
+                boxed(b"av1C", AV1C),
+            ]
+            .concat(),
+        );
+        // ipma, version 0: item 1 → ispe 128×64; item 2 → ispe 64×64, pixi, av1C; item 3 → ispe 64×64.
+        let mut ipma_content = vec![0, 0, 0, 0];
+        ipma_content.extend(3_u32.to_be_bytes());
+        for (id, properties) in [(1_u16, &[1][..]), (2, &[2, 3, 4][..]), (3, &[2][..])] {
+            ipma_content.extend(id.to_be_bytes());
+            ipma_content.push(properties.len() as u8);
+            ipma_content.extend(properties.iter().copied());
+        }
+        let iprp = boxed(b"iprp", &[ipco, boxed(b"ipma", &ipma_content)].concat());
+
+        // Two dimg boxes: the outer grid refers to the tile and the inner grid, the inner
+        // grid refers to the tile.
+        let dimg = |from: u16, to: &[u16]| {
+            let mut content = from.to_be_bytes().to_vec();
+            content.extend((to.len() as u16).to_be_bytes());
+            for id in to {
+                content.extend(id.to_be_bytes());
+            }
+            boxed(b"dimg", &content)
+        };
+        let iref = boxed(
+            b"iref",
+            &[vec![0, 0, 0, 0], dimg(1, &[2, 3]), dimg(3, &[2])].concat(),
+        );
+
+        let make_iloc = |offsets: [u32; 3]| {
+            let lengths = [outer.len(), PAYLOAD.len(), inner.len()];
+            let mut content = vec![0, 0, 0, 0, 0x44, 0];
+            content.extend(3_u16.to_be_bytes());
+            for (index, id) in [1_u16, 2, 3].iter().enumerate() {
+                content.extend(id.to_be_bytes());
+                content.extend([0, 0]);
+                content.extend(1_u16.to_be_bytes());
+                content.extend(offsets[index].to_be_bytes());
+                content.extend((lengths[index] as u32).to_be_bytes());
+            }
+            boxed(b"iloc", &content)
+        };
+        let make_meta = |iloc: Vec<u8>| {
+            boxed(
+                b"meta",
+                &[
+                    vec![0, 0, 0, 0],
+                    pitm.clone(),
+                    iinf.clone(),
+                    iloc,
+                    iref.clone(),
+                    iprp.clone(),
+                ]
+                .concat(),
+            )
+        };
+
+        let ftyp = boxed(b"ftyp", FTYP);
+        let contents = [&outer[..], PAYLOAD, &inner[..]].concat();
+        // The offsets are absolute, so the meta box is built twice: once to measure it.
+        let meta = make_meta(make_iloc([0, 0, 0]));
+        let start = (ftyp.len() + meta.len() + 8) as u32;
+        let offsets = [start, start + 8, start + 8 + PAYLOAD.len() as u32];
+        let meta = make_meta(make_iloc(offsets));
+        [ftyp, meta, boxed(b"mdat", &contents)].concat()
+    }
+
+    #[test]
+    fn test_a_tile_with_its_own_parts_is_damaged() {
+        let file = nested_grid_file();
+        let photo = HeifPhoto::open(&file).unwrap();
+        // The second cell's tile is a grid with its own reference. Without the guard in
+        // `decode_av1`, the decoder would decode that inner grid as a whole and the file
+        // would open as 128×64.
+        assert_eq!(photo.decode().unwrap_err(), HeifError::Damaged);
     }
 }

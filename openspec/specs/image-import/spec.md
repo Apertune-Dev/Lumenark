@@ -495,7 +495,8 @@ with an AV1 decoder, while Lumenark SHALL retain container, metadata, orientatio
 alpha, grid, and gain-map handling. Processing time SHALL grow linearly with the number of
 properties, not quadratically. An AVIF grid SHALL decode each of its tiles at most once,
 however many cells refer to the same tile, and SHALL refuse a grid with more than 4096 tiles as
-damaged before any tile is decoded.
+damaged before any tile is decoded. A tile SHALL NOT have parts of its own, and no picture
+SHALL hand more than 4096 parts to a decoder.
 
 #### Scenario: Photo of an iPhone
 - **WHEN** a user imports a HEIC photo that was taken upright
@@ -528,6 +529,14 @@ damaged before any tile is decoded.
 #### Scenario: Grid with too many tiles
 - **WHEN** an AVIF grid has more than 4096 tiles
 - **THEN** the decode SHALL fail with an error before any tile is decoded
+
+#### Scenario: Grid whose tile has parts
+- **WHEN** a tile of a grid itself refers to other items
+- **THEN** the decode SHALL fail with an error before the tile is decoded
+
+#### Scenario: HEIC grid with too many tiles
+- **WHEN** a HEIC grid has more than 4096 tiles
+- **THEN** the decode SHALL fail with an error before the system decoder receives the grid
 
 ### Requirement: WebP and Standalone JPEG XL Photos
 
