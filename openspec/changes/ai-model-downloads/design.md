@@ -40,14 +40,14 @@ The settings UI (`lumenark-app/src/settings/ai_model_downloads.rs`) provides:
   They are not a part of settings profiles, which others can get
 
 Unix staging is explicitly restricted to mode 0700 and read back for
-verification. Windows staging has a protected access list for its owner only,
-which is also read back. Other targets fail with `UnsupportedPlatform` before
+verification. Windows staging has a protected access list that only names
+the current user, which is also read back. Other targets fail with `UnsupportedPlatform` before
 creating staging data.
 
 ### Accepted residual risks
 
-The following hardening tasks are explicitly accepted as residual risks until
-a real catalog entry is enabled:
+The following hardening tasks are accepted only while no catalog entry is
+enabled, and have to be decided again before one is:
 
 - **Pathname check/use (TOCTOU):** The destination path is validated before
   the download and re-verified before finalization. A determined local
@@ -150,7 +150,8 @@ a separate specification with exact reviewed hosts and parameter names.
 
 Terminal progress messages use a public redaction boundary: internal URLs,
 paths, native parser errors, and cleanup errors are not copied into them.
-Detailed errors remain in the crate-private `Result` for controlled diagnostics.
+Detailed errors are in the `Result`. The app only writes them to its local log,
+and shows the public message.
 Model inference remains offline after acquisition. Merely starting Lumenark,
 opening settings, or checking provider health SHALL NOT download a model or
 check for updates.
@@ -190,7 +191,8 @@ check for updates.
 7. Finalize with `rustix::fs::renameat_with(..., NOREPLACE)` from the staging
    descriptor to the destination descriptor, or on Windows with `MoveFileExW`
    without permission to replace or to copy. This never overwrites an existing
-   destination and cannot be redirected by replacing the staging pathname.
+   destination. On Unix, it also cannot be redirected by replacing the
+   staging pathname.
    Verify final-path identity, run the final-path health check, and repeat
    identity and content verification before reporting success. Kernel and
    filesystem support for atomic no-replace rename remains a pre-enablement

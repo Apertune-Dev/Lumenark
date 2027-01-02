@@ -144,9 +144,7 @@ impl LumenarkApp {
                 ui.weak(localization.text(MessageId::AiModelLicense));
                 ui.hyperlink_to(&entry.license_name, &entry.license_url);
             });
-            let downloaded_folder = downloaded
-                .and_then(|model| model.path.parent())
-                .map(Path::to_path_buf);
+            let folder = suggested_folder(entry, downloaded);
             if let Some(model) = downloaded {
                 ui.weak(model.path.display().to_string());
             }
@@ -156,8 +154,7 @@ impl LumenarkApp {
             if ui.add_enabled(can_download, button).clicked() {
                 self.model_download_ui.question = Some(Question {
                     catalog_id: entry.id.clone(),
-                    destination: downloaded_folder
-                        .or_else(default_folder)
+                    destination: folder
                         .map(|folder| folder.display().to_string())
                         .unwrap_or_default(),
                 });
@@ -350,6 +347,19 @@ fn default_folder() -> Option<PathBuf> {
     app_folders().map(|folders| folders.data_dir().join("models"))
 }
 
+/// Where the model is already, because its file is used again there. Another version needs another folder than the
+/// previous one, which is never replaced.
+fn suggested_folder(
+    entry: &ModelCatalogEntry,
+    downloaded: Option<&DownloadedModel>,
+) -> Option<PathBuf> {
+    downloaded
+        .filter(|model| model.is_version_of(entry))
+        .and_then(|model| model.path.parent())
+        .map(Path::to_path_buf)
+        .or_else(default_folder)
+}
+
 fn capability_text(localization: &Localizer, capability: AiCapability) -> String {
     let args = MessageArgs::new().with("capability", capability.display_key());
     localization.format(MessageId::AiCapabilityName, &args)
@@ -436,6 +446,23 @@ mod tests {
         download.end();
         drop(tasks);
         assert!(*is_removed.lock().unwrap());
+    }
+
+    #[test]
+    fn a_repeated_download_suggests_the_folder_of_the_model() {
+        let mut entry = available_models().remove(0).entry;
+        let folder = std::env::temp_dir();
+        let model = DownloadedModel {
+            catalog_id: entry.id.clone(),
+            version: entry.version.clone(),
+            path: folder.join(&entry.file_name),
+            blake3: entry.blake3,
+            review_fingerprint: entry.review_fingerprint().unwrap(),
+        };
+        assert_eq!(suggested_folder(&entry, None), default_folder());
+        assert_eq!(suggested_folder(&entry, Some(&model)), Some(folder));
+        entry.version.push_str(" new");
+        assert_eq!(suggested_folder(&entry, Some(&model)), default_folder());
     }
 
     #[test]

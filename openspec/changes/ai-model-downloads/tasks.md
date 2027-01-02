@@ -31,7 +31,7 @@
 - [x] Add or update dependencies and `docs/dependencies.md` when implementing
 - [ ] Resolve or explicitly accept the residual pathname check/use and check/remove hardening before enabling a real entry
 - [x] Design worker-process forcible termination if blocked filesystem or native ONNX calls must be interruptible (design documented in `design.md`; implementation deferred until observed need)
-- [ ] Implement a native owner-only Windows ACL, and validate it with the tests on Windows in CI
+- [x] Implement a native owner-only Windows ACL, and validate it with the tests on Windows in CI
 - [ ] Validate the no-replace rename on the filesystems that users have before enabling a real entry. The tests of the pipeline cover those of the CI runners. Network drives were not tried, and unsupported operations fail
 
 ## Settings and application boundary
@@ -41,9 +41,9 @@
 - [x] Add asynchronous progress, error, and cancellation UI
 - [x] Persist selected path and acknowledged fingerprint/hash without storing weights
 - [x] Preserve the previous working selection on every failure
-- [ ] Try consent, progress, cancellation, and a restart in the running app. Without an enabled entry, users see only its name
+- [x] Try consent, progress, cancellation, failure, and a restart in the running app, with a temporary test model on Linux. Without an enabled entry, users see only its name
 - [ ] Check the health of a downloaded model again before it is used after a restart. Nothing uses downloaded models yet
-- [ ] Enable a real catalog entry only after all dependencies above pass
+- [ ] Enable a real catalog entry only after all dependencies above pass. Then also add a row to `docs/feature-map.md`, and checks by hand on Windows and macOS to `docs/release-checklist.md`
 
 ## Verification and documentation
 

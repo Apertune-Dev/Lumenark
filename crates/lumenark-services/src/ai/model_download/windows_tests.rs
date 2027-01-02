@@ -5,7 +5,9 @@ use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::model_download::create_staging;
-use crate::ai::model_download::windows::{Access, is_owner_only, verbatim, verify_owner_only};
+use crate::ai::model_download::windows::{
+    Access, access_list_of, is_owner_only, verbatim, verify_owner_only,
+};
 
 const FILE: &str = "D:P(A;;FA;;;S-1-5-21-1)";
 
@@ -29,6 +31,10 @@ async fn only_the_user_can_access_a_model_also_in_a_long_path() {
         drop(creation.io);
         let model = destination.join("model.onnx");
         verify_owner_only(&model, Access::File).unwrap();
+        // The owner can be the group of administrators, whose files a normal start cannot read.
+        let list = access_list_of(&model).unwrap();
+        assert!(!list.contains(";;;OW)"), "{list}");
+        assert!(!list.contains(";;;BA)"), "{list}");
         assert!(std::fs::read(&model).unwrap().is_empty());
         assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 1);
     }
