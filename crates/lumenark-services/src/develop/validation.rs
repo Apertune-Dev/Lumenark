@@ -151,6 +151,9 @@ pub(crate) fn validate_adjustments(adjustments: &Adjustments) -> Result<(), Serv
         STRENGTH_RANGE,
         "sharpening.threshold",
     )?;
+    if let Some(ai) = adjustments.sharpening.ai {
+        check(ai.amount, STRENGTH_RANGE, "sharpening.ai.amount")?;
+    }
     validate_effects(adjustments)
 }
 

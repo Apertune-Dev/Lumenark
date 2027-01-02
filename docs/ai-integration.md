@@ -100,7 +100,7 @@ Today, the app has a simple built-in denoise, local ONNX models with `tract` (3)
 ### 3. Local — tract + tract-wgpu (image inference foundation)
 
 - **Crates:** `tract-onnx`, `tract-wgpu`
-- **Models:** User-selected local ONNX image-to-image models. Only small ones are bundled: those that find people and the sky (`lumenark-people`, ADR-045, 050), the network that removes noise (`develop/ai_denoise.rs` in `lumenark-services`, ADR-057) and the one that enlarges photos (`export/enlarge.rs` and `develop/enlarge_view.rs`, ADR-060, 063, 072), which are not providers. Nothing is downloaded automatically
+- **Models:** User-selected local ONNX image-to-image models. Only small ones are bundled: those that find people and the sky (`lumenark-people`, ADR-045, 050), the network that removes noise (`develop/ai_denoise.rs` in `lumenark-services`, ADR-057), the one that sharpens (`develop/ai_sharpen.rs`, ADR-073), and the one that enlarges photos (`export/enlarge.rs` and `develop/enlarge_view.rs`, ADR-060, 063, 072), which are not providers. Nothing is downloaded automatically
 - **Best for:** Denoise and super-resolution inference foundation
 - **Hardware:** wgpu on Vulkan, Metal, or DX12 when available; CPU tract only when no compatible GPU exists. The wgpu backend is alpha, so model operator coverage is validated during health checks
 - **Coverage:** Sixteen generated operator fixtures pass with exact outputs on CPU and wgpu. Direct PixelShuffle uses a public CRD-equivalent axis expansion and both DepthToSpace modes pass. Pad supports opset-11 attributes and opset-13 `int64_data` or little-endian `raw_data` initializers in constant, reflection, and edge modes through public typed padding and in-memory normalization; source bytes are not edited or reserialized. Negative/cropping pads, axes inputs, malformed initializers, and shared pads initializers fail explicitly. Generated coverage does not replace real-model validation
@@ -170,7 +170,7 @@ allow for each address.
 
 ## MCP Exposure
 
-Assistants can use the AI features of the app: `ai_denoise`, `ai_enlarge`, `ai_mask_sky`, `ai_mask_subject`, `ai_mask_people`, and
+Assistants can use the AI features of the app: `ai_denoise`, `ai_enlarge`, `ai_sharpen`, `ai_mask_sky`, `ai_mask_subject`, `ai_mask_people`, and
 `ai_auto_tag`. Only the last one needs a provider. It uses the one of the app, which `AiSettings` in `lumenark-services` finds for
 both. Photos that an assistant chose are only sent to another computer if the user turned on
 **Assistants may also send photos there** for this address. See the [guide](mcp-server.md#ai).

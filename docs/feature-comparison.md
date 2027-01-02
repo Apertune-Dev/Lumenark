@@ -118,7 +118,7 @@ go, picks and rejects are flags, and a copy of the folder does not contain the e
 |---|---|---|---|---|---|
 | AI denoise | ✅ | ✅ | ❌ | ❌ | Usually cloud-based |
 | AI super resolution / upscale | ❌ | ✅ | ❌ | ❌ | |
-| AI sharpening | ❌ | ✅ | ❌ | ❌ | |
+| AI sharpening | ❌ | ✅ | ❌ | ❌ | In Lumenark for the whole photo or a layer, on the own computer |
 | AI auto-masking | ✅ | ✅ | ❌ | ❌ | |
 | AI culling / assisted review | ✅ | ❌ | ❌ | ❌ | Closed eyes, blur detection |
 | AI auto-tagging / keywording | ❌ | ✅ | ❌ | ❌ | |

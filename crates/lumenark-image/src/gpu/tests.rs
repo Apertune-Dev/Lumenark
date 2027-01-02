@@ -1336,6 +1336,7 @@ fn filtered_graph() -> EditGraph {
         amount: 70.0,
         radius: 1.4,
         threshold: 30.0,
+        ai: None,
     };
     let mut layer = Layer::exposure(0.7);
     if let lumenark_core::LayerType::Adjustments(adjustments) = &mut layer.layer_type {
@@ -1403,6 +1404,7 @@ fn test_filters() {
                 amount: 100.0,
                 radius: 3.0,
                 threshold: 0.0,
+                ai: None,
             }
         },
     ] {
@@ -1579,6 +1581,72 @@ fn test_repairs_reach_the_texture_and_can_be_removed() {
                 assert_close(name, case, &actual, &expected.to_rgba8(), 1);
             }
             drop(shown);
+        }
+    }
+}
+
+#[test]
+fn test_sharpness_of_a_network_matches_cpu() {
+    let image = muted_photo(300, 200);
+    let sharpened = |renderer: &Renderer| {
+        let photo = renderer.prepare(image.clone(), None);
+        let mut change = crate::SharpnessChange::new(photo.size());
+        let values: Vec<f32> = (0..320 * 320)
+            .map(|at| ((at % 320) as f32 * 0.8).sin() * ((at / 320) as f32 * 0.5).cos())
+            .collect();
+        change.set_square([0, 0], 320, 0, &values);
+        let sharper = renderer.upload(photo.sharpened(&change));
+        photo.with_sharper(Some(Arc::new(sharper)))
+    };
+    let ai = |amount| {
+        Some(lumenark_core::AiSharpening {
+            amount,
+            ..Default::default()
+        })
+    };
+    let mut graph = filtered_graph();
+    graph.base.sharpening.ai = ai(70.0);
+    graph.layers.push(Layer::adjustments("Sharper", {
+        let mut adjustments = Adjustments::default();
+        adjustments.sharpening.ai = ai(100.0);
+        adjustments
+    }));
+    graph.layers[1].opacity = 0.5;
+    graph.geometry.turn(true);
+    graph.geometry.size = [0.8, 0.7];
+    graph.lens.manual.distortion = 20.0;
+    graph.repairs = vec![Repair {
+        kind: RepairKind::Heal,
+        points: vec![[0.5, 0.5]],
+        radius: 0.05,
+        softness: 0.3,
+        offset: [-0.2, 0.1],
+    }];
+    let cpu = Renderer::cpu();
+    let expected_photo = sharpened(&cpu);
+    for gpu in fresh_renderers() {
+        let name = format!("{:?}", gpu.device);
+        let renderer = Renderer::gpu(gpu);
+        let photo = sharpened(&renderer);
+        for (origin, size, output) in [
+            ([0.0, 0.0], [140.0, 240.0], [70, 120]),
+            ([20.5, 30.0], [40.0, 50.0], [120, 150]),
+            ([20.0, 100.0], [100.0, 80.0], [100, 80]),
+        ] {
+            let view = View {
+                origin,
+                size,
+                output,
+                full_detail: false,
+            };
+            let expected = cpu.render_view(&expected_photo, &graph, view).unwrap();
+            let actual = renderer.render_view(&photo, &graph, view).unwrap();
+            assert_eq!(renderer.take_notice(), None);
+            assert!(!renderer.needs_cpu(&photo, &graph));
+            assert_close(&name, "sharpness", &actual, &expected.to_rgba8(), 2);
+            let soft = photo.with_sharper(None);
+            let before = renderer.render_view(&soft, &graph, view).unwrap();
+            assert!(before != actual, "the network changes something");
         }
     }
 }

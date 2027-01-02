@@ -168,6 +168,7 @@ The MCP server SHALL offer the AI features that the application has, and only th
 
 - `ai_denoise` — remove noise with the built-in network
 - `ai_enlarge` — enlarge the result of all edits with the built-in network
+- `ai_sharpen` — sharpen the photo or what a layer selects with the built-in network
 - `ai_mask_sky` — add a layer for the sky
 - `ai_mask_subject` — add a layer for what stands out in a box
 - `ai_mask_people` — add a layer for parts of people
@@ -193,6 +194,10 @@ be edits that can be undone, with one history step for each call and photo.
 - **WHEN** an MCP client calls `ai_auto_tag` without `apply`
 - **THEN** the result SHALL have the keywords for each photo, and the catalog SHALL stay the same except for the audit log
 - **THEN** the call SHALL be in the audit log before the first photo is sent
+
+#### Scenario: Sharpen a layer
+- **WHEN** an MCP client calls `ai_sharpen` with the ID of an adjustment layer
+- **THEN** only this layer SHALL change, and a call with several photos SHALL fail, because a layer belongs to one
 
 ### Requirement: Permission for Assistants to Send Photos
 

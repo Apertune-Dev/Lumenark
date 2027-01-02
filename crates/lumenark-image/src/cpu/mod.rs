@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 
 use half::f16;
 
+use crate::ai_sharpen::{Sharper, reveal};
 use crate::color::Rgb;
 use crate::detail::Filter;
 use crate::effects::Place;
@@ -134,9 +135,11 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearIma
 
     let unedited = Plan {
         steps: Vec::new(),
+        sharper: None,
         ..plan.clone()
     };
     let original = render_pixels(source, &unedited, view)?;
+    let mut sharp: Option<LinearImage> = None;
     let mut smoothed: Vec<(Filter, LinearImage)> = Vec::new();
     let input = |guide: &LinearImage, x, y| {
         let [r, g, b, _] = guide.get(x, y);
@@ -157,7 +160,7 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearIma
         let mut count = 1;
         let smoothing = match step {
             Step::Apply(_, how) | Step::EndGroup(how) => smoothing_of(how),
-            Step::Filter(_) | Step::Effect(_) | Step::BeginGroup => None,
+            Step::Filter(_) | Step::AiSharpen(_) | Step::Effect(_) | Step::BeginGroup => None,
         };
         if let Some(filter) = smoothing
             && !smoothed.iter().any(|(other, _)| *other == filter)
@@ -173,6 +176,30 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearIma
         match step {
             Step::Filter(_) if view.full_detail => {}
             Step::Filter(filter) => filter::apply(&mut current, filter, pixel_step),
+            Step::AiSharpen(_) if view.full_detail => {}
+            Step::AiSharpen(amount) => {
+                let Some(Sharper { photo, patches }) = &plan.sharper else {
+                    steps = &steps[1..];
+                    continue;
+                };
+                let sharp = match &mut sharp {
+                    Some(sharp) => sharp,
+                    none => {
+                        let source = photo.repaired_for_patches(patches, &unedited, view);
+                        none.insert(render_pixels(&source, &unedited, view)?)
+                    }
+                };
+                current.for_each_row(|y, row, _: &mut ()| {
+                    for ((pixel, soft), sharp) in
+                        row.iter_mut().zip(original.row(y)).zip(sharp.row(y))
+                    {
+                        let [r, g, b, alpha] = pixel.map(f16::to_f32);
+                        let [soft, sharp] =
+                            [soft, sharp].map(|p| [p[0], p[1], p[2]].map(f16::to_f32));
+                        *pixel = to_pixel(reveal([r, g, b], soft, sharp, *amount), alpha);
+                    }
+                });
+            }
             Step::Effect(effect) => {
                 let part = EffectPart {
                     width: view.output[0],
@@ -311,7 +338,7 @@ fn run(steps: &[Step], input: Input, mut color: Rgb, backdrops: &mut Vec<Rgb>) -
                 }
             }
             // These need whole images, see `render_filtered`.
-            Step::Filter(_) | Step::Effect(_) => {}
+            Step::Filter(_) | Step::AiSharpen(_) | Step::Effect(_) => {}
         }
     }
     color

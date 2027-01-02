@@ -733,6 +733,17 @@ pub struct AiDenoiseRequest {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct AiSharpenRequest {
+    #[serde(alias = "image_ids")]
+    pub ids: Vec<String>,
+    /// How much of what the network finds is used, from 0 to 100. Defaults to 100, and 0 turns it off.
+    pub amount: Option<f32>,
+    /// An adjustment layer of the photo, to sharpen only what its mask selects. Without it, the whole photo becomes sharper.
+    pub layer_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AiEnlargeRequest {
     #[serde(alias = "image_ids")]
     pub ids: Vec<String>,

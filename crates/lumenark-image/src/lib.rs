@@ -6,6 +6,7 @@
 
 mod adjust;
 mod ai_denoise;
+mod ai_sharpen;
 mod black_point;
 mod brightness;
 mod brush;
@@ -75,6 +76,7 @@ mod watermark;
 mod webp;
 
 pub use ai_denoise::NoiseChange;
+pub use ai_sharpen::SharpnessChange;
 pub use brush::color_similarity;
 pub use camera_preview::without_bars;
 pub use codecs::{codec_registry, rescan_codecs};

@@ -14,7 +14,7 @@ use crate::error::CoreError;
 use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
 use crate::lens::{Defringe, LensCorrection, LensProfile};
-use crate::look::{CameraProfile, CreativeLook};
+use crate::look::{CameraProfile, CreativeLook, LookStyle};
 use crate::mask::Mask;
 use crate::plugin_effect::PluginEffect;
 use crate::repair::Repair;
@@ -280,7 +280,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 28;
+    pub const CURRENT_VERSION: u32 = 29;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -431,6 +431,35 @@ impl EditGraph {
         found
     }
 
+    /// The networks that sharpen the photo or a part of it, without hidden layers.
+    pub fn sharpening_networks(&self) -> Vec<u32> {
+        fn collect(layers: &[Layer], found: &mut Vec<u32>) {
+            for layer in layers {
+                if !layer.enabled || layer.opacity <= 0.0 {
+                    continue;
+                }
+                match &layer.layer_type {
+                    LayerType::Adjustments(adjustments) => {
+                        found.extend(adjustments.sharpening.used_ai().map(|ai| ai.network));
+                    }
+                    LayerType::Group { layers } => collect(layers, found),
+                    LayerType::Effect(_) => {}
+                }
+            }
+        }
+        let mut found = Vec::new();
+        found.extend(self.base.sharpening.used_ai().map(|ai| ai.network));
+        collect(&self.layers, &mut found);
+        if let Some(look) = self.look.as_ref().filter(|look| look.amount > 0.0)
+            && let LookStyle::Adjustments(adjustments) = &look.style
+        {
+            found.extend(adjustments.sharpening.used_ai().map(|ai| ai.network));
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
     /// Serialize to JSON string.
     pub fn to_json(&self) -> Result<String, CoreError> {
         Ok(serde_json::to_string(self)?)
@@ -499,8 +528,8 @@ impl EditGraph {
                 // version 23 no brush that stops at edges, and no compressed masks, version 24
                 // no brush that selects similar colors, version 25 no regions of curves, which
                 // have a default, version 26 no skin below the eyes and no light and shadow
-                // of faces in the masks of people, and version 27 no enlargement, which is
-                // optional.
+                // of faces in the masks of people, version 27 no enlargement, and version 28 no
+                // sharpening by a network, which are optional.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -516,6 +545,7 @@ impl EditGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adjustments::AiSharpening;
     use crate::mask::{MaskCombine, MaskComponent, MaskShape, PersonPart};
 
     #[test]
@@ -554,6 +584,47 @@ mod tests {
         assert_eq!(restored, graph);
         assert!(!graph.is_unedited());
         assert_eq!(graph.reset().enlargement, None);
+    }
+
+    #[test]
+    fn test_graphs_without_a_sharpening_network_are_upgraded() {
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.base.sharpening.amount = 30.0;
+        graph.add_layer(Layer::exposure(1.0));
+        let mut saved = serde_json::to_value(&graph).unwrap();
+        for sharpening in [
+            "/base/sharpening",
+            "/start/sharpening",
+            "/layers/0/layer_type/sharpening",
+        ] {
+            let values = saved.pointer_mut(sharpening).unwrap();
+            assert!(values.as_object_mut().unwrap().remove("ai").is_some());
+        }
+        saved["version"] = 28.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), graph);
+        assert!(graph.sharpening_networks().is_empty());
+    }
+
+    #[test]
+    fn test_sharpening_networks_of_what_can_be_seen() {
+        let sharpening = |amount| {
+            let mut adjustments = Adjustments::default();
+            adjustments.sharpening.ai = Some(AiSharpening { amount, network: 7 });
+            adjustments
+        };
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.base = sharpening(0.0);
+        assert!(graph.base.sharpening.is_neutral());
+        assert!(graph.sharpening_networks().is_empty());
+        let layer = Layer::adjustments("Sharper", sharpening(50.0));
+        graph.add_layer(Layer::group("Group", vec![layer]));
+        assert_eq!(graph.sharpening_networks(), [7]);
+        let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
+        assert_eq!(restored, graph);
+        graph.layers[0].enabled = false;
+        assert!(graph.sharpening_networks().is_empty());
+        graph.base = sharpening(10.0);
+        assert_eq!(graph.sharpening_networks(), [7]);
     }
 
     #[test]

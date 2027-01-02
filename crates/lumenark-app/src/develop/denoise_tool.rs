@@ -95,7 +95,7 @@ impl LumenarkApp {
         let latest = self.second_window.latest.own_session(main);
         has_changed |= latest.is_some_and(|s| s.show_noise_again());
         if has_changed {
-            self.show_changed_noise();
+            self.show_changed_photo();
         }
 
         let main = self.session.as_ref();
@@ -167,7 +167,7 @@ impl LumenarkApp {
             .find(|session| denoised.belongs_to(session));
         let Some(session) = session else { return };
         session.show_denoised(*denoised);
-        self.show_changed_noise();
+        self.show_changed_photo();
         if let Some(problem) = problem {
             // The raw fallback problem text goes only through technical-details
             // in the localized wrapper, and stays verbatim after a language
@@ -178,7 +178,8 @@ impl LumenarkApp {
         }
     }
 
-    fn show_changed_noise(&mut self) {
+    /// Render a photo again whose pixels changed, and not only its edits.
+    pub(crate) fn show_changed_photo(&mut self) {
         self.invalidate_previews();
         self.compare_preview.invalidate();
         self.histogram.invalidate();

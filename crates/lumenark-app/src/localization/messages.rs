@@ -457,6 +457,7 @@ define_messages! {
     ErrorNoRepairSource => "error-no-repair-source" [],
     ErrorRepairNotFound => "error-repair-not-found" [],
     ErrorUnknownEnlargementNetwork => "error-unknown-enlargement-network" [],
+    ErrorUnknownSharpeningNetwork => "error-unknown-sharpening-network" [],
     ErrorUnknownDenoiseNetwork => "error-unknown-denoise-network" [],
     ErrorCancelled => "error-cancelled" [],
     ErrorNoSubject => "error-no-subject" [],
@@ -1949,6 +1950,13 @@ define_messages! {
     DevelopEnlargeZoomIn => "develop-enlarge-zoom-in" [],
     DevelopEnlargeProgress => "develop-enlarge-progress" ["percent"],
     DevelopStatusEnlargeFallback => "develop-status-enlarge-fallback" [TECHNICAL_DETAILS],
+    DevelopAiSharpeningToggle => "develop-ai-sharpening-toggle" [],
+    DevelopAiSharpeningToggleHint => "develop-ai-sharpening-toggle-hint" [],
+    DevelopAiSharpeningAmount => "develop-ai-sharpening-amount" [],
+    // The raw formatted percentage of the progress.
+    DevelopAiSharpeningProgress => "develop-ai-sharpening-progress" ["percent"],
+    DevelopErrorAiSharpening => "develop-error-ai-sharpening" [TECHNICAL_DETAILS],
+    DevelopStatusAiSharpeningFallback => "develop-status-ai-sharpening-fallback" [TECHNICAL_DETAILS],
     DevelopDenoiseToggle => "develop-denoise-toggle" [],
     DevelopDenoiseToggleHint => "develop-denoise-toggle-hint" [],
     DevelopDenoiseAmount => "develop-denoise-amount" [],
@@ -3542,6 +3550,8 @@ define_messages! {
     AssistantLogTitleValue => "assistant-log-title-value" ["tool", "value"],
     /// `times` is raw audit data.
     AssistantLogEnlargement => "assistant-log-enlargement" ["times"],
+    /// `amount` is raw audit data.
+    AssistantLogSharpening => "assistant-log-sharpening" ["amount"],
     /// `outcome` is a stable AuditOutcome key.
     AssistantLogOutcome => "assistant-log-outcome" ["outcome"],
     /// `count` is numeric and uses the complete plural message.

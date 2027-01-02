@@ -50,6 +50,7 @@ use crate::develop::people_tool::PeopleTool;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::repair_search::RepairSharing;
 use crate::develop::repair_tool::RepairTool;
+use crate::develop::sharpen_tool::SharpenTool;
 use crate::export::publishing::Galleries;
 use crate::import::Import;
 use crate::import::file_drop::FileDrop;
@@ -823,6 +824,10 @@ fn remaining_service_error_message(
         ),
         ServiceError::UnknownDenoiseNetwork => (
             MessageId::ErrorUnknownDenoiseNetwork,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::UnknownSharpeningNetwork => (
+            MessageId::ErrorUnknownSharpeningNetwork,
             OwnedMessageArgs::default(),
         ),
         ServiceError::UnknownEnlargementNetwork => (
@@ -1752,6 +1757,7 @@ pub struct LumenarkApp {
     pub(crate) repair_tool: RepairTool,
     pub(crate) repair_sharing: RepairSharing,
     pub(crate) denoise_tool: DenoiseTool,
+    pub(crate) sharpen_tool: SharpenTool,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// The map in the photo info.
@@ -1903,6 +1909,7 @@ impl LumenarkApp {
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
             denoise_tool: DenoiseTool::default(),
+            sharpen_tool: SharpenTool::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
             map_panel: crate::develop::map_panel::MapPanel::new(),
             credentials: crate::develop::credentials::CredentialsView::default(),
@@ -2053,6 +2060,7 @@ impl LumenarkApp {
             match result {
                 TaskResult::Loaded(result) => self.finish_loading(ctx, result),
                 TaskResult::Denoised(result) => self.finish_denoise(result),
+                TaskResult::Sharpened(result) => self.finish_sharpening(result),
                 TaskResult::ReadAhead { path, result } => {
                     self.finish_reading_ahead(ctx, path, result);
                 }
@@ -2839,6 +2847,7 @@ impl eframe::App for LumenarkApp {
                 session.finish_step();
             }
             self.update_denoise(ctx);
+            self.update_sharpening(ctx);
             // Saving would search for the edges here, and not in the background.
             if has_edges {
                 self.save_automatically(ctx);
@@ -2863,6 +2872,7 @@ impl eframe::App for LumenarkApp {
         }
         self.missing_files.cancel();
         self.denoise_tool.cancel();
+        self.sharpen_tool.cancel();
         self.similar.cancel();
         self.merge.cancel();
         self.model_download_ui.cancel();
@@ -3200,7 +3210,7 @@ mod tests {
     #[test]
     fn remaining_unit_service_errors_map_byte_identical() {
         let localization = Localizer::bootstrap();
-        let cases: [(ServiceError, MessageId, &str); 18] = [
+        let cases: [(ServiceError, MessageId, &str); 19] = [
             (
                 ServiceError::StillShared,
                 MessageId::ErrorStillShared,
@@ -3245,6 +3255,11 @@ mod tests {
                 ServiceError::UnknownDenoiseNetwork,
                 MessageId::ErrorUnknownDenoiseNetwork,
                 "The noise of this photo was removed with a newer version of the app",
+            ),
+            (
+                ServiceError::UnknownSharpeningNetwork,
+                MessageId::ErrorUnknownSharpeningNetwork,
+                "This photo was sharpened with a newer version of the app",
             ),
             (
                 ServiceError::UnknownEnlargementNetwork,

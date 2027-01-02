@@ -11,6 +11,7 @@ use lumenark_core::{
 };
 
 use crate::adjust::Adjust;
+use crate::ai_sharpen::Sharper;
 use crate::brush::{self, Prepared};
 use crate::camera_profile::Development;
 use crate::color::Rgb;
@@ -34,6 +35,8 @@ pub struct Plan {
     pub steps: Vec<Step>,
     /// Makes the result brighter at the end, for a high dynamic range.
     pub glow: Option<Glow>,
+    /// What [`Step::AiSharpen`] needs. Without it, those steps do nothing.
+    pub sharper: Option<Sharper>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +49,8 @@ pub enum Step {
     EndGroup(Combine),
     /// Change every pixel depending on the pixels around it.
     Filter(Filter),
+    /// Use this much of the sharpness that a network found, usually from 0 to 1.
+    AiSharpen(f32),
     /// Let a plugin change the current colors. Only the CPU renderer can do this.
     Effect(PreparedEffect),
 }
@@ -197,6 +202,7 @@ impl Plan {
             geometry: graph.geometry,
             steps,
             glow: None,
+            sharper: None,
         })
     }
 
@@ -237,7 +243,25 @@ impl Plan {
 
     /// Whether pixels change depending on the pixels around them.
     pub fn has_filters(&self) -> bool {
-        self.filters().next().is_some() || self.smoothings().next().is_some() || self.has_effects()
+        self.filters().next().is_some()
+            || self.smoothings().next().is_some()
+            || self.has_effects()
+            || self.needs_sharper()
+    }
+
+    /// Whether it uses what a network found.
+    pub fn needs_sharper(&self) -> bool {
+        let is_needed = |step: &Step| matches!(step, Step::AiSharpen(_));
+        self.steps.iter().any(is_needed)
+    }
+
+    /// Set what the network found. Until there is something, the photo is shown without it.
+    pub fn set_sharper(&mut self, sharper: Option<Sharper>) {
+        if sharper.is_none() {
+            self.steps
+                .retain(|step| !matches!(step, Step::AiSharpen(_)));
+        }
+        self.sharper = sharper;
     }
 
     /// Whether plugins are needed.
@@ -265,7 +289,7 @@ impl Plan {
     fn smoothings(&self) -> impl Iterator<Item = &Filter> {
         self.steps.iter().filter_map(|step| match step {
             Step::Apply(_, combine) | Step::EndGroup(combine) => combine.smoothing.as_ref(),
-            Step::BeginGroup | Step::Filter(_) | Step::Effect(_) => None,
+            Step::BeginGroup | Step::Filter(_) | Step::AiSharpen(_) | Step::Effect(_) => None,
         })
     }
 
@@ -299,7 +323,11 @@ impl Plan {
                     let below = backdrops.pop()?;
                     gain = below + (gain - below) * combine.opacity;
                 }
-                Step::Apply(..) | Step::EndGroup(_) | Step::Filter(_) | Step::Effect(_) => {
+                Step::Apply(..)
+                | Step::EndGroup(_)
+                | Step::Filter(_)
+                | Step::AiSharpen(_)
+                | Step::Effect(_) => {
                     return None;
                 }
             }
@@ -310,14 +338,17 @@ impl Plan {
 
 /// Noise is reduced before the other adjustments, which could make it stronger, and so is
 /// unevenness of skin. Sharpening
-/// comes after them, since they could change its strength. Grain must not be sharpened.
+/// comes after them, since they could change its strength. Grain must not be sharpened. What a network
+/// found belongs to the photo, so it comes first.
 fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Combine) {
+    let found = adjustments.sharpening.used_ai();
+    let found = found.map(|ai| Step::AiSharpen(ai.amount / 100.0));
     let denoise = Denoise::new(&adjustments.noise_reduction).map(Filter::Denoise);
     let skin = Skin::new(&adjustments.skin).map(Filter::Skin);
     let sharpen = Sharpen::new(&adjustments.sharpening).map(Filter::Sharpen);
     let effects = Effects::new(adjustments).map(Operation::Effects);
     let operation = Operation::from(adjustments);
-    if denoise.is_none() && skin.is_none() && sharpen.is_none() {
+    if found.is_none() && denoise.is_none() && skin.is_none() && sharpen.is_none() {
         // A single operation needs no group.
         let single = match effects {
             None => Some(operation.clone()),
@@ -334,6 +365,7 @@ fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Co
     if is_group {
         steps.push(Step::BeginGroup);
     }
+    steps.extend(found);
     steps.extend(denoise.into_iter().chain(skin).map(Step::Filter));
     if operation != Operation::Gain(1.0) {
         steps.push(Step::Apply(operation, Combine::REPLACE));

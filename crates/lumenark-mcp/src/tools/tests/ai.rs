@@ -6,14 +6,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lumenark_catalog::AuditOutcome;
-use lumenark_core::MaskShape;
+use lumenark_core::{Adjustments, AiSharpening, LayerId, LayerType, MaskShape};
+use lumenark_services::{DevelopCommand, apply_develop_command_detailed};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::dto::{
-    AiDenoiseRequest, AiEnlargeRequest, AutoTagRequest, AutoTagResponse, MaskLayer,
-    MaskPeopleRequest, MaskSkyRequest, MaskSubjectRequest,
+    AiDenoiseRequest, AiEnlargeRequest, AiSharpenRequest, AutoTagRequest, AutoTagResponse,
+    MaskLayer, MaskPeopleRequest, MaskSkyRequest, MaskSubjectRequest,
 };
+use crate::tools::develop::merge_adjustments;
 
 fn graph(server: &LumenarkMcp, id: ImageId) -> EditGraph {
     let state = server.lock_state().unwrap();
@@ -38,6 +40,51 @@ fn noise_removal_is_an_edit() {
         assert!(denoise(&server, &ids, Some(amount)).is_err());
     }
     assert!(denoise(&server, &[ImageId::new()], None).is_err());
+}
+
+#[test]
+fn sharpening_is_an_edit_of_the_photo_or_of_a_layer() {
+    let (server, ids) = test_server(&["a.jpg", "b.jpg"]);
+    let sharpen = |ids: &[ImageId], amount, layer: Option<LayerId>| {
+        let response = server.ai_sharpen(Parameters(AiSharpenRequest {
+            ids: string_ids(ids),
+            amount,
+            layer_id: layer.map(|layer| layer.0.to_string()),
+        }))?;
+        Ok::<_, ErrorData>(response.0.results.iter().filter(|r| r.changed).count())
+    };
+    let amount = |adjustments: &Adjustments| adjustments.sharpening.ai.map(|ai| ai.amount);
+    assert_eq!(sharpen(&ids, None, None).unwrap(), 2);
+    let default = AiSharpening::DEFAULT_AMOUNT;
+    assert_eq!(amount(&graph(&server, ids[0]).base), Some(default));
+    assert_eq!(sharpen(&ids, Some(default), None).unwrap(), 0);
+    assert_eq!(sharpen(&ids[..1], Some(0.0), None).unwrap(), 1);
+    assert_eq!(amount(&graph(&server, ids[0]).base), None);
+
+    let id = {
+        let state = server.lock_state().unwrap();
+        let command = DevelopCommand::AddLayer(Box::default());
+        let outcome = apply_develop_command_detailed(&state.catalog, ids[0], command);
+        outcome.unwrap().layer_id.unwrap()
+    };
+    assert_eq!(sharpen(&ids[..1], Some(40.0), Some(id)).unwrap(), 1);
+    let changed = graph(&server, ids[0]);
+    assert_eq!(amount(&changed.base), None);
+    let LayerType::Adjustments(adjustments) = &changed.layers[0].layer_type else {
+        panic!("another layer");
+    };
+    assert_eq!(amount(adjustments), Some(40.0));
+    // The layer belongs to one photo.
+    assert!(sharpen(&ids, None, Some(id)).is_err());
+    assert_eq!(sharpen(&ids[1..], None, Some(id)).unwrap(), 0);
+
+    // The tools for layers can change it as well.
+    let patch = serde_json::json!({ "sharpening": { "ai": { "amount": 70.0 } } });
+    let merged = merge_adjustments(&Adjustments::default(), &patch).unwrap();
+    assert_eq!(amount(&merged), Some(70.0));
+    for amount in [-1.0, 101.0, f32::NAN] {
+        assert!(sharpen(&ids, Some(amount), None).is_err());
+    }
 }
 
 #[test]

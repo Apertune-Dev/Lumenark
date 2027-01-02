@@ -4,9 +4,9 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Grain, LayerId, Light,
-    NoiseReduction, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, ToneRegions,
-    Vignette, WhiteBalance,
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, AiSharpening, ColorStrength, Grain, LayerId,
+    Light, NoiseReduction, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves,
+    ToneRegions, Vignette, WhiteBalance,
 };
 use lumenark_services::LightSliderKind;
 
@@ -17,6 +17,7 @@ use crate::develop::color_tools::{
 use crate::develop::history_format::adjustment_key;
 use crate::develop::mask_tools::CanvasTool;
 use crate::localization::{Localizer, MessageArgs, MessageId};
+use crate::toggle::ToggleUi;
 
 /// The stable select key of a white-balance preset for the app messages,
 /// derived from its core name so that reordering [`WhiteBalance::PRESETS`]
@@ -50,6 +51,8 @@ pub struct AdjustmentTools {
     /// The layer whose curve is shown. `None` for the background.
     layer: Option<LayerId>,
     pub color: ColorTools,
+    /// How much the sharpening network has done for the open photo, from 0 to 1, while the user waits for it.
+    pub sharpening_progress: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -131,6 +134,7 @@ impl AdjustmentTools {
                         localization,
                         &mut adjustments.sharpening,
                         &start.sharpening,
+                        self.sharpening_progress,
                     ),
                     AdjustmentKind::WhiteBalance => {
                         let changed =
@@ -401,13 +405,55 @@ fn color(ui: &mut egui::Ui, localization: &Localizer, values: &mut ColorStrength
     )
 }
 
+/// The controls of the sharpening network.
+fn ai_sharpening(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    values: &mut Sharpening,
+    default: &Sharpening,
+    progress: Option<f32>,
+) -> bool {
+    let before = values.ai;
+    let mut settings = before.unwrap_or_default();
+    let mut is_on = before.is_some();
+    ui.toggle(
+        &mut is_on,
+        localization.text(MessageId::DevelopAiSharpeningToggle),
+    )
+    .on_hover_text(localization.text(MessageId::DevelopAiSharpeningToggleHint));
+    ui.add_enabled_ui(is_on, |ui| {
+        strength_localized(
+            ui,
+            localization,
+            MessageId::DevelopAiSharpeningAmount,
+            &MessageArgs::new(),
+            &mut settings.amount,
+            AiSharpening::DEFAULT_AMOUNT,
+        );
+    });
+    if let Some(done) = progress.filter(|_| is_on) {
+        let percent = format!("{:.0}", done * 100.0);
+        let args = MessageArgs::new().with("percent", percent.as_str());
+        ui.weak(localization.format(MessageId::DevelopAiSharpeningProgress, &args));
+        ui.add(egui::ProgressBar::new(done).desired_height(6.0));
+    }
+    ui.add_space(8.0);
+    let after = is_on.then_some(settings);
+    if after != before {
+        values.set_ai(after, default);
+    }
+    after != before
+}
+
 fn sharpening(
     ui: &mut egui::Ui,
     localization: &Localizer,
     values: &mut Sharpening,
     default: &Sharpening,
+    progress: Option<f32>,
 ) -> bool {
-    let mut changed = strength_localized(
+    let mut changed = ai_sharpening(ui, localization, values, default, progress);
+    changed |= strength_localized(
         ui,
         localization,
         MessageId::DevelopSharpeningAmount,
@@ -416,7 +462,7 @@ fn sharpening(
         default.amount,
     );
     // The others have no effect without it. The " px" suffix is a raw unit.
-    ui.add_enabled_ui(!values.is_neutral(), |ui| {
+    ui.add_enabled_ui(values.amount > 0.0, |ui| {
         let range = (Sharpening::RADIUS_RANGE, default.radius);
         changed |= slider_localized(
             ui,

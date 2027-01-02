@@ -14,6 +14,7 @@ use lumenark_image::{
 };
 
 use crate::develop::ai_denoise::Denoising;
+use crate::develop::ai_sharpen::FoundSharpness;
 use crate::develop::edge_brush::EdgeBrushes;
 use crate::develop::history::{History, read_edits};
 use crate::develop::mask_moves::MasksBefore;
@@ -40,6 +41,7 @@ pub struct ImageSession {
     /// Lets masks follow the lens correction.
     masks_before: MasksBefore,
     pub(crate) denoising: Denoising,
+    pub(crate) sharpness: FoundSharpness,
     pub(crate) edge_brushes: EdgeBrushes,
 }
 
@@ -103,6 +105,7 @@ impl ImageSession {
         let photo = Arc::new(photo);
         Self {
             denoising: Denoising::new(Arc::clone(&photo)),
+            sharpness: FoundSharpness::default(),
             shot: metadata.shot(),
             detected_lens,
             history,
@@ -176,7 +179,7 @@ impl ImageSession {
         crate::print::PrintPhoto {
             photo: Arc::clone(&self.photo),
             graph: self.graph.clone(),
-            denoise: self.denoise_job(),
+            networks: self.networks(),
             texts: crate::print::PrintTexts::of(&self.image_ref),
         }
     }

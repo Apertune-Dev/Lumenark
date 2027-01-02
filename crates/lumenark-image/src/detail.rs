@@ -42,6 +42,7 @@ pub fn sharpen_for_export(image: &mut LinearImage, settings: &OutputSharpening) 
         amount: settings.amount,
         radius: settings.preset.radius(),
         threshold: settings.preset.threshold(),
+        ai: None,
     };
     let Some(sharpen) = Sharpen::new(&sharpening) else {
         return;

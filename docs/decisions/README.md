@@ -96,6 +96,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [057](057-an-own-network-removes-noise-before-all-edits.md) | An own network removes noise, before all other edits. Only the amount and the number of the network are saved, and photos keep their network |
 | [060](060-an-own-network-enlarges-photos-in-the-export.md) | An own network enlarges photos in the export, after all edits, to at most four times the width. It adds to the usual interpolation and does not invent structures |
 | [072](072-enlargement-is-an-edit-after-all-others.md) | Edits can enlarge a photo with the network of ADR-060, after all others. Only the factor and the number of the network are saved, and Develop enlarges only the visible part (changes ADR-060) |
+| [073](073-an-own-network-sharpens-by-changing-light.md) | An own network sharpens the whole photo or what a layer selects. It only changes light, runs once for each photo, and only the amount and its number are saved |
 | [063](063-prints-use-the-enlargement-network-too.md) | Prints use the network of ADR-060 too, for the pixels that their place on the paper needs. Off by default, and not in the preview |
 | [050](050-an-own-small-model-finds-the-sky.md) | An own small model finds the sky. It may only be trained with photos that allow commercial use and changes |
 | [051](051-skin-is-retouched-without-a-model.md) | Skin is retouched without a model of its own: a filter that keeps pores, repairs that are found by contrast, and normal layers |

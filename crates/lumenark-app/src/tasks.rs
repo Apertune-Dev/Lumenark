@@ -18,7 +18,7 @@ use lumenark_services::{
     DownloadedModel, FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library,
     LoadedImportJobs, LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, ProjectFolderCheck,
     RepairCopyReport, RepairOutcome, RestoreReport, SavedKey, SavedSidecars, ServiceError,
-    SidecarReport, StoredImportJob, TemplateReport,
+    SharpenedPhoto, SidecarReport, StoredImportJob, TemplateReport,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -41,6 +41,7 @@ pub enum TaskResult {
     Loaded(Result<Box<LoadedPhoto>, TaskError>),
     /// A photo without its noise.
     Denoised(Result<Box<DenoisedPhoto>, TaskError>),
+    Sharpened(Result<Box<SharpenedPhoto>, TaskError>),
     /// A photo that the user could open next.
     ReadAhead {
         path: PathBuf,

@@ -511,6 +511,7 @@ error-nested-rule = A smart folder cannot be based on another smart folder
 error-no-repair-source = There is no other part of the photo that is large enough. Use a smaller size
 error-repair-not-found = The repair does not exist anymore
 error-unknown-denoise-network = The noise of this photo was removed with a newer version of the app
+error-unknown-sharpening-network = This photo was sharpened with a newer version of the app
 error-unknown-enlargement-network = This photo was enlarged with a newer version of the app
 error-cancelled = Cancelled
 error-no-subject = No subject stands out there. Draw the box closer around it, or use the brush
@@ -3340,6 +3341,15 @@ develop-denoise-progress = Removing noise… { $percent }%
 develop-error-denoise = Failed to remove the noise: { $technical-details }
 develop-status-denoise-fallback = Removed noise without the graphics card, which is slower ({ $technical-details })
 
+# AI sharpening, in the same section as the other sharpening, which has an "Amount" too.
+develop-ai-sharpening-toggle = AI sharpening
+develop-ai-sharpening-toggle-hint = For photos that are a little out of focus, moved, or taken with a soft lens. A neural network on this computer finds the details that are there, and does not invent any. The photo is not sent anywhere
+develop-ai-sharpening-amount = AI amount
+# { $percent } is the raw formatted progress percentage.
+develop-ai-sharpening-progress = Sharpening… { $percent }%
+develop-error-ai-sharpening = Failed to sharpen the photo: { $technical-details }
+develop-status-ai-sharpening-fallback = Sharpened without the graphics card, which is slower ({ $technical-details })
+
 # AI enlargement as an edit. { $times } is how many times larger the width and height become.
 develop-enlarge-toggle = AI enlargement
 develop-enlarge-toggle-hint = For large prints and strong crops. A neural network on this computer adds pixels with new details, after all other edits. Exports and prints use it too, which takes minutes for each photo without a graphics card. The photo is not sent anywhere
@@ -5786,6 +5796,8 @@ assistant-log-title-value = { $tool ->
 }
 # { $times } is how many times larger the width and height are now.
 assistant-log-enlargement = AI enlargement: { $times }
+# { $amount } is how much is used, from 0 to 100.
+assistant-log-sharpening = AI sharpening: { $amount }
 assistant-log-outcome = { $outcome ->
     [started] Not finished yet
     [partial] Only a part of it worked

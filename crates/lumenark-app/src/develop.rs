@@ -43,5 +43,6 @@ pub mod profile_text;
 pub mod ready_photos;
 pub mod repair_search;
 pub mod repair_tool;
+pub mod sharpen_tool;
 pub mod tabs;
 pub mod tool_bar;

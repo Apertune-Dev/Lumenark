@@ -472,6 +472,7 @@ impl GpuRenderer {
         let original = frame.sample(source);
         let mut current = original.clone();
         let mut backdrops: Vec<wgpu::Texture> = Vec::new();
+        let mut sharp: Option<wgpu::Texture> = None;
         // The photo for ranges in masks.
         let mut smoothed: Vec<(Filter, wgpu::Texture)> = Vec::new();
 
@@ -488,6 +489,21 @@ impl GpuRenderer {
                 }
                 // Filters are left out if they cannot be calculated.
                 Step::Filter(_) if view.full_detail => continue,
+                Step::AiSharpen(_) if view.full_detail => continue,
+                Step::AiSharpen(amount) => {
+                    let sharper = plan.sharper.as_ref();
+                    let Some(source) = sharper.and_then(|sharper| sharper.photo.gpu.as_ref())
+                    else {
+                        continue;
+                    };
+                    let sharp = sharp.get_or_insert_with(|| frame.sample(source));
+                    let result = frame.reveal(&current, &original, sharp, *amount);
+                    if current != original && !backdrops.contains(&current) {
+                        frame.pool.textures.push(current);
+                    }
+                    current = result;
+                    continue;
+                }
                 // The renderer uses the CPU for these.
                 Step::Effect(_) => continue,
                 Step::Filter(filter) => {
@@ -538,6 +554,7 @@ impl GpuRenderer {
         }
         let guides = smoothed.into_iter().map(|(_, guide)| guide);
         frame.pool.textures.extend(guides);
+        frame.pool.textures.extend(sharp);
         if current != original {
             frame.pool.textures.push(original);
         }
@@ -775,6 +792,31 @@ impl Frame<'_> {
                 wgpu::BindingResource::TextureView(&factors),
                 wgpu::BindingResource::TextureView(&target),
                 params.as_entire_binding(),
+            ],
+        );
+        output
+    }
+
+    /// Use as much as `amount` of the difference between the photo and its sharp version.
+    fn reveal(
+        &mut self,
+        edited: &wgpu::Texture,
+        soft: &wgpu::Texture,
+        sharp: &wgpu::Texture,
+        amount: f32,
+    ) -> wgpu::Texture {
+        let amount = self.buffer(&[amount], wgpu::BufferUsages::UNIFORM);
+        let output = self.working_texture();
+        let [edited, soft, sharp, target] =
+            [edited, soft, sharp, &output].map(|t| t.create_view(&Default::default()));
+        self.dispatch(
+            |pipelines| &pipelines.reveal,
+            &[
+                wgpu::BindingResource::TextureView(&edited),
+                wgpu::BindingResource::TextureView(&soft),
+                wgpu::BindingResource::TextureView(&sharp),
+                wgpu::BindingResource::TextureView(&target),
+                amount.as_entire_binding(),
             ],
         );
         output

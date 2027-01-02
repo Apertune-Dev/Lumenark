@@ -85,6 +85,16 @@ impl DenoisedPhoto {
     pub(crate) fn into_photo(self) -> Arc<Photo> {
         self.photo
     }
+
+    pub(super) fn photo(&self) -> Arc<Photo> {
+        Arc::clone(&self.photo)
+    }
+
+    /// All noise that the network found.
+    pub(super) fn noise(&self) -> Option<Arc<NoiseChange>> {
+        let found = self.job.found.as_ref()?;
+        Some(Arc::clone(&found.change))
+    }
 }
 
 impl DenoiseJob {
@@ -183,6 +193,13 @@ impl Denoising {
             found: None,
         }
     }
+
+    /// All noise of the original, if the photo in the session has less of it.
+    pub(super) fn shown_noise(&self) -> Option<Arc<NoiseChange>> {
+        self.shown?;
+        let found = self.found.as_ref()?;
+        Some(Arc::clone(&found.change))
+    }
 }
 
 impl ImageSession {
@@ -235,6 +252,7 @@ impl ImageSession {
         }
         self.photo = Arc::clone(&self.denoising.original);
         self.denoising.shown = None;
+        self.sharpness.photo_changed();
         true
     }
 
@@ -247,6 +265,7 @@ impl ImageSession {
         self.denoising.found = job.found;
         self.denoising.shown = Some(job.settings);
         self.photo = photo;
+        self.sharpness.photo_changed();
         // The edits could have changed meanwhile.
         self.show_noise_again();
         true

@@ -538,6 +538,7 @@ error-nested-rule = Ein intelligenter Ordner kann nicht auf einem anderen intell
 error-no-repair-source = Kein anderer Teil des Fotos ist groß genug. Verwenden Sie eine kleinere Größe
 error-repair-not-found = Diese Reparatur gibt es nicht mehr
 error-unknown-denoise-network = Das Rauschen dieses Fotos wurde mit einer neueren Version der App entfernt
+error-unknown-sharpening-network = Dieses Foto wurde mit einer neueren Version der App geschärft
 error-unknown-enlargement-network = Dieses Foto wurde mit einer neueren Version der App vergrößert
 error-cancelled = Abgebrochen
 error-no-subject = Dort hebt sich kein Motiv ab. Ziehen Sie den Rahmen enger darum, oder verwenden Sie den Pinsel
@@ -3399,6 +3400,16 @@ develop-denoise-progress = Rauschen wird entfernt… { $percent } %
 develop-error-denoise = Das Rauschen konnte nicht entfernt werden: { $technical-details }
 develop-status-denoise-fallback = Rauschen ohne Grafikkarte entfernt, was langsamer ist ({ $technical-details })
 
+# AI sharpening, in the same section as the other sharpening, which has an "Amount" too.
+develop-ai-sharpening-toggle = KI-Schärfen
+develop-ai-sharpening-toggle-hint = Für Fotos, die etwas unscharf oder verwackelt sind oder mit einem weichen Objektiv aufgenommen wurden. Ein neuronales Netz auf diesem Computer findet die vorhandenen Details und erfindet keine. Das Foto wird nirgendwohin gesendet
+develop-ai-sharpening-amount = KI-Betrag
+
+# { $percent } is the raw formatted progress percentage.
+develop-ai-sharpening-progress = Wird geschärft… { $percent } %
+develop-error-ai-sharpening = Das Foto konnte nicht geschärft werden: { $technical-details }
+develop-status-ai-sharpening-fallback = Ohne Grafikkarte geschärft, was langsamer ist ({ $technical-details })
+
 # AI enlargement as an edit. { $times } is how many times larger the width and height become.
 develop-enlarge-toggle = KI-Vergrößerung
 develop-enlarge-toggle-hint = Für große Drucke und starke Ausschnitte. Ein neuronales Netz auf diesem Computer fügt nach allen anderen Bearbeitungen Pixel mit neuen Details hinzu. Auch Exporte und Drucke verwenden es, was ohne Grafikkarte Minuten pro Foto dauert. Das Foto wird nirgendwohin gesendet
@@ -6169,6 +6180,8 @@ assistant-log-title-value =
     }
 # { $times } is how many times larger the width and height are now.
 assistant-log-enlargement = KI-Vergrößerung: { $times }
+# { $amount } is how much is used, from 0 to 100.
+assistant-log-sharpening = KI-Schärfen: { $amount }
 assistant-log-outcome =
     { $outcome ->
         [started] Noch nicht abgeschlossen

@@ -11,7 +11,7 @@ use lumenark_image::{
     LinearImage, Photo, Renderer, TextBlock, has_unknown_characters, sharpen_for_export,
 };
 
-use crate::develop::DenoiseJob;
+use crate::develop::PhotoNetworks;
 use crate::error::ServiceError;
 use crate::export::enlarge::{check_network, enlarge_to, largest_possible};
 use crate::print::job::PrintProgress;
@@ -58,8 +58,8 @@ impl PrintTexts {
 pub struct PrintPhoto {
     pub photo: Arc<Photo>,
     pub graph: EditGraph,
-    /// What must happen to the photo first, unless `photo` has no noise already.
-    pub denoise: Option<DenoiseJob>,
+    /// What must happen to the photo first, unless `photo` shows it already.
+    pub networks: Option<PhotoNetworks>,
     pub texts: PrintTexts,
 }
 
@@ -409,13 +409,13 @@ impl Composer<'_> {
         };
         let size = self.sizes[index].filter(|_| times.is_some());
         let size = size.filter(|size| is_too_small(print_photo.dimensions(), *size));
-        // How much of the progress of this photo is the removal of noise.
+        // How much of the progress of this photo comes before its edits.
         let share = if size.is_some() { 0.3 } else { 1.0 };
         let mut photo = Arc::clone(&print_photo.photo);
         let mut first = 0.0;
-        if let Some(job) = print_photo.denoise.clone() {
+        if let Some(networks) = print_photo.networks.clone() {
             let on_progress = |done| progress.set_part(done * share);
-            photo = job.run_while(self.renderer, &on_progress)?.into_photo();
+            photo = networks.run_while(self.renderer, &on_progress)?;
             first = share;
         }
         let mut image = self.renderer.render_full(&photo, &print_photo.graph)?;
@@ -527,7 +527,7 @@ mod tests {
         let photos = vec![PrintPhoto {
             photo: Arc::new(photo),
             graph: EditGraph::new(lumenark_core::ImageId::new()),
-            denoise: None,
+            networks: None,
             texts: PrintTexts::default(),
         }];
 
@@ -562,7 +562,7 @@ mod tests {
         PrintPhoto {
             photo: Arc::new(Photo::new(LinearImage::from_rgba32f(rgba), None)),
             graph: EditGraph::new(lumenark_core::ImageId::new()),
-            denoise: None,
+            networks: None,
             texts: PrintTexts::default(),
         }
     }

@@ -21,9 +21,9 @@ use same_file::Handle;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
+use crate::develop::PhotoNetworks;
 use crate::develop::network::OnProgress;
 use crate::develop::session::ImageSession;
-use crate::develop::{DenoiseJob, NetworkProgress};
 use crate::error::ServiceError;
 use crate::metadata::custom_metadata::custom_metadata_projection;
 use crate::metadata::sidecar::metadata_of;
@@ -119,7 +119,7 @@ fn format_of(path: &Path) -> Option<ImageFormat> {
 pub struct ExportJob {
     photo: Arc<Photo>,
     /// What must happen to the photo first, unless the session already shows it.
-    denoise: Option<DenoiseJob>,
+    networks: Option<PhotoNetworks>,
     metadata: Arc<Metadata>,
     graph: EditGraph,
     /// Files that must not be overwritten.
@@ -192,7 +192,7 @@ impl ExportJob {
             custom,
             id,
             photo: Arc::clone(&session.photo),
-            denoise: session.denoise_job(),
+            networks: session.networks(),
             metadata: Arc::clone(&session.metadata),
             graph: session.graph.clone(),
             originals,
@@ -234,7 +234,7 @@ impl ExportJob {
     /// Leave out the edits, for files that do not show them.
     fn without_edits(mut self) -> Self {
         self.parts.edits = false;
-        self.denoise = None;
+        self.networks = None;
         self.graph.enlargement = None;
         self
     }
@@ -274,7 +274,7 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
-        self.remove_noise(renderer)?;
+        self.run_networks(renderer)?;
         // Files with highlights that are brighter than white need the photo twice.
         let share = if self.options.is_hdr { 0.5 } else { 1.0 };
         let image = renderer.render_full(&self.photo, &self.graph)?;
@@ -298,8 +298,8 @@ impl ExportJob {
         format: ImageFormat,
         on_progress: OnProgress<'_>,
     ) -> Result<Picture, ServiceError> {
-        if let Some(job) = self.denoise.take() {
-            self.photo = job.run_while(renderer, on_progress)?.into_photo();
+        if let Some(networks) = self.networks.take() {
+            self.photo = networks.run_while(renderer, on_progress)?;
         }
         let image = renderer.render_full(&self.photo, &self.graph)?;
         let image = self.finish(image, on_progress)?;
@@ -311,10 +311,10 @@ impl ExportJob {
         })
     }
 
-    /// Remove the noise if the edits ask for it. An export never shows less than the edits.
-    fn remove_noise(&mut self, renderer: &Renderer) -> Result<(), ServiceError> {
-        if let Some(job) = self.denoise.take() {
-            self.photo = job.run(renderer, &NetworkProgress::default())?.into_photo();
+    /// Remove noise and sharpen with networks if the edits ask for it. An export never shows less than the edits.
+    fn run_networks(&mut self, renderer: &Renderer) -> Result<(), ServiceError> {
+        if let Some(networks) = self.networks.take() {
+            self.photo = networks.run(renderer)?;
         }
         Ok(())
     }

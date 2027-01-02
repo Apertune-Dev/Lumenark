@@ -6,8 +6,8 @@
 
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    Adjustments, AiDenoise, BlendMode, EditGraph, Enlargement, ImageId, Layer, LayerId, LayerType,
-    Mask,
+    Adjustments, AiDenoise, AiSharpening, BlendMode, EditGraph, Enlargement, ImageId, Layer,
+    LayerId, LayerType, Mask, Sharpening,
 };
 
 use crate::develop::edit_copy::change_edit_graph_with_outcome;
@@ -61,6 +61,12 @@ pub enum DevelopCommand {
     /// Remove this much of the noise with the network that is part of the app, from 0 to 100. `None` turns it off.
     /// The network runs when the photo is shown or exported.
     SetAiDenoise(Option<f32>),
+    /// Sharpen the whole photo or the content of a layer this much with the network that is part of the app, from 0 to 100.
+    /// `None` turns it off. The network runs when the photo is shown or exported.
+    SetAiSharpening {
+        layer: Option<LayerId>,
+        amount: Option<f32>,
+    },
     /// Enlarge the result of all edits this many times with the network that is part of the app, from 2 to 4. `None`
     /// turns it off. The network runs when the photo is exported, printed, or shown closely.
     SetEnlargement(Option<u32>),
@@ -115,6 +121,28 @@ pub fn apply_develop_command_detailed(
                     .ai_denoise
                     .map_or(AiDenoise::NETWORK, |old| old.network);
                 graph.ai_denoise = amount.map(|amount| AiDenoise { amount, network });
+                None
+            }
+            DevelopCommand::SetAiSharpening { layer, amount } => {
+                let start = match layer {
+                    None => graph.start.sharpening,
+                    Some(_) => Sharpening::default(),
+                };
+                let adjustments = match layer {
+                    None => &mut graph.base,
+                    Some(id) => match graph.layer_mut(id).map(|layer| &mut layer.layer_type) {
+                        Some(LayerType::Adjustments(adjustments)) => adjustments,
+                        _ => return Err(ServiceError::LayerNotFound(id)),
+                    },
+                };
+                let sharpening = &mut adjustments.sharpening;
+                let network = sharpening
+                    .ai
+                    .map_or(AiSharpening::NETWORK, |old| old.network);
+                sharpening.set_ai(
+                    amount.map(|amount| AiSharpening { amount, network }),
+                    &start,
+                );
                 None
             }
             DevelopCommand::SetEnlargement(times) => {

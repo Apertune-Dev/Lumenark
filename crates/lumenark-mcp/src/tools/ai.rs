@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use lumenark_ai::{AiCapability, AiError, AiProvider};
 use lumenark_catalog::AuditOutcome;
-use lumenark_core::{Adjustments, AiDenoise, Enlargement, ImageId, PersonPart};
+use lumenark_core::{Adjustments, AiDenoise, AiSharpening, Enlargement, ImageId, PersonPart};
 use lumenark_services::{
     ApiKeyStore, DevelopCommand, MAX_AI_FAILURES, MaskSearch, NewLayer, WantedMask, add_found_mask,
     apply_develop_command_detailed, photo_for_ai, suggest_keywords,
@@ -18,9 +18,9 @@ use tokio_util::sync::CancellationToken;
 use super::develop::{merge_adjustments, parse_blend_mode};
 use super::{collection_audit_field, edit_each, raw_audit_field};
 use crate::dto::{
-    AiDenoiseRequest, AiEnlargeRequest, ApplyPresetResponse, AutoTagRequest, AutoTagResponse,
-    CreateLayerResponse, MaskLayer, MaskPeopleRequest, MaskSkyRequest, MaskSubjectRequest,
-    SuggestedKeywords,
+    AiDenoiseRequest, AiEnlargeRequest, AiSharpenRequest, ApplyPresetResponse, AutoTagRequest,
+    AutoTagResponse, CreateLayerResponse, MaskLayer, MaskPeopleRequest, MaskSkyRequest,
+    MaskSubjectRequest, SuggestedKeywords,
 };
 use crate::server::{
     LumenarkMcp, McpState, WriteSuccess, catalog_error, internal, invalid, service_error,
@@ -59,6 +59,44 @@ impl LumenarkMcp {
             let note = format!("amount={amount}");
             Ok(edit_each(state, &ids, &note, |catalog, id| {
                 let command = DevelopCommand::SetAiDenoise(wanted);
+                let outcome = apply_develop_command_detailed(catalog, id, command)?;
+                Ok((outcome.changed, outcome.catalog_changed))
+            }))
+        })?;
+        Ok(Json(response))
+    }
+
+    /// Sharpen with the network that is part of the app.
+    #[tool(
+        name = "ai_sharpen",
+        description = "Sharpen photos that are a little out of focus, moved, or soft, with a neural network on this computer that does not invent details. Changes the whole photo, or only what the mask of an adjustment layer selects if layer_id is given, for example of a layer from ai_mask_subject. Only stores the amount as an edit that can be undone, so it is fast; the network runs when a photo is rendered or exported, which can take a minute without a graphics card. Returns per-image results; batches are not atomic."
+    )]
+    pub(super) fn ai_sharpen(
+        &self,
+        Parameters(request): Parameters<AiSharpenRequest>,
+    ) -> Result<Json<ApplyPresetResponse>, ErrorData> {
+        let targets = request.ids.clone();
+        let response = self.write("ai_sharpen", &targets, move |state| {
+            let ids = Self::parse_ids(&request.ids)?;
+            let amount = request.amount.unwrap_or(AiSharpening::DEFAULT_AMOUNT);
+            if !(0.0..=100.0).contains(&amount) {
+                return Err(invalid("amount must be between 0 and 100"));
+            }
+            let layer = request.layer_id.as_deref();
+            let layer = layer.map(Self::parse_layer_id).transpose()?;
+            if layer.is_some() && ids.len() > 1 {
+                return Err(invalid(
+                    "layer_id belongs to one photo, so ids must have only that",
+                ));
+            }
+            Self::ensure_images(state, &ids)?;
+            let wanted = (amount > 0.0).then_some(amount);
+            let note = format!("amount={amount}");
+            Ok(edit_each(state, &ids, &note, |catalog, id| {
+                let command = DevelopCommand::SetAiSharpening {
+                    layer,
+                    amount: wanted,
+                };
                 let outcome = apply_develop_command_detailed(catalog, id, command)?;
                 Ok((outcome.changed, outcome.catalog_changed))
             }))

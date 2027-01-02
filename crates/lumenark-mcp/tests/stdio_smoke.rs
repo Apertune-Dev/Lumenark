@@ -190,6 +190,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
         "develop_export_render",
         "ai_denoise",
         "ai_enlarge",
+        "ai_sharpen",
         "ai_mask_sky",
         "ai_mask_subject",
         "ai_mask_people",
@@ -207,7 +208,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
             "tools/list must include {name}: {tools}"
         );
     }
-    for unavailable in ["export_images", "ai_cull", "ai_sharpen"] {
+    for unavailable in ["export_images", "ai_cull"] {
         assert!(
             !tools.contains(unavailable),
             "follow-up tool must not be a placeholder: {unavailable}"

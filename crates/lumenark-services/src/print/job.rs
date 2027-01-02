@@ -131,7 +131,7 @@ mod tests {
             photos: vec![PrintPhoto {
                 photo: Arc::new(photo),
                 graph: EditGraph::new(ImageId::new()),
-                denoise: None,
+                networks: None,
                 texts: Default::default(),
             }],
             target: PrintTarget::Pdf(path),

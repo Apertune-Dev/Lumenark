@@ -1770,7 +1770,7 @@ mod tests {
         let photo = PrintPhoto {
             photo: Arc::new(lumenark_image::Photo::new(image, None)),
             graph: graph.clone(),
-            denoise: None,
+            networks: None,
             texts: PrintTexts::default(),
         };
         let mut edited = graph.clone();

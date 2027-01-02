@@ -671,7 +671,9 @@ mod tests {
                 let (_, result) = preview.update(&ctx, &renderer, session, view, shown);
                 result.unwrap();
                 has_run |= preview.enlarging().is_some();
-                let waits = preview.shows_details(session) && session.is_denoise_shown();
+                let waits = preview.shows_details(session)
+                    && session.is_denoise_shown()
+                    && session.is_sharpness_shown();
                 if preview.progress == Progress::Enlarged {
                     return has_run;
                 }

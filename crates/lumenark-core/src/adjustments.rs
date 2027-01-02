@@ -236,6 +236,39 @@ pub struct Sharpening {
     pub radius: f32,
     /// Leaves out areas with less contrast. See [`STRENGTH_RANGE`].
     pub threshold: f32,
+    /// Details that a neural network finds in a photo that is too soft. Does not depend on the other values.
+    pub ai: Option<AiSharpening>,
+}
+
+/// Sharpening by a neural network (ADR-073). The result is not stored, because the same network always
+/// finds the same.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AiSharpening {
+    /// How much of the blur disappears. See [`STRENGTH_RANGE`].
+    pub amount: f32,
+    /// Which network does it. Photos keep theirs when the app gets a better one. Assistants can leave it out for the
+    /// latest one, and saved edits always have it.
+    #[serde(default = "AiSharpening::latest_network")]
+    pub network: u32,
+}
+
+impl AiSharpening {
+    pub const DEFAULT_AMOUNT: f32 = 100.0;
+    /// The latest network.
+    pub const NETWORK: u32 = 1;
+
+    fn latest_network() -> u32 {
+        Self::NETWORK
+    }
+}
+
+impl Default for AiSharpening {
+    fn default() -> Self {
+        Self {
+            amount: Self::DEFAULT_AMOUNT,
+            network: Self::NETWORK,
+        }
+    }
 }
 
 impl Default for Sharpening {
@@ -244,6 +277,7 @@ impl Default for Sharpening {
             amount: 0.0,
             radius: 1.0,
             threshold: 20.0,
+            ai: None,
         }
     }
 }
@@ -253,7 +287,35 @@ impl Sharpening {
 
     /// Whether this changes nothing.
     pub fn is_neutral(&self) -> bool {
-        self.amount <= 0.0
+        self.amount <= 0.0 && self.used_ai().is_none()
+    }
+
+    /// Turn the network on or off, or change its amount.
+    ///
+    /// The other sharpening would make hard edges of what it finds, so that is turned off if it is as at the `start` of the
+    /// photo, and comes back later.
+    pub fn set_ai(&mut self, ai: Option<AiSharpening>, start: &Self) {
+        let other = |amount| Self {
+            amount,
+            ai: self.ai,
+            ..*start
+        };
+        match (self.ai.is_some(), ai.is_some()) {
+            (false, true) if *self == other(start.amount) => self.amount = 0.0,
+            (true, false) if *self == other(0.0) => self.amount = start.amount,
+            _ => {}
+        }
+        self.ai = ai.map(|ai| AiSharpening {
+            amount: ai
+                .amount
+                .clamp(*STRENGTH_RANGE.start(), *STRENGTH_RANGE.end()),
+            ..ai
+        });
+    }
+
+    /// What the network does, if it has an effect.
+    pub fn used_ai(&self) -> Option<AiSharpening> {
+        self.ai.filter(|ai| ai.amount > 0.0)
     }
 }
 

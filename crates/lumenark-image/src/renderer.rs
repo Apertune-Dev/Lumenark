@@ -11,6 +11,7 @@ use lumenark_core::{
 use tracing::{info, warn};
 
 use crate::adjust::Adjust;
+use crate::ai_sharpen::Sharper;
 use crate::color::{encode, luminance};
 use crate::cpu;
 use crate::display::Display;
@@ -103,8 +104,10 @@ pub struct Photo {
     /// Brighter highlights for a high dynamic range.
     gain_map: Option<Arc<GainMap>>,
     shown_map: Mutex<Option<ShownMap>>,
+    /// The same photo after a network sharpened it, for the edits that use it.
+    sharper: Option<Arc<Photo>>,
     /// Missing without a GPU, or if the photo did not fit into its memory.
-    gpu: Option<GpuSource>,
+    pub(crate) gpu: Option<Arc<GpuSource>>,
 }
 
 impl Photo {
@@ -135,6 +138,27 @@ impl Photo {
         self
     }
 
+    /// The same photo for edits that use its [sharp version](Self::sharpened). Without one, it is rendered as if they
+    /// did not ask for it. Both share their pixels, also on the graphics card.
+    pub fn with_sharper(&self, sharper: Option<Arc<Photo>>) -> Self {
+        Self {
+            gpu: self.gpu.clone(),
+            sharper,
+            ..self.in_memory()
+        }
+    }
+
+    /// Give a plan what it needs of the sharp version.
+    fn add_sharper(&self, plan: &mut Plan, repairs: &[Repair]) {
+        if plan.needs_sharper() {
+            let sharper = self.sharper.as_ref().map(|photo| Sharper {
+                photo: Arc::clone(photo),
+                patches: photo.patches(repairs),
+            });
+            plan.set_sharper(sharper);
+        }
+    }
+
     /// How many stops brighter than white the photo can get because of its gain map.
     pub fn brighter_stops(&self) -> Option<f32> {
         self.gain_map.as_ref().map(|map| map.stops())
@@ -150,6 +174,7 @@ impl Photo {
             look,
             gain_map: None,
             shown_map: Mutex::default(),
+            sharper: None,
             gpu: None,
         }
     }
@@ -282,7 +307,8 @@ impl Renderer {
             photo.gpu = gpu
                 .upload(photo.source.image())
                 .inspect_err(|e| self.report_fallback(e))
-                .ok();
+                .ok()
+                .map(Arc::new);
         }
         photo
     }
@@ -294,6 +320,11 @@ impl Renderer {
             || self.has_proof()
             || self.fallback().reason.is_some()
             || contains_effect(&graph.layers)
+            || (!graph.sharpening_networks().is_empty()
+                && photo
+                    .sharper
+                    .as_ref()
+                    .is_some_and(|sharper| sharper.gpu.is_none()))
     }
 
     /// Render the visible part of a photo for display.
@@ -619,7 +650,8 @@ impl Renderer {
         render: impl Fn(&Plan) -> Result<T, ImageError>,
     ) -> Result<T, ImageError> {
         loop {
-            let plan = Plan::for_preview(graph, photo.look.as_ref())?;
+            let mut plan = Plan::for_preview(graph, photo.look.as_ref())?;
+            photo.add_sharper(&mut plan, &graph.repairs);
             Warp::validate(&plan.lens, photo.size())?;
             match render(&plan) {
                 Err(e @ ImageError::Effect { .. }) if plan.has_effects() => {
@@ -683,9 +715,19 @@ impl Renderer {
         if plan.has_effects() || !plan.glow.as_ref().is_none_or(has_map) {
             return None;
         }
+        let sharper = match &plan.sharper {
+            Some(sharper) => Some((sharper, sharper.photo.gpu.as_ref()?)),
+            None => None,
+        };
         self.on_gpu(photo, |gpu, source| {
             // Another thread can render the same photo with other repairs.
             let _shown = gpu.show_patches(source, photo.source.image(), patches)?;
+            let _shown_sharper = match sharper {
+                Some((Sharper { photo, patches }, source)) => {
+                    Some(gpu.show_patches(source, photo.source.image(), patches)?)
+                }
+                None => None,
+            };
             render(gpu, source)
         })
     }
@@ -733,7 +775,8 @@ fn cpu_histogram(
 
 impl Photo {
     fn plan(&self, graph: &EditGraph) -> Result<Plan, ImageError> {
-        let plan = Plan::new(graph, self.look.as_ref())?;
+        let mut plan = Plan::new(graph, self.look.as_ref())?;
+        self.add_sharper(&mut plan, &graph.repairs);
         Warp::validate(&plan.lens, self.size())?;
         Ok(plan)
     }
@@ -800,7 +843,12 @@ impl Photo {
     }
 
     /// Apply an already validated patch stack without looking repairs up again.
-    fn repaired_for_patches(&self, patches: &[Arc<Patch>], plan: &Plan, view: View) -> Arc<Source> {
+    pub(crate) fn repaired_for_patches(
+        &self,
+        patches: &[Arc<Patch>],
+        plan: &Plan,
+        view: View,
+    ) -> Arc<Source> {
         if patches.is_empty() {
             return Arc::clone(&self.source);
         }
@@ -906,6 +954,7 @@ impl Photo {
             geometry: Default::default(),
             steps: Vec::new(),
             glow: None,
+            sharper: None,
         };
         cpu::render_pixels(&self.repaired_for(repairs, &plan, view), &plan, view)
     }

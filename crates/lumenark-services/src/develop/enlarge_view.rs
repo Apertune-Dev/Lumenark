@@ -137,12 +137,14 @@ impl ImageSession {
     }
 
     /// What is needed to show a part of the photo with the details that the edits ask for. `None` if they ask for none, if
-    /// nobody could see them, or if the noise must be removed first.
+    /// nobody could see them, or if another network has to run first.
     pub fn enlarge_view_job(&self, shown: &Shown, view: View) -> Option<EnlargeViewJob> {
         let enlargement = self.graph.enlargement?;
         let photo = shown.geometry.output_size(self.photo_size());
-        (self.shows_enlargement(shown, &view) && self.is_denoise_shown())
-            .then(|| EnlargeViewJob::new(self.preview_job(shown), enlargement, view, photo))
+        (self.shows_enlargement(shown, &view)
+            && self.is_denoise_shown()
+            && self.is_sharpness_shown())
+        .then(|| EnlargeViewJob::new(self.preview_job(shown), enlargement, view, photo))
     }
 }
 
