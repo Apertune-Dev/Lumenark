@@ -10,8 +10,8 @@ up, colors, brightness, and size. Many cameras store only a smaller picture, and
 Usually, one photo of each camera was tested. Many cameras have several kinds of compression. The list names the tested
 one where the file says it, and others can behave differently.
 
-¹ The colors were only looked at, because the check cannot read the picture of the camera, or because that is black and
-white.
+¹ Only the size was compared, and the rest was looked at, because the check cannot read the picture of the camera. That of
+the EOS 6D is black and white, so only its colors were not compared.
 
 | Camera | Tested format |
 |---|---|
