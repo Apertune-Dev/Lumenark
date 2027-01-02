@@ -16,6 +16,18 @@ const TRANSPARENCY: [&[u8]; 2] = [
 /// More pixels than any camera has. Damaged files must not use all memory.
 const MOST_PIXELS: u64 = 1 << 28;
 
+/// More bytes than any reasonable photo needs. Prevents memory exhaustion from crafted grids.
+const MOST_BYTES: u64 = 1 << 30;
+
+/// Checks that the byte size of a grid allocation is within the safe limit.
+fn check_grid_bytes(width: u32, height: u32, bytes_per_pixel: u8) -> Result<(), HeifError> {
+    let bytes = u64::from(width) * u64::from(height) * u64::from(bytes_per_pixel);
+    if bytes > MOST_BYTES {
+        return Err(HeifError::Damaged);
+    }
+    Ok(())
+}
+
 /// Colors and curve of a picture, as the codes in ITU-T H.273.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cicp {
@@ -225,6 +237,11 @@ impl<'a> HeifPhoto<'a> {
         if !is_covered {
             return Err(HeifError::Damaged);
         }
+        check_grid_bytes(
+            grid.width,
+            grid.height,
+            first.image.color().bytes_per_pixel(),
+        )?;
         let mut image = DynamicImage::new(grid.width, grid.height, first.image.color());
         let cicp = first.cicp;
         let mut first = Some(first);
@@ -512,5 +529,22 @@ mod tests {
         let file = file(&[]);
         let result = HeifPhoto::open(&file).unwrap().decode();
         assert_eq!(result.unwrap_err(), HeifError::Damaged);
+    }
+
+    #[test]
+    fn test_grid_with_excessive_byte_size_is_rejected() {
+        // A grid that passes the pixel check but exceeds the byte-size cap.
+        // 16384 x 16384 = 2^28 pixels (exactly MOST_PIXELS, passes the pixel check).
+        // With 8 bytes per pixel (Rgba16), that is 2 GiB, exceeding MOST_BYTES (1 GiB).
+        assert!(check_grid_bytes(16384, 16384, 8).is_err());
+        // With 4 bytes per pixel (Rgba8), that is exactly 1 GiB, at the limit.
+        assert!(check_grid_bytes(16384, 16384, 4).is_ok());
+        // One pixel more in width exceeds the limit at 4 bytes per pixel.
+        assert!(check_grid_bytes(16385, 16384, 4).is_err());
+        // A reasonable photo size passes.
+        assert!(check_grid_bytes(6000, 4000, 8).is_ok());
+        // The maximum allowed at 1 byte per pixel.
+        assert!(check_grid_bytes(32768, 32768, 1).is_ok());
+        assert!(check_grid_bytes(32768, 32769, 1).is_err());
     }
 }
