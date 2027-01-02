@@ -3021,7 +3021,7 @@ mod tests {
             (
                 ServiceError::LogoTooLarge("Studio.tif".into()),
                 MessageId::ErrorWatermarkLogoTooLarge,
-                "“Studio.tif” is too large for a logo. It can have up to 64 MB",
+                "“Studio.tif” is too large for a logo. It can have up to 20 MB",
             ),
             (
                 ServiceError::FontMissing("Garamond".into()),

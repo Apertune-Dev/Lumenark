@@ -445,7 +445,7 @@ impl LumenarkApp {
                     self.open_publish_dialog();
                 }
                 if export_to == ExportTo::Both {
-                    self.ui_export_problems(ui, self.export_files().is_complete());
+                    self.ui_export_problems(ui, self.export_files().is_complete() && has_logo);
                 }
                 return;
             }
@@ -462,7 +462,7 @@ impl LumenarkApp {
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
             }
-            self.ui_export_problems(ui, self.export_files().is_complete());
+            self.ui_export_problems(ui, self.export_files().is_complete() && has_logo);
         });
     }
 

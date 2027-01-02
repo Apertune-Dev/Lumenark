@@ -163,13 +163,10 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
         content: b"damaged".to_vec(),
     });
     // One has other content than its name says, and one leads to another folder.
-    let logo = extra_files(&backup.path).unwrap();
-    let logo = logo
-        .into_iter()
-        .find(|file| file.name.starts_with("logos/"));
-    let logo = logo.unwrap();
-    let other = files.iter().find(|file| file.name.starts_with("looks/"));
-    let other = other.unwrap().content.clone();
+    let intact = extra_files(&backup.path).unwrap();
+    let find = |folder: &str| intact.iter().find(|file| file.name.starts_with(folder));
+    let logo = find("logos/").unwrap().clone();
+    let other = find("plugins/").unwrap().content.clone();
     let replaced = logo.name.replace("logos/", "").replace(".gz", "");
     files.push(ExtraFile {
         name: logo.name,
@@ -188,8 +185,8 @@ fn restoring_on_a_new_computer_brings_everything_that_photos_need() {
         [
             AddOnFailure::Raw("Swapped".into()),
             AddOnFailure::Raw("x.wasm".into()),
-            AddOnFailure::Raw(replaced),
             AddOnFailure::Raw("../evil.png".into()),
+            AddOnFailure::Raw(replaced),
         ]
     );
     let missing_files = &report.add_ons.missing;

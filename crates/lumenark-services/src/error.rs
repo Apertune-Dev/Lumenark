@@ -54,7 +54,7 @@ pub enum ServiceError {
     #[error("{0} cannot be a logo. Choose a PNG, JPEG, WebP, or TIFF file")]
     LogoFormat(String),
 
-    #[error("{0} is too large for a logo. It can have up to 64 MB")]
+    #[error("{0} is too large for a logo. It can have up to 20 MB")]
     LogoTooLarge(String),
 
     #[error("The font {0} is not on this computer. Choose another one for the watermark")]

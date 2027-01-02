@@ -3,7 +3,8 @@
 - **The app keeps a copy of each logo** in the folder `logos` next to the catalog, and watermarks contain only its name,
   which is made from the content. Otherwise, a file that the user moved would be missing months later. The picture is not
   stored in the watermark itself, because a gallery stores the watermark for each of its photos.
-- **Logos are never deleted,** because old presets, projects, and waiting galleries can still use them. They are small.
+- **Logos are never deleted,** because old presets, projects, and waiting galleries can still use them. They can
+  have up to 20 MB, because each backup contains them.
 - **No file without the watermark.** If the logo or the font is missing, the export of the photo fails and says why.
   Another font or no logo would be noticed only after the photos were given away. The same happens if a logo is wanted
   but not chosen yet.

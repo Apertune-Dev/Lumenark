@@ -22,8 +22,8 @@ use crate::error::ServiceError;
 pub const LOGO_FOLDER: &str = "logos";
 /// Formats of logos, as extensions.
 pub const LOGO_FORMATS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "tif", "tiff"];
-/// Much more than any logo has.
-const MAX_LOGO_SIZE: u64 = 64 << 20;
+/// Much more than most logos have. All of them are in every backup.
+const MAX_LOGO_SIZE: u64 = 20 << 20;
 /// Longer side of a preview in pixels.
 const PREVIEW_SIZE: u32 = 768;
 
