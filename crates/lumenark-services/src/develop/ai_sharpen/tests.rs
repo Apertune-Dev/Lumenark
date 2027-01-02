@@ -1,11 +1,12 @@
 use std::path::Path;
+use std::sync::Mutex;
 
 use image::{Rgb, RgbImage};
 use lumenark_core::{AiDenoise, ColorSpace, Sharpening};
 use lumenark_image::{BitDepth, EncodeOptions, OutputColor, decode_image};
 
 use super::*;
-use crate::export::{OverwritePolicy, export_image_with_policy};
+use crate::export::{ExportJob, OverwritePolicy, export_image_with_policy};
 use crate::{RenderJob, open_image};
 
 /// Width of the edge in the photo.
@@ -60,6 +61,16 @@ fn denoise(session: &mut ImageSession) {
     let job = session.denoise_job().unwrap();
     let result = job.run(&Renderer::cpu(), &NetworkProgress::default());
     assert!(session.show_denoised(result.unwrap()));
+}
+
+fn options() -> EncodeOptions {
+    EncodeOptions {
+        color: OutputColor::Standard(ColorSpace::Srgb),
+        jpeg_quality: 95,
+        bit_depth: BitDepth::Eight,
+        is_lossless: false,
+        is_hdr: false,
+    }
 }
 
 #[test]
@@ -138,8 +149,12 @@ fn test_result_from_before_the_noise_changed() {
     let mut session = session(dir.path(), [64, 64]);
     session.set_ai_sharpening(amount(100.0));
     let job = session.sharpen_job().unwrap();
-    let result = job.run(&Renderer::cpu(), &NetworkProgress::default());
+    let result = job
+        .clone()
+        .run(&Renderer::cpu(), &NetworkProgress::default());
+    assert!(job.is_wanted(&session));
     session.set_ai_denoise(Some(AiDenoise::default()));
+    assert!(!job.is_wanted(&session), "it found details in the noise");
     denoise(&mut session);
     assert!(session.show_sharpened(result.unwrap()));
     assert!(session.is_denoise_shown() && !session.is_sharpness_shown());
@@ -150,15 +165,9 @@ fn test_exports_wait_for_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session(dir.path(), [90, 64]);
     let export = |session: &ImageSession, name: &str| {
-        let options = EncodeOptions {
-            color: OutputColor::Standard(ColorSpace::Srgb),
-            jpeg_quality: 95,
-            bit_depth: BitDepth::Eight,
-            is_lossless: false,
-            is_hdr: false,
-        };
         let (path, policy) = (dir.path().join(name), OverwritePolicy::Overwrite);
-        export_image_with_policy(None, &Renderer::cpu(), session, &path, options, policy).unwrap();
+        export_image_with_policy(None, &Renderer::cpu(), session, &path, options(), policy)
+            .unwrap();
         let image = decode_image(&path).unwrap().image;
         image::DynamicImage::from(image.to_rgba8()).to_rgb8()
     };
@@ -178,6 +187,29 @@ fn test_exports_wait_for_it() {
 }
 
 #[test]
+fn test_stop_an_export_during_the_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = session(dir.path(), [40, 30]);
+    session.set_ai_sharpening(amount(100.0));
+    let export = |name: &str, on_progress: OnProgress<'_>| {
+        let path = dir.path().join(name);
+        let policy = OverwritePolicy::Overwrite;
+        let job = ExportJob::new(None, &session, &path, options(), policy).unwrap();
+        job.run_while(&Renderer::cpu(), on_progress)
+            .map(|_| path.exists())
+    };
+    let stopped = export("stopped.png", &|_| false);
+    assert!(matches!(stopped, Err(ServiceError::Cancelled)));
+    assert!(!dir.path().join("stopped.png").exists());
+    let told = Mutex::new(Vec::new());
+    let done = export("done.png", &|done| {
+        told.lock().unwrap().push(done);
+        true
+    });
+    assert!(done.unwrap() && !told.lock().unwrap().is_empty());
+}
+
+#[test]
 fn test_other_sharpening_makes_room() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session(dir.path(), [20, 20]);
@@ -192,6 +224,12 @@ fn test_other_sharpening_makes_room() {
     session.set_ai_sharpening(amount(90.0));
     session.set_ai_sharpening(None);
     assert_eq!(session.graph.base.sharpening, start);
+
+    // Also if the user had turned it off.
+    session.graph.base.sharpening.amount = 0.0;
+    session.set_ai_sharpening(amount(80.0));
+    session.set_ai_sharpening(None);
+    assert_eq!(session.graph.base.sharpening.amount, 0.0);
 
     // What the user chose stays.
     session.graph.base.sharpening.amount = 60.0;

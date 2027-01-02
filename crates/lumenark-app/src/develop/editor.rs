@@ -9,6 +9,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::controls::paint_arrow;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::color_tools::mixer_color_key;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::develop::filmstrip;
 use crate::develop::focus_mode::show_panel;
 use crate::develop::mask_tools::{CanvasTool, picked_position};
@@ -373,7 +374,7 @@ impl LumenarkApp {
             self.show_task_error(MessageId::DevelopErrorPreviewBeforeUpdate, &*e);
         }
 
-        self.report_enlargement_problem();
+        paint_enlarging(ui, area, &self.preview, &self.localization);
 
         let drawn = self.canvas.image_rect(area, image_size);
         if !has_preview && !is_cropping {

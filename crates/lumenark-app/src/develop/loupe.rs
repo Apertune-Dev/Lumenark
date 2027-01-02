@@ -8,6 +8,7 @@ use lumenark_image::View;
 use lumenark_services::Shown;
 
 use crate::app::{LumenarkApp, Module};
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::tabs::DevelopTab;
@@ -124,6 +125,7 @@ impl LumenarkApp {
         if let Err(e) = result {
             self.show_task_error(MessageId::DevelopErrorLoupeUpdate, e.as_ref());
         }
+        paint_enlarging(ui, area, &self.loupe.texture, &self.localization);
         let corner = area.right_bottom() - vec2(6.0, 4.0);
         let font = FontId::monospace(11.0);
         // The corner label is a pure numeric readout without wording and

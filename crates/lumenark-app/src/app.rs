@@ -2829,6 +2829,7 @@ impl eframe::App for LumenarkApp {
         self.ui_problem_reports(ctx);
         self.ui_second_window(ctx);
         self.stop_unseen_enlargements();
+        self.report_enlargement_problem();
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();

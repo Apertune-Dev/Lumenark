@@ -274,7 +274,9 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
-        self.run_networks(renderer)?;
+        self.check_size(format_of(&path))?;
+        let before = self.run_networks(renderer, on_progress)?;
+        let on_progress = |done| on_progress(before + done * (1.0 - before));
         // Files with highlights that are brighter than white need the photo twice.
         let share = if self.options.is_hdr { 0.5 } else { 1.0 };
         let image = renderer.render_full(&self.photo, &self.graph)?;
@@ -291,6 +293,17 @@ impl ExportJob {
         Ok(ExportOutcome::Written(path))
     }
 
+    /// Rendering a large photo can take a minute, only to fail then.
+    fn check_size(&self, format: Option<ImageFormat>) -> Result<(), ServiceError> {
+        if let Some(enlargement) = self.graph.enlargement {
+            let [width, height] = self.graph.geometry.output_size(self.photo.size());
+            let longest_side = enlarge::longest_side(format);
+            let old = (width, height);
+            enlarge::check_edited_size(old, enlargement, self.resize, self.enlarges, longest_side)?;
+        }
+        Ok(())
+    }
+
     /// Render into memory, with the same steps as a file. `on_progress` can stop the networks.
     fn picture(
         mut self,
@@ -298,11 +311,11 @@ impl ExportJob {
         format: ImageFormat,
         on_progress: OnProgress<'_>,
     ) -> Result<Picture, ServiceError> {
-        if let Some(networks) = self.networks.take() {
-            self.photo = networks.run_while(renderer, on_progress)?;
-        }
+        self.check_size(Some(format))?;
+        let before = self.run_networks(renderer, on_progress)?;
+        let on_progress = |done| on_progress(before + done * (1.0 - before));
         let image = renderer.render_full(&self.photo, &self.graph)?;
-        let image = self.finish(image, on_progress)?;
+        let image = self.finish(image, &on_progress)?;
         let metadata = self.exported_metadata()?;
         Ok(Picture {
             size: (image.width(), image.height()),
@@ -311,12 +324,19 @@ impl ExportJob {
         })
     }
 
-    /// Remove noise and sharpen with networks if the edits ask for it. An export never shows less than the edits.
-    fn run_networks(&mut self, renderer: &Renderer) -> Result<(), ServiceError> {
-        if let Some(networks) = self.networks.take() {
-            self.photo = networks.run(renderer)?;
-        }
-        Ok(())
+    /// Remove noise and sharpen with networks if the edits ask for it. An export never shows less than the edits. Returns how
+    /// much of the work that was, from 0 to 1.
+    fn run_networks(
+        &mut self,
+        renderer: &Renderer,
+        on_progress: OnProgress<'_>,
+    ) -> Result<f32, ServiceError> {
+        let Some(networks) = self.networks.take() else {
+            return Ok(0.0);
+        };
+        let share = 0.5;
+        self.photo = networks.run_while(renderer, &|done| on_progress(done * share))?;
+        Ok(share)
     }
 
     /// Everything that happens to the pixels after the edits.

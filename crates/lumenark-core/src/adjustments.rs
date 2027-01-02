@@ -250,6 +250,9 @@ pub struct AiSharpening {
     /// latest one, and saved edits always have it.
     #[serde(default = "AiSharpening::latest_network")]
     pub network: u32,
+    /// Whether the other sharpening was turned off for it, and comes back without it.
+    #[serde(default)]
+    pub replaces_start: bool,
 }
 
 impl AiSharpening {
@@ -267,6 +270,7 @@ impl Default for AiSharpening {
         Self {
             amount: Self::DEFAULT_AMOUNT,
             network: Self::NETWORK,
+            replaces_start: false,
         }
     }
 }
@@ -295,20 +299,20 @@ impl Sharpening {
     /// The other sharpening would make hard edges of what it finds, so that is turned off if it is as at the `start` of the
     /// photo, and comes back later.
     pub fn set_ai(&mut self, ai: Option<AiSharpening>, start: &Self) {
-        let other = |amount| Self {
-            amount,
-            ai: self.ai,
-            ..*start
+        let replaces_start = match self.ai {
+            Some(old) => old.replaces_start,
+            None => *self == *start && start.amount > 0.0,
         };
-        match (self.ai.is_some(), ai.is_some()) {
-            (false, true) if *self == other(start.amount) => self.amount = 0.0,
-            (true, false) if *self == other(0.0) => self.amount = start.amount,
-            _ => {}
+        if self.ai.is_none() && ai.is_some() && replaces_start {
+            self.amount = 0.0;
+        } else if ai.is_none() && replaces_start && self.amount <= 0.0 {
+            self.amount = start.amount;
         }
         self.ai = ai.map(|ai| AiSharpening {
             amount: ai
                 .amount
                 .clamp(*STRENGTH_RANGE.start(), *STRENGTH_RANGE.end()),
+            replaces_start,
             ..ai
         });
     }

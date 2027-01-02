@@ -136,13 +136,8 @@ pub fn apply_develop_command_detailed(
                     },
                 };
                 let sharpening = &mut adjustments.sharpening;
-                let network = sharpening
-                    .ai
-                    .map_or(AiSharpening::NETWORK, |old| old.network);
-                sharpening.set_ai(
-                    amount.map(|amount| AiSharpening { amount, network }),
-                    &start,
-                );
+                let old = sharpening.ai.unwrap_or_default();
+                sharpening.set_ai(amount.map(|amount| AiSharpening { amount, ..old }), &start);
                 None
             }
             DevelopCommand::SetEnlargement(times) => {

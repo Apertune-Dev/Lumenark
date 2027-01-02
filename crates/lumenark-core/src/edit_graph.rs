@@ -609,7 +609,11 @@ mod tests {
     fn test_sharpening_networks_of_what_can_be_seen() {
         let sharpening = |amount| {
             let mut adjustments = Adjustments::default();
-            adjustments.sharpening.ai = Some(AiSharpening { amount, network: 7 });
+            adjustments.sharpening.ai = Some(AiSharpening {
+                amount,
+                network: 7,
+                ..AiSharpening::default()
+            });
             adjustments
         };
         let mut graph = EditGraph::new(ImageId::new());

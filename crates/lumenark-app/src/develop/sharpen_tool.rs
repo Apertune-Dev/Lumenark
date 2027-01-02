@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use eframe::egui;
 use lumenark_core::ImageId;
-use lumenark_services::{ImageSession, NetworkProgress, ServiceError, SharpenedPhoto};
+use lumenark_services::{ImageSession, NetworkProgress, ServiceError, SharpenJob, SharpenedPhoto};
 
 use crate::app::LumenarkApp;
 use crate::localization::{MessageArgs, MessageId, TECHNICAL_DETAILS};
@@ -22,7 +22,7 @@ pub struct SharpenTool {
 }
 
 struct Running {
-    photo: ImageId,
+    job: SharpenJob,
     progress: Arc<NetworkProgress>,
     /// What the network found already is used so fast that no progress is needed.
     is_slow: bool,
@@ -46,7 +46,7 @@ impl LumenarkApp {
     fn sharpening_progress(&self) -> Option<f32> {
         let photo = self.session.as_ref()?.image_ref().id;
         let running = self.sharpen_tool.running.as_ref()?;
-        (running.photo == photo && running.is_slow).then(|| running.progress.get())
+        (running.job.image_id() == photo && running.is_slow).then(|| running.progress.get())
     }
 
     /// Start what the edits of the shown photos ask for, and stop what they do not need any more.
@@ -86,9 +86,7 @@ impl LumenarkApp {
             is_new.then(|| session.sharpen_job()).flatten()
         };
         if let Some(running) = &self.sharpen_tool.running {
-            let is_wanted = |session: &ImageSession| {
-                session.image_ref().id == running.photo && is_used(session)
-            };
+            let is_wanted = |session: &ImageSession| running.job.is_wanted(session);
             let mut in_main = [main, self.compare_session.as_ref()].into_iter().flatten();
             let holds_back_main =
                 !in_main.clone().any(is_wanted) && in_main.any(|session| job_of(session).is_some());
@@ -102,7 +100,7 @@ impl LumenarkApp {
         };
         let progress = Arc::new(NetworkProgress::default());
         self.sharpen_tool.running = Some(Running {
-            photo: job.image_id(),
+            job: job.clone(),
             progress: Arc::clone(&progress),
             is_slow: job.is_slow(),
         });
@@ -124,7 +122,9 @@ impl LumenarkApp {
                 if let Some(ServiceError::Cancelled) = e.downcast_ref() {
                     return;
                 }
-                self.sharpen_tool.failed.extend(running.map(|r| r.photo));
+                self.sharpen_tool
+                    .failed
+                    .extend(running.map(|r| r.job.image_id()));
                 return self.show_task_error(MessageId::DevelopErrorAiSharpening, e.as_ref());
             }
         };

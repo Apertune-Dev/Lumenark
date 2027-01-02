@@ -133,6 +133,25 @@ fn edited_size(
     }
 }
 
+/// Like [`edited_size`], but fails if this size is not possible, or needs a network that only a later version knows.
+pub(super) fn check_edited_size(
+    old: (u32, u32),
+    enlargement: Enlargement,
+    target: Option<ResizeTarget>,
+    enlarges: bool,
+    longest_side: u32,
+) -> Result<(u32, u32), ServiceError> {
+    let (width, height) = edited_size(old, enlargement, target, enlarges);
+    if width <= old.0 && height <= old.1 {
+        return Ok((width, height));
+    }
+    check_network(enlargement)?;
+    if width.max(height) > longest_side || has_too_many_pixels(width, height) {
+        return Err(ServiceError::TooLargeToEnlarge { width, height });
+    }
+    Ok((width, height))
+}
+
 /// Bring a photo whose edits enlarge it to the size for an export. The network only runs if the result has more
 /// pixels than the photo.
 pub(super) fn enlarge_edited(
@@ -144,16 +163,12 @@ pub(super) fn enlarge_edited(
     on_progress: OnProgress<'_>,
 ) -> Result<LinearImage, ServiceError> {
     let old = image.dimensions();
-    let (width, height) = edited_size(old, enlargement, target, enlarges);
+    let (width, height) = check_edited_size(old, enlargement, target, enlarges, longest_side)?;
     if (width, height) == old {
         return Ok(image);
     }
     if width <= old.0 && height <= old.1 {
         return Ok(resize_to(&image, width, height));
-    }
-    check_network(enlargement)?;
-    if width.max(height) > longest_side {
-        return Err(ServiceError::TooLargeToEnlarge { width, height });
     }
     Ok(enlarge_to(&image, (width, height), on_progress)?.0)
 }
@@ -391,6 +406,21 @@ mod tests {
                 height: 20_000
             })
         ));
+        // For edits, this is known before the photo is rendered.
+        let four = Enlargement {
+            times: 4,
+            ..Enlargement::default()
+        };
+        let check = |target| check_edited_size((6000, 5000), four, target, false, MOST);
+        assert!(matches!(
+            check(None),
+            Err(ServiceError::TooLargeToEnlarge {
+                width: 24_000,
+                height: 20_000
+            })
+        ));
+        let smaller = check(Some(ResizeTarget::LongEdge(3000)));
+        assert_eq!(smaller.unwrap(), (3000, 2500));
         // WebP files have a limit.
         let image = LinearImage::new(9000, 10);
         let most = longest_side(Some(ImageFormat::Webp));

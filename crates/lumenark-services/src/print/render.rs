@@ -423,19 +423,31 @@ impl Composer<'_> {
             if let Some(enlargement) = enlargement {
                 check_network(enlargement)?;
             }
+            let is_asked = self.settings.enlarges;
             // The usual interpolation does the rest.
-            let old = image.dimensions();
-            let mut size = (width.min(old.0 * times), height.min(old.1 * times));
-            if !self.settings.enlarges {
-                // Nobody asked for it on this page, so a very large one is printed all the same.
-                size = largest_possible(size);
+            if let Some(size) = network_size(image.dimensions(), (width, height), times, is_asked) {
+                let on_progress = |done| progress.set_part(first + done * (1.0 - first));
+                image = enlarge_to(&image, size, &on_progress)?.0;
             }
-            let on_progress = |done| progress.set_part(first + done * (1.0 - first));
-            image = enlarge_to(&image, size, &on_progress)?.0;
         }
         progress.finish_photo();
         Ok(image)
     }
+}
+
+/// The size that the network gives a photo which needs `wanted` pixels on the page. `None` if it cannot add any.
+fn network_size(
+    old: (u32, u32),
+    wanted: (u32, u32),
+    times: u32,
+    is_asked: bool,
+) -> Option<(u32, u32)> {
+    let size = (wanted.0.min(old.0 * times), wanted.1.min(old.1 * times));
+    if is_asked {
+        return Some(size);
+    }
+    // Nobody asked for it on this page, so a very large one is printed all the same.
+    Some(largest_possible(size)).filter(|size| is_too_small(old, *size))
 }
 
 /// Resize to exact pixel dimensions, regardless of aspect ratio.
@@ -639,6 +651,25 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(steepest(&settings, &photos), with);
+    }
+
+    #[test]
+    fn test_very_large_prints_need_no_other_setting() {
+        let (photo, page) = ((5504, 8256), (19_866, 29_799));
+        assert_eq!(
+            network_size(photo, (6000, 9000), 4, false),
+            Some((6000, 9000))
+        );
+        assert_eq!(network_size(photo, page, 2, false), Some((11_008, 16_512)));
+        let (width, height) = network_size(photo, page, 4, false).unwrap();
+        assert!(width > 16_000 && u64::from(width) * u64::from(height) <= 400_000_000);
+        // The print fails with a message if its own setting asks for too much.
+        assert_eq!(network_size(photo, page, 4, true), Some(page));
+        // The photo has as many pixels as the network may give it.
+        assert_eq!(
+            network_size((20_000, 20_000), (30_000, 30_000), 4, false),
+            None
+        );
     }
 
     #[test]

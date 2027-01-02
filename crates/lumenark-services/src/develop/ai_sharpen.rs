@@ -129,6 +129,14 @@ impl SharpenJob {
         self.known().is_none()
     }
 
+    /// Whether a session still needs what this job finds. What was found with noise is wrong without it, and the other way round.
+    pub fn is_wanted(&self, session: &ImageSession) -> bool {
+        let graph = session.graph();
+        Arc::ptr_eq(&self.original, &session.denoising.original)
+            && !graph.sharpening_networks().is_empty()
+            && self.noise.is_some() == graph.ai_denoise.is_some()
+    }
+
     /// Find what makes the photo sharp. Takes from less than a second to more than a minute.
     pub fn run(
         self,

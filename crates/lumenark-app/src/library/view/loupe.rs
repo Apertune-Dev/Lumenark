@@ -6,6 +6,7 @@ use eframe::egui;
 use lumenark_core::ImageId;
 
 use crate::app::LumenarkApp;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::library::view::LibraryMode;
 use crate::localization::{MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
@@ -126,6 +127,13 @@ impl LumenarkApp {
         if let Err(e) = result {
             self.show_message_error(MessageId::ErrorComparePreview, &*e);
         }
+
+        let preview = if is_left {
+            &self.preview
+        } else {
+            &self.compare_preview
+        };
+        paint_enlarging(ui, area, preview, &self.localization);
 
         // Label at the top.
         let label = if is_left {
@@ -323,6 +331,7 @@ impl LumenarkApp {
         self.ui_loupe_bar(ui, whole, clicked);
         self.canvas
             .ui_zoom_localized(ui, &self.localization, area, enlarged_size);
+        paint_enlarging(ui, area, &self.preview, &self.localization);
     }
 
     /// Render the navigation bar at the bottom of the loupe view.
