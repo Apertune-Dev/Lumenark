@@ -221,6 +221,27 @@ mod tests {
         assert!((map.factors.get(16, 54)[0] - 4.0).abs() < 0.05);
     }
 
+    #[test]
+    fn test_identical_tiles_can_be_stored_once() {
+        let mut content = PHONE.to_vec();
+        let list = content.windows(4).position(|kind| kind == b"iloc").unwrap() + 4;
+        // After the version and sizes, each item has 14 bytes, which end with its start and length.
+        // The first two are the tiles.
+        let (items, _) = content[list + 8..].as_chunks_mut::<14>();
+        let place: [u8; 8] = items[0][6..].try_into().unwrap();
+        items[1][6..].copy_from_slice(&place);
+        let (_dir, path) = photo("a.heic", &content);
+        if is_missing_decoder() {
+            return;
+        }
+        assert_eq!(photo_info(&path).unwrap().size, (64, 120));
+        let image = decode_image(&path).unwrap().image;
+        let (first, second) = (image.get(30, 20), image.get(30, 100));
+        for i in 0..3 {
+            assert!((first[i] - second[i]).abs() < 0.02, "{first:?}, {second:?}");
+        }
+    }
+
     /// Smooth colors that get brighter than white on the right.
     fn bright() -> LinearImage {
         let mut image = LinearImage::new(96, 64);
