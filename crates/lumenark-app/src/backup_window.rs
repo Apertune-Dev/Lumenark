@@ -1183,7 +1183,7 @@ pub(crate) fn size_text(bytes: u64) -> String {
     }
 }
 
-fn size_text_localized(localization: &Localizer, bytes: u64) -> String {
+pub(crate) fn size_text_localized(localization: &Localizer, bytes: u64) -> String {
     let kilobytes = bytes as f64 / 1000.0;
     if kilobytes < 1000.0 {
         let size = format!("{kilobytes:.0}");

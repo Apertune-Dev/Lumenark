@@ -1,10 +1,12 @@
 //! Which providers the user chose for AI features. The app and the MCP server use the same choices.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumenark_ai::{
-    AiCapability, AiError, AiProvider, HostedKind, HostedProvider, OllamaProvider, ProviderConfig,
+    AiCapability, AiError, AiProvider, HostedKind, HostedProvider, ModelCatalogEntry,
+    OllamaProvider, ProviderConfig,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +14,35 @@ use crate::api_keys::ApiKeyStore;
 
 /// The capabilities that need a provider and that something uses.
 const USED: [AiCapability; 1] = [AiCapability::AutoTagging];
+
+/// A locally downloaded AI model that the user acknowledged.
+///
+/// Settings keep only its path and what the user agreed to, never the
+/// weights. The file can be changed or missing, so it must be checked again
+/// before it is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadedModel {
+    /// Stable catalog ID of the model.
+    pub catalog_id: String,
+    /// Version string from the catalog entry at download time.
+    pub version: String,
+    /// Absolute path to the downloaded model file.
+    pub path: PathBuf,
+    /// BLAKE3 hash the user acknowledged at download time.
+    pub blake3: [u8; 32],
+    /// Fingerprint of the reviewed metadata the user acknowledged.
+    pub review_fingerprint: [u8; 32],
+}
+
+impl DownloadedModel {
+    /// Whether the user agreed to exactly this entry. Otherwise the catalog has another version by now.
+    pub fn is_version_of(&self, entry: &ModelCatalogEntry) -> bool {
+        self.blake3 == entry.blake3
+            && entry
+                .review_fingerprint()
+                .is_ok_and(|fingerprint| fingerprint == self.review_fingerprint)
+    }
+}
 
 /// AI integration settings: provider routing and configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

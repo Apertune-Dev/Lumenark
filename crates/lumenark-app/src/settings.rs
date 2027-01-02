@@ -5,7 +5,7 @@
 //! and [`custom_templates`]. Pens and screens have their pages in [`crate::pen`]
 //! and [`crate::screens`]. [`profiles`] switches between named sets of settings.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -19,8 +19,8 @@ use lumenark_core::{
 use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
 use lumenark_services::{
-    AiSettings, BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportFiles,
-    ExportPreset, OutputColor, SidecarSettings, was_lossless,
+    AiSettings, BackupSettings, BitDepth, DownloadedModel, EncodeOptions, ExportDestination,
+    ExportFiles, ExportPreset, OutputColor, SidecarSettings, was_lossless,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -41,6 +41,7 @@ use crate::settings::collaboration::CollaborationSettings;
 use crate::tether::TetherSettings;
 use crate::toggle::ToggleUi;
 
+pub mod ai_model_downloads;
 pub mod ai_settings;
 pub mod codecs;
 pub mod collaboration;
@@ -157,6 +158,10 @@ pub struct Settings {
     /// changed while working.
     #[serde(deserialize_with = "order_or_default")]
     pub library_order: PhotoOrder,
+    /// AI models that were downloaded to this computer, by their ID in the catalog. Not a part of settings
+    /// profiles, because they contain local paths and what this user agreed to.
+    #[serde(deserialize_with = "models_or_default")]
+    pub downloaded_models: HashMap<String, DownloadedModel>,
     /// Which tools the Develop module shows.
     #[serde(deserialize_with = "tab_or_default")]
     pub develop_tab: DevelopTab,
@@ -285,6 +290,7 @@ impl Default for Settings {
             language: LanguagePreference::System,
             start_module: Module::Library,
             library_order: PhotoOrder::default(),
+            downloaded_models: HashMap::new(),
             develop_tab: DevelopTab::default(),
             dock: default_dock(),
             shortcuts: crate::shortcuts::Shortcuts::default(),
@@ -632,6 +638,14 @@ fn order_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PhotoO
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+/// The same for downloaded models, whose files stay.
+fn models_or_default<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, DownloadedModel>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 /// Only the layout is lost if it comes from an incompatible version, or if it
 /// lacks a panel, which could not be opened again.
 fn dock_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DockState<Tab>, D::Error> {
@@ -927,6 +941,14 @@ mod tests {
         let newer = r#"{"library_order": {"key": "sharpness"}, "export_quality": 61}"#;
         let settings: Settings = serde_json::from_str(newer).unwrap();
         assert_eq!(settings.library_order, PhotoOrder::default());
+        assert_eq!(settings.export_quality, 61);
+    }
+
+    #[test]
+    fn test_unknown_downloaded_models_do_not_damage_other_settings() {
+        let newer = r#"{"downloaded_models": {"a": {"path": 1}}, "export_quality": 61}"#;
+        let settings: Settings = serde_json::from_str(newer).unwrap();
+        assert!(settings.downloaded_models.is_empty());
         assert_eq!(settings.export_quality, 61);
     }
 

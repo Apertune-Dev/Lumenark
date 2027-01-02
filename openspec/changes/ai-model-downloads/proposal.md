@@ -2,12 +2,12 @@
 
 ## Status
 
-Approved by the user. Implementation is tracked in `tasks.md`; real catalog
-entries remain disabled until their dependencies pass. The current increment is
-limited to generic domain/service code and offline tests. Settings UI, a
-compiled curated registry, and a public application boundary remain follow-up
-work. Unix staging is owner-only; Windows fails closed before staging until a
-native ACL implementation is approved and validated.
+Approved by the user. Implementation is tracked in `tasks.md`. The compiled
+curated catalog, public application boundary, settings UI (consent dialog,
+progress, cancellation), and settings persistence are implemented. Real
+catalog entries remain disabled until their dependencies pass (real-model
+graph validation, tiling, license review). Staging is owner-only on Unix and
+Windows, and other targets fail before staging.
 
 ## Summary
 

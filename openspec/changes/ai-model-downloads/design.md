@@ -4,23 +4,105 @@
 
 | Crate | Responsibility |
 |---|---|
-| `lumenark-ai` | Domain types: catalog metadata, download request/progress/result, license acknowledgment, and adapter metadata |
-| `lumenark-services` | HTTPS streaming, filesystem identity and safety, hashing, cleanup, and executable health-check workflow |
-| `lumenark-app` | Future settings widgets, destination choice, consent, progress display, cancellation, and persisted selection |
+| `lumenark-ai` | Domain types, compiled curated catalog, catalog metadata, download request/progress/result, license acknowledgment, and adapter metadata |
+| `lumenark-services` | HTTPS streaming, filesystem identity and safety, hashing, cleanup, executable health-check workflow, and the public download API |
+| `lumenark-app` | Settings widgets, destination choice, consent dialog, progress display, cancellation, and persisted selection |
 
 Workflow logic SHALL NOT live in `lumenark-app`. The UI SHALL NOT implement
 HTTP, hashing, model parsing, or file finalization itself.
 
-The current increment contains only generic domain/service code and offline
-tests. The download function, transport, and health-check traits are
-`pub(crate)` and have no public service re-export. A compiled curated registry
-and a public application boundary are separate follow-up tasks; arbitrary
-callers therefore cannot invoke this workflow yet. No settings UI or real
-catalog entry is enabled. Unix staging is explicitly restricted to mode 0700
-and read back for verification. Following the user's decision, Windows and
-other non-Unix targets fail with `UnsupportedPlatform` before creating staging
-data; a native Windows ACL implementation and Windows validation remain a
-checked follow-up before any public download boundary.
+### Current state
+
+The compiled curated catalog (`lumenark-ai/src/model_catalog.rs`) provides
+`curated_catalog()`. Entries have an `enabled` flag. Settings show only the
+name of a disabled entry, because the rest of its metadata was not reviewed
+and can be placeholders. The initial RealPLKSR ×2 entry is disabled pending
+real-model validation.
+
+The public application boundary (`lumenark-services/src/ai/model_download_api.rs`)
+exposes:
+- `available_models()` — the compiled catalog
+- `ModelDownloadHandle` — cancellation handle created before download
+- `build_consent()` — builds the license acknowledgment
+- `download_offered_model()` — runs the verified download
+
+Frontends pass only the ID of a model and the folder. Both functions look the
+entry up in the compiled catalog and reject unknown and disabled ones, so no
+frontend can download from another address.
+
+The settings UI (`lumenark-app/src/settings/ai_model_downloads.rs`) provides:
+- The catalog, with details of enabled models
+- Consent dialog showing source, redirects, license, size, and destination.
+  Only absolute destinations can be confirmed
+- Progress bar with state labels and cancellation button. Closing the app
+  cancels the download too, and waits up to 10 seconds for its cleanup
+- Downloaded model persistence in the settings of this computer.
+  They are not a part of settings profiles, which others can get
+
+Unix staging is explicitly restricted to mode 0700 and read back for
+verification. Windows staging has a protected access list that only names
+the current user, which is also read back. Other targets fail with `UnsupportedPlatform` before
+creating staging data.
+
+### Accepted residual risks
+
+The following hardening tasks are accepted only while no catalog entry is
+enabled, and have to be decided again before one is:
+
+- **Pathname check/use (TOCTOU):** The destination path is validated before
+  the download and re-verified before finalization. A determined local
+  attacker could swap the destination directory between check and use. This
+  is mitigated by identity-checked finalization (the file handle is compared
+  before and after) but not fully eliminated. Accepted because no real entry
+  is enabled and the threat requires local access.
+
+- **Worker-process forcible termination:** Blocked filesystem or native ONNX
+  calls cannot be forcibly interrupted. Cancellation is observed at I/O
+  boundaries. A worker-process design is deferred until a real model requires
+  it.
+
+- **Windows pathnames:** Windows staging uses pathnames where Unix uses
+  descriptors. The directory and the file are created with their access list,
+  so there is no moment with inherited rights, and the identity of the
+  directory is compared before it is removed.
+
+- **No-replace rename:** The tests of the pipeline finalize real files and
+  check that a file which appears meanwhile is kept. They run in CI on the
+  filesystems of the Linux, Windows, and macOS runners. Other ones, such as
+  network drives, were not tried. An unsupported operation fails.
+
+### Worker-process forcible termination (design)
+
+Blocked filesystem operations (e.g. network filesystems that hang) and
+native ONNX inference calls cannot be forcibly interrupted in-process.
+Cancellation is observed at I/O boundaries, but a blocked `read()` or
+`WriteFile` will not return until the kernel releases it.
+
+**Proposed design when needed:**
+
+1. **Process isolation:** Run the download and health-check pipeline in a
+   dedicated worker process spawned via `std::process::Command`. The worker
+   communicates progress and results over a pipe (stdin/stdout with
+   length-prefixed frames).
+
+2. **Forcible termination:** The parent retains the child's PID/handle.
+   Cancellation sends `SIGKILL` (Unix) or `TerminateProcess` (Windows),
+   which interrupts even blocked kernel calls. The parent then cleans up
+   staging files using the identity-checked cleanup path.
+
+3. **Trade-offs:**
+   - Adds process spawn overhead (~10-50ms per download)
+   - Complicates error propagation (panic messages, error types must be
+     serialized)
+   - The ONNX runtime (tract) would need to run in the worker, increasing
+     binary size and startup time
+   - Identity handles (`same_file::Handle`) cannot cross process boundaries;
+     the worker must report file identity as (dev, ino) pairs
+
+4. **When to implement:** Only when a real-world model download or health
+   check is observed to block indefinitely. The current in-process
+   cancellation at I/O boundaries is sufficient for well-behaved
+   filesystems and network connections with timeouts.
 
 ## 2. Curated catalog entries
 
@@ -68,7 +150,8 @@ a separate specification with exact reviewed hosts and parameter names.
 
 Terminal progress messages use a public redaction boundary: internal URLs,
 paths, native parser errors, and cleanup errors are not copied into them.
-Detailed errors remain in the crate-private `Result` for controlled diagnostics.
+Detailed errors are in the `Result`. The app only writes them to its local log,
+and shows the public message.
 Model inference remains offline after acquisition. Merely starting Lumenark,
 opening settings, or checking provider health SHALL NOT download a model or
 check for updates.
@@ -89,7 +172,9 @@ check for updates.
    directory on the destination filesystem. Unix uses `openat` with
    `NOFOLLOW`, descriptor-based `fchmod`/`fstat` to enforce and read back mode
    0700, and `openat` with `CREATE | EXCL | NOFOLLOW` for the temporary file.
-   Windows fails before directory creation. Enforce the entry's exact byte
+   Windows creates both with a protected access list, which
+   only allows the current user by name and keeps inherited rights out, and reads it back.
+   Filesystems without access lists, such as exFAT, are therefore rejected. Enforce the entry's exact byte
    limit while streaming and hash with BLAKE3. A declared content length that
    disagrees fails immediately.
 5. Apply a 10-second connection timeout and 60-second request/inactivity
@@ -104,8 +189,10 @@ check for updates.
    health check, including output contract and selected-runtime validation.
    Repeat identity and content verification after the health check.
 7. Finalize with `rustix::fs::renameat_with(..., NOREPLACE)` from the staging
-   descriptor to the destination descriptor. This never overwrites an existing
-   destination and cannot be redirected by replacing the staging pathname.
+   descriptor to the destination descriptor, or on Windows with `MoveFileExW`
+   without permission to replace or to copy. This never overwrites an existing
+   destination. On Unix, it also cannot be redirected by replacing the
+   staging pathname.
    Verify final-path identity, run the final-path health check, and repeat
    identity and content verification before reporting success. Kernel and
    filesystem support for atomic no-replace rename remains a pre-enablement
@@ -156,8 +243,7 @@ eliminate a determined local writer swapping a pathname after the last check.
 In particular, final cleanup still has a check/remove TOCTOU, and a caller
 receives a pathname rather than a permanently pinned file handle. On Unix,
 owner-only staging reduces accidental and other-user interference; it does not
-prove safety against a determined writer with the same OS permissions. Windows
-creates no staging data until its ACL follow-up is implemented. Stronger
+prove safety against a determined writer with the same OS permissions. Stronger
 capability-based handles or a worker process require a separately reviewed
 design before a real entry is enabled.
 
@@ -208,8 +294,7 @@ runtime support have been validated. The required order is:
 4. Register the provider and pass executable health checks.
 5. Complete commercial-output and software-distribution reviews.
 6. Resolve or explicitly accept the residual storage/cancellation hardening.
-7. Implement and validate an owner-only Windows ACL before enabling Windows
-   downloads; until then Windows fails closed before staging.
+7. Validate the owner-only Windows ACL with the tests on Windows in CI.
 8. Add the compiled curated registry and public app boundary, then enable its
    settings download entry.
 
@@ -265,13 +350,9 @@ updated with the implementation.
   terminal notification; verify staging and final cleanup, original payload
   identity, one final-cleanup attempt, and that a cleanup panic cannot replace
   the original payload.
-- Current evidence: 9 focused domain tests and 39 focused Unix services tests
-  pass. Full workspace formatting, clippy, and tests pass with 40 AI, 252
-  services unit, and 22 services workflow tests. A Windows
-  fail-closed/no-files-created test is present but has not run.
-  A Windows cargo check was attempted after installing the Rust target, but
-  dependency build scripts require unavailable MSVC `ml64.exe` and `lib.exe`.
-  Tests SHALL NOT download weights.
+- The tests of the pipeline run on Linux, Windows, and macOS in CI. Those of
+  modes and symbolic links are only for Unix, and those of access lists only
+  for Windows. Tests SHALL NOT download weights.
 - App progress, previous-selection preservation, restart persistence, and
   shutdown cancellation remain settings-phase tests.
 - Keep real-model enablement as a separate checked task with recorded CPU/wgpu
