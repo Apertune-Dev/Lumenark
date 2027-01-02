@@ -145,6 +145,8 @@ Review corrections (independent try-app report, round 1):
   was not tried in the pull request and add the manual check to
   `docs/release-checklist.md` (checklist lines added; not-tried list goes in
   the PR)
-- [ ] Run the four checks in `AGENTS.md` and obtain the independent try-app and
-  `review-change` reviews required for a user-visible change (four checks green;
-  try-app review done in two rounds; change review round 2 pending)
+- [x] Run the four checks in `AGENTS.md` and obtain the independent try-app and
+  `review-change` reviews required for a user-visible change (fmt, clippy,
+  workspace tests, check_docs green; try-app review in three rounds on real
+  dual-GPU hardware; change review in two rounds, verdict mergeable after the
+  round-3 try-app proof of the Settings fixes)
