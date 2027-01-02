@@ -621,6 +621,31 @@ mod tests {
         assert!(matches!(picture(false), Err(ServiceError::Cancelled)));
     }
 
+    /// Other networks and rendering can take a minute, only to fail then.
+    #[test]
+    fn test_size_is_checked_before_anything_else() {
+        let setup = Setup::new(&[100]);
+        let path = setup.dir.path().join("wide.png");
+        RgbImage::new(16_400, 2).save(&path).unwrap();
+        let mut session = open_image(Some(&setup.catalog), &setup.renderer, &path).unwrap();
+        session.set_ai_denoise(Some(Default::default()));
+        session.set_enlargement(Some(lumenark_core::Enlargement {
+            times: 4,
+            ..Default::default()
+        }));
+        session.finish_step();
+        session.save(&setup.catalog).unwrap();
+        assert!(session.denoise_job().is_some());
+        let run = setup.batch(&setup.items, OverwritePolicy::Error).run;
+        let id = session.image_ref().id;
+        // The removal of the noise would be the first to ask whether to go on.
+        let result = run.picture(&setup.catalog, &setup.renderer, id, &|| false);
+        assert!(matches!(
+            result,
+            Err(ServiceError::TooLargeToEnlarge { width: 65_600, .. })
+        ));
+    }
+
     #[test]
     fn test_camera_jpeg_is_exported_without_edits() {
         let mut setup = Setup::new(&[10, 100]);

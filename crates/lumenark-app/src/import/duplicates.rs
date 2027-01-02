@@ -17,6 +17,7 @@ use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::backup_window::size_text;
 use crate::develop::canvas::ImageCanvas;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::develop::preview::PreviewTexture;
 use crate::import::large_view::LargeFile;
 use crate::import::view::{ImportView, Item, PhotoList, import_presence, import_task_error};
@@ -544,6 +545,7 @@ pub(crate) fn ui_compared_side_localized(
             if let Err(e) = result {
                 tracing::warn!(error = %e, "Failed to show a photo to compare");
             }
+            paint_enlarging(ui, area, preview, localization);
             let size = session.enlarged(size);
             side.canvas.ui_zoom_localized(ui, localization, area, size);
             return;
