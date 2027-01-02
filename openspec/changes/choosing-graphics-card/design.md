@@ -136,13 +136,17 @@ the saved choice (from `Startup`) and the window's adapter
      `GpuRenderer` constructor takes the matched adapter and creates the
      device with the existing Lumenark descriptor and limits
      (`from_adapter`, `gpu/mod.rs:103`), plus the device-lost callback that
-     `Renderer::for_window` wires to `ctx.request_repaint()` today.
+     `Renderer::for_window` wires to `ctx.request_repaint()` today. If the
+     device cannot be created on the matched adapter (an enumerated adapter
+     is not necessarily usable for compute), the app falls back like below.
    - No unique match: shared mode (the automatic behavior of today), record
      that the fallback occurred, and keep the saved choice unchanged.
 
 The app reads the selection outcome after window creation and reports a
-fallback once through the existing status-message path. Startup never fails
-because of a saved card. If the card returns, the next restart tries it again.
+fallback once through the existing status-message path, with a text that
+covers every cause (missing, ambiguous, device creation failed). Startup never
+fails because of a saved card. If the card returns, the next restart tries it
+again.
 
 ## Settings scope and restoration
 

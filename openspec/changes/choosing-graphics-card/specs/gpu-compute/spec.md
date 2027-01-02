@@ -36,11 +36,11 @@ backends in this order:
 4. OpenGL ES (fallback)
 
 Automatic selection SHALL prefer discrete GPUs over integrated GPUs. If a
-saved card is unavailable or matches more than one adapter because no unique
-stable identity is exposed, the system SHALL use automatic selection instead
-of failing startup or guessing. It SHALL inform the user and SHALL keep the
-saved choice so that a later restart can use the card when it becomes
-available and identifiable.
+saved card is unavailable, matches more than one adapter because no unique
+stable identity is exposed, or its device cannot be created, the system SHALL
+use automatic selection instead of failing startup or guessing. It SHALL inform
+the user and SHALL keep the saved choice so that a later restart can use the
+card when it becomes available and identifiable.
 
 #### Scenario: Backend priority
 - **WHEN** multiple GPU backends are available and **Automatic** is selected
@@ -114,6 +114,11 @@ available and identifiable.
 - **THEN** the saved choice SHALL be retained
 - **WHEN** the card is connected again and the app restarts
 - **THEN** the saved card SHALL be selected if it is uniquely identifiable
+
+#### Scenario: Selected card's device cannot be created
+- **WHEN** the saved card is present but a device cannot be created on it
+- **THEN** the system SHALL start with automatic selection and inform the user
+- **THEN** the saved choice SHALL be retained
 
 #### Scenario: Identical adapters cannot be distinguished
 - **WHEN** the saved identity matches more than one usable adapter

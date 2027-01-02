@@ -308,8 +308,8 @@ settings-graphics-card-automatic = Automatic
 settings-graphics-card-active = Computing on: { $name }
 settings-graphics-card-active-cpu = Computing on the processor; no graphics card is active
 settings-graphics-card-restart-hint = The new choice applies after a restart.
-settings-graphics-card-fallback = The saved card “{ $name }” was unavailable or could not be identified uniquely. Computing automatically for now; the choice is kept for the next restart.
-status-graphics-card-fallback = The saved graphics card “{ $name }” could not be selected. Using automatic selection; the choice is kept.
+settings-graphics-card-fallback = The saved card “{ $name }” could not be used. Computing automatically for now; the choice is kept for the next restart.
+status-graphics-card-fallback = The saved graphics card “{ $name }” could not be used. Using automatic selection; the choice is kept.
 # The device type in the graphics-card list, after the card name and backend.
 graphics-device-type-discrete = discrete
 graphics-device-type-integrated = integrated

@@ -93,6 +93,20 @@
 
 ## 6. Tests and proof
 
+Review corrections (independent try-app report, round 1):
+
+- [x] The fallback text named only "unavailable or not uniquely identifiable",
+  but a present card whose device cannot be created (the GL entry on the
+  review machine) took the same path with a misleading text. Reworded both
+  fallback texts to "could not be used" (en.ftl, de.ftl), added the
+  device-creation scenario to the delta spec, and noted the cause in the
+  design. The behavior itself was already correct (fallback, notice, choice
+  kept); the localization tests check the reworded messages.
+- [ ] The reviewer could not try: identical adapters (only one card per vendor
+  here), a physical disconnect (simulated by editing the saved PCI bus ID),
+  loupe/before-compare/second window/face views on the split path, other
+  operating systems, and frame rates. The pull request names these.
+
 - [x] Unit-test identity matching and mode decisions: backend/vendor/device
   and PCI matching, equal names, driver changes, missing PCI IDs, zero
   matches, duplicate matches, unavailable cards, and the shared-versus-split
