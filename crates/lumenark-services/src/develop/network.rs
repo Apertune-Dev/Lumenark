@@ -1,7 +1,7 @@
 //! Runs the neural networks of the app that change photos, square by square.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use lumenark_ai::ModelAdapter;
@@ -30,6 +30,35 @@ impl From<NetworkError> for ServiceError {
             NetworkError::Cancelled => Self::Cancelled,
             NetworkError::Failed(reason) => Self::Network(reason),
         }
+    }
+}
+
+/// How far a network is, for the user, who can also stop it.
+#[derive(Default)]
+pub struct NetworkProgress {
+    /// In thousandths.
+    done: AtomicUsize,
+    is_cancelled: AtomicBool,
+}
+
+impl NetworkProgress {
+    /// From 0 to 1.
+    pub fn get(&self) -> f32 {
+        self.done.load(Ordering::Relaxed) as f32 / 1000.0
+    }
+
+    pub(crate) fn set(&self, done: f32) {
+        self.done
+            .fetch_max((done * 1000.0) as usize, Ordering::Relaxed);
+    }
+
+    /// Stop soon. The job returns [`ServiceError::Cancelled`] then.
+    pub fn cancel(&self) {
+        self.is_cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.is_cancelled.load(Ordering::Relaxed)
     }
 }
 

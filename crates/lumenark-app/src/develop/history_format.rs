@@ -82,6 +82,9 @@ fn format_part(localization: &Localizer, part: &HistoryPartDescriptor) -> String
         HistoryPartDescriptor::AiNoiseRemoval => {
             localization.text(MessageId::DevelopHistoryPartAiNoiseRemoval)
         }
+        HistoryPartDescriptor::AiEnlargement => {
+            localization.text(MessageId::DevelopHistoryPartAiEnlargement)
+        }
         HistoryPartDescriptor::Repair => localization.text(MessageId::DevelopHistoryPartRepair),
         HistoryPartDescriptor::LensCorrection => {
             localization.text(MessageId::DevelopHistoryPartLensCorrection)
@@ -232,6 +235,7 @@ mod tests {
             one(HistoryPartDescriptor::AiNoiseRemoval),
             "AI noise removal"
         );
+        assert_eq!(one(HistoryPartDescriptor::AiEnlargement), "AI enlargement");
         assert_eq!(one(HistoryPartDescriptor::Repair), "Repair");
         assert_eq!(
             one(HistoryPartDescriptor::LensCorrection),

@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 
 use image::RgbaImage;
 use lumenark_core::{EditGraph, Mask};
-use lumenark_image::{Display, HistogramTask, Photo, Preview, Renderer, View};
+use lumenark_image::{Display, HistogramTask, LinearImage, Photo, Preview, Renderer, View};
 
 use crate::develop::session::{ImageSession, Shown};
 use crate::error::ServiceError;
@@ -47,6 +47,28 @@ impl RenderJob {
         let display = self.display.clone().unwrap_or_else(|| renderer.display());
         let mask = self.mask.as_ref();
         Ok(renderer.preview_on(&display, &self.photo, &self.graph, view, mask)?)
+    }
+
+    /// Like [`preview`](Self::preview), for something that happens before the picture is [shown](Self::show).
+    pub(crate) fn for_next_step(
+        &self,
+        renderer: &Renderer,
+        view: View,
+    ) -> Result<LinearImage, ServiceError> {
+        let display = self.display.clone().unwrap_or_else(|| renderer.display());
+        let mask = self.mask.as_ref();
+        Ok(renderer.render_for_preview(&display, &self.photo, &self.graph, view, mask)?)
+    }
+
+    /// Show a part of a picture that has all edits.
+    pub(crate) fn show(
+        &self,
+        renderer: &Renderer,
+        image: LinearImage,
+        view: View,
+    ) -> Result<Preview, ServiceError> {
+        let display = self.display.clone().unwrap_or_else(|| renderer.display());
+        Ok(renderer.preview_finished(&display, image, view)?)
     }
 
     /// Start calculating the histogram of the whole photo.

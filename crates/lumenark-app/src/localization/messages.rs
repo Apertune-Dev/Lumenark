@@ -478,6 +478,7 @@ define_messages! {
     ErrorNestedRule => "error-nested-rule" [],
     ErrorNoRepairSource => "error-no-repair-source" [],
     ErrorRepairNotFound => "error-repair-not-found" [],
+    ErrorUnknownEnlargementNetwork => "error-unknown-enlargement-network" [],
     ErrorUnknownDenoiseNetwork => "error-unknown-denoise-network" [],
     ErrorCancelled => "error-cancelled" [],
     ErrorNoSubject => "error-no-subject" [],
@@ -1736,6 +1737,7 @@ define_messages! {
     DevelopInfoFile => "develop-info-file" [],
     DevelopInfoFormat => "develop-info-format" [],
     DevelopInfoSize => "develop-info-size" [],
+    DevelopInfoEnlarged => "develop-info-enlarged" [],
     DevelopInfoCropped => "develop-info-cropped" [],
     DevelopInfoHdr => "develop-info-hdr" [],
     /// The HDR value sentence; `stops` is the raw number, formatted by the app.
@@ -1774,6 +1776,7 @@ define_messages! {
     /// The author wrapper; `author` is a raw name, `step` a complete message.
     DevelopHistoryAuthor => "develop-history-author" ["author", "step"],
     DevelopHistoryPartCameraProfile => "develop-history-part-camera-profile" [],
+    DevelopHistoryPartAiEnlargement => "develop-history-part-ai-enlargement" [],
     DevelopHistoryPartAiNoiseRemoval => "develop-history-part-ai-noise-removal" [],
     DevelopHistoryPartRepair => "develop-history-part-repair" [],
     DevelopHistoryPartLensCorrection => "develop-history-part-lens-correction" [],
@@ -1959,6 +1962,15 @@ define_messages! {
 
     // AI noise removal. The raw fallback problem text goes only through
     // technical-details in the localized wrapper.
+    DevelopEnlargeToggle => "develop-enlarge-toggle" [],
+    DevelopEnlargeToggleHint => "develop-enlarge-toggle-hint" [],
+    // $times is the raw factor of the width and height.
+    DevelopEnlargeTimes => "develop-enlarge-times" ["times"],
+    DevelopEnlargeSize => "develop-enlarge-size" ["width", "height"],
+    DevelopEnlargeTooLarge => "develop-enlarge-too-large" [],
+    DevelopEnlargeZoomIn => "develop-enlarge-zoom-in" [],
+    DevelopEnlargeProgress => "develop-enlarge-progress" ["percent"],
+    DevelopStatusEnlargeFallback => "develop-status-enlarge-fallback" [TECHNICAL_DETAILS],
     DevelopDenoiseToggle => "develop-denoise-toggle" [],
     DevelopDenoiseToggleHint => "develop-denoise-toggle-hint" [],
     DevelopDenoiseAmount => "develop-denoise-amount" [],
@@ -3550,6 +3562,8 @@ define_messages! {
     AssistantLogTitle => "assistant-log-title" ["tool"],
     /// `tool` is a stable known-tool key; `value` is raw audit data.
     AssistantLogTitleValue => "assistant-log-title-value" ["tool", "value"],
+    /// `times` is raw audit data.
+    AssistantLogEnlargement => "assistant-log-enlargement" ["times"],
     /// `outcome` is a stable AuditOutcome key.
     AssistantLogOutcome => "assistant-log-outcome" ["outcome"],
     /// `count` is numeric and uses the complete plural message.

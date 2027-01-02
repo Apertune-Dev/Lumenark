@@ -259,7 +259,7 @@ impl LumenarkApp {
             let args = MessageArgs::new().with("name", name.as_str());
             localization.format(MessageId::DevelopFocusOpening, &args)
         } else if let Some(session) = &self.session {
-            let size = session.size();
+            let size = session.enlarged_size();
             let zoom = self.canvas.zoom_text(&localization, ui.ctx(), area, size);
             let args = MessageArgs::new()
                 .with("name", name.as_str())
@@ -381,7 +381,7 @@ impl LumenarkApp {
         self.ui_focus_points_button(ui, false);
         self.ui_second_window_button(ui, false);
         ui.separator();
-        if let Some(size) = self.session.as_ref().map(ImageSession::size) {
+        if let Some(size) = self.session.as_ref().map(ImageSession::enlarged_size) {
             // The buttons are made for a corner on the right.
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             let place = vec2(132.0, ui.available_height());

@@ -43,7 +43,7 @@ impl AssistantChange {
                 .iter()
                 .filter_map(|id| id.parse().ok().map(ImageId))
                 .collect(),
-            changes_edits: ["develop_", "ai_mask_", "ai_denoise"]
+            changes_edits: ["develop_", "ai_mask_", "ai_denoise", "ai_enlarge"]
                 .iter()
                 .any(|start| entry.tool.starts_with(start)),
         })
@@ -184,6 +184,9 @@ mod tests {
         };
         assert_eq!(watch.next_change(), Some(expected));
         assert_eq!(watch.next_change(), None);
+        record(&other, "ai_enlarge", &targets, AuditOutcome::Success);
+        called.recv_timeout(Duration::from_secs(60)).unwrap();
+        assert!(watch.next_change().unwrap().changes_edits);
 
         // It ends at once, so that a backup can replace the catalog.
         let start = Instant::now();

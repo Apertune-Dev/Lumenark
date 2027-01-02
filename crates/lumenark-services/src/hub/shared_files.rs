@@ -370,6 +370,7 @@ impl FileWorker {
                 self.refuse_large(upload);
                 return Ok(());
             }
+            Err(ServiceError::Cancelled) => return Err(SyncError::Cancelled),
             Err(e) => {
                 warn!(error = %e, path = %image.path.display(), "Cannot send the file of a shared photo");
                 self.state.skipped.insert(id);
@@ -432,7 +433,8 @@ impl FileWorker {
                 },
             },
         };
-        let (picture, _) = run.picture(catalog, &self.renderer, photo)?;
+        let goes_on = || !self.cancel.is_cancelled();
+        let (picture, _) = run.picture(catalog, &self.renderer, photo, &goes_on)?;
         Ok(Some(picture.bytes))
     }
 

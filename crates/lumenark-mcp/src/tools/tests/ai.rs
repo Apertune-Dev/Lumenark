@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::dto::{
-    AiDenoiseRequest, AutoTagRequest, AutoTagResponse, MaskLayer, MaskPeopleRequest,
-    MaskSkyRequest, MaskSubjectRequest,
+    AiDenoiseRequest, AiEnlargeRequest, AutoTagRequest, AutoTagResponse, MaskLayer,
+    MaskPeopleRequest, MaskSkyRequest, MaskSubjectRequest,
 };
 
 fn graph(server: &LumenarkMcp, id: ImageId) -> EditGraph {
@@ -38,6 +38,26 @@ fn noise_removal_is_an_edit() {
         assert!(denoise(&server, &ids, Some(amount)).is_err());
     }
     assert!(denoise(&server, &[ImageId::new()], None).is_err());
+}
+
+#[test]
+fn enlargement_is_an_edit() {
+    let (server, ids) = test_server(&["a.jpg", "b.jpg"]);
+    let enlarge = |ids: &[ImageId], times| {
+        let ids = string_ids(ids);
+        let response = server.ai_enlarge(Parameters(AiEnlargeRequest { ids, times }))?;
+        Ok::<_, ErrorData>(response.0.results.iter().filter(|r| r.changed).count())
+    };
+    let times = || graph(&server, ids[0]).enlargement.map(|edit| edit.times);
+    assert_eq!(enlarge(&ids, None).unwrap(), 2);
+    assert_eq!(times(), Some(2));
+    assert_eq!(enlarge(&ids[..1], Some(4)).unwrap(), 1);
+    assert_eq!(times(), Some(4));
+    assert_eq!(enlarge(&ids[..1], Some(1)).unwrap(), 1);
+    assert_eq!(times(), None);
+    for times in [0, 5] {
+        assert!(enlarge(&ids, Some(times)).is_err());
+    }
 }
 
 fn subject(id: ImageId, area: [[f32; 2]; 2]) -> Parameters<MaskSubjectRequest> {

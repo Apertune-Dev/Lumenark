@@ -1,6 +1,7 @@
 //! Image canvas widget — displays the current image with zoom.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
+use lumenark_core::Enlargement;
 use lumenark_image::View;
 
 use crate::develop::preview::Frame;
@@ -25,6 +26,8 @@ pub struct ImageCanvas {
     pub is_full: bool,
     /// Whether fingers move and zoom the image, instead of using what is above it.
     pub fingers_move: bool,
+    /// The closest zoom factor.
+    most_zoom: f32,
     /// Divider position for before/after compare, as a fraction of the image
     /// width (0.0 = left edge, 1.0 = right edge). `None` when compare is off.
     pub compare_position: Option<f32>,
@@ -37,6 +40,7 @@ impl Default for ImageCanvas {
             pan: Vec2::ZERO,
             is_full: false,
             fingers_move: false,
+            most_zoom: *ZOOM_RANGE.end(),
             compare_position: None,
         }
     }
@@ -57,9 +61,30 @@ impl ImageCanvas {
         self.pan = Vec2::ZERO;
     }
 
-    /// Set the zoom factor (1.0 = fit to view).
-    pub fn set_zoom(&mut self, zoom: f32) {
-        self.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+    /// Allow such a close look at an image that edits enlarge that each of its new pixels can be seen, however large it
+    /// is.
+    /// `image_size` is without the enlargement.
+    pub fn set_enlargement(
+        &mut self,
+        enlargement: Option<Enlargement>,
+        ctx: &egui::Context,
+        area: Rect,
+        image_size: [u32; 2],
+    ) {
+        /// Screen pixels for each new pixel.
+        const CLOSEST: f32 = 2.0;
+
+        let usual = *ZOOM_RANGE.end();
+        self.most_zoom = enlargement.map_or(usual, |enlargement| {
+            let fitting = self.fitting_rect(area, image_size).width() * ctx.pixels_per_point();
+            let enlarged = enlargement.enlarged(image_size)[0] as f32;
+            usual.max(CLOSEST * enlarged / fitting.max(1.0))
+        });
+    }
+
+    /// What is closer already stays, so that turning an enlargement off shows the same part without it.
+    fn limited(&self, zoom: f32) -> f32 {
+        zoom.clamp(*ZOOM_RANGE.start(), self.most_zoom.max(self.zoom))
     }
 
     /// The zoom factor, and how far the image was moved, for another canvas.
@@ -67,9 +92,9 @@ impl ImageCanvas {
         (self.zoom, self.pan)
     }
 
-    /// Show the same part as another canvas.
+    /// Show the same part as another canvas, also if only its photo is enlarged and can be seen so closely.
     pub fn set_view(&mut self, (zoom, pan): (f32, Vec2)) {
-        self.set_zoom(zoom);
+        self.zoom = zoom.max(*ZOOM_RANGE.start());
         self.pan = pan;
     }
 
@@ -285,7 +310,7 @@ impl ImageCanvas {
             localization.text(MessageId::DevelopCanvasFitHint),
             localization.text(MessageId::DevelopCanvasZoomOutHint),
         );
-        let (min, max) = (*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+        let (min, max) = (*ZOOM_RANGE.start(), self.most_zoom);
         let button = |text| egui::Button::new(text).min_size(vec2(22.0, 0.0));
         if ui
             .add_enabled(self.zoom < max, button("+"))
@@ -330,7 +355,7 @@ impl ImageCanvas {
 
     /// Change the zoom level. What is in the middle of the canvas stays there.
     pub(crate) fn zoom_by(&mut self, factor: f32) {
-        self.zoom = (self.zoom * factor).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+        self.zoom = self.limited(self.zoom * factor);
     }
 
     /// Zoom with the scroll wheel, reset with a double-click, and move the image if that is
@@ -367,8 +392,7 @@ impl ImageCanvas {
         // Not `hovered`, which is false below the handles and tools for masks.
         if ui.rect_contains_pointer(area) {
             let scroll = scrolled_points(ui, area);
-            self.zoom =
-                (self.zoom * (scroll * 0.001).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+            self.zoom_by((scroll * 0.001).exp());
         }
         if response.double_clicked() {
             self.reset_view();
@@ -506,6 +530,37 @@ mod tests {
     }
 
     #[test]
+    fn test_pixels_of_enlarged_images_can_be_seen() {
+        let ctx = egui::Context::default();
+        let mut canvas = ImageCanvas::default();
+        canvas.zoom_by(1000.0);
+        assert!(canvas.zoom_scale(&ctx, AREA, IMAGE) < 1.0);
+        let enlargement = Enlargement {
+            times: 4,
+            ..Enlargement::default()
+        };
+        canvas.set_enlargement(Some(enlargement), &ctx, AREA, IMAGE);
+        assert_eq!(canvas.zoom, 10.0, "the view stays");
+        canvas.zoom_by(1000.0);
+        let scale = canvas.zoom_scale(&ctx, AREA, enlargement.enlarged(IMAGE));
+        assert!((scale - 2.0).abs() < 0.01, "{scale}");
+        let closest = canvas.zoom;
+        canvas.set_enlargement(None, &ctx, AREA, IMAGE);
+        canvas.zoom_by(2.0);
+        assert_eq!(canvas.zoom, closest, "the same part stays visible");
+        let mut compared = ImageCanvas::default();
+        compared.set_view(canvas.view());
+        assert_eq!(compared.view(), canvas.view());
+        canvas.reset_view();
+        canvas.zoom_by(1000.0);
+        assert_eq!(canvas.zoom, 10.0);
+        // Small images can be seen as closely as before.
+        canvas.set_enlargement(Some(enlargement), &ctx, AREA, [40, 30]);
+        canvas.zoom_by(1000.0);
+        assert_eq!(canvas.zoom, 10.0);
+    }
+
+    #[test]
     fn test_scrolling_zooms_without_delay() {
         let ctx = egui::Context::default();
         let mut canvas = ImageCanvas::default();
@@ -540,7 +595,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut canvas = ImageCanvas::full();
         canvas.fingers_move = true;
-        canvas.set_zoom(2.0);
+        canvas.zoom_by(2.0);
         crate::pen::tests::use_fingers(&ctx);
         let mut frame = |events| {
             let input = egui::RawInput {
@@ -603,7 +658,7 @@ mod tests {
     fn test_middle_button_moves_the_image() {
         let ctx = egui::Context::default();
         let mut canvas = ImageCanvas::default();
-        canvas.set_zoom(2.0);
+        canvas.zoom_by(2.0);
         let mut frame = |events| {
             let input = egui::RawInput {
                 screen_rect: Some(AREA),
@@ -662,7 +717,7 @@ mod tests {
         assert_eq!(canvas.image_rect(AREA, IMAGE).center(), AREA.center());
         assert_eq!(canvas.image_rect(AREA, IMAGE).height(), AREA.height());
 
-        canvas.set_zoom(4.0);
+        canvas.zoom = 4.0;
         let rect = canvas.image_rect(AREA, IMAGE);
         assert_close(
             [rect.center().x - AREA.center().x, 0.0],
@@ -670,7 +725,7 @@ mod tests {
         );
         assert_eq!(rect.bottom(), AREA.bottom());
         // The same part stays in the middle.
-        canvas.set_zoom(8.0);
+        canvas.zoom = 8.0;
         let rect = canvas.image_rect(AREA, IMAGE);
         assert_close(
             [rect.center().x - AREA.center().x, 0.0],

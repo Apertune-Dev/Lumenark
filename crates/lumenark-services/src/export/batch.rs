@@ -293,15 +293,20 @@ impl ExportRun {
         Ok((session, job))
     }
 
-    /// Export a photo with its saved edits into memory. Also returns what its camera stored.
+    /// Export a photo with its saved edits into memory. Also returns what its camera stored. Networks can need minutes
+    /// for the edits, so they ask `goes_on` again and again.
     pub(crate) fn picture(
         &self,
         catalog: &Catalog,
         renderer: &Renderer,
         id: ImageId,
+        goes_on: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Picture, Shot), ServiceError> {
         let (session, job) = self.open(catalog, renderer, id, Path::new(""))?;
-        Ok((job.picture(renderer, self.format)?, session.shot().clone()))
+        Ok((
+            job.picture(renderer, self.format, &|_| goes_on())?,
+            session.shot().clone(),
+        ))
     }
 
     /// Create the folder of a file inside of the chosen one. That one must exist: its drive could
@@ -634,6 +639,65 @@ mod tests {
         assert_eq!(own, b"mine");
     }
 
+    /// The edits are enough. Nobody has to turn it on in the export as well.
+    #[test]
+    fn test_enlarged_edits_are_exported_with_their_size() {
+        let setup = Setup::new(&[100, 50]);
+        let photo = setup.dir.path().join("100").join("a.png");
+        let mut session = open_image(Some(&setup.catalog), &setup.renderer, &photo).unwrap();
+        session.set_enlargement(Some(lumenark_core::Enlargement {
+            times: 3,
+            ..Default::default()
+        }));
+        session.finish_step();
+        session.save(&setup.catalog).unwrap();
+        let sizes = |resize| {
+            let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);
+            batch.run.resize = resize;
+            let progress = ExportProgress::default();
+            let report = batch.run(Some(&setup.catalog), &setup.renderer, &progress);
+            assert_eq!(report.failed, [""; 0]);
+            let sizes = report.written.iter();
+            let sizes = sizes.map(|path| image::image_dimensions(path).unwrap());
+            sizes.collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(None), [(18, 12), (6, 4)]);
+        assert_eq!(sizes(Some(ResizeTarget::LongEdge(12))), [(12, 8), (6, 4)]);
+        assert_eq!(sizes(Some(ResizeTarget::LongEdge(3))), [(3, 2), (3, 2)]);
+
+        // Pictures for a Hub run the network as well, and can be stopped.
+        let run = setup.batch(&setup.items, OverwritePolicy::Error).run;
+        let id = setup.items[0].id;
+        let picture = |goes_on: bool| run.picture(&setup.catalog, &setup.renderer, id, &|| goes_on);
+        assert_eq!(picture(true).unwrap().0.size, (18, 12));
+        assert!(matches!(picture(false), Err(ServiceError::Cancelled)));
+    }
+
+    /// Other networks and rendering can take a minute, only to fail then.
+    #[test]
+    fn test_size_is_checked_before_anything_else() {
+        let setup = Setup::new(&[100]);
+        let path = setup.dir.path().join("wide.png");
+        RgbImage::new(16_400, 2).save(&path).unwrap();
+        let mut session = open_image(Some(&setup.catalog), &setup.renderer, &path).unwrap();
+        session.set_ai_denoise(Some(Default::default()));
+        session.set_enlargement(Some(lumenark_core::Enlargement {
+            times: 4,
+            ..Default::default()
+        }));
+        session.finish_step();
+        session.save(&setup.catalog).unwrap();
+        assert!(session.denoise_job().is_some());
+        let run = setup.batch(&setup.items, OverwritePolicy::Error).run;
+        let id = session.image_ref().id;
+        // The removal of the noise would be the first to ask whether to go on.
+        let result = run.picture(&setup.catalog, &setup.renderer, id, &|| false);
+        assert!(matches!(
+            result,
+            Err(ServiceError::TooLargeToEnlarge { width: 65_600, .. })
+        ));
+    }
+
     #[test]
     fn test_camera_jpeg_is_exported_without_edits() {
         let mut setup = Setup::new(&[10, 100]);
@@ -652,6 +716,7 @@ mod tests {
         setup.catalog.set_rating(&[setup.items[0].id], 4).unwrap();
         let mut session = open_image(Some(&setup.catalog), &setup.renderer, &photo).unwrap();
         session.graph_mut().geometry.quarter_turns = 1;
+        session.set_enlargement(Some(Default::default()));
         session.save(&setup.catalog).unwrap();
 
         let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);

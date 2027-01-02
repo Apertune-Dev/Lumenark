@@ -9,6 +9,7 @@ use lumenark_services::{ImageSession, Shown};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::canvas::ImageCanvas;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::tool_bar::{Icon, view_button};
 use crate::icon;
@@ -348,6 +349,7 @@ impl LumenarkApp {
         let size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
+        let mut is_rendered = true;
         let is_followed = self.second_window_moves_main();
         let window = &mut self.second_window;
         if follows_latest && window.latest.is_other_photo(id) {
@@ -360,12 +362,16 @@ impl LumenarkApp {
             main
         };
         let Some(session) = session else { return };
+        let enlarged_size = session.enlarged(size);
+        let enlargement = session.graph().enlargement;
+        window.canvas.set_enlargement(enlargement, &ctx, area, size);
         window.canvas.fingers_move = self.settings.second_window.fingers_move;
         let view = window.canvas.view();
         window.canvas.ui(ui, size, |view| {
             let preview = &mut window.preview;
             let frame;
             (frame, result) = preview.update(&ctx, &self.renderer, session, view, shown);
+            is_rendered = frame.is_some();
             frame
         });
         let drawn = window.canvas.image_rect(area, size);
@@ -375,10 +381,12 @@ impl LumenarkApp {
         }
         if let Err(e) = result {
             self.show_message_error(MessageId::ErrorSecondWindowUpdate, &*e);
-            if follows_latest {
+            // Without the details of an enlargement, the photo can still be seen.
+            if follows_latest && !is_rendered {
                 self.second_window.latest.fail_to_render();
             }
         }
+        paint_enlarging(ui, area, &self.second_window.preview, &self.localization);
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         if !follows_latest {
             self.paint_focus_points(ui, area, &map);
@@ -395,11 +403,11 @@ impl LumenarkApp {
             // The bar has a button for the full screen.
             self.second_window
                 .canvas
-                .ui_zoom_localized(ui, &localization, area, size);
+                .ui_zoom_localized(ui, &localization, area, enlarged_size);
         } else if ui.rect_contains_pointer(area) {
             self.second_window
                 .canvas
-                .ui_zoom_localized(ui, &localization, area, size);
+                .ui_zoom_localized(ui, &localization, area, enlarged_size);
             self.ui_second_window_tools(ui, area);
         }
     }

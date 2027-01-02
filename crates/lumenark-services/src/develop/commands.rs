@@ -6,7 +6,8 @@
 
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    Adjustments, AiDenoise, BlendMode, EditGraph, ImageId, Layer, LayerId, LayerType, Mask,
+    Adjustments, AiDenoise, BlendMode, EditGraph, Enlargement, ImageId, Layer, LayerId, LayerType,
+    Mask,
 };
 
 use crate::develop::edit_copy::change_edit_graph_with_outcome;
@@ -60,6 +61,9 @@ pub enum DevelopCommand {
     /// Remove this much of the noise with the network that is part of the app, from 0 to 100. `None` turns it off.
     /// The network runs when the photo is shown or exported.
     SetAiDenoise(Option<f32>),
+    /// Enlarge the result of all edits this many times with the network that is part of the app, from 2 to 4. `None`
+    /// turns it off. The network runs when the photo is exported, printed, or shown closely.
+    SetEnlargement(Option<u32>),
 }
 
 /// The commit result and any layer created directly by the command.
@@ -111,6 +115,13 @@ pub fn apply_develop_command_detailed(
                     .ai_denoise
                     .map_or(AiDenoise::NETWORK, |old| old.network);
                 graph.ai_denoise = amount.map(|amount| AiDenoise { amount, network });
+                None
+            }
+            DevelopCommand::SetEnlargement(times) => {
+                let network = graph
+                    .enlargement
+                    .map_or(Enlargement::NETWORK, |old| old.network);
+                graph.enlargement = times.map(|times| Enlargement { times, network });
                 None
             }
         };
@@ -305,6 +316,23 @@ mod tests {
         assert!(set(None).unwrap());
         assert_eq!(current(), None);
         assert_eq!(catalog.list_history(id).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn test_enlargement() {
+        let (catalog, id) = catalog_with_photo();
+        let set =
+            |times| apply_develop_command(&catalog, id, DevelopCommand::SetEnlargement(times));
+        let current = || catalog.get_image(id).unwrap().1.enlargement;
+        assert!(set(Some(3)).unwrap());
+        assert!(!set(Some(3)).unwrap());
+        assert!(set(Some(1)).is_err());
+        assert!(set(Some(5)).is_err());
+        assert_eq!(current().unwrap().times, 3);
+        let copied = crate::develop::copy_edits(&catalog, id).unwrap().unwrap();
+        assert_eq!((copied.count(), copied.enlargement), (1, current()));
+        assert!(set(None).unwrap());
+        assert_eq!(current(), None);
     }
 
     #[test]

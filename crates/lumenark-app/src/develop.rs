@@ -19,6 +19,7 @@ pub mod dodge_burn_tool;
 pub mod edge_brush_tool;
 pub mod edit_presets;
 pub mod editor;
+pub(crate) mod enlarge_tool;
 pub mod filmstrip;
 pub mod focus_mode;
 pub mod focus_points;

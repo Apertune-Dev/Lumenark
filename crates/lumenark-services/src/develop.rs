@@ -12,6 +12,7 @@ mod commands;
 mod dodge_burn;
 mod edge_brush;
 mod edit_copy;
+mod enlarge_view;
 pub(crate) mod history;
 mod layer_template;
 mod layers;
@@ -32,7 +33,7 @@ mod step_name;
 mod upright;
 mod validation;
 
-pub use ai_denoise::{DenoiseJob, DenoiseProgress, DenoisedPhoto};
+pub use ai_denoise::{DenoiseJob, DenoisedPhoto};
 pub use color_brush::{SimilaritySettings, start_color_stroke};
 pub use color_chart::{ChartSearch, ChartUse};
 pub use commands::{
@@ -45,6 +46,7 @@ pub use edit_copy::{
     CopiedEdits, DevelopPresetOutcome, EditChange, apply_develop_preset,
     apply_develop_preset_detailed, change_edit_graph, change_edits, copy_edits,
 };
+pub use enlarge_view::{EnlargeViewJob, EnlargedView};
 pub use history::{History, read_edits};
 pub use layer_template::{
     LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, MaskImageProblem, PlacedLayers,
@@ -60,6 +62,7 @@ pub use layers::{
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 pub use mask_search::{FoundMask, MaskSearch, WantedMask, add_found_mask};
+pub use network::NetworkProgress;
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch, Retouch};
 pub use photo_merge::{MergeProgress, MergedPhoto, merge_photos_to_hdr, merge_photos_to_panorama};

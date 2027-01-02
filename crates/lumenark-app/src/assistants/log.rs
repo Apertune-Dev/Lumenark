@@ -107,6 +107,8 @@ enum EntryTitle {
         tool: KnownTool,
         value: Option<String>,
     },
+    /// How many times larger. Languages that do not know it yet would show the wrong entry of the list of tools.
+    Enlargement(String),
     Unknown(String),
 }
 
@@ -114,6 +116,10 @@ impl EntryTitle {
     fn render(&self, localization: &Localizer) -> String {
         match self {
             Self::Unknown(tool) => tool.clone(),
+            Self::Enlargement(times) => {
+                let args = MessageArgs::new().with("times", times.as_str());
+                localization.format(MessageId::AssistantLogEnlargement, &args)
+            }
             Self::Known {
                 tool,
                 value: Some(value),
@@ -195,6 +201,9 @@ fn title(tool: &str, detail: &str) -> EntryTitle {
         "ai_auto_tag" => KnownTool::AskedForKeywords,
         "ai_keywords_added" => KnownTool::AiKeywords,
         "ai_denoise" => KnownTool::AiDenoise,
+        "ai_enlarge" => {
+            return EntryTitle::Enlargement(value(detail, "times").unwrap_or_default());
+        }
         "ai_mask_subject" | "ai_mask_sky" | "ai_mask_people" => KnownTool::NewLayer,
         "settings_set" => KnownTool::ServerSettings,
         // A newer server can have other tools; its name is raw contract data.
@@ -467,6 +476,7 @@ mod tests {
                 "AI keywords: a, b",
             ),
             ("ai_denoise", "amount=50", "AI noise removal: 50"),
+            ("ai_enlarge", "times=3", "AI enlargement: 3"),
             ("ai_mask_sky", r#"name="Sky""#, "New layer: Sky"),
             ("new_tool", "", "new_tool"),
         ] {

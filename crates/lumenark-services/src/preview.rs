@@ -8,7 +8,7 @@ use lumenark_image::{
     decode_image_strict, encode_image_to_memory,
 };
 
-use crate::develop::{DenoiseJob, DenoiseProgress};
+use crate::develop::{DenoiseJob, NetworkProgress};
 use crate::error::ServiceError;
 use crate::thumbnails::THUMBNAIL_SIZE;
 
@@ -182,7 +182,7 @@ impl PreviewJob {
         if self.options.max_edge > THUMBNAIL_SIZE
             && let Some(job) = DenoiseJob::new(Arc::clone(&photo), &self.graph)
         {
-            photo = job.run(renderer, &DenoiseProgress::default())?.into_photo();
+            photo = job.run(renderer, &NetworkProgress::default())?.into_photo();
         }
         let rendered = renderer.render_view(&photo, &self.graph, view)?;
         let (width, height) = (rendered.width(), rendered.height());

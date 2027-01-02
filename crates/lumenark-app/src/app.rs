@@ -858,6 +858,10 @@ fn remaining_service_error_message(
             MessageId::ErrorUnknownDenoiseNetwork,
             OwnedMessageArgs::default(),
         ),
+        ServiceError::UnknownEnlargementNetwork => (
+            MessageId::ErrorUnknownEnlargementNetwork,
+            OwnedMessageArgs::default(),
+        ),
         ServiceError::Cancelled => (MessageId::ErrorCancelled, OwnedMessageArgs::default()),
         _ => mixed_service_error_message(fallback, error),
     }
@@ -2230,6 +2234,19 @@ impl LumenarkApp {
         crate::settings::resolve_watermark(project, &self.settings.watermark)
     }
 
+    /// Networks that enlarge photos need the whole computer without a graphics card.
+    fn stop_unseen_enlargements(&mut self) {
+        for preview in [
+            &mut self.preview,
+            &mut self.preview_before,
+            &mut self.compare_preview,
+            &mut self.loupe.texture,
+            &mut self.second_window.preview,
+        ] {
+            preview.stop_if_unseen();
+        }
+    }
+
     /// Render everything that shows the photo again.
     pub(crate) fn invalidate_previews(&mut self) {
         self.invalidate_open_photo();
@@ -2850,6 +2867,8 @@ impl eframe::App for LumenarkApp {
         self.ui_credentials_window(ctx);
         self.ui_problem_reports(ctx);
         self.ui_second_window(ctx);
+        self.stop_unseen_enlargements();
+        self.report_enlargement_problem();
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();
@@ -3259,7 +3278,7 @@ mod tests {
     #[test]
     fn remaining_unit_service_errors_map_byte_identical() {
         let localization = Localizer::bootstrap();
-        let cases: [(ServiceError, MessageId, &str); 17] = [
+        let cases: [(ServiceError, MessageId, &str); 18] = [
             (
                 ServiceError::StillShared,
                 MessageId::ErrorStillShared,
@@ -3304,6 +3323,11 @@ mod tests {
                 ServiceError::UnknownDenoiseNetwork,
                 MessageId::ErrorUnknownDenoiseNetwork,
                 "The noise of this photo was removed with a newer version of the app",
+            ),
+            (
+                ServiceError::UnknownEnlargementNetwork,
+                MessageId::ErrorUnknownEnlargementNetwork,
+                "This photo was enlarged with a newer version of the app",
             ),
             (
                 ServiceError::Cancelled,

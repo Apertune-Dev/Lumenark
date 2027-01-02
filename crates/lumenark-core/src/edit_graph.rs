@@ -4,6 +4,8 @@
 //! stack of layers above it. Rendering starts at the base and applies layers
 //! from index 0 upwards. The original image file is never modified.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -193,6 +195,8 @@ pub struct EditGraph {
     pub start_lens: Option<LensProfile>,
     /// Removal of noise by a neural network, before all other edits.
     pub ai_denoise: Option<AiDenoise>,
+    /// More pixels from a neural network, after all other edits.
+    pub enlargement: Option<Enlargement>,
 }
 
 /// Removal of noise by a neural network (ADR-057). The result is not stored, because the same network
@@ -216,6 +220,36 @@ impl Default for AiDenoise {
     fn default() -> Self {
         Self {
             amount: Self::DEFAULT_AMOUNT,
+            network: Self::NETWORK,
+        }
+    }
+}
+
+/// Enlargement by a neural network (ADR-072). Like for [`AiDenoise`], the result is not stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enlargement {
+    /// How many times larger the width and the height become.
+    pub times: u32,
+    /// Which network does it. Photos keep theirs when the app gets a better one.
+    pub network: u32,
+}
+
+impl Enlargement {
+    /// The network doubles the size at most twice.
+    pub const TIMES: RangeInclusive<u32> = 2..=4;
+    /// The latest network.
+    pub const NETWORK: u32 = 1;
+
+    /// The size of a photo that had `size` before.
+    pub fn enlarged(&self, size: [u32; 2]) -> [u32; 2] {
+        size.map(|side| side.saturating_mul(self.times))
+    }
+}
+
+impl Default for Enlargement {
+    fn default() -> Self {
+        Self {
+            times: *Self::TIMES.start(),
             network: Self::NETWORK,
         }
     }
@@ -246,7 +280,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 27;
+    pub const CURRENT_VERSION: u32 = 28;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -263,6 +297,7 @@ impl EditGraph {
             start: StartingDetail::default(),
             start_lens: None,
             ai_denoise: None,
+            enlargement: None,
         }
     }
 
@@ -463,8 +498,9 @@ impl EditGraph {
                 // eyes, version 21 no removal of noise by a network, which is optional,
                 // version 23 no brush that stops at edges, and no compressed masks, version 24
                 // no brush that selects similar colors, version 25 no regions of curves, which
-                // have a default, and version 26 no skin below the eyes and no light and shadow
-                // of faces in the masks of people.
+                // have a default, version 26 no skin below the eyes and no light and shadow
+                // of faces in the masks of people, and version 27 no enlargement, which is
+                // optional.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -500,6 +536,24 @@ mod tests {
         };
         let restored = EditGraph::from_json(&expected.to_json().unwrap()).unwrap();
         assert_eq!(restored, expected);
+    }
+
+    #[test]
+    fn test_graphs_without_an_enlargement_are_upgraded() {
+        let mut graph = EditGraph::new(ImageId::new());
+        let mut saved = serde_json::to_value(&graph).unwrap();
+        saved.as_object_mut().unwrap().remove("enlargement");
+        saved["version"] = 27.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), graph);
+
+        graph.enlargement = Some(Enlargement {
+            times: 3,
+            network: 1,
+        });
+        let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
+        assert_eq!(restored, graph);
+        assert!(!graph.is_unedited());
+        assert_eq!(graph.reset().enlargement, None);
     }
 
     #[test]

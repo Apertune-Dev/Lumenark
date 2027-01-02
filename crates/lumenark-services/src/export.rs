@@ -23,7 +23,7 @@ use tracing::info;
 
 use crate::develop::network::OnProgress;
 use crate::develop::session::ImageSession;
-use crate::develop::{DenoiseJob, DenoiseProgress};
+use crate::develop::{DenoiseJob, NetworkProgress};
 use crate::error::ServiceError;
 use crate::metadata::custom_metadata::custom_metadata_projection;
 use crate::metadata::sidecar::metadata_of;
@@ -243,6 +243,7 @@ impl ExportJob {
     fn without_edits(mut self) -> Self {
         self.parts.edits = false;
         self.denoise = None;
+        self.graph.enlargement = None;
         self
     }
 
@@ -283,6 +284,7 @@ impl ExportJob {
 
         // Before the slow steps, because something can be missing.
         let watermark = self.load_watermark()?;
+        self.check_size(format_of(&path))?;
         self.remove_noise(renderer)?;
         // Files with highlights that are brighter than white need the photo twice.
         let share = if self.options.is_hdr { 0.5 } else { 1.0 };
@@ -302,16 +304,31 @@ impl ExportJob {
         Ok(ExportOutcome::Written(path))
     }
 
-    /// Render into memory, with the same steps as a file.
+    /// Rendering a large photo can take a minute, only to fail then.
+    fn check_size(&self, format: Option<ImageFormat>) -> Result<(), ServiceError> {
+        if let Some(enlargement) = self.graph.enlargement {
+            let [width, height] = self.graph.geometry.output_size(self.photo.size());
+            let longest_side = enlarge::longest_side(format);
+            let old = (width, height);
+            enlarge::check_edited_size(old, enlargement, self.resize, self.enlarges, longest_side)?;
+        }
+        Ok(())
+    }
+
+    /// Render into memory, with the same steps as a file. `on_progress` can stop the networks.
     fn picture(
         mut self,
         renderer: &Renderer,
         format: ImageFormat,
+        on_progress: OnProgress<'_>,
     ) -> Result<Picture, ServiceError> {
         let watermark = self.load_watermark()?;
-        self.remove_noise(renderer)?;
+        self.check_size(Some(format))?;
+        if let Some(job) = self.denoise.take() {
+            self.photo = job.run_while(renderer, on_progress)?.into_photo();
+        }
         let image = renderer.render_full(&self.photo, &self.graph)?;
-        let image = self.finish(image, watermark.as_ref(), &|_| true)?;
+        let image = self.finish(image, watermark.as_ref(), on_progress)?;
         let metadata = self.exported_metadata()?;
         Ok(Picture {
             size: (image.width(), image.height()),
@@ -323,7 +340,7 @@ impl ExportJob {
     /// Remove the noise if the edits ask for it. An export never shows less than the edits.
     fn remove_noise(&mut self, renderer: &Renderer) -> Result<(), ServiceError> {
         if let Some(job) = self.denoise.take() {
-            self.photo = job.run(renderer, &DenoiseProgress::default())?.into_photo();
+            self.photo = job.run(renderer, &NetworkProgress::default())?.into_photo();
         }
         Ok(())
     }
@@ -342,7 +359,17 @@ impl ExportJob {
         watermark: Option<&Watermark>,
         on_progress: OnProgress<'_>,
     ) -> Result<LinearImage, ServiceError> {
-        if let Some(target) = self.resize {
+        if let Some(enlargement) = self.graph.enlargement {
+            let longest_side = enlarge::longest_side(format_of(&self.destination));
+            image = enlarge::enlarge_edited(
+                image,
+                enlargement,
+                self.resize,
+                self.enlarges,
+                longest_side,
+                on_progress,
+            )?;
+        } else if let Some(target) = self.resize {
             let enlarged = if self.enlarges {
                 let format = format_of(&self.destination);
                 enlarge::enlarge(&image, target, enlarge::longest_side(format), on_progress)?

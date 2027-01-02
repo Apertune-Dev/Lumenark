@@ -3,8 +3,8 @@
 use std::ops::RangeInclusive;
 
 use lumenark_core::{
-    ADJUSTMENT_RANGE, Adjustments, BrushStroke, CreativeLook, EditGraph, Layer, LayerType,
-    LookStyle, Mask, MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening,
+    ADJUSTMENT_RANGE, Adjustments, BrushStroke, CreativeLook, EditGraph, Enlargement, Layer,
+    LayerType, LookStyle, Mask, MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening,
     SkinSmoothing, ToneCurve, ToneTint,
 };
 
@@ -29,6 +29,11 @@ fn validate_graph(graph: &EditGraph, allow_large_mask_radius: bool) -> Result<()
     validate_look(graph.look.as_ref())?;
     if let Some(denoise) = graph.ai_denoise {
         check(denoise.amount, STRENGTH_RANGE, "ai_denoise.amount")?;
+    }
+    if let Some(enlargement) = graph.enlargement
+        && !Enlargement::TIMES.contains(&enlargement.times)
+    {
+        return Err(invalid("a photo can only be enlarged 2 to 4 times"));
     }
     for layer in &graph.layers {
         validate_layer(layer, allow_large_mask_radius)?;

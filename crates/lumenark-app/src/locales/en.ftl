@@ -533,6 +533,7 @@ error-nested-rule = A smart folder cannot be based on another smart folder
 error-no-repair-source = There is no other part of the photo that is large enough. Use a smaller size
 error-repair-not-found = The repair does not exist anymore
 error-unknown-denoise-network = The noise of this photo was removed with a newer version of the app
+error-unknown-enlargement-network = This photo was enlarged with a newer version of the app
 error-cancelled = Cancelled
 error-no-subject = No subject stands out there. Draw the box closer around it, or use the brush
 error-no-people = This was not found in the photo. People have to be big enough and visible
@@ -3035,6 +3036,7 @@ develop-info-file = File
 develop-info-format = Format
 develop-info-size = Size
 develop-info-cropped = Cropped
+develop-info-enlarged = Enlarged
 develop-info-hdr = HDR
 # { $stops } is the raw number of stops, formatted by the app.
 develop-info-hdr-value = Highlights up to { $stops } stops above white
@@ -3073,6 +3075,7 @@ develop-history-count = { $count ->
 develop-history-author = { $author }: { $step }
 develop-history-part-camera-profile = Camera profile
 develop-history-part-ai-noise-removal = AI noise removal
+develop-history-part-ai-enlargement = AI enlargement
 develop-history-part-repair = Repair
 develop-history-part-lens-correction = Lens correction
 develop-history-part-crop = Crop
@@ -3358,6 +3361,17 @@ develop-denoise-amount = Amount
 develop-denoise-progress = Removing noise… { $percent }%
 develop-error-denoise = Failed to remove the noise: { $technical-details }
 develop-status-denoise-fallback = Removed noise without the graphics card, which is slower ({ $technical-details })
+
+# AI enlargement as an edit. { $times } is how many times larger the width and height become.
+develop-enlarge-toggle = AI enlargement
+develop-enlarge-toggle-hint = For large prints and strong crops. A neural network on this computer adds pixels with new details, after all other edits. Exports and prints use it too, which takes minutes for each photo without a graphics card. The photo is not sent anywhere
+develop-enlarge-times = { $times }×
+develop-enlarge-size = { $width } × { $height } pixels
+develop-enlarge-too-large = Too large to export in full size. Choose a smaller size here or in the export
+develop-enlarge-zoom-in = Zoom in to see the new details
+# { $percent } is the raw formatted progress percentage.
+develop-enlarge-progress = Enlarging… { $percent }%
+develop-status-enlarge-fallback = Enlarged without the graphics card, which is slower ({ $technical-details })
 
 # Dodge and burn choices. The stored layer names are raw persisted values and
 # are never localized; only the choice labels are.
@@ -5792,6 +5806,8 @@ assistant-log-title-value = { $tool ->
     [ai-denoise] AI noise removal: { $value }
    *[other] { $tool }: { $value }
 }
+# { $times } is how many times larger the width and height are now.
+assistant-log-enlargement = AI enlargement: { $times }
 assistant-log-outcome = { $outcome ->
     [started] Not finished yet
     [partial] Only a part of it worked

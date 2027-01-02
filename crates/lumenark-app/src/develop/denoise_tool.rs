@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_core::{AiDenoise, ImageId};
-use lumenark_services::{DenoiseProgress, DenoisedPhoto, ImageSession, ServiceError};
+use lumenark_services::{DenoisedPhoto, ImageSession, NetworkProgress, ServiceError};
 
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::strength_localized;
@@ -24,7 +24,7 @@ pub struct DenoiseTool {
 struct Running {
     photo: ImageId,
     settings: AiDenoise,
-    progress: Arc<DenoiseProgress>,
+    progress: Arc<NetworkProgress>,
     /// Another amount is calculated so fast that no progress is needed.
     is_slow: bool,
 }
@@ -129,7 +129,7 @@ impl LumenarkApp {
         let Some((photo, settings, job)) = job else {
             return;
         };
-        let progress = Arc::new(DenoiseProgress::default());
+        let progress = Arc::new(NetworkProgress::default());
         self.denoise_tool.running = Some(Running {
             photo,
             settings,

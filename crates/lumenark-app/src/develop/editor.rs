@@ -9,6 +9,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::controls::paint_arrow;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::color_tools::mixer_color_key;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::develop::filmstrip;
 use crate::develop::focus_mode::show_panel;
 use crate::develop::mask_tools::{CanvasTool, picked_position};
@@ -229,6 +230,7 @@ impl LumenarkApp {
         ui.add_space(4.0);
         if is_detail {
             self.ui_denoise(ui);
+            self.ui_enlargement(ui);
         }
         let tool = &mut self.mask_tools.tool;
         if self.adjustment_tools.ui_localized(
@@ -323,7 +325,11 @@ impl LumenarkApp {
         self.canvas.fingers_move = fingers_move && self.mask_tools.tool.paints();
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
+        let enlarged_size = session.enlarged(image_size);
         let ctx = ui.ctx().clone();
+        let enlargement = session.graph().enlargement;
+        self.canvas
+            .set_enlargement(enlargement, &ctx, area, image_size);
         let mut result = Ok(());
         let mut result_before = Ok(());
         let mut has_preview = true;
@@ -368,6 +374,8 @@ impl LumenarkApp {
             self.show_task_error(MessageId::DevelopErrorPreviewBeforeUpdate, &*e);
         }
 
+        paint_enlarging(ui, area, &self.preview, &self.localization);
+
         let drawn = self.canvas.image_rect(area, image_size);
         if !has_preview && !is_cropping {
             self.paint_until_preview(ui, area, drawn);
@@ -386,7 +394,7 @@ impl LumenarkApp {
         self.ui_loupe_on_canvas(ui, area, drawn, clicked);
         self.ui_canvas_note(ui, area);
         self.canvas
-            .ui_zoom_localized(ui, &self.localization, area, image_size);
+            .ui_zoom_localized(ui, &self.localization, area, enlarged_size);
     }
 
     /// Render and use the tools for the selected layer's mask, or for picking a color.

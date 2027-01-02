@@ -6,6 +6,7 @@ use eframe::egui;
 use lumenark_core::ImageId;
 
 use crate::app::LumenarkApp;
+use crate::develop::enlarge_tool::paint_enlarging;
 use crate::library::view::LibraryMode;
 use crate::localization::{MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
@@ -96,6 +97,7 @@ impl LumenarkApp {
             let image_size = geometry.output_size(photo_size);
             let preview = &mut self.preview;
             let canvas = &mut self.canvas;
+            canvas.set_enlargement(session.graph().enlargement, &ctx, area, image_size);
             ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
                     let frame;
@@ -113,6 +115,7 @@ impl LumenarkApp {
             let image_size = geometry.output_size(photo_size);
             let preview = &mut self.compare_preview;
             let canvas = &mut self.compare_canvas;
+            canvas.set_enlargement(session.graph().enlargement, &ctx, area, image_size);
             ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
                     let frame;
@@ -124,6 +127,13 @@ impl LumenarkApp {
         if let Err(e) = result {
             self.show_message_error(MessageId::ErrorComparePreview, &*e);
         }
+
+        let preview = if is_left {
+            &self.preview
+        } else {
+            &self.compare_preview
+        };
+        paint_enlarging(ui, area, preview, &self.localization);
 
         // Label at the top.
         let label = if is_left {
@@ -286,7 +296,11 @@ impl LumenarkApp {
         }
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
+        let enlarged_size = session.enlarged(image_size);
         let ctx = ui.ctx().clone();
+        let enlargement = session.graph().enlargement;
+        self.canvas
+            .set_enlargement(enlargement, &ctx, area, image_size);
         let mut result = Ok(());
 
         let mut has_preview = true;
@@ -316,7 +330,8 @@ impl LumenarkApp {
         // Navigation bar at the bottom.
         self.ui_loupe_bar(ui, whole, clicked);
         self.canvas
-            .ui_zoom_localized(ui, &self.localization, area, image_size);
+            .ui_zoom_localized(ui, &self.localization, area, enlarged_size);
+        paint_enlarging(ui, area, &self.preview, &self.localization);
     }
 
     /// Render the navigation bar at the bottom of the loupe view.

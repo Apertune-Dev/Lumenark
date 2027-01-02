@@ -330,8 +330,13 @@ impl Publisher<'_> {
             ..export_run(&gallery.pictures, gallery.metadata)
         };
         let (picture, shot) = run
-            .picture(self.catalog, self.renderer, photo.image)
-            .map_err(|e| PhotoProblem::Photo(e.to_string()))?;
+            .picture(self.catalog, self.renderer, photo.image, &|| {
+                !self.progress.is_cancelled()
+            })
+            .map_err(|e| match e {
+                ServiceError::Cancelled => Stop::Cancelled.into(),
+                e => PhotoProblem::Photo(e.to_string()),
+            })?;
         // Rendering took a while.
         self.current(gallery.id)?;
         let details = details_for_visitors(&picture.known, &shot, gallery.metadata);

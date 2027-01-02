@@ -13,7 +13,7 @@ use lumenark_image::{
 
 use crate::develop::DenoiseJob;
 use crate::error::ServiceError;
-use crate::export::enlarge::enlarge_to;
+use crate::export::enlarge::{check_network, enlarge_to, largest_possible};
 use crate::print::job::PrintProgress;
 use crate::print::layout::{
     Alignment, CaptionOptions, CaptionText, LayoutTemplate, MM_PER_INCH, PageSetup, Placement,
@@ -400,7 +400,14 @@ impl Composer<'_> {
         if progress.is_cancelled() {
             return Err(ServiceError::Cancelled);
         }
-        let size = self.sizes[index].filter(|_| self.settings.enlarges);
+        // The edits of a photo can ask for it as well.
+        let enlargement = print_photo.graph.enlargement;
+        let times = if self.settings.enlarges {
+            Some(MOST_ENLARGEMENT)
+        } else {
+            enlargement.map(|enlargement| enlargement.times)
+        };
+        let size = self.sizes[index].filter(|_| times.is_some());
         let size = size.filter(|size| is_too_small(print_photo.dimensions(), *size));
         // How much of the progress of this photo is the removal of noise.
         let share = if size.is_some() { 0.3 } else { 1.0 };
@@ -412,19 +419,35 @@ impl Composer<'_> {
             first = share;
         }
         let mut image = self.renderer.render_full(&photo, &print_photo.graph)?;
-        if let Some((width, height)) = size {
+        if let Some(((width, height), times)) = size.zip(times) {
+            if let Some(enlargement) = enlargement {
+                check_network(enlargement)?;
+            }
+            let is_asked = self.settings.enlarges;
             // The usual interpolation does the rest.
-            let (old_width, old_height) = image.dimensions();
-            let size = (
-                width.min(old_width * MOST_ENLARGEMENT),
-                height.min(old_height * MOST_ENLARGEMENT),
-            );
-            let on_progress = |done| progress.set_part(first + done * (1.0 - first));
-            image = enlarge_to(&image, size, &on_progress)?;
+            if let Some(size) = network_size(image.dimensions(), (width, height), times, is_asked) {
+                let on_progress = |done| progress.set_part(first + done * (1.0 - first));
+                image = enlarge_to(&image, size, &on_progress)?.0;
+            }
         }
         progress.finish_photo();
         Ok(image)
     }
+}
+
+/// The size that the network gives a photo which needs `wanted` pixels on the page. `None` if it cannot add any.
+fn network_size(
+    old: (u32, u32),
+    wanted: (u32, u32),
+    times: u32,
+    is_asked: bool,
+) -> Option<(u32, u32)> {
+    let size = (wanted.0.min(old.0 * times), wanted.1.min(old.1 * times));
+    if is_asked {
+        return Some(size);
+    }
+    // Nobody asked for it on this page, so a very large one is printed all the same.
+    Some(largest_possible(size)).filter(|size| is_too_small(old, *size))
 }
 
 /// Resize to exact pixel dimensions, regardless of aspect ratio.
@@ -606,21 +629,47 @@ mod tests {
     #[test]
     fn test_enlarged_photos_have_sharper_edges() {
         let mut settings = small_page();
-        let photos = [halves(25, 50)];
+        let mut photos = [halves(25, 50)];
         // How much the middle of the edge changes from one pixel to the next.
-        let steepest = |settings: &PrintSettings| {
+        let steepest = |settings: &PrintSettings, photos: &[PrintPhoto]| {
             let progress = PrintProgress::default();
-            let pages = render_pages(settings, &photos, &Renderer::cpu(), &progress).unwrap();
+            let pages = render_pages(settings, photos, &Renderer::cpu(), &progress).unwrap();
             assert_eq!(progress.photos(), (1, 1));
             let light = |x| pages[0].image.get(x, 100)[0];
             (30..70)
                 .map(|x| light(x + 1) - light(x))
                 .fold(0.0, f32::max)
         };
-        let without = steepest(&settings);
+        let without = steepest(&settings, &photos);
         settings.enlarges = true;
-        let with = steepest(&settings);
+        let with = steepest(&settings, &photos);
         assert!(with > without * 1.2, "{with} {without}");
+        // The edits can ask for it as well.
+        settings.enlarges = false;
+        photos[0].graph.enlargement = Some(lumenark_core::Enlargement {
+            times: 4,
+            ..Default::default()
+        });
+        assert_eq!(steepest(&settings, &photos), with);
+    }
+
+    #[test]
+    fn test_very_large_prints_need_no_other_setting() {
+        let (photo, page) = ((5504, 8256), (19_866, 29_799));
+        assert_eq!(
+            network_size(photo, (6000, 9000), 4, false),
+            Some((6000, 9000))
+        );
+        assert_eq!(network_size(photo, page, 2, false), Some((11_008, 16_512)));
+        let (width, height) = network_size(photo, page, 4, false).unwrap();
+        assert!(width > 16_000 && u64::from(width) * u64::from(height) <= 400_000_000);
+        // The print fails with a message if its own setting asks for too much.
+        assert_eq!(network_size(photo, page, 4, true), Some(page));
+        // The photo has as many pixels as the network may give it.
+        assert_eq!(
+            network_size((20_000, 20_000), (30_000, 30_000), 4, false),
+            None
+        );
     }
 
     #[test]

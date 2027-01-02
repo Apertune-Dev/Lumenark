@@ -189,6 +189,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
         "develop_set_layer_param",
         "develop_export_render",
         "ai_denoise",
+        "ai_enlarge",
         "ai_mask_sky",
         "ai_mask_subject",
         "ai_mask_people",

@@ -560,6 +560,7 @@ error-nested-rule = Ein intelligenter Ordner kann nicht auf einem anderen intell
 error-no-repair-source = Kein anderer Teil des Fotos ist groß genug. Verwenden Sie eine kleinere Größe
 error-repair-not-found = Diese Reparatur gibt es nicht mehr
 error-unknown-denoise-network = Das Rauschen dieses Fotos wurde mit einer neueren Version der App entfernt
+error-unknown-enlargement-network = Dieses Foto wurde mit einer neueren Version der App vergrößert
 error-cancelled = Abgebrochen
 error-no-subject = Dort hebt sich kein Motiv ab. Ziehen Sie den Rahmen enger darum, oder verwenden Sie den Pinsel
 error-no-people = Das wurde im Foto nicht gefunden. Personen müssen groß genug und sichtbar sein
@@ -3060,6 +3061,7 @@ develop-info-file = Datei
 develop-info-format = Format
 develop-info-size = Größe
 develop-info-cropped = Zugeschnitten
+develop-info-enlarged = Vergrößert
 develop-info-hdr = HDR
 
 # { $stops } is the raw number of stops, formatted by the app.
@@ -3100,6 +3102,7 @@ develop-history-count =
 develop-history-author = { $author }: { $step }
 develop-history-part-camera-profile = Kameraprofil
 develop-history-part-ai-noise-removal = KI-Entrauschen
+develop-history-part-ai-enlargement = KI-Vergrößerung
 develop-history-part-repair = Reparatur
 develop-history-part-lens-correction = Objektivkorrektur
 develop-history-part-crop = Zuschnitt
@@ -3417,6 +3420,18 @@ develop-denoise-amount = Betrag
 develop-denoise-progress = Rauschen wird entfernt… { $percent } %
 develop-error-denoise = Das Rauschen konnte nicht entfernt werden: { $technical-details }
 develop-status-denoise-fallback = Rauschen ohne Grafikkarte entfernt, was langsamer ist ({ $technical-details })
+
+# AI enlargement as an edit. { $times } is how many times larger the width and height become.
+develop-enlarge-toggle = KI-Vergrößerung
+develop-enlarge-toggle-hint = Für große Drucke und starke Ausschnitte. Ein neuronales Netz auf diesem Computer fügt nach allen anderen Bearbeitungen Pixel mit neuen Details hinzu. Auch Exporte und Drucke verwenden es, was ohne Grafikkarte Minuten pro Foto dauert. Das Foto wird nirgendwohin gesendet
+develop-enlarge-times = { $times }×
+develop-enlarge-size = { $width } × { $height } Pixel
+develop-enlarge-too-large = Zu groß, um in voller Größe exportiert zu werden. Wählen Sie hier oder beim Export eine kleinere Größe
+develop-enlarge-zoom-in = Zoomen Sie hinein, um die neuen Details zu sehen
+
+# { $percent } is the raw formatted progress percentage.
+develop-enlarge-progress = Wird vergrößert… { $percent } %
+develop-status-enlarge-fallback = Ohne Grafikkarte vergrößert, was langsamer ist ({ $technical-details })
 
 # Dodge and burn choices. The stored layer names are raw persisted values and
 # are never localized; only the choice labels are.
@@ -6174,6 +6189,8 @@ assistant-log-title-value =
         [ai-denoise] KI-Entrauschen: { $value }
        *[other] { $tool }: { $value }
     }
+# { $times } is how many times larger the width and height are now.
+assistant-log-enlargement = KI-Vergrößerung: { $times }
 assistant-log-outcome =
     { $outcome ->
         [started] Noch nicht abgeschlossen

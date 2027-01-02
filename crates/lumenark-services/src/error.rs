@@ -224,6 +224,9 @@ pub enum ServiceError {
     #[error("The noise of this photo was removed with a newer version of the app")]
     UnknownDenoiseNetwork,
 
+    #[error("This photo was enlarged with a newer version of the app")]
+    UnknownEnlargementNetwork,
+
     #[error("Cancelled")]
     Cancelled,
 

@@ -1,6 +1,6 @@
 # ADR-060: An Own Network Enlarges Photos in the Export
 
-**Status:** Accepted. ADR-063 extends it to prints
+**Status:** Accepted. ADR-063 extends it to prints, and ADR-072 makes it an edit as well
 **Date:** 2026-12
 
 ## Context
