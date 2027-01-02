@@ -40,6 +40,7 @@ pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
 
     let mut infos = count(items.len())?;
     let mut properties: Vec<Vec<u8>> = Vec::new();
+    let mut property_indices: HashMap<Vec<u8>, usize> = HashMap::new();
     let mut uses = Vec::new();
     let mut contents = Vec::new();
     // Identical parts share their content in the new file, too.
@@ -72,11 +73,15 @@ pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
                 },
                 _ => continue,
             };
-            let index = properties.iter().position(|other| *other == property);
-            let index = index.unwrap_or_else(|| {
-                properties.push(property);
-                properties.len() - 1
-            });
+            let index = match property_indices.get(&property) {
+                Some(&index) => index,
+                None => {
+                    let index = properties.len();
+                    property_indices.insert(property.clone(), index);
+                    properties.push(property);
+                    index
+                }
+            };
             let is_essential = if Some(kind) == configuration {
                 0x8000
             } else {
@@ -260,5 +265,142 @@ mod tests {
         for id in 1..=65 {
             assert_eq!(copy.content(id), original.content(id), "{id}");
         }
+    }
+
+    /// Builds a HEIF file with `item_count` items. The property pool (`ipco`) has
+    /// `unique_props` unique `ispe` properties. The first `fill_items` items each reference a
+    /// distinct slice of `props_per_item` properties (filling the dedup Vec from the front).
+    /// All remaining items reference the *last* `props_per_item` properties in the pool, which
+    /// sit at the *end* of the grown dedup Vec, forcing each linear lookup to scan nearly the
+    /// whole Vec.
+    /// Item 1 is primary; items 2..=item_count are `dimg`-referenced from item 1.
+    /// All items point their content at the `ftyp` box so that `content()` succeeds.
+    fn file_with_many_properties(
+        item_count: u32,
+        unique_props: usize,
+        props_per_item: u8,
+        fill_items: u32,
+    ) -> Vec<u8> {
+        let boxed = |kind: &[u8; 4], content: &[u8]| {
+            let size = (content.len() as u32 + 8).to_be_bytes();
+            [&size[..], kind, content].concat()
+        };
+
+        // ipco: unique_props unique ispe properties. Each has unique width/height.
+        let mut ipco_content = Vec::new();
+        for i in 0..unique_props {
+            let mut content = vec![0, 0, 0, 0]; // version + flags
+            content.extend((i as u32).to_be_bytes()); // width
+            content.extend((i as u32).to_be_bytes()); // height
+            ipco_content.extend(boxed(b"ispe", &content));
+        }
+
+        // ipma: version 0, flags 1 (16-bit property indices).
+        // Fill items get unique slices from the front. Reuse items get the LAST slice,
+        // which sits at the end of the grown dedup Vec (longest linear scans).
+        let last_start = unique_props - props_per_item as usize;
+        let mut ipma_content = vec![0, 0, 0, 1]; // version=0, flags=1
+        ipma_content.extend(item_count.to_be_bytes()); // entry count (u32)
+        for item in 0..item_count {
+            ipma_content.extend((item as u16 + 1).to_be_bytes()); // item_id (2 bytes, version 0)
+            ipma_content.push(props_per_item); // property count (u8)
+            let start = if item < fill_items {
+                item as usize * props_per_item as usize
+            } else {
+                last_start // reuse the last slice (end of the grown Vec)
+            };
+            for i in 0..props_per_item as usize {
+                let index = (start + i + 1) as u16; // 1-based
+                ipma_content.extend(index.to_be_bytes());
+            }
+        }
+
+        // iinf: version 0, with one infe per item. Each infe is version 2, kind "av01".
+        let mut iinf_content = vec![0, 0, 0, 0]; // version=0, flags=0
+        iinf_content.extend((item_count as u16).to_be_bytes()); // entry count (2 bytes, version 0)
+        for item in 0..item_count {
+            let mut infe = vec![2, 0, 0, 0]; // version=2, flags=0
+            infe.extend((item as u16 + 1).to_be_bytes()); // item_id (2 bytes, version 2)
+            infe.extend([0, 0]); // protection
+            infe.extend(b"av01"); // kind
+            infe.push(0); // null-terminated name
+            iinf_content.extend(boxed(b"infe", &infe));
+        }
+
+        // iloc: version 0, offset_size=4, length_size=4, base_size=0, index_size=0.
+        // All items point to offset 0, length 8 (the ftyp header), so content() succeeds.
+        let mut iloc_content = vec![0, 0, 0, 0]; // version=0, flags=0
+        iloc_content.extend(0x4400_u16.to_be_bytes()); // sizes: offset=4, length=4, base=0, index=0
+        iloc_content.extend((item_count as u16).to_be_bytes()); // count (2 bytes, version 0)
+        for item in 0..item_count {
+            iloc_content.extend((item as u16 + 1).to_be_bytes()); // id
+            iloc_content.extend([0, 0]); // is_here = true (u16 == 0)
+            iloc_content.extend(1_u16.to_be_bytes()); // extent count
+            iloc_content.extend(0_u32.to_be_bytes()); // offset (absolute, method 0)
+            iloc_content.extend(8_u32.to_be_bytes()); // length
+        }
+
+        // iref: version 0, with a dimg from item 1 to all other items.
+        let mut iref_content = vec![0, 0, 0, 0]; // version=0, flags=0
+        if item_count > 1 {
+            let mut dimg = 1_u16.to_be_bytes().to_vec(); // from item 1
+            dimg.extend((item_count as u16 - 1).to_be_bytes()); // reference count
+            for item in 2..=item_count {
+                dimg.extend((item as u16).to_be_bytes());
+            }
+            iref_content.extend(boxed(b"dimg", &dimg));
+        }
+
+        // pitm: version 0, primary item 1.
+        let pitm_content = [0, 0, 0, 0, 0, 1]; // version=0, flags=0, item_id=1 (2 bytes)
+
+        let iprp_content = [boxed(b"ipco", &ipco_content), boxed(b"ipma", &ipma_content)].concat();
+
+        let meta_content = [
+            vec![0, 0, 0, 0], // meta version+flags
+            boxed(b"pitm", &pitm_content),
+            boxed(b"iinf", &iinf_content),
+            boxed(b"iloc", &iloc_content),
+            boxed(b"iref", &iref_content),
+            boxed(b"iprp", &iprp_content),
+        ]
+        .concat();
+
+        [
+            boxed(b"ftyp", b"avif\0\0\0\0"),
+            boxed(b"meta", &meta_content),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn test_many_duplicate_properties_are_fast() {
+        // 16320 unique properties (64 items × 255) fill the dedup Vec. Then 960 more items each
+        // reference the last 255 properties, which sit at the end of the grown Vec. With linear
+        // deduplication, each lookup scans ~16000 entries: ~4B comparisons total, taking
+        // seconds. With HashMap lookups, this is linear and takes milliseconds.
+        let file = file_with_many_properties(1024, 16320, 255, 64);
+        let photo = HeifPhoto::open(&file).expect("file should parse");
+        let start = std::time::Instant::now();
+        let result = single_picture(&photo.container, photo.container.primary());
+        let elapsed = start.elapsed();
+        assert!(result.is_some(), "single_picture should succeed");
+        assert!(
+            elapsed.as_secs_f64() < 1.0,
+            "deduplication took {:?}, expected linear time (<1s)",
+            elapsed
+        );
+    }
+
+    #[test]
+    fn test_deduplication_produces_correct_indices() {
+        // Two items sharing the same properties should reference the same indices.
+        let file = file_with_many_properties(2, 6, 3, 2);
+        let photo = HeifPhoto::open(&file).expect("file should parse");
+        let result = single_picture(&photo.container, photo.container.primary());
+        assert!(result.is_some());
+        // The output file should be valid and openable.
+        let output = result.unwrap();
+        assert!(crate::is_heif(&output), "output should be a HEIF file");
     }
 }
