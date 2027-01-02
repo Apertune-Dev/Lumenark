@@ -86,9 +86,11 @@ pub use error::ServiceError;
 pub use export::{
     BatchExportReport, BuiltinExportPreset, BuiltinExportPresetKind, ExportBatch,
     ExportDestination, ExportFiles, ExportItem, ExportJob, ExportOutcome, ExportPreset,
-    ExportProgress, ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy, PhotoExport,
-    StoredPhoto, StoredQueue, builtin_preset_descriptors, builtin_presets, export_image,
-    export_image_with_policy, find_export_preset, rename_export_preset, was_lossless,
+    ExportProgress, ExportQueueFile, ExportRun, ExportTargets, LOGO_FOLDER, LOGO_FORMATS,
+    OverwritePolicy, PhotoExport, StoredPhoto, StoredQueue, WatermarkPreview, add_logo,
+    builtin_preset_descriptors, builtin_presets, export_image, export_image_with_policy,
+    find_export_preset, font_families, logo_folder, preview_watermark, rename_export_preset,
+    was_lossless,
 };
 pub use hub::{
     DeletedPhotos, Exchange, FeedbackNews, HubCheck, HubConnection, HubExchange, HubSetup,

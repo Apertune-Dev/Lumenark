@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Käytetään jokaisessa viennissä. Projektin 
 settings-watermark-text = Teksti
 settings-watermark-position = Sijainti
 settings-watermark-size = Koko
-settings-watermark-size-value = { $scale } leveydestä
 settings-watermark-opacity = Peittävyys
 settings-watermark-color = Väri
 watermark-position = { $position ->

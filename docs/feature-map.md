@@ -67,6 +67,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | The user wants to | Starts at | Must see in the end | Requirements |
 |---|---|---|---|
 | Export photos | Selected photos, then **Export** | Files that other programs open with the edits, the chosen size, and the metadata. The originals are unchanged | `export`: Export Formats, Export Resize, Metadata Control, Non-Destructive Export |
+| Add a watermark | **Export**, **Watermark**, then **Logo** and **Choose logo…**, or the same in **Project settings…** | The logo in the preview, moved by dragging, and at the same place in the files, also after the chosen file was deleted | `export`: Watermarking |
 | Close during an export | Closing the window | A question, and the rest after the next start | `export`: Close during an Export, Keep the Export Queue |
 | Print | **Print**, then **Save as PDF…** | A page with the photos as in the preview, with their latest edits, and the chosen text below them | `export`: Prints in the Background, Print Layouts, Captions in Prints |
 | Publish a gallery | **Export and publish…** with a Lumenark Hub | A link that opens in a browser, and stops working when it ends | `export`: Publish to a Gallery, Permissions of a Gallery |

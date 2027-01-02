@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = প্রতিটি এক্সপোর্
 settings-watermark-text = টেক্সট
 settings-watermark-position = অবস্থান
 settings-watermark-size = আকার
-settings-watermark-size-value = প্রস্থের { $scale }
 settings-watermark-opacity = অস্বচ্ছতা
 settings-watermark-color = রঙ
 watermark-position = { $position ->

@@ -4,11 +4,14 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use lumenark_core::{FolderId, ImageId, PhotoFilter, Place, ProjectFolder, ProjectSettings};
+use lumenark_core::{
+    FolderId, ImageId, PhotoFilter, Place, ProjectFolder, ProjectSettings, WatermarkConfig,
+};
 use lumenark_services::{ProjectFolderCheck, ServiceError, check_project_folder};
 
 use crate::app::LumenarkApp;
 use crate::export::presets::builtin_preset_name;
+use crate::export::watermark::WatermarkOwner;
 use crate::import::view::ui_folder_field_localized;
 use crate::library::view::LibraryView;
 use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
@@ -24,7 +27,9 @@ pub(crate) struct ProjectSettingsDialog {
     export_preset: String,
     /// Whether a watermark is configured (false = none).
     watermark_enabled: bool,
-    watermark: lumenark_core::WatermarkConfig,
+    watermark: WatermarkConfig,
+    /// The photo on which the watermark is shown.
+    photo: Option<ImageId>,
     /// Empty without a folder on disk.
     disk_folder: String,
     originals_name: String,
@@ -54,6 +59,13 @@ impl LibraryView {
         if let Some(dialog) = dialog.filter(|dialog| dialog.folder_id == project) {
             dialog.check = check;
         }
+    }
+
+    /// The watermark of a project, if its settings are open.
+    pub(crate) fn project_watermark(&mut self, project: FolderId) -> Option<&mut WatermarkConfig> {
+        let dialog = self.project_settings_dialog.as_mut();
+        let dialog = dialog.filter(|dialog| dialog.folder_id == project);
+        dialog.map(|dialog| &mut dialog.watermark)
     }
 
     /// Show the photos of a project that are stored elsewhere.
@@ -95,7 +107,7 @@ impl LibraryView {
 
 impl ProjectSettingsDialog {
     fn settings(&self) -> ProjectSettings {
-        // Serialize the watermark to JSON when enabled with text.
+        // Serialize the watermark to JSON when enabled and not empty.
         let has_watermark = self.watermark_enabled && !self.watermark.is_empty();
         let watermark = has_watermark.then(|| serde_json::to_string(&self.watermark).ok());
         let text = |text: &String| (!text.is_empty()).then(|| text.clone());
@@ -227,8 +239,16 @@ impl LumenarkApp {
         let watermark = settings
             .watermark
             .as_deref()
-            .and_then(|json| serde_json::from_str::<lumenark_core::WatermarkConfig>(json).ok());
+            .and_then(|json| serde_json::from_str::<WatermarkConfig>(json).ok());
         let watermark = watermark.unwrap_or_default();
+        let library = &self.library.library;
+        let photos = library.photos(Place::Folder(id), &PhotoFilter::default());
+        let is_photo = |id: &ImageId| {
+            let image = library.image(*id);
+            image.is_some_and(|image| !image.format.is_video())
+        };
+        let photo = photos.into_iter().find(is_photo);
+        self.forget_watermark_preview(WatermarkOwner::Project(id));
         let saved_folder = (settings.disk_folder.as_ref()).map(|folder| folder.path.clone());
         if let Some(folder) = saved_folder.clone() {
             let photos = self.library.library.files_in_folder(id);
@@ -245,6 +265,7 @@ impl LumenarkApp {
             export_preset: settings.export_preset.unwrap_or_default(),
             watermark_enabled: !watermark.is_empty(),
             watermark,
+            photo,
             disk_folder: folder.path.display().to_string(),
             originals_name: folder.originals,
             exports_name: folder.exports,
@@ -256,9 +277,10 @@ impl LumenarkApp {
 
     /// Render the project settings dialog.
     pub(crate) fn ui_project_settings_dialog(&mut self, ctx: &egui::Context) {
-        if self.library.project_settings_dialog.is_none() {
+        // Taken out, because its fields need the rest of the app.
+        let Some(mut dialog) = self.library.project_settings_dialog.take() else {
             return;
-        }
+        };
         // Collect the choices before borrowing the dialog state. Values remain
         // raw persisted names; only their display labels are localized.
         let develop_presets: Vec<OptionalChoice> = self
@@ -294,19 +316,19 @@ impl LumenarkApp {
         let mut cancel = false;
         let mut shows_elsewhere = false;
 
-        {
-            let Some(dialog) = &mut self.library.project_settings_dialog else {
-                return;
-            };
-            egui::Window::new(localization.text(MessageId::LibraryProjectSettingsTitle))
-                // The title is display-only; this salt preserves the window
-                // identity when its translation changes.
-                .id(egui::Id::unique("Project settings"))
-                .collapsible(false)
-                .resizable(false)
-                .open(&mut open)
-                .show(ctx, |ui| {
-                    ui.set_width(WIDTH);
+        // The buttons stay visible in small windows.
+        let max_height = (ctx.content_rect().height() - 110.0).max(100.0);
+        egui::Window::new(localization.text(MessageId::LibraryProjectSettingsTitle))
+            // The title is display-only; this salt preserves the window
+            // identity when its translation changes.
+            .id(egui::Id::unique("Project settings"))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH);
+                let content = egui::ScrollArea::vertical().max_height(max_height);
+                content.show(ui, |ui| {
                     ui.label(localization.text(MessageId::LibraryDefaultDevelopPreset));
                     ui_optional_choice(
                         ui,
@@ -332,34 +354,33 @@ impl LumenarkApp {
                         localization.text(MessageId::SettingsWatermarkEnabled),
                     );
                     if dialog.watermark_enabled {
-                        crate::settings::ui_watermark_fields(
-                            ui,
-                            "project_watermark",
-                            &mut dialog.watermark,
-                            &localization,
-                        );
+                        let owner = WatermarkOwner::Project(dialog.folder_id);
+                        let photo = dialog.photo;
+                        self.ui_watermark_fields(ui, owner, &mut dialog.watermark, photo);
                     }
 
                     ui.separator();
                     shows_elsewhere = dialog.ui_disk_folder(ui, &localization);
-
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(localization.text(MessageId::ActionSave))
-                            .clicked()
-                        {
-                            save = true;
-                        }
-                        if ui
-                            .button(localization.text(MessageId::DialogCancel))
-                            .clicked()
-                        {
-                            cancel = true;
-                        }
-                    });
                 });
-        }
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(localization.text(MessageId::ActionSave))
+                        .clicked()
+                    {
+                        save = true;
+                    }
+                    if ui
+                        .button(localization.text(MessageId::DialogCancel))
+                        .clicked()
+                    {
+                        cancel = true;
+                    }
+                });
+            });
+
+        self.library.project_settings_dialog = Some(dialog);
 
         if shows_elsewhere
             && let Some(dialog) = self.library.project_settings_dialog.take()
@@ -494,6 +515,7 @@ mod tests {
             export_preset: String::new(),
             watermark_enabled: false,
             watermark: lumenark_core::WatermarkConfig::default(),
+            photo: None,
             disk_folder: " ".into(),
             originals_name: "Raw ".into(),
             exports_name: ProjectFolder::EXPORTS.into(),

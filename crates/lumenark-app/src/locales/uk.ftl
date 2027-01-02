@@ -363,7 +363,6 @@ settings-watermark-enabled-hint = Застосовується до кожног
 settings-watermark-text = Текст
 settings-watermark-position = Позиція
 settings-watermark-size = Розмір
-settings-watermark-size-value = { $scale } від ширини
 settings-watermark-opacity = Непрозорість
 settings-watermark-color = Колір
 watermark-position = { $position ->

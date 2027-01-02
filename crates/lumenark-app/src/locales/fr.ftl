@@ -299,7 +299,6 @@ settings-watermark-enabled-hint = Appliqué à chaque exportation. Un filigrane 
 settings-watermark-text = Texte
 settings-watermark-position = Position
 settings-watermark-size = Taille
-settings-watermark-size-value = { $scale } de la largeur
 settings-watermark-opacity = Opacité
 settings-watermark-color = Couleur
 watermark-position = { $position ->

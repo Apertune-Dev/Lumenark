@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Εφαρμόζεται σε κάθε εξαγ�
 settings-watermark-text = Κείμενο
 settings-watermark-position = Θέση
 settings-watermark-size = Μέγεθος
-settings-watermark-size-value = { $scale } του πλάτους
 settings-watermark-opacity = Αδιαφάνεια
 settings-watermark-color = Χρώμα
 watermark-position = { $position ->

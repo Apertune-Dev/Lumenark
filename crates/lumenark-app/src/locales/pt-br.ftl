@@ -356,7 +356,6 @@ settings-watermark-enabled-hint = Aplicada a cada exportação. Uma marca de ág
 settings-watermark-text = Texto
 settings-watermark-position = Posição
 settings-watermark-size = Tamanho
-settings-watermark-size-value = { $scale } da largura
 settings-watermark-opacity = Opacidade
 settings-watermark-color = Cor
 watermark-position = { $position ->

@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Inilalapat sa bawat pag-export. Pinapawalang-b
 settings-watermark-text = Teksto
 settings-watermark-position = Posisyon
 settings-watermark-size = Laki
-settings-watermark-size-value = { $scale } ng lapad
 settings-watermark-opacity = Opacity
 settings-watermark-color = Kulay
 watermark-position = { $position ->

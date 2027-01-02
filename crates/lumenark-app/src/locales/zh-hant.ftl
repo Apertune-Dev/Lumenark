@@ -338,7 +338,6 @@ settings-watermark-enabled-hint = 套用於所有匯出。專案的浮水印優�
 settings-watermark-text = 文字
 settings-watermark-position = 位置
 settings-watermark-size = 大小
-settings-watermark-size-value = 寬度的 { $scale }
 settings-watermark-opacity = 不透明度
 settings-watermark-color = 顏色
 watermark-position =

@@ -355,7 +355,6 @@ settings-watermark-enabled-hint = Se aplică la fiecare export. Un filigran de p
 settings-watermark-text = Text
 settings-watermark-position = Poziție
 settings-watermark-size = Dimensiune
-settings-watermark-size-value = { $scale } din lățime
 settings-watermark-opacity = Opacitate
 settings-watermark-color = Culoare
 watermark-position = { $position ->

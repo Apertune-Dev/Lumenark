@@ -869,7 +869,7 @@ impl LumenarkApp {
                     .text(MessageId::ExportWatermarkProjectHint),
             );
         } else {
-            self.settings.ui_watermark(ui, &self.localization);
+            self.ui_global_watermark(ui);
         }
     }
 

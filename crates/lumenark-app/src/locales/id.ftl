@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Diterapkan pada setiap ekspor. Tanda air proye
 settings-watermark-text = Teks
 settings-watermark-position = Posisi
 settings-watermark-size = Ukuran
-settings-watermark-size-value = { $scale } dari lebar
 settings-watermark-opacity = Opasitas
 settings-watermark-color = Warna
 watermark-position = { $position ->

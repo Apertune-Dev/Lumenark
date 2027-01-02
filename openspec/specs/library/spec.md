@@ -1281,6 +1281,19 @@ It SHALL NOT replace or remove any that are there.
 - **WHEN** a user imported a look or installed a plugin since the last backup
 - **THEN** this SHALL count as a change when the application decides whether to ask for a backup
 
+### Requirement: Logos in Backups
+
+Backups SHALL contain the logos that the user added for watermarks. Restoring a backup SHALL add those that are not on
+the computer, even if the user keeps the current settings, because projects use them. It SHALL NOT replace or remove any.
+
+#### Scenario: New computer
+- **WHEN** a user restores a backup on a computer without the logos
+- **THEN** exports from projects with a logo as their watermark SHALL have it
+
+#### Scenario: Damaged logo
+- **WHEN** a logo in the backup is damaged
+- **THEN** it SHALL NOT be added, and the application SHALL name it
+
 ### Requirement: ICC Files in Backups
 
 Backups SHALL contain the ICC files that settings, settings profiles, and export presets refer to.

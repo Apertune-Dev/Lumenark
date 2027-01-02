@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Minden exportálásra alkalmazva. Egy projekt 
 settings-watermark-text = Szöveg
 settings-watermark-position = Pozíció
 settings-watermark-size = Méret
-settings-watermark-size-value = A szélesség { $scale }%-a
 settings-watermark-opacity = Átlátszatlanság
 settings-watermark-color = Szín
 watermark-position = { $position ->

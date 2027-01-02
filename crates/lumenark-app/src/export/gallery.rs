@@ -296,7 +296,8 @@ impl PublishDialog {
                 ui.horizontal(|ui| {
                     match watermark {
                         Some(watermark) => {
-                            let args = MessageArgs::new().with("text", watermark.text.as_str());
+                            let label = watermark.label();
+                            let args = MessageArgs::new().with("text", label.as_str());
                             ui.label(localization.format(MessageId::GalleryWatermarkValue, &args))
                         }
                         None => ui.label(localization.text(MessageId::GalleryWatermarkNone)),

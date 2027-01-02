@@ -338,7 +338,6 @@ settings-watermark-enabled-hint = 应用于所有导出。项目的水印优先�
 settings-watermark-text = 文字
 settings-watermark-position = 位置
 settings-watermark-size = 大小
-settings-watermark-size-value = 宽度的 { $scale }
 settings-watermark-opacity = 不透明度
 settings-watermark-color = 颜色
 watermark-position =

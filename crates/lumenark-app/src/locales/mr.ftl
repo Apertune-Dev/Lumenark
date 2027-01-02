@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = प्रत्येक निर्यात
 settings-watermark-text = मजकूर
 settings-watermark-position = स्थान
 settings-watermark-size = आकार
-settings-watermark-size-value = रुंदीच्या { $scale }
 settings-watermark-opacity = अपारदर्शकता
 settings-watermark-color = रंग
 watermark-position = { $position ->

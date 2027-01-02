@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = ஒவ்வொரு ஏற்றுமதி
 settings-watermark-text = உரை
 settings-watermark-position = நிலை
 settings-watermark-size = அளவு
-settings-watermark-size-value = அகலத்தில் { $scale }
 settings-watermark-opacity = ஒளிபுகாமை
 settings-watermark-color = வண்ணம்
 watermark-position = { $position ->

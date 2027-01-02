@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Her dışa aktarmaya uygulanır. Proje filigra
 settings-watermark-text = Metin
 settings-watermark-position = Konum
 settings-watermark-size = Boyut
-settings-watermark-size-value = Genişliğin { $scale } kadarı
 settings-watermark-opacity = Opaklık
 settings-watermark-color = Renk
 watermark-position = { $position ->

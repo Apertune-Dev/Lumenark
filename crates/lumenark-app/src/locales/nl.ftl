@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Wordt op elke export toegepast. Een projectwat
 settings-watermark-text = Tekst
 settings-watermark-position = Positie
 settings-watermark-size = Grootte
-settings-watermark-size-value = { $scale } van de breedte
 settings-watermark-opacity = Dekking
 settings-watermark-color = Kleur
 watermark-position = { $position ->

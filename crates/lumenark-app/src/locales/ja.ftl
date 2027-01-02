@@ -323,7 +323,6 @@ settings-watermark-enabled-hint = すべての書き出しに適用されます�
 settings-watermark-text = テキスト
 settings-watermark-position = 位置
 settings-watermark-size = サイズ
-settings-watermark-size-value = 幅の { $scale }
 settings-watermark-opacity = 不透明度
 settings-watermark-color = 色
 watermark-position = { $position ->

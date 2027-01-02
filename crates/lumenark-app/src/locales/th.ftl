@@ -323,7 +323,6 @@ settings-watermark-enabled-hint = ใช้กับทุกการส่ง�
 settings-watermark-text = ข้อความ
 settings-watermark-position = ตำแหน่ง
 settings-watermark-size = ขนาด
-settings-watermark-size-value = { $scale } ของความกว้าง
 settings-watermark-opacity = ความทึบแสง
 settings-watermark-color = สี
 watermark-position = { $position ->

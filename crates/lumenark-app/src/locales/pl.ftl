@@ -363,7 +363,6 @@ settings-watermark-enabled-hint = Stosowany do każdego eksportu. Znak wodny pro
 settings-watermark-text = Tekst
 settings-watermark-position = Pozycja
 settings-watermark-size = Rozmiar
-settings-watermark-size-value = { $scale } szerokości
 settings-watermark-opacity = Krycie
 settings-watermark-color = Kolor
 watermark-position = { $position ->

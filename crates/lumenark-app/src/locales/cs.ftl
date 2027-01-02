@@ -355,7 +355,6 @@ settings-watermark-enabled-hint = Použije se na každý export. Vodoznak projek
 settings-watermark-text = Text
 settings-watermark-position = Poloha
 settings-watermark-size = Velikost
-settings-watermark-size-value = { $scale } šířky
 settings-watermark-opacity = Krytí
 settings-watermark-color = Barva
 watermark-position = { $position ->

@@ -275,7 +275,6 @@ settings-watermark-enabled-hint = 모든 내보내기에 적용됩니다. 프로
 settings-watermark-text = 텍스트
 settings-watermark-position = 위치
 settings-watermark-size = 크기
-settings-watermark-size-value = 너비의 { $scale }
 settings-watermark-opacity = 불투명도
 settings-watermark-color = 색상
 watermark-position = { $position ->

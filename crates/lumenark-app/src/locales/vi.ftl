@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Áp dụng cho mọi lần xuất. Việc đó
 settings-watermark-text = Nội dung
 settings-watermark-position = Vị trí
 settings-watermark-size = Kích thước
-settings-watermark-size-value = { $scale } chiều rộng
 settings-watermark-opacity = Độ mờ đục
 settings-watermark-color = Màu
 watermark-position = { $position ->

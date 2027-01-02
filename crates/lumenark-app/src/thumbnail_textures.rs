@@ -237,6 +237,22 @@ impl LumenarkApp {
         }
         thumbnails.limit();
     }
+
+    /// Slow work that returns the small picture of a photo with its saved edits, in sRGB. `None` if
+    /// there cannot be one.
+    pub(crate) fn thumbnail_work(
+        &self,
+        id: ImageId,
+    ) -> Option<impl FnOnce() -> Result<RgbaImage, ServiceError> + Send + use<>> {
+        let (image, graph) = self.catalog.as_ref()?.get_image(id).ok()?;
+        let storage = self.library.thumbnails.storage.clone();
+        let renderer = Arc::clone(&self.renderer);
+        let preview = self.library.shared.preview_of(id);
+        (!image.format.is_video()).then_some(move || match preview {
+            Some(path) => load_preview(&path, Some(THUMBNAIL_SIZE)),
+            None => storage.load(&renderer, &image, &graph),
+        })
+    }
 }
 
 #[cfg(test)]

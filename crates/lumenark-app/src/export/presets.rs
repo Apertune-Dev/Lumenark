@@ -72,7 +72,8 @@ fn summary(preset: &ExportPreset, localization: &Localizer) -> String {
     }
     let watermark = preset.watermark.as_ref();
     if let Some(watermark) = watermark.and_then(|watermark| watermark.active()) {
-        let args = MessageArgs::new().with("text", watermark.text.as_str());
+        let label = watermark.label();
+        let args = MessageArgs::new().with("text", label.as_str());
         lines.push(localization.format(MessageId::ExportPresetSummaryWatermark, &args));
     }
     if let Some(destination) = preset.destination() {

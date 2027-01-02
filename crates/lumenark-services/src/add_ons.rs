@@ -1,5 +1,5 @@
-//! Files that users add to the app: looks, camera profiles, lens profiles, color profiles, and
-//! plugins.
+//! Files that users add to the app: looks, camera profiles, lens profiles, color profiles,
+//! plugins, and logos for watermarks.
 //!
 //! The modules below import and keep each kind. This file puts them into backups, because photos
 //! need them to look the same on another computer.
@@ -18,6 +18,7 @@ use lumenark_image::{effect_problem, look_file_problem};
 use tracing::warn;
 
 use crate::error::ServiceError;
+use crate::export::watermark;
 
 pub(crate) mod color_profiles;
 mod lens_profiles;
@@ -37,6 +38,7 @@ pub use profile_check::ProfileCheck;
 const LOOKS: &str = "looks/";
 const LENS_PROFILES: &str = "lens-profiles/";
 const PLUGINS: &str = "plugins/";
+const LOGOS: &str = "logos/";
 const PACKED: &str = ".gz";
 /// Much more than any file has. A damaged backup must not fill the memory.
 const MAX_SIZE: u64 = 256 << 20;
@@ -47,6 +49,8 @@ pub struct AddOns {
     pub looks: PathBuf,
     pub lens_profiles: PathBuf,
     pub plugins: PathBuf,
+    /// For watermarks.
+    pub logos: PathBuf,
 }
 
 /// One failure in an add-on restore report. Raw names stay data; the two
@@ -154,6 +158,11 @@ impl AddOns {
                 files.push(file);
             }
         }
+        for path in watermark::stored_logos(&self.logos)? {
+            if let Some(file) = read_path(LOGOS, path)? {
+                files.push(file);
+            }
+        }
         Ok(files)
     }
 
@@ -163,7 +172,7 @@ impl AddOns {
             self.looks.join(look_library::INDEX),
             self.plugins.join(plugins::DISABLED),
         ];
-        let paths = [&self.looks, &self.lens_profiles, &self.plugins]
+        let paths = [&self.looks, &self.lens_profiles, &self.plugins, &self.logos]
             .into_iter()
             .chain(&lists);
         paths
@@ -195,6 +204,8 @@ impl AddOns {
         if !plugins.is_empty() {
             Plugins::load(self.plugins.clone()).restore(plugins, &mut report);
         }
+        let logos = unpack_all(files, LOGOS, &mut report);
+        watermark::restore_logos(&self.logos, &logos, &mut report);
         report
     }
 
@@ -317,7 +328,7 @@ fn unpack_all(files: &[ExtraFile], folder: &str, report: &mut RestoredAddOns) ->
             Err(e) => {
                 warn!(name, error = %e, "The backup contains a damaged file");
                 // Looks are reported with their own names.
-                if folder == PLUGINS {
+                if folder == PLUGINS || folder == LOGOS {
                     report.failed.push(AddOnFailure::Raw(name.to_string()));
                 }
             }

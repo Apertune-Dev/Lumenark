@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Tillämpas på varje export. En projektvattens
 settings-watermark-text = Text
 settings-watermark-position = Position
 settings-watermark-size = Storlek
-settings-watermark-size-value = { $scale } av bredd
 settings-watermark-opacity = Opacitet
 settings-watermark-color = Färg
 watermark-position = { $position ->

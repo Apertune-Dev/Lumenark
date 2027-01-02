@@ -569,6 +569,7 @@ mod tests {
                     looks: dir.path().join("looks"),
                     lens_profiles: dir.path().join("lens-profiles"),
                     plugins: dir.path().join("plugins"),
+                    logos: dir.path().join("logos"),
                 },
                 color_profiles: dir.path().join("color-profiles"),
             };
