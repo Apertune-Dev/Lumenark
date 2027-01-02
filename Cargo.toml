@@ -138,9 +138,11 @@ windows = { version = "0.101", default-features = false, features = [
 wayland-client = "0.31.11"
 wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 # Read the pens of tablets on Wayland, same versions as in winit (ADR-043). The toolkit is only used to
-# recognize the title bars that winit draws.
+# recognize the title bars that winit draws. winit 0.30 still uses 0.19, so this 0.20 bump is blocked
+# until winit uses 0.20 as well: with different versions the title-bar data that winit writes no
+# longer downcasts, and title bars would be mistaken for the second window (ADR-043).
 raw-window-handle = { version = "0.6", features = ["std"] }
-smithay-client-toolkit = { version = "0.19.2", default-features = false }
+smithay-client-toolkit = { version = "0.20.0", default-features = false }
 # Receives files dragged from other programs on Wayland, same version as in egui-winit (ADR-067)
 smithay-clipboard = "0.7.3"
 # The profiles that desktops set for X11, same version as in winit (ADR-035)
