@@ -6,8 +6,8 @@
 //! ```
 //!
 //! It fails if a photo cannot be decoded, is turned wrong, or has another size, other colors, or less metadata than the
-//! file says. With a second folder, it also saves each photo beside the picture of the camera, for what numbers do not
-//! see. The results are in `docs/cameras.md`.
+//! file says. With a second folder, it also saves the photo, its small version for thumbnails, and the picture of the
+//! camera side by side, for what numbers do not see. The results are in `docs/cameras.md`.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -29,9 +29,10 @@ const PICTURE: u32 = 480;
 const AREAS: u32 = 32;
 /// Cameras of large sensors need several gigabytes for a photo.
 const AT_ONCE: usize = 2;
-/// How far the average color can be away from that of the camera, in OKLab. Each camera has a style of its own, which
-/// is not a mistake. A wrong white balance or a wrong color matrix is further away.
-const COLOR_LIMIT: f32 = 0.035;
+/// How far the color of an area can be away from that of the camera on average, in OKLab. Each camera has a style of its
+/// own, which is not a mistake: for Sony cameras, it is up to 0.011. Without any color, it was 0.027 and more, and with red
+/// and blue swapped, 0.045 and more.
+const COLOR_LIMIT: f32 = 0.02;
 /// How similar the brightness of all areas must be to know which side is up.
 const SIMILAR: f32 = 0.6;
 
@@ -83,7 +84,7 @@ struct Report {
     size: (u32, u32),
     lens: String,
     has_lens_data: bool,
-    /// Distance of the average color, and by how much the photo is brighter, both compared with the camera.
+    /// Distance of the colors, and by how much the photo is brighter, both compared with the camera.
     difference: Option<(f32, f32)>,
     problems: Vec<String>,
 }
@@ -119,10 +120,14 @@ fn check(path: &Path) -> Result<(Report, Option<RgbImage>), Box<dyn Error>> {
     let small = finished(decode_reduced(path)?)?;
 
     let (colors, small_colors) = (Areas::new(&photo), Areas::new(&small));
-    if colors.similarity(&small_colors, Orientation::Normal) < 0.95
-        || colors.color_distance(&small_colors) > COLOR_LIMIT / 2.0
-    {
-        problems.push("small version looks different".to_string());
+    let (similarity, color) = (
+        colors.similarity(&small_colors, Orientation::Normal),
+        colors.color_distance(&small_colors),
+    );
+    if similarity < 0.95 || color > COLOR_LIMIT / 2.0 {
+        problems.push(format!(
+            "small version looks different (similarity {similarity:.2}, color {color:.3})"
+        ));
     }
 
     let raw = FlashRaw::open(std::fs::read(path)?)?;
@@ -132,31 +137,35 @@ fn check(path: &Path) -> Result<(Report, Option<RgbImage>), Box<dyn Error>> {
         } else {
             size
         };
-        let differs = |a: u32, b: u32| f64::from(a.abs_diff(b)) > f64::from(b) * 0.02;
-        if differs(info.size.0, size.0) || differs(info.size.1, size.1) {
+        // Some cameras state the size of their smaller JPEG file here.
+        let shape = |(width, height): (u32, u32)| f64::from(width) / f64::from(height);
+        let is_larger = f64::from(size.0) > f64::from(info.size.0) * 1.02;
+        if is_larger || (shape(info.size) / shape(size) - 1.0).abs() > 0.02 {
             problems.push(format!("camera says {} × {}", size.0, size.1));
         }
     }
     let mut difference = None;
-    let mut picture = None;
+    let picture;
     match camera_picture(&raw) {
         Some(camera) => {
             let camera_colors = Areas::new(&camera);
             problems.extend(colors.turned(&camera_colors));
             let color = colors.color_distance(&camera_colors);
-            if color > COLOR_LIMIT {
+            // A camera that is set to black and white still stores all colors in the RAW data.
+            if color > COLOR_LIMIT && !camera_colors.is_grey() {
                 problems.push("other colors than the camera".to_string());
             }
             difference = Some((color, colors.brightness() - camera_colors.brightness()));
-            picture = Some(side_by_side(&photo, &camera)?);
+            picture = Some(side_by_side(&[&photo, &small, &camera])?);
         }
-        None => picture = picture.or(Some(side_by_side(&photo, &small)?)),
+        None => picture = Some(side_by_side(&[&photo, &small])?),
     }
     let camera = [info.exif.camera_maker, info.exif.camera];
     let report = Report {
         camera: camera.into_iter().flatten().collect::<Vec<_>>().join(" "),
         size: info.size,
-        lens: info.shot.lens.unwrap_or_default(),
+        // Sigma writes "Art | 024", which would be two columns.
+        lens: info.shot.lens.unwrap_or_default().replace('|', "/"),
         has_lens_data: info.lens_profile.is_some(),
         difference,
         problems,
@@ -229,11 +238,17 @@ const TURNS: [(Orientation, &str); 8] = [
     (Orientation::Rotate270, "on its right side"),
 ];
 
-fn side_by_side(photo: &RgbImage, other: &RgbImage) -> Result<RgbImage, Box<dyn Error>> {
-    let width = photo.width() + 8 + other.width();
-    let mut picture = RgbImage::new(width, photo.height().max(other.height()));
-    picture.copy_from(photo, 0, 0)?;
-    picture.copy_from(other, photo.width() + 8, 0)?;
+fn side_by_side(images: &[&RgbImage]) -> Result<RgbImage, Box<dyn Error>> {
+    const GAP: u32 = 8;
+
+    let width = images.iter().map(|image| image.width() + GAP).sum();
+    let height = images.iter().map(|image| image.height()).max();
+    let mut picture = RgbImage::new(width, height.unwrap_or_default());
+    let mut x = 0;
+    for image in images {
+        picture.copy_from(*image, x, 0)?;
+        x += image.width() + GAP;
+    }
     Ok(picture)
 }
 
@@ -250,13 +265,15 @@ impl Areas {
         average(self.0.iter().map(|color| color[0]))
     }
 
-    /// How far the average color is away, without the brightness.
+    /// How far the color of an area is away on average, without the brightness. The average color of the whole photo can be
+    /// right although red and green things are not.
     fn color_distance(&self, other: &Self) -> f32 {
-        let [a, b] = [1, 2].map(|i| {
-            let average = |areas: &Self| average(areas.0.iter().map(|color| color[i]));
-            average(self) - average(other)
-        });
-        a.hypot(b)
+        let areas = self.0.iter().zip(&other.0);
+        average(areas.map(|(a, b)| (a[1] - b[1]).hypot(a[2] - b[2])))
+    }
+
+    fn is_grey(&self) -> bool {
+        average(self.0.iter().map(|color| color[1].hypot(color[2]))) < 0.003
     }
 
     /// Correlation of the brightness, from -1 to 1, if `self` is turned first.

@@ -3,25 +3,29 @@
 
     python3 fetch.py FOLDER
 
-The photos are from https://raw.pixls.us, from the set that only has photos in the public domain (CC0). They are only
-used for testing, and are not part of the repository or the app.
+The photos are from RawDB, https://rawdb.dnglab.org, and only those that are in the public domain there (CC0). They are
+only used for testing, and are not part of the repository or the app.
 
-photos.sha256 lists them, in the format of sha256sum and with the paths of the archive. Files that exist already and
-are complete are not downloaded again, so the script can be started again.
+photos.sha256 lists them, in the format of sha256sum and with the paths of RawDB: maker, model, kind, and file. RawDB
+allows about 20 downloads in ten minutes, so this takes about an hour. Files that exist already and are complete are not
+downloaded again, so the script can be started again.
 """
 
 import argparse
-import concurrent.futures
 import hashlib
 import pathlib
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
-ARCHIVE = "https://raw.pixls.us/data-unique/"
+ARCHIVE = "https://rawdb.dnglab.org/api/download/"
 LIST = pathlib.Path(__file__).with_name("photos.sha256")
-# The archive is run by volunteers.
-AT_ONCE = 3
+AGENT = "lumenark-camera-check/1.0"
+# Seconds to wait if the archive does not say how long
+PAUSE = 60
+TRIES = 20
 
 
 def photos(text):
@@ -48,14 +52,24 @@ def download(archive, folder, checksum, path):
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
     url = archive + urllib.parse.quote(str(path))
-    for attempt in range(3):
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    for attempt in range(1, TRIES + 1):
         try:
-            with urllib.request.urlopen(url, timeout=60) as response, part.open("wb") as file:
+            with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as file:
                 while block := response.read(1 << 20):
                     file.write(block)
+                # A connection that is lost looks like the end of the file.
+                if file.tell() != int(response.headers.get("Content-Length", file.tell())):
+                    raise OSError("the connection was lost")
             break
+        except urllib.error.HTTPError as error:
+            # Too many downloads, which ends by waiting. Anything else does not.
+            if error.code != 429 or attempt == TRIES:
+                raise
+            pause = error.headers.get("Retry-After", "")
+            time.sleep(int(pause) + 1 if pause.isdecimal() else PAUSE)
         except OSError:
-            if attempt == 2:
+            if attempt >= 3:
                 raise
     if checksum_of(part) != checksum:
         part.unlink()
@@ -72,15 +86,13 @@ def main():
 
     files = list(photos(options.list.read_text(encoding="utf-8")))
     failed = 0
-    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-        tasks = {
-            pool.submit(download, options.archive, options.folder, checksum, path): path
-            for checksum, path in files
-        }
-        for task in concurrent.futures.as_completed(tasks):
-            if task.exception():
-                failed += 1
-                print(f"{tasks[task]}: {task.exception()}", file=sys.stderr)
+    for number, (checksum, path) in enumerate(files, 1):
+        try:
+            download(options.archive, options.folder, checksum, path)
+            print(f"{number} of {len(files)}: {path}", flush=True)
+        except (OSError, ValueError) as error:
+            failed += 1
+            print(f"{path}: {error}", file=sys.stderr, flush=True)
     print(f"{len(files) - failed} photos, {failed} failed")
     return 1 if failed else 0
 

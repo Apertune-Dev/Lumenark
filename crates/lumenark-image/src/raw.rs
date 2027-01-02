@@ -143,9 +143,29 @@ fn exif_number(orientation: Orientation) -> u8 {
 
 fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, Option<Look>)> {
     let mut options = DecodeOptions::new(OutputFormat::LinearRgbF16);
+    // Half the size takes the colors from blocks of 2 x 2 pixels. Those of X-Trans sensors do not all have red and blue,
+    // and the decoder then uses black for them, so the photo would be too green.
+    let has_small_blocks = raw
+        .frame_info()
+        .cfa
+        .is_none_or(|pattern| (pattern.width(), pattern.height()) == (2, 2));
     if is_reduced {
-        options.demosaic = Demosaic::HalfSize;
+        options.demosaic = if has_small_blocks {
+            Demosaic::HalfSize
+        } else {
+            Demosaic::Bilinear
+        };
     }
+    let halve = |(image, look): (LinearImage, Option<Look>)| {
+        if !is_reduced || has_small_blocks {
+            return (image, look);
+        }
+        let (width, height) = image.dimensions();
+        (
+            image.reduced_to((width / 2).max(1), (height / 2).max(1)),
+            look,
+        )
+    };
     let has_gain_map = raw
         .metadata()
         .dng
@@ -167,15 +187,15 @@ fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, O
             hot_pixels?.repair(&mut frame);
             frame
         };
-        return Ok(finish(raw, &frame, None, |color, _| color));
+        return Ok(halve(finish(raw, &frame, None, |color, _| color)));
     };
     if is_reduced {
-        // Without interpolation, the white balance makes no difference for decoding.
+        // Without interpolation, or with a simple one, the white balance makes no difference for decoding.
         let frame = raw.decode(unbalanced_options)?;
         let limits = highest_values(&frame, &colors);
-        return Ok(finish(raw, &frame, None, |color, _| {
+        return Ok(halve(finish(raw, &frame, None, |color, _| {
             colors.balance(color, limits)
-        }));
+        })));
     }
     // Interpolation is better with a white balance, but cuts off highlights. Almost every photo
     // has some, so decode without it at the same time. A decoder cannot use all cores.
