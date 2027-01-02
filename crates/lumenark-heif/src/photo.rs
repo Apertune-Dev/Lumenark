@@ -801,4 +801,79 @@ mod tests {
         // would open as 128×64.
         assert_eq!(photo.decode().unwrap_err(), HeifError::Damaged);
     }
+
+    /// A HEIC file whose primary item is a grid that refers to one hvc1 tile `count` times.
+    /// Both items point their content at the `ftyp` box so that `content()` succeeds.
+    fn heic_grid_with_repeated_parts(count: u16) -> Vec<u8> {
+        let boxed = |kind: &[u8; 4], content: &[u8]| {
+            let size = (content.len() as u32 + 8).to_be_bytes();
+            [&size[..], kind, content].concat()
+        };
+        let mut ispe = vec![0, 0, 0, 0];
+        ispe.extend(64_u32.to_be_bytes());
+        ispe.extend(64_u32.to_be_bytes());
+        let ipco = boxed(b"ipco", &boxed(b"ispe", &ispe));
+        let mut ipma_content = vec![0, 0, 0, 0];
+        ipma_content.extend(2_u32.to_be_bytes());
+        for id in 1..=2_u16 {
+            ipma_content.extend(id.to_be_bytes());
+            ipma_content.push(1);
+            ipma_content.push(1);
+        }
+        let iprp = boxed(b"iprp", &[ipco, boxed(b"ipma", &ipma_content)].concat());
+
+        let infe = |id: u16, kind: &[u8; 4]| {
+            let mut content = vec![2, 0, 0, 0];
+            content.extend(id.to_be_bytes());
+            content.extend([0, 0]);
+            content.extend(kind);
+            content.push(0);
+            boxed(b"infe", &content)
+        };
+        let iinf = boxed(
+            b"iinf",
+            &[
+                vec![0, 0, 0, 0],
+                2_u16.to_be_bytes().to_vec(),
+                infe(1, b"grid"),
+                infe(2, b"hvc1"),
+            ]
+            .concat(),
+        );
+
+        let mut iloc_content = vec![0, 0, 0, 0, 0x44, 0];
+        iloc_content.extend(2_u16.to_be_bytes());
+        for id in 1..=2_u16 {
+            iloc_content.extend(id.to_be_bytes());
+            iloc_content.extend([0, 0]);
+            iloc_content.extend(1_u16.to_be_bytes());
+            iloc_content.extend(0_u32.to_be_bytes());
+            iloc_content.extend(8_u32.to_be_bytes());
+        }
+        let iloc = boxed(b"iloc", &iloc_content);
+
+        let mut dimg = 1_u16.to_be_bytes().to_vec();
+        dimg.extend(count.to_be_bytes());
+        for _ in 0..count {
+            dimg.extend(2_u16.to_be_bytes());
+        }
+        let iref = boxed(b"iref", &[vec![0, 0, 0, 0], boxed(b"dimg", &dimg)].concat());
+
+        let pitm = boxed(b"pitm", &[0, 0, 0, 0, 0, 1]);
+        let meta = boxed(
+            b"meta",
+            &[vec![0, 0, 0, 0], pitm, iinf, iloc, iref, iprp].concat(),
+        );
+        [boxed(b"ftyp", b"heic\0\0\0\0"), meta].concat()
+    }
+
+    #[test]
+    fn test_a_heic_grid_with_too_many_parts_is_damaged() {
+        let file = heic_grid_with_repeated_parts(MOST_TILES as u16 + 1);
+        let photo = HeifPhoto::open(&file).unwrap();
+        // The hvc1 branch hands the grid to `single_picture`, which refuses it before the
+        // system decoder is called. Without that cap, the decoder would be called and the
+        // error would not be Damaged.
+        assert_eq!(photo.decode().unwrap_err(), HeifError::Damaged);
+    }
 }
