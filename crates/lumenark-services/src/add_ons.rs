@@ -220,7 +220,13 @@ impl AddOns {
         if !plugins.is_empty() {
             Plugins::load(self.plugins.clone()).restore(plugins, &mut report);
         }
-        let logos = unpack_all(files, LOGOS, &mut report);
+        let logos = unpack_all(
+            files,
+            LOGOS,
+            &mut report,
+            MAX_ADDON_TOTAL_BYTES,
+            MAX_ADDON_FILES,
+        );
         watermark::restore_logos(&self.logos, &logos, &mut report);
         report
     }
@@ -348,7 +354,7 @@ fn unpack_all(
         };
         if count >= file_limit {
             // Looks are reported with their own names.
-            if folder == PLUGINS {
+            if folder == PLUGINS || folder == LOGOS {
                 report.failed.push(AddOnFailure::Raw(name.to_string()));
             }
             break;
@@ -472,11 +478,11 @@ mod tests {
         assert_eq!(report.failed.len(), 1);
     }
 
-    fn plugin_files() -> Vec<ExtraFile> {
+    fn two_files(folder: &str) -> Vec<ExtraFile> {
         ["a", "b"]
             .into_iter()
             .map(|name| ExtraFile {
-                name: format!("plugins/{name}.gz"),
+                name: format!("{folder}{name}.gz"),
                 content: pack(b"1234").unwrap(),
             })
             .collect()
@@ -484,17 +490,19 @@ mod tests {
 
     #[test]
     fn unpack_all_enforces_total_bytes_and_file_count() {
-        // Total bytes bound: only the first file fits in 5 bytes.
-        let mut report = RestoredAddOns::default();
-        let unpacked = unpack_all(&plugin_files(), PLUGINS, &mut report, 5, 10);
-        assert_eq!(unpacked.len(), 1);
-        assert_eq!(report.failed.len(), 1);
+        for folder in [PLUGINS, LOGOS] {
+            // Total bytes bound: only the first file fits in 5 bytes.
+            let mut report = RestoredAddOns::default();
+            let unpacked = unpack_all(&two_files(folder), folder, &mut report, 5, 10);
+            assert_eq!(unpacked.len(), 1);
+            assert_eq!(report.failed.len(), 1);
 
-        // File count bound: only the first file is accepted.
-        let mut report = RestoredAddOns::default();
-        let unpacked = unpack_all(&plugin_files(), PLUGINS, &mut report, 100, 1);
-        assert_eq!(unpacked.len(), 1);
-        assert_eq!(report.failed.len(), 1);
+            // File count bound: only the first file is accepted.
+            let mut report = RestoredAddOns::default();
+            let unpacked = unpack_all(&two_files(folder), folder, &mut report, 100, 1);
+            assert_eq!(unpacked.len(), 1);
+            assert_eq!(report.failed.len(), 1);
+        }
     }
 
     #[test]
