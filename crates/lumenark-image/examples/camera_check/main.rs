@@ -5,7 +5,8 @@
 //! cargo run --release -p lumenark-image --example camera_check -- FOLDER [PICTURES]
 //! ```
 //!
-//! It fails if a photo cannot be decoded, is turned wrong, or has another size, other colors, or less metadata than the
+//! Many cameras state only the size of a smaller picture. Then only the shape is checked, and the column "Size checked" says
+//! so. It fails if a photo cannot be decoded, is turned wrong, or has another size, other colors or brightness, or less metadata than the
 //! file says. With a second folder, it also saves the photo, its small version for thumbnails, and the picture of the
 //! camera side by side, for what numbers do not see. The results are in `docs/cameras.md`.
 
@@ -33,6 +34,11 @@ const AT_ONCE: usize = 2;
 /// own, which is not a mistake: for Sony cameras, it is up to 0.011. Without any color, it was 0.027 and more, and with red
 /// and blue swapped, 0.045 and more.
 const COLOR_LIMIT: f32 = 0.02;
+/// How much brighter or darker the photo can be than the picture of the camera on average, from 0 to 1. Of 104 photos, all
+/// except one are within 0.1.
+const BRIGHTNESS_LIMIT: f32 = 0.12;
+/// How much sides and shapes can differ, because cameras cut off a few pixels at the edges.
+const SIZE_LIMIT: f64 = 0.02;
 /// How similar the brightness of all areas must be to know which side is up.
 const SIMILAR: f32 = 0.6;
 
@@ -45,13 +51,15 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     if let Some(pictures) = &pictures {
         std::fs::create_dir_all(pictures)?;
     }
-    let files = raw_files(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let mut others = 0;
+    let files = raw_files(&folder, &mut others)
+        .map_err(|error| format!("{}: {error}", folder.display()))?;
     if files.is_empty() {
         return Err("The folder has no RAW photos".into());
     }
     println!(
-        "| Camera | Format | File | Size | Lens | Lens data | Color | Brightness | Problems |\n\
-         |---|---|---|---|---|---|---:|---:|---|"
+        "| Camera | Format | File | Size | Size checked | Lens | Lens data | Color | Brightness | Problems |\n\
+         |---|---|---|---|---|---|---|---:|---:|---|"
     );
     let failed = AtomicUsize::new(0);
     for_all(&files, |path| {
@@ -75,6 +83,11 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     });
     let failed = failed.into_inner();
     println!("\n{} photos, {failed} with problems", files.len());
+    if others > 0 {
+        println!(
+            "{others} other files were skipped, because Lumenark does not open them as RAW photos"
+        );
+    }
     Ok(ExitCode::from(u8::from(failed > 0)))
 }
 
@@ -82,26 +95,29 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
 struct Report {
     camera: String,
     size: (u32, u32),
+    size_check: SizeCheck,
     lens: String,
     has_lens_data: bool,
-    /// Distance of the colors, and by how much the photo is brighter, both compared with the camera.
-    difference: Option<(f32, f32)>,
+    /// Distance of the colors, if the camera stored any, and by how much the photo is brighter, both compared with the camera.
+    difference: Option<(Option<f32>, f32)>,
     problems: Vec<String>,
 }
 
 impl Report {
     fn row(&self, path: &Path, name: &str) -> String {
         let format = path.extension().unwrap_or_default().to_string_lossy();
-        let (color, brightness) = match self.difference {
-            Some((color, brightness)) => (format!("{color:.3}"), format!("{brightness:+.2}")),
-            None => ("–".to_string(), "–".to_string()),
-        };
+        let or_dash = |text: Option<String>| text.unwrap_or_else(|| "–".to_string());
+        let color = self.difference.and_then(|(color, _)| color);
+        let color = or_dash(color.map(|color| format!("{color:.3}")));
+        let brightness = self.difference.map(|(_, brightness)| brightness);
+        let brightness = or_dash(brightness.map(|brightness| format!("{brightness:+.2}")));
         format!(
-            "| {} | {} | {name} | {} × {} | {} | {} | {color} | {brightness} | {} |",
+            "| {} | {} | {name} | {} × {} | {} | {} | {} | {color} | {brightness} | {} |",
             self.camera,
             format.to_uppercase(),
             self.size.0,
             self.size.1,
+            self.size_check.name(),
             self.lens,
             if self.has_lens_data { "yes" } else { "no" },
             self.problems.join("; "),
@@ -131,31 +147,42 @@ fn check(path: &Path) -> Result<(Report, Option<RgbImage>), Box<dyn Error>> {
     }
 
     let raw = FlashRaw::open(std::fs::read(path)?)?;
-    if let Some(size) = raw.metadata().image_size() {
-        let size = if raw.metadata().orientation.swaps_dimensions() {
-            (size.1, size.0)
+    let camera = camera_picture(&raw);
+    let stated = raw.metadata().image_size().map(|(width, height)| {
+        if raw.metadata().orientation.swaps_dimensions() {
+            (height, width)
         } else {
-            size
-        };
-        // Some cameras state the size of their smaller JPEG file here.
-        let shape = |(width, height): (u32, u32)| f64::from(width) / f64::from(height);
-        let is_larger = f64::from(size.0) > f64::from(info.size.0) * 1.02;
-        if is_larger || (shape(info.size) / shape(size) - 1.0).abs() > 0.02 {
+            (width, height)
+        }
+    });
+    let mut size_check = SizeCheck::None;
+    for size in stated
+        .into_iter()
+        .chain(camera.as_ref().map(|(_, size)| *size))
+    {
+        let (check, is_right) = compare_size(info.size, size);
+        size_check = size_check.max(check);
+        if !is_right {
             problems.push(format!("camera says {} × {}", size.0, size.1));
         }
     }
     let mut difference = None;
     let picture;
-    match camera_picture(&raw) {
-        Some(camera) => {
+    match camera {
+        Some((camera, _)) => {
             let camera_colors = Areas::new(&camera);
             problems.extend(colors.turned(&camera_colors));
-            let color = colors.color_distance(&camera_colors);
-            // A camera that is set to black and white still stores all colors in the RAW data.
-            if color > COLOR_LIMIT && !camera_colors.is_grey() {
+            // A camera that is set to black and white still stores all colors in the RAW data, so they cannot be compared.
+            let is_comparable = !camera_colors.is_grey() || colors.is_grey();
+            let color = is_comparable.then(|| colors.color_distance(&camera_colors));
+            if color.is_some_and(|color| color > COLOR_LIMIT) {
                 problems.push("other colors than the camera".to_string());
             }
-            difference = Some((color, colors.brightness() - camera_colors.brightness()));
+            let brightness = colors.brightness() - camera_colors.brightness();
+            if brightness.abs() > BRIGHTNESS_LIMIT {
+                problems.push("other brightness than the camera".to_string());
+            }
+            difference = Some((color, brightness));
             picture = Some(side_by_side(&[&photo, &small, &camera])?);
         }
         None => picture = Some(side_by_side(&[&photo, &small])?),
@@ -164,6 +191,7 @@ fn check(path: &Path) -> Result<(Report, Option<RgbImage>), Box<dyn Error>> {
     let report = Report {
         camera: camera.into_iter().flatten().collect::<Vec<_>>().join(" "),
         size: info.size,
+        size_check,
         // Sigma writes "Art | 024", which would be two columns.
         lens: info.shot.lens.unwrap_or_default().replace('|', "/"),
         has_lens_data: info.lens_profile.is_some(),
@@ -171,6 +199,41 @@ fn check(path: &Path) -> Result<(Report, Option<RgbImage>), Box<dyn Error>> {
         problems,
     };
     Ok((report, picture))
+}
+
+/// What the size of a photo was compared with.
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SizeCheck {
+    #[default]
+    None,
+    /// A smaller picture of the camera, so only its shape.
+    Shape,
+    Exact,
+}
+
+impl SizeCheck {
+    fn name(self) -> &'static str {
+        match self {
+            Self::None => "–",
+            Self::Shape => "shape",
+            Self::Exact => "exact",
+        }
+    }
+}
+
+/// Compare the size of a photo with one that the camera states, and tell whether it is right.
+fn compare_size(photo: (u32, u32), camera: (u32, u32)) -> (SizeCheck, bool) {
+    let ratio = |a: u32, b: u32| f64::from(a) / f64::from(b.max(1));
+    let (width, height) = (ratio(camera.0, photo.0), ratio(camera.1, photo.1));
+    let has_same_shape = (width / height - 1.0).abs() <= SIZE_LIMIT;
+    // No camera stores a smaller picture that is nearly as large.
+    if width < 0.9 && height < 0.9 {
+        return (SizeCheck::Shape, has_same_shape);
+    }
+    let is_right = [width, height]
+        .iter()
+        .all(|ratio| (ratio - 1.0).abs() <= SIZE_LIMIT);
+    (SizeCheck::Exact, is_right)
 }
 
 fn missing_metadata(info: &PhotoInfo) -> Vec<String> {
@@ -200,8 +263,8 @@ fn fitted((width, height): (u32, u32)) -> (u32, u32) {
     (scaled(width), scaled(height))
 }
 
-/// The largest picture that the camera stored, upright.
-fn camera_picture(raw: &FlashRaw) -> Option<RgbImage> {
+/// The largest picture that the camera stored, upright and reduced, and its original size.
+fn camera_picture(raw: &FlashRaw) -> Option<(RgbImage, (u32, u32))> {
     let mut previews: Vec<_> = raw.previews().iter().collect();
     previews.sort_by_key(|preview| std::cmp::Reverse(preview.length));
     let (preview, picture) = previews
@@ -210,13 +273,19 @@ fn camera_picture(raw: &FlashRaw) -> Option<RgbImage> {
     let image = RgbImage::from_raw(picture.width, picture.height, picture.rgb)?;
     let image: RgbaImage = DynamicImage::from(image).to_rgba8();
     let mut image = DynamicImage::from(without_bars(&image));
-    let (width, height) = fitted((image.width(), image.height()));
+    let (original_width, original_height) = (image.width(), image.height());
+    let (width, height) = fitted((original_width, original_height));
     image = image.resize_exact(width, height, imageops::FilterType::Triangle);
     image.apply_orientation(
         image::metadata::Orientation::from_exif(exif_number(preview.orientation))
             .unwrap_or(image::metadata::Orientation::NoTransforms),
     );
-    Some(image.to_rgb8())
+    let size = if preview.orientation.swaps_dimensions() {
+        (original_height, original_width)
+    } else {
+        (original_width, original_height)
+    };
+    Some((image.to_rgb8(), size))
 }
 
 fn exif_number(orientation: Orientation) -> u8 {
@@ -335,19 +404,21 @@ fn oklab(color: [u8; 3]) -> [f32; 3] {
     ]
 }
 
-/// All RAW photos in a folder and the folders in it.
-fn raw_files(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+/// All RAW photos in a folder and the folders in it. Counts all other files in `others`.
+fn raw_files(folder: &Path, others: &mut usize) -> std::io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(folder)? {
         let path = entry?.path();
         if path.is_dir() {
-            files.extend(raw_files(&path)?);
+            files.extend(raw_files(&path, others)?);
             continue;
         }
         let extension = path.extension().and_then(|extension| extension.to_str());
         let format = ImageFormat::from_extension(extension.unwrap_or_default());
         if format.is_some_and(|format| format.is_raw()) {
             files.push(path);
+        } else {
+            *others += 1;
         }
     }
     files.sort();

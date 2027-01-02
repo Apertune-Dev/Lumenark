@@ -383,6 +383,7 @@ fn read_camera_data(raw: &FlashRaw) -> (Option<Vec<u8>>, (u32, u32), FocusInfo) 
     let metadata = raw.metadata();
     let orientation = crate::metadata::Orientation::new(exif_number(metadata.orientation));
     let mut exif = raw.exif_bytes().map(<[u8]>::to_vec);
+    let mut in_preview = None;
     let is_panasonic = raw.format() == RawFormat::Rw2;
     if is_panasonic {
         // Panasonic stores the lens, where the camera focused, and sometimes the ISO value only in the preview.
@@ -392,11 +393,15 @@ fn read_camera_data(raw: &FlashRaw) -> (Option<Vec<u8>>, (u32, u32), FocusInfo) 
             let mut decoder = reader.ok()?.into_decoder().ok()?;
             decoder.exif_metadata().ok().flatten()
         });
-        exif = complete_exif(exif, preview);
+        exif = complete_exif(exif, preview.clone());
+        in_preview = preview;
     }
     // Needs the size that the camera stored, because a preview can have another shape.
     let (width, height) = (metadata.width, metadata.height);
-    let (size, focus) = size_and_focus((width, height), orientation, exif.as_deref());
+    let (size, mut focus) = size_and_focus((width, height), orientation, exif.as_deref());
+    if focus.areas.is_empty() && in_preview.is_some() {
+        focus = size_and_focus((width, height), orientation, in_preview.as_deref()).1;
+    }
     if is_panasonic && let Some(exif) = &mut exif {
         replace_size(exif, [width, height]);
     }

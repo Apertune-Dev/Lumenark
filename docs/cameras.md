@@ -1,8 +1,8 @@
 # Tested cameras
 
 Lumenark opens the RAW formats CR2, CR3, NEF, NRW, ARW, SRW, RAF, DNG, ORF, RW2, and PEF. These 103 cameras were tested
-with real photos. Each photo was compared with the finished picture that the camera stored in the same file: size, which
-side is up, and colors. Camera, time, ISO value, and shutter speed were read from all of them that contain these.
+with real photos. Each photo was compared with the finished picture that the camera stored in the same file: which side is
+up, colors, brightness, and size. Many cameras store only a smaller picture, and then only the shape was compared. Camera, time, ISO value, and shutter speed were read from all of them that contain these.
 
 **Your camera is not here?** It probably works, because many cameras store their photos in the same way. Please
 [tell us](../.github/CONTRIBUTING.md) if it does not, or if the colors are wrong.
@@ -10,8 +10,8 @@ side is up, and colors. Camera, time, ISO value, and shutter speed were read fro
 Usually, one photo of each camera was tested. Many cameras have several kinds of compression. The list names the tested
 one where the file says it, and others can behave differently.
 
-¹ The size and the side were checked, and the photo was looked at, but the camera stored no picture to compare the colors
-with that the check can read.
+¹ The colors were only looked at, because the check cannot read the picture of the camera, or because that is black and
+white.
 
 | Camera | Tested format |
 |---|---|
@@ -22,7 +22,7 @@ with that the check can read.
 | **Canon** | |
 | EOS 5D Mark II | CR2 |
 | EOS 5D Mark IV | CR2 |
-| EOS 6D | CR2 |
+| EOS 6D ¹ | CR2 |
 | EOS 80D | CR2 |
 | EOS 90D | CR3 |
 | EOS 350D | CR2 |
@@ -136,6 +136,7 @@ with that the check can read.
 - **Very high ISO values:** dark areas look purple, for example with the Canon EOS M50 at ISO 51200, the EOS R10 at
   ISO 32000, and the Nikon D5600 at ISO 12800. Thumbnails show it more than the large photo. The RAW
   library cuts off noise that is darker than black
+- **Brightness:** the photo of the Fujifilm X-T30 III is much brighter than in the camera. Why is not known
 - **Lenses:** Lumenark does not know the name of the lens in photos of Pentax and older Samsung cameras, and of some Canon
   cameras. You can still choose the lens in Develop
 - **Compact cameras** rely on a correction of the lens. Without it, straight lines are bent and the corners can be black.
@@ -153,8 +154,8 @@ python3 crates/lumenark-image/examples/camera_check/fetch.py FOLDER
 cargo run --release -p lumenark-image --example camera_check -- FOLDER PICTURES
 ```
 
-It lists each photo and what is wrong with it. `PICTURES` is a folder for comparisons to look at. Five photos are
-always reported: those of the EOS M50 and the EOS R10 for the reason above, and those of the Leica SL2, the Nikon Z5 II,
+It lists each photo and what is wrong with it. `PICTURES` is a folder for comparisons to look at. Six photos are
+always reported: those of the EOS M50, the EOS R10, and the X-T30 III for the reasons above, and those of the Leica SL2, the Nikon Z5 II,
 and the Olympus E-PL9 because of a style that was chosen in the camera. LibRaw, another RAW library, shows the same colors
 as Lumenark for these three.
 

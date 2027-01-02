@@ -2,7 +2,7 @@
 
 - **The picture of the camera is the reference.** Nearly every RAW file has one. It shows which side is up and roughly which
   colors are right, without another RAW developer. Cameras have styles of their own, so
-  only the average color of 32 x 32 areas is compared, without the brightness, and the limit is wide. A wrong white balance
+  only the average color of 32 x 32 areas is compared, and the brightness only for the whole photo, and the limit is wide. A wrong white balance
   or color matrix is further away
 - **A person also looks at the pictures.** The check saves each photo beside that of the camera, because numbers do not
   see stripes, wrong edges, or colored highlights
