@@ -366,6 +366,7 @@ fn duplicate_content_backup_round_trip_preserves_every_sequence() {
         looks: root.join("looks"),
         lens_profiles: root.join("lens-profiles"),
         plugins: root.join("plugins"),
+        logos: root.join("logos"),
     };
     let files = add_ons(&old).read().unwrap();
     assert_eq!(files.len(), 3);
@@ -432,6 +433,7 @@ fn backup_round_trip_and_restore_rejects_unsafe_files() {
         looks: root.join("looks"),
         lens_profiles: root.join("lens-profiles"),
         plugins: root.join("plugins"),
+        logos: root.join("logos"),
     };
     let mut files = add_ons(&old).read().unwrap();
     assert!(

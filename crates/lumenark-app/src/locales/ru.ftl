@@ -363,7 +363,6 @@ settings-watermark-enabled-hint = Применяется к каждому эк�
 settings-watermark-text = Текст
 settings-watermark-position = Положение
 settings-watermark-size = Размер
-settings-watermark-size-value = { $scale } от ширины
 settings-watermark-opacity = Непрозрачность
 settings-watermark-color = Цвет
 watermark-position = { $position ->
@@ -652,7 +651,6 @@ closing-print-hint = Если вы остановитесь сейчас, нич
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Резервные копии каталога
-backup-content = Резервная копия содержит вашу библиотеку, все правки, пресеты и настройки. Также импортированные стили, профили камеры и объектива, плагины и выбранные вами цветовые профили, но не сами фотографии.
 backup-file-filter-catalogs = Каталоги
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -794,35 +792,11 @@ backup-restore-question-text = Библиотека и все правки ве�
 backup-restore-accept = Восстановить
 backup-restore-with-settings = Также восстановить настройки и пресеты
 backup-restore-with-settings-hint = Также добавляет отсутствующие цветовые профили (ICC). Настройки резервных копий остаются как есть
-backup-restore-missing-add-ons = Отсутствующие стили, профили камеры и плагины всегда добавляются.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Каталог восстановлен, с { $count ->
-    [one] { $count } фотографией
-    [few] { $count } фотографиями
-    [many] { $count } фотографиями
-   *[other] { $count } фотографиями
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Повреждённый сохраняется как { $damaged }
-}{ $settings-kind ->
-    [missing] . Резервная копия не содержит настроек и пресетов
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . { $added ->
-        [one] Добавлен { $added } стиль, профиль или плагин
-        [few] Добавлено { $added } стиля, профиля или плагина
-        [many] Добавлено { $added } стилей, профилей или плагинов
-       *[other] Добавлено { $added } стиля, профиля или плагина
-    }
-}
 backup-settings-restore-failed = Настройки и пресеты не были восстановлены: { $technical-details }
 backup-add-ons-title = Некоторые фотографии могут выглядеть иначе
 backup-add-ons-missing-label = Фотографии используют их, но их нет на этом компьютере:

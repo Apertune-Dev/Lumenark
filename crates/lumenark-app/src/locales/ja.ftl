@@ -323,7 +323,6 @@ settings-watermark-enabled-hint = すべての書き出しに適用されます�
 settings-watermark-text = テキスト
 settings-watermark-position = 位置
 settings-watermark-size = サイズ
-settings-watermark-size-value = 幅の { $scale }
 settings-watermark-opacity = 不透明度
 settings-watermark-color = 色
 watermark-position = { $position ->
@@ -602,7 +601,6 @@ closing-print-hint = 今停止すると、何もプリントまたは保存さ�
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = カタログのバックアップ
-backup-content = バックアップには、ライブラリ、すべての編集、プリセット、設定が含まれます。また、インポートしたルック、カメラとレンズのプロファイル、プラグイン、選択したカラープロファイルも含まれますが、写真自体は含まれません。
 backup-file-filter-catalogs = カタログ
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -744,25 +742,11 @@ backup-restore-question-text = ライブラリとすべての編集がその時�
 backup-restore-accept = 復元
 backup-restore-with-settings = 設定とプリセットも復元
 backup-restore-with-settings-hint = 不足しているカラープロファイル（ICC）も追加します。バックアップの設定はそのまま残ります
-backup-restore-missing-add-ons = 不足しているルック、カメラプロファイル、プラグインは常に追加されます。
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = カタログを復元しました。{ $count } 枚の写真{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] 。破損したものは { $damaged } として保持されます
-}{ $settings-kind ->
-    [missing] 。バックアップに設定とプリセットがありません
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] 。{ $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] 。{ $added } 件のルック、プロファイル、またはプラグインを追加
-}
 backup-settings-restore-failed = 設定とプリセットを復元できませんでした：{ $technical-details }
 backup-add-ons-title = 一部の写真は見え方が異なる場合があります
 backup-add-ons-missing-label = 写真はこれらを使用していますが、このコンピューターにありません：

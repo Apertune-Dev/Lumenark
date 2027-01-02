@@ -355,7 +355,6 @@ settings-watermark-enabled-hint = Se aplică la fiecare export. Un filigran de p
 settings-watermark-text = Text
 settings-watermark-position = Poziție
 settings-watermark-size = Dimensiune
-settings-watermark-size-value = { $scale } din lățime
 settings-watermark-opacity = Opacitate
 settings-watermark-color = Culoare
 watermark-position = { $position ->
@@ -641,7 +640,6 @@ closing-print-hint = Dacă te oprești acum, nimic nu este imprimat sau salvat.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Copii de rezervă ale catalogului
-backup-content = O copie de rezervă conține biblioteca ta, toate editările, preseturile și setările. De asemenea, look-urile importate, profilurile de cameră și de obiectiv, pluginurile și profilurile de culoare pe care le-ai ales, dar nu și fotografiile în sine.
 backup-file-filter-catalogs = Cataloage
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -783,33 +781,11 @@ backup-restore-question-text = Biblioteca și toate editările revin la starea d
 backup-restore-accept = Restaurează
 backup-restore-with-settings = Restaurează și setările și preseturile
 backup-restore-with-settings-hint = Adaugă și profilurile de culoare (ICC) lipsă. Setările copiilor de rezervă rămân cum sunt
-backup-restore-missing-add-ons = Look-urile, profilurile de cameră și pluginurile lipsă sunt adăugate întotdeauna.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catalog restaurat, cu { $count ->
-    [one] { $count } fotografie
-    [few] { $count } fotografii
-   *[other] { $count } de fotografii
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Cea deteriorată este păstrată ca { $damaged }
-}{ $settings-kind ->
-    [missing] . Copia de rezervă nu conține setări și preseturi
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . { $added ->
-        [one] Adăugat { $added } look, profil sau plugin
-        [few] Adăugate { $added } look-uri, profiluri sau pluginuri
-       *[other] Adăugate { $added } de look-uri, profiluri sau pluginuri
-    }
-}
 backup-settings-restore-failed = Nu s-au putut restaura setările și preseturile: { $technical-details }
 backup-add-ons-title = Unele fotografii pot arăta diferit
 backup-add-ons-missing-label = Fotografiile le folosesc, dar nu se află pe acest computer:

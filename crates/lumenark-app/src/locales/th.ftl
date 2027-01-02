@@ -323,7 +323,6 @@ settings-watermark-enabled-hint = ใช้กับทุกการส่ง�
 settings-watermark-text = ข้อความ
 settings-watermark-position = ตำแหน่ง
 settings-watermark-size = ขนาด
-settings-watermark-size-value = { $scale } ของความกว้าง
 settings-watermark-opacity = ความทึบแสง
 settings-watermark-color = สี
 watermark-position = { $position ->
@@ -567,7 +566,6 @@ closing-print-hint = หากคุณหยุดตอนนี้ จะไ�
 
 # Backup, restore, add-on reports, and Backup-owned closing dialogs.
 backup-window-title = ข้อมูลสำรองแคตตาล็อก
-backup-content = ข้อมูลสำรองมีคลังภาพของคุณ การแก้ไขทั้งหมด พรีเซ็ต และการตั้งค่า รวมถึงลุคที่นำเข้า โปรไฟล์กล้องและเลนส์ ปลั๊กอิน และโปรไฟล์สีที่คุณเลือก แต่ไม่มีภาพเอง
 backup-file-filter-catalogs = แคตตาล็อก
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -707,21 +705,7 @@ backup-restore-question-text = คลังภาพและการแก้�
 backup-restore-accept = กู้คืน
 backup-restore-with-settings = กู้คืนการตั้งค่าและพรีเซ็ตด้วย
 backup-restore-with-settings-hint = เพิ่มโปรไฟล์สี (ICC) ที่ขาดหายด้วย การตั้งค่าของข้อมูลสำรองยังคงอยู่
-backup-restore-missing-add-ons = ลุค โปรไฟล์กล้อง และปลั๊กอินที่ขาดหายจะถูกเพิ่มเสมอ
 # One complete message owns all restore-report punctuation and word order.
-backup-restore-summary = กู้คืนแคตตาล็อกแล้ว มี { $count } ภาพ{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] เก็บตัวที่เสียหายไว้เป็น { $damaged }
-}{ $settings-kind ->
-    [missing] ข้อมูลสำรองไม่มีการตั้งค่าและพรีเซ็ต
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] เพิ่ม { $added } ลุค โปรไฟล์ หรือปลั๊กอิน
-}
 backup-settings-restore-failed = ไม่ได้กู้คืนการตั้งค่าและพรีเซ็ต: { $technical-details }
 backup-add-ons-title = ภาพบางภาพอาจดูแตกต่าง
 backup-add-ons-missing-label = ภาพใช้สิ่งเหล่านี้ แต่ไม่มีบนคอมพิวเตอร์นี้:

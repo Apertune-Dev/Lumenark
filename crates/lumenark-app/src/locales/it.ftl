@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Applicata a ogni esportazione. Una filigrana d
 settings-watermark-text = Testo
 settings-watermark-position = Posizione
 settings-watermark-size = Dimensione
-settings-watermark-size-value = { $scale } della larghezza
 settings-watermark-opacity = Opacità
 settings-watermark-color = Colore
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = Se ti fermi ora, niente viene stampato o salvato.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Backup del catalogo
-backup-content = Un backup contiene la tua libreria, tutte le modifiche, i predefiniti e le impostazioni. Anche gli aspetti importati, i profili fotocamera e obiettivo, i plugin e i profili colore che hai scelto, ma non le foto stesse.
 backup-file-filter-catalogs = Cataloghi
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = La libreria e tutte le modifiche tornano a come e
 backup-restore-accept = Ripristina
 backup-restore-with-settings = Ripristina anche impostazioni e predefiniti
 backup-restore-with-settings-hint = Aggiunge anche i profili colore (ICC) mancanti. Le impostazioni dei backup restano invariate
-backup-restore-missing-add-ons = Aspetti, profili fotocamera e plugin mancanti vengono sempre aggiunti.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catalogo ripristinato, con { $count ->
-    [one] { $count } foto
-   *[other] { $count } foto
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Quello danneggiato è conservato come { $damaged }
-}{ $settings-kind ->
-    [missing] . Il backup non contiene impostazioni e predefiniti
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Aggiunta di { $added ->
-        [one] { $added } aspetto, profilo o plugin
-       *[other] { $added } aspetti, profili o plugin
-    }
-}
 backup-settings-restore-failed = Impostazioni e predefiniti non sono stati ripristinati: { $technical-details }
 backup-add-ons-title = Alcune foto potrebbero apparire diverse
 backup-add-ons-missing-label = Le foto li usano, ma non sono su questo computer:

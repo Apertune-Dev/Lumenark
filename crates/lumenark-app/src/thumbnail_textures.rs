@@ -54,6 +54,7 @@ pub struct ThumbnailTextures {
     frame: u64,
     /// The photo for [`take_change`](Self::take_change), and whether it changed.
     watched: Option<(ImageId, bool)>,
+    version: u64,
 }
 
 impl ThumbnailTextures {
@@ -64,7 +65,13 @@ impl ThumbnailTextures {
             running: 0,
             frame: 0,
             watched: None,
+            version: 0,
         }
+    }
+
+    /// Another number after thumbnails became outdated.
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     /// Whether the edits or the file of a photo can be others, or it is gone, since the last call
@@ -110,6 +117,7 @@ impl ThumbnailTextures {
 
     /// Load the thumbnail again. The old one is shown until then.
     pub fn invalidate(&mut self, id: ImageId) {
+        self.version += 1;
         self.note_change(|watched| watched == id);
         if let Some(entry) = self.entries.get_mut(&id) {
             entry.is_current = false;
@@ -118,6 +126,7 @@ impl ThumbnailTextures {
 
     /// Load all thumbnails again, for example because files were found again.
     pub fn invalidate_all(&mut self) {
+        self.version += 1;
         self.note_change(|_| true);
         for entry in self.entries.values_mut() {
             entry.is_current = false;
@@ -237,6 +246,22 @@ impl LumenarkApp {
         }
         thumbnails.limit();
     }
+
+    /// Slow work that returns the small picture of a photo with its saved edits, in sRGB. `None` if
+    /// there cannot be one.
+    pub(crate) fn thumbnail_work(
+        &self,
+        id: ImageId,
+    ) -> Option<impl FnOnce() -> Result<RgbaImage, ServiceError> + Send + use<>> {
+        let (image, graph) = self.catalog.as_ref()?.get_image(id).ok()?;
+        let storage = self.library.thumbnails.storage.clone();
+        let renderer = Arc::clone(&self.renderer);
+        let preview = self.library.shared.preview_of(id);
+        (!image.format.is_video()).then_some(move || match preview {
+            Some(path) => load_preview(&path, Some(THUMBNAIL_SIZE)),
+            None => storage.load(&renderer, &image, &graph),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -273,6 +298,17 @@ mod tests {
             },
         );
         textures.running = 1;
+    }
+
+    #[test]
+    fn pictures_made_from_thumbnails_know_when_they_are_outdated() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut textures = textures(&dir);
+        let first = textures.version();
+        textures.invalidate(ImageId::new());
+        let second = textures.version();
+        textures.invalidate_all();
+        assert!(first != second && second != textures.version());
     }
 
     #[test]

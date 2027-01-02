@@ -122,4 +122,7 @@ pub use shared_project::{
     MemberRights, NewSharedChange, SHARED_VALUE_VERSION, SharedChange, SharedField, SharedFile,
     SharedFileKind, SharedKind, SharedOutcome, SharedValue,
 };
-pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings};
+pub use watermark::{
+    WatermarkColor, WatermarkConfig, WatermarkKind, WatermarkLogo, WatermarkPosition,
+    WatermarkSettings,
+};

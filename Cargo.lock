@@ -4857,6 +4857,7 @@ dependencies = [
  "chrono",
  "directories",
  "flate2",
+ "fontique",
  "getrandom 0.4.4",
  "image",
  "ipp",

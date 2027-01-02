@@ -376,9 +376,23 @@ define_messages! {
     SettingsWatermarkText => "settings-watermark-text" [],
     SettingsWatermarkPosition => "settings-watermark-position" [],
     SettingsWatermarkSize => "settings-watermark-size" [],
-    SettingsWatermarkSizeValue => "settings-watermark-size-value" ["scale"],
     SettingsWatermarkOpacity => "settings-watermark-opacity" [],
     SettingsWatermarkColor => "settings-watermark-color" [],
+    SettingsWatermarkKind => "settings-watermark-kind" [],
+    SettingsWatermarkLogo => "settings-watermark-logo" [],
+    SettingsWatermarkTextHint => "settings-watermark-text-hint" [],
+    SettingsWatermarkFont => "settings-watermark-font" [],
+    SettingsWatermarkFontStandard => "settings-watermark-font-standard" [],
+    SettingsWatermarkChooseLogo => "settings-watermark-choose-logo" [],
+    SettingsWatermarkChooseLogoHint => "settings-watermark-choose-logo-hint" [],
+    SettingsWatermarkNoLogo => "settings-watermark-no-logo" [],
+    SettingsWatermarkCopyingLogo => "settings-watermark-copying-logo" [],
+    SettingsWatermarkLogoFilter => "settings-watermark-logo-filter" [],
+    SettingsWatermarkSizeHint => "settings-watermark-size-hint" [],
+    SettingsWatermarkMoveSideways => "settings-watermark-move-sideways" [],
+    SettingsWatermarkMoveUpright => "settings-watermark-move-upright" [],
+    SettingsWatermarkMoveHint => "settings-watermark-move-hint" [],
+    SettingsWatermarkUnknownCharacters => "settings-watermark-unknown-characters" [],
     WatermarkPosition => "watermark-position" ["position"],
     WatermarkColor => "watermark-color" ["color"],
 
@@ -415,6 +429,14 @@ define_messages! {
     ErrorOpenComparePhoto => "error-open-compare-photo" [TECHNICAL_DETAILS],
     DialogEditsSaveConfirm => "dialog-edits-save-confirm" [TECHNICAL_DETAILS],
     ErrorFileMissing => "error-file-missing" ["path"],
+    ErrorWatermarkLogo => "error-watermark-logo" ["technical-details"],
+    ErrorWatermarkPreview => "error-watermark-preview" ["technical-details"],
+    ErrorWatermarkLogoMissing => "error-watermark-logo-missing" ["name"],
+    ErrorWatermarkLogoNotChosen => "error-watermark-logo-not-chosen" [],
+    ErrorWatermarkLogoInvisible => "error-watermark-logo-invisible" ["name"],
+    ErrorWatermarkLogoFormat => "error-watermark-logo-format" ["name"],
+    ErrorWatermarkLogoTooLarge => "error-watermark-logo-too-large" ["name"],
+    ErrorWatermarkFontMissing => "error-watermark-font-missing" ["font"],
     ErrorPhotoMissing => "error-photo-missing" [],
     ErrorFileChanged => "error-file-changed" ["path"],
     ErrorProjectFolderNotFound => "error-project-folder-not-found" ["project", "path"],
@@ -599,7 +621,7 @@ define_messages! {
 
     // Backup, restore, add-on reports, and Backup-owned closing dialogs.
     BackupWindowTitle => "backup-window-title" [],
-    BackupContent => "backup-content" [],
+    BackupContents => "backup-contents" [],
     BackupFileFilterCatalogs => "backup-file-filter-catalogs" [],
     /// `interval` is a stable BackupInterval key.
     BackupIntervalName => "backup-interval-name" ["interval"],
@@ -667,12 +689,12 @@ define_messages! {
     BackupRestoreAccept => "backup-restore-accept" [],
     BackupRestoreWithSettings => "backup-restore-with-settings" [],
     BackupRestoreWithSettingsHint => "backup-restore-with-settings-hint" [],
-    BackupRestoreMissingAddOns => "backup-restore-missing-add-ons" [],
+    BackupRestoreAddsMissing => "backup-restore-adds-missing" [],
     /// Presence arguments use stable zero/nonzero, missing/other, and
     /// none/present keys. `count` and `added` are numeric plural operands;
     /// `added` is only an aggregate count, never a per-kind breakdown.
     /// `damaged` and `problem` are raw path/complete problem values.
-    BackupRestoreSummary => "backup-restore-summary" ["count", "damaged-kind", "damaged", "settings-kind", "problem-kind", "problem", "added-kind", "added"],
+    BackupRestoreResult => "backup-restore-result" ["count", "damaged-kind", "damaged", "settings-kind", "problem-kind", "problem", "added-kind", "added"],
     /// `technical-details` is the raw I/O diagnostic from RestoredSettings::Failed.
     BackupSettingsRestoreFailed => "backup-settings-restore-failed" [TECHNICAL_DETAILS],
     BackupAddOnsTitle => "backup-add-ons-title" [],

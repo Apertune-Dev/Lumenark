@@ -299,7 +299,6 @@ settings-watermark-enabled-hint = Appliqué à chaque exportation. Un filigrane 
 settings-watermark-text = Texte
 settings-watermark-position = Position
 settings-watermark-size = Taille
-settings-watermark-size-value = { $scale } de la largeur
 settings-watermark-opacity = Opacité
 settings-watermark-color = Couleur
 watermark-position = { $position ->
@@ -585,7 +584,6 @@ closing-print-hint = Si vous arrêtez maintenant, rien ne sera imprimé ni enreg
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Sauvegardes du catalogue
-backup-content = Une sauvegarde contient votre bibliothèque, toutes les modifications, les préréglages et les paramètres. Également les styles importés, les profils d'appareil photo et d'objectif, les plugins et les profils de couleur que vous avez choisis, mais pas les photos elles-mêmes.
 backup-file-filter-catalogs = Catalogues
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -727,31 +725,11 @@ backup-restore-question-text = La bibliothèque et toutes les modifications revi
 backup-restore-accept = Restaurer
 backup-restore-with-settings = Restaurer également les paramètres et préréglages
 backup-restore-with-settings-hint = Ajoute également les profils de couleur (ICC) manquants. Les paramètres des sauvegardes restent tels quels
-backup-restore-missing-add-ons = Les styles, profils d'appareil photo et plugins manquants sont toujours ajoutés.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catalogue restauré, avec { $count ->
-    [one] { $count } photo
-   *[other] { $count } photos
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . L'endommagé est conservé sous { $damaged }
-}{ $settings-kind ->
-    [missing] . La sauvegarde ne contient aucun paramètre ni préréglage
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Ajout de { $added ->
-        [one] { $added } style, profil ou plugin
-       *[other] { $added } styles, profils ou plugins
-    }
-}
 backup-settings-restore-failed = Les paramètres et préréglages n'ont pas été restaurés : { $technical-details }
 backup-add-ons-title = Certaines photos peuvent avoir un aspect différent
 backup-add-ons-missing-label = Les photos les utilisent, mais ils ne sont pas sur cet ordinateur :

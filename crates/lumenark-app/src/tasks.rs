@@ -11,14 +11,16 @@ use eframe::egui;
 use image::RgbaImage;
 use lumenark_ai::{AiKeychainError, HostedKind, ProviderConfig, ProviderHealthDisplay};
 use lumenark_catalog::CatalogError;
-use lumenark_core::{CreativeLook, FolderId, Geometry, ImageFormat, ImageId, MaskShape};
+use lumenark_core::{
+    CreativeLook, FolderId, Geometry, ImageFormat, ImageId, MaskShape, WatermarkLogo,
+};
 use lumenark_image::ChartArea;
 use lumenark_services::{
     AddedByImport, BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
     DownloadedModel, FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library,
     LoadedImportJobs, LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, ProjectFolderCheck,
     RepairCopyReport, RepairOutcome, RestoreReport, SavedKey, SavedSidecars, ServiceError,
-    SidecarReport, StoredImportJob, TemplateReport,
+    SidecarReport, StoredImportJob, TemplateReport, WatermarkPreview,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -26,6 +28,7 @@ use tokio::sync::mpsc;
 use crate::develop::area_tools::SubjectTarget;
 use crate::develop::edit_presets::PendingEdits;
 use crate::export::gallery_window::GalleryResult;
+use crate::export::watermark::{WatermarkOwner, WatermarkShown};
 use crate::library::feedback::FeedbackResult;
 use crate::library::shared_projects::SharedResult;
 use crate::library::similar_photos::SimilarSearch;
@@ -86,6 +89,20 @@ pub enum TaskResult {
         project: FolderId,
         /// `None` if it could not be checked.
         check: Option<ProjectFolderCheck>,
+    },
+    /// The font families of the system, for watermarks.
+    FontsFound(Result<Vec<String>, TaskError>),
+    /// The app has a copy of a logo for a watermark.
+    LogoAdded {
+        owner: WatermarkOwner,
+        copy: u64,
+        result: Result<WatermarkLogo, TaskError>,
+    },
+    /// How a watermark looks.
+    WatermarkPreview {
+        owner: WatermarkOwner,
+        shown: WatermarkShown,
+        result: Result<WatermarkPreview, TaskError>,
     },
     /// Missing files that were found again.
     FilesFound(Result<FileSearchReport, TaskError>),

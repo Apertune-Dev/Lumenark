@@ -338,7 +338,6 @@ settings-watermark-enabled-hint = 套用於所有匯出。專案的浮水印優�
 settings-watermark-text = 文字
 settings-watermark-position = 位置
 settings-watermark-size = 大小
-settings-watermark-size-value = 寬度的 { $scale }
 settings-watermark-opacity = 不透明度
 settings-watermark-color = 顏色
 watermark-position =
@@ -625,7 +624,6 @@ closing-print-hint = 如果現在停止，則不會列印或儲存任何內容�
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = 目錄備份
-backup-content = 備份包含您的圖庫、所有編輯、預設集和設定，還包含匯入的外觀、相機和鏡頭描述檔、外掛以及您選擇的色彩描述檔，但不包含相片本身。
 backup-file-filter-catalogs = 目錄
 
 # { $interval } is a stable BackupInterval key.
@@ -783,27 +781,12 @@ backup-restore-question-text = 圖庫和所有編輯都會還原到當時的狀�
 backup-restore-accept = 還原
 backup-restore-with-settings = 同時還原設定和預設集
 backup-restore-with-settings-hint = 還會新增遺失的色彩描述檔（ICC）。備份設定保持不變
-backup-restore-missing-add-ons = 遺失的外觀、相機描述檔和外掛始終會被新增。
 
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary =
-    目錄已還原，包含 { $count } 張相片{ $damaged-kind ->
-        [zero] { "" }
-       *[nonzero] 。損壞的目錄儲存為 { $damaged }
-    }{ $settings-kind ->
-        [missing] 。備份中沒有設定和預設集
-       *[other] { "" }
-    }{ $problem-kind ->
-        [none] { "" }
-       *[present] 。{ $problem }
-    }{ $added-kind ->
-        [zero] { "" }
-       *[nonzero] 。已新增 { $added } 個外觀、描述檔或外掛
-    }
 backup-settings-restore-failed = 設定和預設集未還原：{ $technical-details }
 backup-add-ons-title = 部分相片的外觀可能不同
 backup-add-ons-missing-label = 相片使用了以下內容，但它們不在這台電腦上：

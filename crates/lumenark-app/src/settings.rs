@@ -14,7 +14,7 @@ use egui_dock::{DockState, NodeIndex};
 use lumenark_core::PhotoOrder;
 use lumenark_core::{
     ExportColor, ImageFormat, OutputSharpening, PrinterProfile, RenderingIntent, ResizeTarget,
-    SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings,
+    SharpenPreset, WatermarkConfig, WatermarkSettings,
 };
 use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
@@ -26,7 +26,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::app::Module;
-use crate::controls::choice_row;
 use crate::develop::histogram::HistogramStyle;
 use crate::develop::tabs::DevelopTab;
 use crate::import::ImportSettings;
@@ -459,24 +458,6 @@ impl Settings {
         self.soft_proof != before
     }
 
-    /// Controls for the global watermark. Returns whether the user changed them.
-    pub fn ui_watermark(&mut self, ui: &mut egui::Ui, localization: &Localizer) -> bool {
-        let before = self.watermark.clone();
-        let label = localization.text(MessageId::SettingsWatermarkEnabled);
-        let hint = localization.text(MessageId::SettingsWatermarkEnabledHint);
-        ui.toggle(&mut self.watermark.enabled, label)
-            .on_hover_text(hint);
-        if self.watermark.enabled {
-            ui_watermark_fields(
-                ui,
-                "global_watermark",
-                &mut self.watermark.config,
-                localization,
-            );
-        }
-        self.watermark != before
-    }
-
     /// Fails if the color profile cannot be used.
     pub fn encode_options(&self) -> Result<EncodeOptions, ImageError> {
         // Copies of the original keep their colors.
@@ -507,103 +488,6 @@ impl Settings {
             amount: self.export_sharpen_amount,
         })
     }
-}
-
-/// Stable select key for a watermark position; serialized names stay in core.
-fn watermark_position_key(position: WatermarkPosition) -> &'static str {
-    match position {
-        WatermarkPosition::TopLeft => "top-left",
-        WatermarkPosition::TopCenter => "top-center",
-        WatermarkPosition::TopRight => "top-right",
-        WatermarkPosition::CenterLeft => "center-left",
-        WatermarkPosition::Center => "center",
-        WatermarkPosition::CenterRight => "center-right",
-        WatermarkPosition::BottomLeft => "bottom-left",
-        WatermarkPosition::BottomCenter => "bottom-center",
-        WatermarkPosition::BottomRight => "bottom-right",
-    }
-}
-
-fn watermark_position_label(localization: &Localizer, position: WatermarkPosition) -> String {
-    let args = MessageArgs::new().with("position", watermark_position_key(position));
-    localization.format(MessageId::WatermarkPosition, &args)
-}
-
-fn watermark_color_key(color: WatermarkColor) -> &'static str {
-    match color {
-        WatermarkColor::White => "white",
-        WatermarkColor::Black => "black",
-    }
-}
-
-fn watermark_color_label(localization: &Localizer, color: WatermarkColor) -> String {
-    let args = MessageArgs::new().with("color", watermark_color_key(color));
-    localization.format(MessageId::WatermarkColor, &args)
-}
-
-fn watermark_size_value(localization: &Localizer, scale: &str) -> String {
-    let args = MessageArgs::new().with("scale", scale);
-    localization.format(MessageId::SettingsWatermarkSizeValue, &args)
-}
-
-/// The editable fields of a text watermark, shared by the Settings window and
-/// the project settings dialog. `id` keeps the widget ids unique per location.
-pub(crate) fn ui_watermark_fields<'a>(
-    ui: &mut egui::Ui,
-    id: &str,
-    config: &'a mut WatermarkConfig,
-    localization: &'a Localizer,
-) {
-    let text_label = localization.text(MessageId::SettingsWatermarkText);
-    ui.horizontal(|ui| {
-        ui.label(text_label);
-        ui.text_edit_singleline(&mut config.text);
-    });
-
-    let position_label = localization.text(MessageId::SettingsWatermarkPosition);
-    let selected = watermark_position_label(localization, config.position);
-    let positions = WatermarkPosition::ALL;
-    let labels = positions.map(|position| watermark_position_label(localization, position));
-    ui.horizontal(|ui| {
-        ui.label(position_label);
-        egui::ComboBox::from_id_salt((id, "position"))
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for (position, label) in positions.into_iter().zip(labels.iter()) {
-                    ui.selectable_value(&mut config.position, position, label.as_str());
-                }
-            });
-    });
-
-    let size_label = localization.text(MessageId::SettingsWatermarkSize);
-    let number_formatter = ui.style().number_formatter.clone();
-    ui.horizontal(|ui| {
-        ui.label(size_label);
-        ui.add(
-            egui::Slider::new(&mut config.scale, 0.01..=0.15).custom_formatter(
-                move |value, decimals| {
-                    let scale = number_formatter.format(value, decimals);
-                    watermark_size_value(localization, &scale)
-                },
-            ),
-        );
-    });
-
-    let opacity_label = localization.text(MessageId::SettingsWatermarkOpacity);
-    ui.horizontal(|ui| {
-        ui.label(opacity_label);
-        ui.add(egui::Slider::new(&mut config.opacity, 0.0..=1.0));
-    });
-
-    let color_label = localization.text(MessageId::SettingsWatermarkColor);
-    let colors = [WatermarkColor::White, WatermarkColor::Black];
-    let labels = colors.map(|color| watermark_color_label(localization, color));
-    let choices: Vec<_> = colors
-        .into_iter()
-        .zip(labels.iter())
-        .map(|(color, label)| (color, label.as_str()))
-        .collect();
-    choice_row(ui, &color_label, &mut config.color, &choices);
 }
 
 /// Layers above the settings of the selected one.
@@ -780,53 +664,6 @@ mod tests {
     }
 
     #[test]
-    fn watermark_position_labels_cover_every_variant() {
-        let localization = Localizer::bootstrap();
-        let cases = [
-            (WatermarkPosition::TopLeft, "top-left", "Top left"),
-            (WatermarkPosition::TopCenter, "top-center", "Top center"),
-            (WatermarkPosition::TopRight, "top-right", "Top right"),
-            (WatermarkPosition::CenterLeft, "center-left", "Center left"),
-            (WatermarkPosition::Center, "center", "Center"),
-            (
-                WatermarkPosition::CenterRight,
-                "center-right",
-                "Center right",
-            ),
-            (WatermarkPosition::BottomLeft, "bottom-left", "Bottom left"),
-            (
-                WatermarkPosition::BottomCenter,
-                "bottom-center",
-                "Bottom center",
-            ),
-            (
-                WatermarkPosition::BottomRight,
-                "bottom-right",
-                "Bottom right",
-            ),
-        ];
-        assert_eq!(cases.len(), WatermarkPosition::ALL.len());
-        for (position, key, label) in cases {
-            assert_eq!(watermark_position_key(position), key);
-            assert_eq!(watermark_position_label(&localization, position), label);
-        }
-    }
-
-    #[test]
-    fn watermark_color_and_size_values_keep_their_english_text() {
-        let localization = Localizer::bootstrap();
-        for (color, key, label) in [
-            (WatermarkColor::White, "white", "White"),
-            (WatermarkColor::Black, "black", "Black"),
-        ] {
-            assert_eq!(watermark_color_key(color), key);
-            assert_eq!(watermark_color_label(&localization, color), label);
-        }
-        assert_eq!(watermark_size_value(&localization, "0.03"), "0.03 of width");
-        assert_eq!(watermark_size_value(&localization, "0.10"), "0.10 of width");
-    }
-
-    #[test]
     fn test_export_presets() {
         let mut settings = Settings {
             export_format: ImageFormat::Tiff,
@@ -977,10 +814,11 @@ mod tests {
             enabled: true,
             config: WatermarkConfig {
                 text: "© 2025 Name".into(),
-                position: WatermarkPosition::BottomRight,
+                position: lumenark_core::WatermarkPosition::BottomLeft,
                 scale: 0.05,
                 opacity: 0.6,
-                color: WatermarkColor::Black,
+                color: lumenark_core::WatermarkColor::Black,
+                ..WatermarkConfig::default()
             },
         };
         file.save(&settings).unwrap();

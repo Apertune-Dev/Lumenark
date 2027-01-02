@@ -108,7 +108,7 @@ pub struct ExportRun {
     pub output_sharpening: Option<OutputSharpening>,
     /// What to do when the destination file exists.
     pub overwrite_policy: OverwritePolicy,
-    /// Optional text watermark applied before encoding.
+    /// Optional watermark applied before encoding.
     pub watermark: Option<WatermarkConfig>,
     /// Which metadata the files contain. Copies of originals always have all of theirs.
     pub metadata: ExportMetadata,
@@ -326,11 +326,11 @@ impl ExportRun {
 mod tests {
     use image::{Rgb, RgbImage};
     use lumenark_catalog::Companion;
-    use lumenark_core::{ColorSpace, MetadataChoice, MetadataParts};
+    use lumenark_core::{ColorSpace, MetadataChoice, MetadataParts, WatermarkKind};
     use lumenark_image::{BitDepth, OutputColor, photo_info};
 
     use super::*;
-    use crate::export::ExportTargets;
+    use crate::export::{ExportTargets, add_logo, logo_folder};
     use crate::library::Library;
     use crate::open_photo::open_image;
 
@@ -511,6 +511,58 @@ mod tests {
         };
         assert_eq!(export(3), (500, 600));
         assert_eq!(export(50), (1000, 1200), "not enlarged");
+    }
+
+    #[test]
+    fn test_logo_is_in_the_files_or_there_are_none() {
+        let setup = Setup::new(&[100]);
+        let original = setup.dir.path().join("100").join("a.png");
+        image::RgbImage::new(200, 100).save(&original).unwrap();
+        let before = std::fs::read(&original).unwrap();
+        let logo = setup.dir.path().join("Studio.png");
+        let green = image::Rgba([0, 255, 0, 255]);
+        image::RgbaImage::from_pixel(20, 20, green)
+            .save(&logo)
+            .unwrap();
+        let folder = logo_folder(&setup.catalog);
+        let watermark = WatermarkConfig {
+            kind: WatermarkKind::Logo,
+            logo: Some(add_logo(&folder, &logo).unwrap()),
+            opacity: 1.0,
+            ..WatermarkConfig::default()
+        };
+        let export = |format: ImageFormat, is_hdr| {
+            let mut run = setup.batch(&setup.items, OverwritePolicy::Overwrite).run;
+            run.watermark = Some(watermark.clone());
+            run.format = format;
+            run.options.is_hdr = is_hdr;
+            let batch = ExportBatch::new(setup.items.clone(), run);
+            batch.run(
+                Some(&setup.catalog),
+                &setup.renderer,
+                &ExportProgress::default(),
+            )
+        };
+        for is_hdr in [false, true] {
+            let report = export(ImageFormat::Jpeg, is_hdr);
+            assert!(report.failed.is_empty(), "{:?}", report.failed);
+            let image = image::open(&report.written[0]).unwrap().to_rgb8();
+            // 30 pixels at the bottom right, with a margin of 4.
+            assert!(image.get_pixel(180, 80)[1] > 200, "{is_hdr}");
+            assert!(image.get_pixel(160, 60)[1] < 30, "{is_hdr}");
+            std::fs::remove_file(&report.written[0]).unwrap();
+        }
+        assert_eq!(std::fs::read(&original).unwrap(), before);
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        let report = export(ImageFormat::Jpeg, false);
+        assert_eq!(report.written.len(), 0);
+        assert!(
+            report.failed[0].contains("Studio.png"),
+            "{:?}",
+            report.failed
+        );
+        assert!(setup.files().is_empty(), "no file without the watermark");
     }
 
     #[test]

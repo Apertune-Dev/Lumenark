@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Εφαρμόζεται σε κάθε εξαγ�
 settings-watermark-text = Κείμενο
 settings-watermark-position = Θέση
 settings-watermark-size = Μέγεθος
-settings-watermark-size-value = { $scale } του πλάτους
 settings-watermark-opacity = Αδιαφάνεια
 settings-watermark-color = Χρώμα
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = Αν σταματήσετε τώρα, τίποτα δεν �
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Αντίγραφα ασφαλείας καταλόγου
-backup-content = Ένα αντίγραφο ασφαλείας περιέχει τη βιβλιοθήκη σας, όλες τις επεξεργασίες, τις προεπιλογές και τις ρυθμίσεις. Επίσης εισαγόμενα look, προφίλ κάμερας και φακού, πρόσθετα και τα χρωματικά προφίλ που επιλέξατε, αλλά όχι τις ίδιες τις φωτογραφίες.
 backup-file-filter-catalogs = Κατάλογοι
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = Η βιβλιοθήκη και όλες οι επ
 backup-restore-accept = Επαναφορά
 backup-restore-with-settings = Επίσης επαναφορά ρυθμίσεων και προεπιλογών
 backup-restore-with-settings-hint = Προσθέτει επίσης ελλιπή χρωματικά προφίλ (ICC). Οι ρυθμίσεις των αντιγράφων ασφαλείας παραμένουν ως έχουν
-backup-restore-missing-add-ons = Τα ελλιπή look, προφίλ κάμερας και πρόσθετα προστίθενται πάντα.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Ο κατάλογος επαναφέρθηκε, με { $count ->
-    [one] { $count } φωτογραφία
-   *[other] { $count } φωτογραφίες
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Το κατεστραμμένο διατηρείται ως { $damaged }
-}{ $settings-kind ->
-    [missing] . Το αντίγραφο ασφαλείας δεν περιέχει ρυθμίσεις και προεπιλογές
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Προστέθηκαν { $added ->
-        [one] { $added } look, προφίλ ή πρόσθετο
-       *[other] { $added } look, προφίλ ή πρόσθετα
-    }
-}
 backup-settings-restore-failed = Οι ρυθμίσεις και οι προεπιλογές δεν επαναφέρθηκαν: { $technical-details }
 backup-add-ons-title = Ορισμένες φωτογραφίες μπορεί να φαίνονται διαφορετικές
 backup-add-ons-missing-label = Οι φωτογραφίες χρησιμοποιούν αυτά, αλλά δεν είναι σε αυτόν τον υπολογιστή:

@@ -8,6 +8,7 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::export::view::{format_label, resize_label};
+use crate::export::watermark::{WatermarkOwner, watermark_label};
 use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::toggle::ToggleUi;
 
@@ -72,7 +73,8 @@ fn summary(preset: &ExportPreset, localization: &Localizer) -> String {
     }
     let watermark = preset.watermark.as_ref();
     if let Some(watermark) = watermark.and_then(|watermark| watermark.active()) {
-        let args = MessageArgs::new().with("text", watermark.text.as_str());
+        let label = watermark_label(localization, watermark);
+        let args = MessageArgs::new().with("text", label.as_str());
         lines.push(localization.format(MessageId::ExportPresetSummaryWatermark, &args));
     }
     if let Some(destination) = preset.destination() {
@@ -131,6 +133,10 @@ impl LumenarkApp {
         ui.strong(self.localization.text(MessageId::ExportPresetsTitle));
         ui.add_space(4.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
+            if self.is_copying_logo(WatermarkOwner::Settings) {
+                // Presets contain the logo.
+                ui.disable();
+            }
             for builtin in builtin_preset_descriptors() {
                 let preset = &builtin.preset;
                 let (_, is_used) = self.is_applied(preset, &current);

@@ -347,7 +347,6 @@ settings-watermark-enabled-hint = Wordt op elke export toegepast. Een projectwat
 settings-watermark-text = Tekst
 settings-watermark-position = Positie
 settings-watermark-size = Grootte
-settings-watermark-size-value = { $scale } van de breedte
 settings-watermark-opacity = Dekking
 settings-watermark-color = Kleur
 watermark-position = { $position ->
@@ -632,7 +631,6 @@ closing-print-hint = Als u nu stopt, wordt niets afgedrukt of opgeslagen.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Catalogusback-ups
-backup-content = Een back-up bevat uw bibliotheek, alle bewerkingen, voorinstellingen en instellingen. Ook geïmporteerde looks, camera- en lensprofielen, plug-ins en de kleurenprofielen die u heeft gekozen, maar niet de foto's zelf.
 backup-file-filter-catalogs = Catalogi
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -774,31 +772,11 @@ backup-restore-question-text = De bibliotheek en alle bewerkingen gaan terug naa
 backup-restore-accept = Herstellen
 backup-restore-with-settings = Ook instellingen en voorinstellingen herstellen
 backup-restore-with-settings-hint = Voegt ook ontbrekende kleurenprofielen (ICC) toe. De instellingen van back-ups blijven zoals ze zijn
-backup-restore-missing-add-ons = Ontbrekende looks, cameraprofielen en plug-ins worden altijd toegevoegd.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catalogus hersteld, met { $count ->
-    [one] { $count } foto
-   *[other] { $count } foto's
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . Het beschadigde exemplaar wordt bewaard als { $damaged }
-}{ $settings-kind ->
-    [missing] . De back-up bevat geen instellingen en voorinstellingen
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Toegevoegd { $added ->
-        [one] { $added } look, profiel of plug-in
-       *[other] { $added } looks, profielen of plug-ins
-    }
-}
 backup-settings-restore-failed = De instellingen en voorinstellingen zijn niet hersteld: { $technical-details }
 backup-add-ons-title = Sommige foto's kunnen er anders uitzien
 backup-add-ons-missing-label = Foto's gebruiken deze, maar ze staan niet op deze computer:

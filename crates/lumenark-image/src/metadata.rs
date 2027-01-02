@@ -584,6 +584,21 @@ pub(crate) fn tiff_profile(path: &Path) -> Option<Vec<u8>> {
     tiff_bytes(path, tiff::tags::Tag::IccProfile)
 }
 
+/// Whether the colors of a TIFF file are already multiplied with its transparency, which the decoder
+/// does not tell.
+pub(crate) fn has_premultiplied_tiff_colors(path: &Path) -> bool {
+    const ASSOCIATED_ALPHA: u16 = 1;
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let decoder = tiff::decoder::Decoder::new(std::io::BufReader::new(file));
+    let extra = decoder.and_then(|mut decoder| {
+        let extra = decoder.get_tag(tiff::tags::Tag::ExtraSamples)?;
+        extra.into_u16_vec()
+    });
+    extra.is_ok_and(|extra| extra.first() == Some(&ASSOCIATED_ALPHA))
+}
+
 fn tiff_bytes(path: &Path, tag: tiff::tags::Tag) -> Option<Vec<u8>> {
     /// In memory, where every byte needs much more space than in the file.
     const LIMIT: usize = 512 << 20;

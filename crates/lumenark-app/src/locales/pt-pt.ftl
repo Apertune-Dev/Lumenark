@@ -356,7 +356,6 @@ settings-watermark-enabled-hint = Aplicada a cada exportação. Uma marca de ág
 settings-watermark-text = Texto
 settings-watermark-position = Posição
 settings-watermark-size = Tamanho
-settings-watermark-size-value = { $scale } da largura
 settings-watermark-opacity = Opacidade
 settings-watermark-color = Cor
 watermark-position = { $position ->
@@ -644,7 +643,6 @@ closing-print-hint = Se parar agora, nada é impresso nem guardado.
 # Backup, restore, add-on reports, and Backup-owned closing dialogs. Paths,
 # filenames, backup/add-on names, timestamps, and diagnostics are raw values.
 backup-window-title = Cópias de segurança do catálogo
-backup-content = Uma cópia de segurança contém a sua biblioteca, todas as edições, predefinições e definições. Também looks importados, perfis de câmara e de objetiva, plugins e os perfis de cor que escolheu, mas não as próprias fotos.
 backup-file-filter-catalogs = Catálogos
 # { $interval } is a stable BackupInterval key.
 backup-interval-name = { $interval ->
@@ -786,33 +784,11 @@ backup-restore-question-text = A biblioteca e todas as edições voltam ao estad
 backup-restore-accept = Restaurar
 backup-restore-with-settings = Restaurar também definições e predefinições
 backup-restore-with-settings-hint = Também adiciona perfis de cor (ICC) em falta. As definições das cópias de segurança mantêm-se como estão
-backup-restore-missing-add-ons = Looks, perfis de câmara e plugins em falta são sempre adicionados.
 # One complete message owns all restore-report punctuation and word order.
 # Presence keys are stable: zero/nonzero, missing/other, and none/present.
 # { $count } and { $added } are numeric plural operands. { $added } is only an
 # aggregate count: these legacy aggregate branches do not claim per-kind counts.
 # { $damaged } is a raw path; { $problem } is rendered from its own stable status.
-backup-restore-summary = Catálogo restaurado, com { $count ->
-    [one] { $count } foto
-    [many] { $count } fotos
-   *[other] { $count } fotos
-}{ $damaged-kind ->
-    [zero] { "" }
-   *[nonzero] . A danificada é mantida como { $damaged }
-}{ $settings-kind ->
-    [missing] . A cópia de segurança não contém definições nem predefinições
-   *[other] { "" }
-}{ $problem-kind ->
-    [none] { "" }
-   *[present] . { $problem }
-}{ $added-kind ->
-    [zero] { "" }
-   *[nonzero] . Adicionados { $added ->
-        [one] { $added } look, perfil ou plugin
-        [many] { $added } looks, perfis ou plugins
-       *[other] { $added } looks, perfis ou plugins
-    }
-}
 backup-settings-restore-failed = As definições e predefinições não foram restauradas: { $technical-details }
 backup-add-ons-title = Algumas fotos podem ter outro aspeto
 backup-add-ons-missing-label = As fotos usam estes, mas não estão neste computador:
