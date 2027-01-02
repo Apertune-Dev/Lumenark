@@ -3,7 +3,7 @@
 use image::{DynamicImage, GenericImage, GenericImageView, ImageBuffer};
 
 use crate::container::{Container, Kind};
-use crate::single::single_picture;
+use crate::single::{parts_fit, single_picture};
 use crate::yuv::Coding;
 use crate::{HeifError, hevc, libheif};
 
@@ -104,6 +104,17 @@ impl<'a> HeifPhoto<'a> {
     /// Whether decoding needs [`check_avif_decoder`](crate::check_avif_decoder).
     pub fn is_avif(&self) -> bool {
         self.coding_kind(self.container.primary()) == Some(*b"av01")
+    }
+
+    /// Fails if the parts of the photo are missing, or together longer than the file. Such a photo
+    /// cannot be decoded. This needs no decoder and copies nothing.
+    pub fn check_parts(&self) -> Result<(), HeifError> {
+        self.check_parts_of(self.container.primary())
+    }
+
+    fn check_parts_of(&self, id: u32) -> Result<(), HeifError> {
+        let fits = parts_fit(&self.container, id);
+        fits.then_some(()).ok_or(HeifError::Damaged)
     }
 
     pub fn decode(&self) -> Result<Decoded, HeifError> {
@@ -213,6 +224,7 @@ impl<'a> HeifPhoto<'a> {
         {
             return decode(id);
         }
+        self.check_parts_of(id)?;
         let grid = self.grid(id).ok_or(HeifError::Damaged)?;
         let tiles = self.container.references_from(id, b"dimg");
         if tiles.len() != grid.columns as usize * grid.rows as usize {

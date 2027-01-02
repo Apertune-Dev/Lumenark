@@ -83,10 +83,13 @@ pub(crate) fn decode(path: &Path, with_gain_map: bool) -> Result<DecodedImage, I
     })
 }
 
-/// Fails if the photo could not be decoded because the decoder is missing. That way, users find
-/// out when they add photos, and not later.
+/// Fails if the photo could not be decoded because the decoder is missing, or because its parts do
+/// not fit into the file. That way, users find out when they add photos, and not later.
 pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |file| {
+        if file.is_heic() || file.is_avif() {
+            file.check_parts()?;
+        }
         if file.is_heic() {
             check_heic_decoder()?;
         } else if file.is_avif() {

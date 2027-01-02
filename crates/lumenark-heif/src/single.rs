@@ -3,7 +3,7 @@
 //! The decoders of the systems differ in what they do with rotation, colors, and other pictures.
 //! With this file, all of them only decode, and this crate does the rest.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::container::{Container, Kind};
 
@@ -11,13 +11,24 @@ use crate::container::{Container, Kind};
 /// configuration (`hvcC` or `av1C`) is selected for each item below.
 const NEEDED: [&Kind; 2] = [b"ispe", b"pixi"];
 
+/// Whether the item `id` and the parts that it consists of are together not longer than the file.
+pub fn parts_fit(container: &Container, id: u32) -> bool {
+    let mut ids = BTreeSet::from([id]);
+    ids.extend(container.references_from(id, b"dimg"));
+    container.contents_fit(ids)
+}
+
 /// A file with the item `id`, and the parts that it consists of. `None` if something is missing,
 /// or if the parts are longer than the whole file.
 pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
+    // Before anything is copied.
+    if !parts_fit(container, id) {
+        return None;
+    }
     let mut sources = vec![id];
     sources.extend(container.references_from(id, b"dimg"));
     let numbers: BTreeMap<u32, u16> = {
-        let unique: std::collections::BTreeSet<_> = sources.iter().copied().collect();
+        let unique: BTreeSet<_> = sources.iter().copied().collect();
         // The picture itself is the first one.
         let others = unique.into_iter().filter(|other| *other != id);
         let all = std::iter::once(id).chain(others);
@@ -25,10 +36,6 @@ pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
     };
     let mut items: Vec<_> = numbers.iter().map(|(id, number)| (*number, *id)).collect();
     items.sort_unstable();
-    // Before anything is copied.
-    if !container.contents_fit(items.iter().map(|(_, id)| *id)) {
-        return None;
-    }
 
     let mut infos = count(items.len())?;
     let mut properties: Vec<Vec<u8>> = Vec::new();
