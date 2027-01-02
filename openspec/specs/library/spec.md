@@ -1862,6 +1862,11 @@ an action of the user. Without a connection, changes SHALL be kept and sent late
 - **THEN** the application SHALL say that it must be updated
 - **AND** it SHALL NOT replace that edit
 
+#### Scenario: Hub asks to wait too long
+- **WHEN** the Hub answers 429 with a `Retry-After` header, also with a very large number of seconds
+- **THEN** the application SHALL wait before it asks again, but never longer than 15 minutes
+- **AND** syncing and file transfer SHALL continue after that wait, and SHALL NOT stop until the application is restarted
+
 ### Requirement: Conflicts Are Decided by the User
 
 If the same value of a photo was changed on two computers without knowing of each other, the application SHALL keep both
