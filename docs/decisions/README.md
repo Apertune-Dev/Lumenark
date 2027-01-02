@@ -22,6 +22,7 @@ change something that it covers, because it also has the reasons and what was tr
 | ADR | Rule |
 |---|---|
 | [004](004-wgpu-for-gpu-compute-and-rendering.md) | All image operations run on the GPU with `wgpu`, and on the CPU only without one |
+| [072](072-the-graphics-card-that-computes-is-chosen-in-settings.md) | The user can choose the graphics card that computes, in Settings. The window keeps its adapter; a different card computes on a second device, and previews cross through the CPU (amends ADR-003, ADR-004) |
 | [005](005-non-destructive-edit-graph.md) | Edits are data in an edit graph. Files of photos are never changed (changed by ADR-027) |
 | [018](018-16-bit-floating-point-and-the-look-of-raw-photos.md) | Linear light with 16-bit floating point. The look of RAW photos comes after all edits |
 | [012](012-tonal-adjustments-in-linear-light.md) | Exposure, opacity, and Normal blending use linear light (changed by ADR-018) |

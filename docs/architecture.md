@@ -146,8 +146,11 @@ How `lumenark-image` renders:
    cannot be rendered yet. Both renderers run this plan.
 2. `gpu/` runs it with one compute shader pass per step. The photo is uploaded once.
    Previews cover only the visible part at screen resolution. Exports are rendered in
-   tiles. The desktop app passes in the device that draws its window, so previews are
-   shown without copying them.
+   tiles. The desktop app usually passes in the device that draws its window, so previews
+   are shown without copying them. When the user chooses a different graphics card for
+   image processing (ADR-072), the app creates a second device on that card, and previews
+   are read back to the CPU and uploaded to the window's device, because `wgpu` cannot
+   copy textures between devices.
 3. `cpu/` gives the same result without a GPU, and is the reference in tests.
 4. `renderer.rs` chooses between them and falls back to the CPU on errors.
 

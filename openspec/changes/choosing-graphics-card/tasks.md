@@ -40,60 +40,60 @@
 
 ## 2. Settings and adapter inventory
 
-- [ ] Add the optional saved adapter identity to `Settings`, defaulting to
+- [x] Add the optional saved adapter identity to `Settings`, defaulting to
   **Automatic** for older settings and for a damaged graphics-card section
-- [ ] Build the Settings inventory from `RenderState::available_adapters`,
+- [x] Build the Settings inventory from `RenderState::available_adapters`,
   excluding software CPU adapters and labeling name, backend, device type, and
   PCI bus ID when available
-- [ ] Add the **Automatic**/card selector to **Settings → General**, with the
+- [x] Add the **Automatic**/card selector to **Settings → General**, with the
   active compute adapter, a pending-restart hint, and the fallback explanation
-- [ ] Exclude the choice from new profiles and filter legacy or hand-edited
+- [x] Exclude the choice from new profiles and filter legacy or hand-edited
   profile values before apply, changed-profile checks, import, and Undo
-- [ ] Test old and damaged settings, round-trip persistence, similar adapter
+- [x] Test old and damaged settings, round-trip persistence, similar adapter
   names, and profile switching/import/Undo preserving the local choice
 
 ## 3. Compute-device selection at startup
 
-- [ ] Pass the saved choice from `Startup::load` to `create_renderer()`
-- [ ] For an explicit choice, enumerate adapters on a new instance and require
+- [x] Pass the saved choice from `Startup::load` to `create_renderer()`
+- [x] For an explicit choice, enumerate adapters on a new instance and require
   exactly one identity match
-- [ ] Same identity as the window's adapter: keep the shared
+- [x] Same identity as the window's adapter: keep the shared
   `Renderer::for_window` path (zero-copy)
-- [ ] Different adapter: create a second device on the matched adapter with a
+- [x] Different adapter: create a second device on the matched adapter with a
   new `GpuRenderer` constructor (existing descriptor and limits, device-lost
   callback wired like `for_window`) and build the renderer with
   `Renderer::gpu`
-- [ ] Keep the existing automatic path when **Automatic** is selected
-- [ ] On no unique match, use the automatic shared-device behavior, record the
+- [x] Keep the existing automatic path when **Automatic** is selected
+- [x] On no unique match, use the automatic shared-device behavior, record the
   outcome for the app, show one localized notice, and retain the saved
   preference
-- [ ] Show the actual active compute adapter and any pending restart in
+- [x] Show the actual active compute adapter and any pending restart in
   Settings; do not replace the device of the running session
-- [ ] Add all user texts to the typed registry, `en.ftl`, and `de.ftl` following
+- [x] Add all user texts to the typed registry, `en.ftl`, and `de.ftl` following
   `docs/translating.md`
 
 ## 4. Readback display path (split mode)
 
-- [ ] In `render_preview`, return `Preview::Texture` only when the renderer
+- [x] In `render_preview`, return `Preview::Texture` only when the renderer
   shares the window device; otherwise read the rendered result back with the
   existing `copy_to_buffer`/`read_back` utilities and return
   `Preview::Image`/`Preview::Bright` with the same display conversion the CPU
   path applies
 - [ ] Verify that `PreviewTexture` displays the readback variants unchanged and
   that preview renders stay off the UI thread
-- [ ] Confirm exports, histograms, and thumbnails are unaffected apart from
+- [x] Confirm exports, histograms, and thumbnails are unaffected apart from
   which GPU does the work
 
 ## 5. Documentation
 
-- [ ] Update "How `lumenark-image` renders" in `docs/architecture.md` with the
+- [x] Update "How `lumenark-image` renders" in `docs/architecture.md` with the
   shared and split modes
-- [ ] Add ADR-072 recording the two-mode device architecture, because the
+- [x] Add ADR-072 recording the two-mode device architecture, because the
   rationales of ADR-003 and ADR-004 name zero-copy textures as a benefit
 
 ## 6. Tests and proof
 
-- [ ] Unit-test identity matching and mode decisions: backend/vendor/device
+- [x] Unit-test identity matching and mode decisions: backend/vendor/device
   and PCI matching, equal names, driver changes, missing PCI IDs, zero
   matches, duplicate matches, unavailable cards, and the shared-versus-split
   decision

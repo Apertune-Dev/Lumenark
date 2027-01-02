@@ -211,6 +211,11 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Themes, settings profiles, and backups with looks and plugins, exchanged between two systems
 - [ ] Collaboration name: OS-default fallback, valid and invalid saves, reset, and persistence after restart on Linux, macOS, and Windows
 - [ ] Switching and exporting settings profiles neither changes nor contains the local Collaboration name
+- [ ] On a computer with several graphics cards, each card chosen in **Settings → General → Graphics card for
+      image processing** computes after a restart, the window stays on its own adapter, and Settings names the
+      active card. A choice made while the app runs changes nothing before the restart
+- [ ] With the chosen card disconnected, for example an external GPU, the app starts with automatic selection,
+      says so, and keeps the choice; reconnecting the card and restarting selects it again
 - [ ] The About dialog: version, licenses, and links
 - [ ] A backup of a large catalog
 
