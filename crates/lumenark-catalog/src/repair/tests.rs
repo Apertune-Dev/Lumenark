@@ -213,6 +213,51 @@ fn test_damaged_indexes_are_created_again() {
     assert_eq!(report.photos, PHOTOS);
 }
 
+/// A name from the schema of a crafted catalog must stay a name, and not become SQL. The name of
+/// the crafted index closes the quoting after `decoy`, so that without escaping the rest of it
+/// would be compiled as part of the statement. The decoy makes the unescaped part a valid index,
+/// so that the injected statement can run.
+#[test]
+fn test_crafted_index_name_is_not_sql() {
+    let source = Connection::open_in_memory().unwrap();
+    source
+        .execute_batch(
+            r#"CREATE TABLE images (path TEXT, width INTEGER);
+               INSERT INTO images VALUES ('/a.jpg', 1), ('/b.jpg', 2);
+               CREATE INDEX decoy ON images(width);
+               CREATE INDEX "decoy"" WHERE 0 UNION SELECT '/etc/passwd' --" ON images(path);"#,
+        )
+        .unwrap();
+    let target = Connection::open_in_memory().unwrap();
+    target
+        .execute_batch(
+            "CREATE TABLE images (path TEXT);
+             INSERT INTO images VALUES ('/a.jpg');
+             CREATE INDEX saved ON images(path);",
+        )
+        .unwrap();
+    // Without escaping, the injected SELECT would report a file that is not in the catalog.
+    assert_eq!(
+        lost_files(&source, &target).unwrap(),
+        [PathBuf::from("/b.jpg")]
+    );
+}
+
+/// The same crafted name in a whole catalog, repaired from the file like the app does it.
+#[test]
+fn test_repair_with_crafted_index_name() {
+    let damaged = Damaged::new();
+    damaged.sql(
+        r#"CREATE INDEX decoy ON images(width);
+           CREATE INDEX "decoy"" WHERE 0 UNION SELECT '/etc/passwd' --" ON images(path);"#,
+    );
+    let report = damaged.repair().unwrap();
+    assert!(report.is_complete(), "{report:?}");
+    assert_eq!(report.photos, PHOTOS);
+    // Without escaping, the injected SELECT would report a file that is not in the catalog.
+    assert!(report.lost_files.is_empty(), "{:?}", report.lost_files);
+}
+
 #[test]
 fn test_links_are_read_from_their_index() {
     let damaged = Damaged::new();
