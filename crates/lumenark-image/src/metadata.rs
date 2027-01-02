@@ -594,20 +594,21 @@ fn tiff_bytes(path: &Path, tag: tiff::tags::Tag) -> Option<Vec<u8>> {
     decoder.get_tag(tag).ok()?.into_u8_vec().ok()
 }
 
+/// What the main directory says about the photo, and not about its pixels.
+const DESCRIPTIONS: [exif::Tag; 7] = [
+    exif::Tag::ImageDescription,
+    exif::Tag::Make,
+    exif::Tag::Model,
+    exif::Tag::Software,
+    exif::Tag::DateTime,
+    exif::Tag::Artist,
+    exif::Tag::Copyright,
+];
+
 /// EXIF data of a TIFF file, which the decoder does not return. `None` for other files.
 ///
 /// It is spread over the file, so it is written again. This would damage the maker note.
 fn tiff_exif(path: &Path) -> Option<Vec<u8>> {
-    const DESCRIPTIONS: [exif::Tag; 7] = [
-        exif::Tag::ImageDescription,
-        exif::Tag::Make,
-        exif::Tag::Model,
-        exif::Tag::Software,
-        exif::Tag::DateTime,
-        exif::Tag::Artist,
-        exif::Tag::Copyright,
-    ];
-
     let mut file = File::open(path).ok()?;
     let mut start = [0; 4];
     file.read_exact(&mut start).ok()?;
@@ -761,40 +762,41 @@ fn entry(exif: &[u8], directory: usize, tag: u16) -> Option<usize> {
         .find(|entry| number(exif, *entry, 2) == Some(tag.into()))
 }
 
-/// The EXIF data of the `preview` in a RAW file instead of its `own`, if that leaves out the notes of the manufacturer.
-/// `size` is that of the photo, because the preview is often smaller.
-pub(crate) fn complete_exif(
-    own: Option<Vec<u8>>,
-    preview: Option<Vec<u8>>,
-    size: [u32; 2],
-) -> Option<Vec<u8>> {
-    let has = |exif: &Option<Vec<u8>>, pointer, tag| {
-        let has = |exif: &[u8]| {
-            let directory = number(exif, entry(exif, number(exif, 4, 4)?, pointer)? + 8, 4)?;
-            entry(exif, directory, tag)
+/// The EXIF data of the `preview` in a RAW file instead of its `own`, if only that has the notes of the manufacturer.
+/// Both cannot be combined, because moving the notes would damage them. So it is not used if something would get lost.
+pub(crate) fn complete_exif(own: Option<Vec<u8>>, preview: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let tags = |exif: &Option<Vec<u8>>| -> Vec<exif::Tag> {
+        let exif = exif.clone().unwrap_or_default();
+        let Ok(exif) = exif::Reader::new().read_raw(exif) else {
+            return Vec::new();
         };
-        exif.as_deref().and_then(has).is_some()
+        let fields = exif.fields();
+        // The other ones of the main directory describe how the pixels are stored.
+        fields
+            .filter(|field| field.ifd_num == exif::In::PRIMARY)
+            .map(|field| field.tag)
+            .filter(|tag| tag.context() != exif::Context::Tiff || DESCRIPTIONS.contains(tag))
+            .collect()
     };
-    let (note, latitude) = (exif::Tag::MakerNote, exif::Tag::GPSLatitude);
-    let has_note = |exif| has(exif, DETAILS, note.number());
-    let has_place = |exif| has(exif, PLACE, latitude.number());
-    if has_note(&own) || !has_note(&preview) || (has_place(&own) && !has_place(&preview)) {
-        return own;
+    let (own_tags, preview_tags) = (tags(&own), tags(&preview));
+    let note = exif::Tag::MakerNote;
+    let is_complete = own_tags.iter().all(|tag| preview_tags.contains(tag));
+    if !own_tags.contains(&note) && preview_tags.contains(&note) && is_complete {
+        preview
+    } else {
+        own
     }
-    let mut exif = preview?;
-    for (tag, side) in [exif::Tag::PixelXDimension, exif::Tag::PixelYDimension]
-        .into_iter()
-        .zip(size)
-    {
-        // Missing in some files, and optional.
-        let _ = replace_number(&mut exif, tag, side);
-    }
-    Some(exif)
 }
 
-/// Where the main directory refers to the one with details about the photo, and to the one with its location.
+/// State the size of the photo in EXIF data of its preview, which is often smaller.
+pub(crate) fn replace_size(exif: &mut [u8], [width, height]: [u32; 2]) {
+    // Both are missing in many files, and optional.
+    let _ = replace_number(exif, exif::Tag::PixelXDimension, width);
+    let _ = replace_number(exif, exif::Tag::PixelYDimension, height);
+}
+
+/// Where the main directory refers to the one with details about the photo.
 const DETAILS: u16 = 0x8769;
-const PLACE: u16 = 0x8825;
 
 /// Replace the value that tells whether the colors are sRGB. `None` if there is none.
 fn replace_color_space(exif: &mut [u8], value: u16) -> Option<()> {
@@ -1077,13 +1079,19 @@ mod tests {
             notes.extend([0x51, 0, 2, 0, 16, 0, 0, 0, 130, 0, 0, 0]);
             notes.resize(30, 0);
             notes.extend(name);
-            exif(&[iso, note, width, height], &notes)
+            notes.extend([0; 4]);
+            notes.extend([28, 0, 0, 0, 10, 0, 0, 0]);
+            let aperture = [0x9d, 0x82, 5, 0, 1, 0, 0, 0, 150, 0, 0, 0];
+            exif(&[aperture, iso, note, width, height], &notes)
         };
         let preview = with_lens(b"LUMIX 14-140/F3\0");
 
-        let complete = complete_exif(Some(own.clone()), Some(preview.clone()), [5184, 3888]);
-        let metadata = Metadata::with_exif(complete);
+        let complete = complete_exif(Some(own.clone()), Some(preview.clone()));
+        let mut complete = complete.unwrap();
+        replace_size(&mut complete, [5184, 3888]);
+        let metadata = Metadata::with_exif(Some(complete));
         let shot = metadata.shot();
+        assert_eq!(shot.aperture, Some(2.8));
         assert_eq!(shot.iso, Some(640.0));
         assert_eq!(shot.lens.as_deref(), Some("LUMIX 14-140/F3"));
         let fields = metadata.fields();
@@ -1095,18 +1103,15 @@ mod tests {
         assert_eq!(fixed.shot().lens, None);
 
         // Nothing gets lost.
-        let without_notes = Some(own.clone());
-        for other in [None, Some(Vec::new()), without_notes] {
-            assert_eq!(
-                complete_exif(Some(own.clone()), other, [1, 1]),
-                Some(own.clone())
-            );
+        for other in [None, Some(Vec::new()), Some(own.clone())] {
+            assert_eq!(complete_exif(Some(own.clone()), other), Some(own.clone()));
         }
-        let located = Some(exif_with_gps(b'N', b'E'));
-        assert_eq!(
-            complete_exif(located.clone(), Some(preview), [1, 1]),
-            located
-        );
+        let speed = [0x9a, 0x82, 5, 0, 1, 0, 0, 0, 100, 0, 0, 0];
+        let faster = exif(&[speed, aperture], &[28, 0, 0, 0, 10, 0, 0, 0]);
+        for other in [exif_with_gps(b'N', b'E'), faster] {
+            let other = Some(other);
+            assert_eq!(complete_exif(other.clone(), Some(preview.clone())), other);
+        }
     }
 
     /// EXIF with a GPS IFD. `lat_ref` and `lon_ref` are "N"/"S" and "E"/"W".

@@ -22,7 +22,7 @@ use crate::hot_pixels::HotPixels;
 use crate::lens::{Shot, embedded_profile};
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{ExifInfo, Metadata, complete_exif};
+use crate::metadata::{ExifInfo, Metadata, complete_exif, replace_size};
 use crate::parallel::{both, for_each_part};
 
 /// Develop a RAW file with the white balance that the camera chose. The result is upright
@@ -54,8 +54,7 @@ fn decode_raw_impl(
             }
             result => result.map_err(|e| e.to_string())?,
         };
-        let exif = camera_exif(raw);
-        let focus = raw_size_and_focus(raw, exif.as_deref()).1;
+        let (exif, _, focus) = read_camera_data(raw);
         let metadata = Metadata::new(
             exif,
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
@@ -376,31 +375,37 @@ fn highest_values(frame: &RawFrame, colors: &CameraColors) -> Rgb {
 
 /// What the camera wrote about the photo.
 fn camera_exif(raw: &FlashRaw) -> Option<Vec<u8>> {
-    let exif = raw.exif_bytes().map(<[u8]>::to_vec);
-    if raw.format() != RawFormat::Rw2 {
-        return exif;
-    }
-    // Panasonic stores the lens, where the camera focused, and sometimes the ISO value only in the preview.
-    let preview = raw.preview().and_then(|preview| {
-        let bytes = raw.preview_bytes(preview).ok()?;
-        let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
-        let mut decoder = reader.ok()?.into_decoder().ok()?;
-        decoder.exif_metadata().ok().flatten()
-    });
-    let metadata = raw.metadata();
-    complete_exif(exif, preview, [metadata.width, metadata.height])
+    read_camera_data(raw).0
 }
 
-fn raw_size_and_focus(raw: &FlashRaw, exif: Option<&[u8]>) -> ((u32, u32), FocusInfo) {
+/// What the camera wrote about the photo, the size of the upright photo, and where the camera focused.
+fn read_camera_data(raw: &FlashRaw) -> (Option<Vec<u8>>, (u32, u32), FocusInfo) {
     let metadata = raw.metadata();
     let orientation = crate::metadata::Orientation::new(exif_number(metadata.orientation));
-    size_and_focus((metadata.width, metadata.height), orientation, exif)
+    let mut exif = raw.exif_bytes().map(<[u8]>::to_vec);
+    let is_panasonic = raw.format() == RawFormat::Rw2;
+    if is_panasonic {
+        // Panasonic stores the lens, where the camera focused, and sometimes the ISO value only in the preview.
+        let preview = raw.preview().and_then(|preview| {
+            let bytes = raw.preview_bytes(preview).ok()?;
+            let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+            let mut decoder = reader.ok()?.into_decoder().ok()?;
+            decoder.exif_metadata().ok().flatten()
+        });
+        exif = complete_exif(exif, preview);
+    }
+    // Needs the size that the camera stored, because a preview can have another shape.
+    let (width, height) = (metadata.width, metadata.height);
+    let (size, focus) = size_and_focus((width, height), orientation, exif.as_deref());
+    if is_panasonic && let Some(exif) = &mut exif {
+        replace_size(exif, [width, height]);
+    }
+    (exif, size, focus)
 }
 
 pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |raw| {
-        let exif = camera_exif(raw);
-        let (size, focus) = raw_size_and_focus(raw, exif.as_deref());
+        let (exif, size, focus) = read_camera_data(raw);
         let orientation =
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
         let shot = Metadata::new(exif.clone(), orientation).shot();

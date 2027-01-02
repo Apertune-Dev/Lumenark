@@ -14,6 +14,7 @@ downloaded again, so the script can be started again.
 import argparse
 import hashlib
 import pathlib
+import re
 import sys
 import time
 import urllib.error
@@ -46,7 +47,8 @@ def checksum_of(path):
 
 
 def download(archive, folder, checksum, path):
-    target = folder / path
+    # Windows does not allow these in names.
+    target = folder / re.sub(r'[<>:"|?*]', "_", str(path))
     if target.exists() and checksum_of(target) == checksum:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
