@@ -11,7 +11,7 @@ Contouring, dark circles below the eyes, and single hairs needed masks or repair
 1. **No new model.** The skin below the eyes, and the light and shadow of a face, are drawn between the 478 points of the
    face, fade out with its size, and are limited to its skin
 2. **They are parts of the masks of people,** like eyes or lips. So users can change them, choose single people, and use
-   them in layer templates. The edit graph gets version 26
+   them in layer templates. The edit graph gets version 27
 3. **One click adds normal layers** (ADR-051): one against dark circles, and two for contouring. They leave out
    bright skin in the photo, little by little. Its red is clipped, so it would become a gray, green, or white spot
 4. **Nothing moves.** Contouring changes only light

@@ -22,7 +22,8 @@ The Print module SHALL show a settings panel (layout template, page setup,
 color management, print sharpening, DPI, printer chooser, copies), a page
 preview with optional guides (margins, cell borders — never printed), and a
 filmstrip of the photos to print. The photos SHALL come from the current
-Library selection or the open photo in Develop. Print settings SHALL persist
+Library selection or the open photo in Develop, with their current edits and
+texts whenever the module is opened. Print settings SHALL persist
 as named presets, stored like export presets.
 
 #### Scenario: Print the library selection
@@ -32,6 +33,18 @@ as named presets, stored like export presets.
 #### Scenario: Print the open photo
 - **WHEN** a user opens the Print module from Develop with a photo open
 - **THEN** the open photo SHALL be the one composed on the page
+
+#### Scenario: Missing photo
+- **WHEN** the original of one of two photos was moved
+- **THEN** the Print module SHALL say that one photo could not be loaded and will not be printed
+
+#### Scenario: Back from Develop
+- **WHEN** a user opens the Print module, changes the photo in Develop, and opens the Print module again
+- **THEN** the preview and the print SHALL have the new edits
+
+#### Scenario: Guides of a later page
+- **WHEN** a user looks at the second page with guides, and its photo has another shape than that of the first page
+- **THEN** the guides SHALL fit to the photo of the second page
 
 #### Scenario: Guides are not printed
 - **WHEN** a user enables margin and cell guides in the preview

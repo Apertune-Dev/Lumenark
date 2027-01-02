@@ -1166,6 +1166,21 @@ library-any-lens = Alle Objektive
 library-selected-cameras = { $count } Kameras
 library-selected-lenses = { $count } Objektive
 library-clear-filter = Filter löschen
+library-sort-chosen = { $key } · { $direction }
+library-sort-hint = Die Reihenfolge der Fotos, auch im Filmstreifen. Nach neuen Bewertungen oder Farben noch einmal wählen, um neu zu sortieren
+library-sort-capture-time = Aufnahmezeit
+library-sort-import-time = Importzeit
+library-sort-file-name = Dateiname
+library-sort-rating = Bewertung
+library-sort-color-label = Farbmarkierung
+library-sort-latest = Neueste zuerst
+library-sort-oldest = Älteste zuerst
+library-sort-a-to-z = A bis Z
+library-sort-z-to-a = Z bis A
+library-sort-highest = Höchste zuerst
+library-sort-lowest = Niedrigste zuerst
+library-sort-red = Rot zuerst
+library-sort-magenta = Magenta zuerst
 library-shown-selected = { $shown } von { $total } angezeigt, { $selected } ausgewählt
 library-select-all = Alle auswählen
 library-select-none = Auswahl aufheben
@@ -3214,6 +3229,15 @@ develop-channel-name =
 develop-channel-edited = { $name } •
 develop-curve-remove-point = Punkt entfernen
 develop-curve-remove-point-hint = Klicken Sie auf die Kurve, um einen Punkt hinzuzufügen oder auszuwählen
+# { $region } is a stable select key of a range of tones that a slider below the
+# curve makes brighter or darker, not display text. From bright to dark.
+develop-curve-region-name =
+    { $region ->
+        [highlights] Lichter
+        [lights] Helle Töne
+        [darks] Dunkle Töne
+       *[shadows] Tiefen
+    }
 develop-mixer-not-used-bw = In Schwarzweiß nicht verwendet
 develop-sharpening-amount = Betrag
 develop-sharpening-radius = Radius
@@ -4718,6 +4742,11 @@ develop-tool-mask-help-no-shortcut =
 print-no-photos = Wählen Sie zum Drucken Fotos in der Bibliothek aus, oder öffnen Sie eines unter „Entwickeln“.
 print-photos-not-loaded = Die ausgewählten Fotos konnten nicht geladen werden.
 print-photos-to-print = Zu druckende Fotos:
+print-photos-missing =
+    { $count ->
+        [one] { $count } Foto konnte nicht geladen werden und wird nicht gedruckt
+       *[other] { $count } Fotos konnten nicht geladen werden und werden nicht gedruckt
+    }
 print-photo-number = Foto { $number }
 print-save-as-pdf = Als PDF speichern…
 print-print = Drucken
@@ -4748,6 +4777,31 @@ print-layout-template =
        *[picture-package] Bildpaket
     }
 print-rotate-to-fit = Passend drehen
+# Was unter jedem Foto gedruckt wird.
+print-caption = Text darunter
+print-caption-value =
+    { $text ->
+       *[none] Keiner
+        [title] Titel
+        [caption] Beschreibung
+        [file-name] Dateiname
+    }
+print-caption-size-prefix = { "Größe: " }
+print-caption-missing =
+    { $count ->
+        [one] { $count } Foto hat diesen Text nicht
+       *[other] { $count } Fotos haben diesen Text nicht
+    }
+print-caption-no-room =
+    { $count ->
+        [one] Der Text von { $count } Foto ist zu groß für die Seite und fehlt im Druck
+       *[other] Die Texte von { $count } Fotos sind zu groß für die Seite und fehlen im Druck
+    }
+print-caption-unknown-characters =
+    { $count ->
+        [one] Der Text von { $count } Foto enthält Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+       *[other] Die Texte von { $count } Fotos enthalten Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+    }
 print-alignment = Ausrichtung
 print-alignment-value =
     { $alignment ->
@@ -4765,6 +4819,8 @@ print-add-cell = + Zelle hinzufügen
 print-page = Seite
 print-paper = Papier
 print-paper-custom = Eigenes
+print-paper-width-prefix = { "Breite: " }
+print-paper-height-prefix = { "Höhe: " }
 print-orientation = Seitenformat
 print-orientation-value =
     { $orientation ->
@@ -4781,6 +4837,10 @@ print-margin-side =
     }
 print-output = Ausgabe
 print-dpi-prefix = { "DPI: " }
+print-colors = Farben
+print-colors-hint = Behalten Sie sRGB, wenn sich der Drucker um die Farben kümmert. Schalten Sie mit einem Profil die Farbkorrektur des Druckers aus.
+print-profile-hint = Eine ICC-Datei für Ihren Drucker und Ihr Papier verwenden
+error-print-cmyk-profile = Dieses Profil ist für CMYK. Zum Drucken ist eines für RGB nötig
 print-sharpening = Schärfung
 print-sharpening-value =
     { $preset ->

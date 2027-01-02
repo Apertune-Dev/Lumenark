@@ -246,7 +246,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 26;
+    pub const CURRENT_VERSION: u32 = 27;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -461,9 +461,10 @@ impl EditGraph {
                 // masks of people, version 17 none of the sky, version 18 none of the color wheel,
                 // version 19 no smoothing of skin, which has a default, version 20 no red
                 // eyes, version 21 no removal of noise by a network, which is optional,
-                // version 23 no brush that stops at edges, and no compressed masks, version 24 no
-                // brush that selects similar colors, and version 25 no skin below the eyes and no
-                // light and shadow of faces in the masks of people.
+                // version 23 no brush that stops at edges, and no compressed masks, version 24
+                // no brush that selects similar colors, version 25 no regions of curves, which
+                // have a default, and version 26 no skin below the eyes and no light and shadow
+                // of faces in the masks of people.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -696,7 +697,7 @@ mod tests {
             smoothness: 0.1,
         }));
         let mut saved = serde_json::to_value(&graph).unwrap();
-        saved["version"] = 25.into();
+        saved["version"] = 26.into();
         assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), graph);
 
         let mask = graph.layers[0].mask.as_mut().unwrap();
@@ -709,6 +710,27 @@ mod tests {
             ],
             people: Vec::new(),
         }));
+        let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
+        assert_eq!(restored, graph);
+    }
+
+    #[test]
+    fn test_curves_without_regions_stay_as_they_are() {
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.base.curves.rgb.add([0.5, 0.6]).unwrap();
+        graph.add_layer(Layer::exposure(1.0));
+        let mut saved = serde_json::to_value(&graph).unwrap();
+        for path in ["/base/curves", "/layers/0/layer_type/curves"] {
+            let curves = saved.pointer_mut(path).unwrap().as_object_mut().unwrap();
+            for curve in curves.values_mut() {
+                curve.as_object_mut().unwrap().remove("regions").unwrap();
+            }
+        }
+        saved["version"] = 25.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), graph);
+
+        graph.base.curves.rgb.regions.lights = 30.0;
+        graph.base.curves.blue.regions.shadows = -20.0;
         let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
         assert_eq!(restored, graph);
     }

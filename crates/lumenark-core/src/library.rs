@@ -173,8 +173,8 @@ pub enum Place {
 #[serde(default)]
 pub struct PhotoFilter {
     /// Words that must all be part of the file name, a keyword, the title, the caption, the
-    /// creator, the copyright, or a custom field: its value, or its name if it has one. Upper and
-    /// lower case are the same.
+    /// creator, the copyright, the maker or model of the camera, the lens, or a custom field: its
+    /// value, or its name if it has one. Upper and lower case are the same.
     pub text: String,
     pub min_rating: u8,
     /// Shows photos with any of these labels, or all photos if empty.
@@ -211,6 +211,42 @@ impl PhotoFilter {
         without_match_any.lens = without_match_any.lens.trim().to_string();
         without_match_any != Self::default()
     }
+}
+
+/// By what the library puts photos in order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortKey {
+    /// When the photo was taken, the latest first.
+    #[default]
+    CaptureTime,
+    /// When the photo was added to the library, the latest first.
+    ImportTime,
+    /// A to Z, with numbers by their value: "2.jpg" is before "10.jpg".
+    FileName,
+    /// The highest first.
+    Rating,
+    /// As in [`ColorLabel::ALL`]. Photos without a label are always last.
+    ColorLabel,
+}
+
+impl SortKey {
+    pub const ALL: [Self; 5] = [
+        Self::CaptureTime,
+        Self::ImportTime,
+        Self::FileName,
+        Self::Rating,
+        Self::ColorLabel,
+    ];
+}
+
+/// The order of photos in the library. Photos that are equal in it have the latest first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhotoOrder {
+    pub key: SortKey,
+    /// Whether it is the opposite of what [`SortKey`] says.
+    pub is_reversed: bool,
 }
 
 /// Which photos a smart folder contains.

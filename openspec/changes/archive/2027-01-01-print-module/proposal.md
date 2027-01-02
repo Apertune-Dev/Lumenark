@@ -1,7 +1,5 @@
 # Proposal: Print Module
 
-**Status: draft**
-
 ## Why
 
 Photographers expect to print their photos directly from the application

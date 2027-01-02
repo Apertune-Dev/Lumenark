@@ -142,7 +142,7 @@ go, picks and rejects are flags, and a copy of the folder does not contain the e
 | Batch export queue | ✅ | ✅ | ✅ | ✅ | |
 | Export to folder / hard drive | ✅ | ✅ | ✅ | ✅ | |
 | Direct publish (social/media) | ❌ | ✅ | ❌ | ❌ | |
-| Print module | ❌ | ✅ | ❌ | ❌ | Lumenark: implemented (layout, presets, PDF, IPP/GDI) |
+| Print module | ❌ | ✅ | ❌ | ❌ | Lumenark: implemented (layout, captions, printer profiles, presets, PDF, IPP/GDI) |
 | Slideshow module | ❌ | ✅ | ❌ | ❌ | |
 | **Export via MCP tool call [AP]** | ❌ | ❌ | ❌ | ❌ | Trigger exports from AI agent |
 

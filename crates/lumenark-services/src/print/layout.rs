@@ -73,11 +73,17 @@ impl Default for PageSetup {
 }
 
 impl PageSetup {
-    /// The paper dimensions after orientation, in millimeters.
+    /// The paper dimensions after orientation, in millimeters. The orientation decides which side is
+    /// longer, also for paper that is wider than high.
     pub fn page_mm(&self) -> (f64, f64) {
+        let PaperSize {
+            width_mm,
+            height_mm,
+        } = self.paper;
+        let (short, long) = (width_mm.min(height_mm), width_mm.max(height_mm));
         match self.orientation {
-            Orientation::Portrait => (self.paper.width_mm, self.paper.height_mm),
-            Orientation::Landscape => (self.paper.height_mm, self.paper.width_mm),
+            Orientation::Portrait => (short, long),
+            Orientation::Landscape => (long, short),
         }
     }
 
@@ -102,6 +108,9 @@ pub struct Placement {
     pub rect_mm: [f64; 4],
     /// Quarter turns clockwise, from 0 to 3.
     pub rotation: u8,
+    /// The place for text below the photo, like `rect_mm`. It is turned like the photo, so for a
+    /// turned photo it is at the left.
+    pub caption_mm: Option<[f64; 4]>,
 }
 
 /// Where a photo sits within its area when it does not fill it.
@@ -112,12 +121,45 @@ pub enum Alignment {
     TopLeft,
 }
 
+/// What is printed below a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CaptionText {
+    Title,
+    Caption,
+    FileName,
+}
+
+impl CaptionText {
+    pub const ALL: [Self; 3] = [Self::Title, Self::Caption, Self::FileName];
+}
+
+/// Text below a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CaptionOptions {
+    pub text: CaptionText,
+    /// Size of the font in points, of which an inch has 72.
+    pub size_pt: f64,
+}
+
+impl CaptionOptions {
+    /// With the usual size.
+    pub fn new(text: CaptionText) -> Self {
+        Self {
+            text,
+            size_pt: 10.0,
+        }
+    }
+}
+
 /// Options for the Single Image layout.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SingleImageOptions {
     /// Whether to rotate the photo 90° when that fits the page better.
     pub rotate_to_fit: bool,
     pub alignment: Alignment,
+    /// Text below the photo. Presets of older versions do not have it.
+    #[serde(default)]
+    pub caption: Option<CaptionOptions>,
 }
 
 impl Default for SingleImageOptions {
@@ -125,6 +167,7 @@ impl Default for SingleImageOptions {
         Self {
             rotate_to_fit: true,
             alignment: Alignment::Center,
+            caption: None,
         }
     }
 }
@@ -256,11 +299,14 @@ impl Default for LayoutTemplate {
 /// Compute the placements for each page.
 ///
 /// `photo_aspects` holds the (width, height) in pixels of each photo; only
-/// the aspect ratio matters. Returns one list of placements per page.
+/// the aspect ratio matters. `caption_height` returns how much room in millimeters the text below
+/// a photo needs, from its index, and the width and height that it can have at most. Returns one
+/// list of placements per page.
 pub fn compute_placements(
     template: &LayoutTemplate,
     setup: &PageSetup,
     photo_aspects: &[(u32, u32)],
+    caption_height: &dyn Fn(usize, [f64; 2]) -> f64,
 ) -> Vec<Vec<Placement>> {
     let Some((area_x, area_y, area_w, area_h)) = setup.printable_mm() else {
         return Vec::new();
@@ -270,9 +316,9 @@ pub fn compute_placements(
             .iter()
             .enumerate()
             .map(|(index, &(w, h))| {
-                vec![single_image_placement(
-                    index, w, h, options, area_x, area_y, area_w, area_h,
-                )]
+                let area = [area_x, area_y, area_w, area_h];
+                let height = |most: [f64; 2]| caption_height(index, most);
+                vec![single_image_placement(index, (w, h), options, area, height)]
             })
             .collect(),
         LayoutTemplate::ContactSheet(options) => {
@@ -313,33 +359,63 @@ fn align_origin(
     }
 }
 
-/// One photo on one page, scaled to fit the printable area.
-#[allow(clippy::too_many_arguments)]
+/// How much of the printable area text below a photo can have at most.
+const MOST_CAPTION: f64 = 1.0 / 3.0;
+
+/// One photo on one page, scaled to fit the printable area together with the text below it.
 fn single_image_placement(
     photo_index: usize,
-    photo_w: u32,
-    photo_h: u32,
+    (photo_w, photo_h): (u32, u32),
     options: &SingleImageOptions,
-    area_x: f64,
-    area_y: f64,
-    area_w: f64,
-    area_h: f64,
+    [area_x, area_y, area_w, area_h]: [f64; 4],
+    caption_height: impl Fn([f64; 2]) -> f64,
 ) -> Placement {
-    let (pw, ph) = (photo_w as f64, photo_h as f64);
-    // Try both orientations and pick the one that gives the larger result.
-    let normal = scale_to_fit(pw, ph, area_w, area_h);
-    let rotated = scale_to_fit(ph, pw, area_w, area_h);
-    let use_rotated = options.rotate_to_fit && rotated.0 * rotated.1 > normal.0 * normal.1;
-    let ((w, h), rotation) = if use_rotated {
-        (rotated, 1)
-    } else {
-        (normal, 0)
+    // The size of the photo and the height of its text in an area in which the photo is upright.
+    let fit = |width: f64, height: f64| {
+        let most = height * MOST_CAPTION;
+        let caption = caption_height([width, most]).clamp(0.0, most);
+        let (w, h) = scale_to_fit(photo_w as f64, photo_h as f64, width, height - caption);
+        (w, h, caption)
     };
-    let (x, y) = align_origin(options.alignment, area_x, area_y, area_w, area_h, w, h);
+    // Try both orientations and pick the one that gives the larger result.
+    let normal = fit(area_w, area_h);
+    let turned = fit(area_h, area_w);
+    let is_turned = options.rotate_to_fit && turned.0 * turned.1 > normal.0 * normal.1;
+    if !is_turned {
+        let (w, h, caption) = normal;
+        let (_, y) = align_origin(
+            options.alignment,
+            area_x,
+            area_y,
+            area_w,
+            area_h,
+            w,
+            h + caption,
+        );
+        let (x, _) = align_origin(options.alignment, area_x, area_y, area_w, area_h, w, h);
+        return Placement {
+            photo_index,
+            rect_mm: [x, y, w, h],
+            rotation: 0,
+            caption_mm: (caption > 0.0).then_some([area_x, y + h, area_w, caption]),
+        };
+    }
+    // The bottom of the photo is at the left, and the text as well.
+    let (long, short, caption) = turned;
+    let (x, y) = align_origin(
+        options.alignment,
+        area_x,
+        area_y,
+        area_w,
+        area_h,
+        short + caption,
+        long,
+    );
     Placement {
         photo_index,
-        rect_mm: [x, y, w, h],
-        rotation,
+        rect_mm: [x + caption, y, short, long],
+        rotation: 1,
+        caption_mm: (caption > 0.0).then_some([x, area_y, caption, area_h]),
     }
 }
 
@@ -395,6 +471,7 @@ fn contact_sheet_placements(
                         photo_index,
                         rect_mm: [x, y, w, h],
                         rotation: 0,
+                        caption_mm: None,
                     }
                 })
                 .collect()
@@ -475,6 +552,7 @@ fn picture_package_placements(
             photo_index: 0,
             rect_mm: [cursor_x, row_y, cell_w, cell_h],
             rotation: 0,
+            caption_mm: None,
         });
         cursor_x += cell_w + gap;
         row_height = row_height.max(cell_h);
@@ -488,6 +566,15 @@ fn picture_package_placements(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without text below the photos.
+    fn compute_placements(
+        template: &LayoutTemplate,
+        setup: &PageSetup,
+        photo_aspects: &[(u32, u32)],
+    ) -> Vec<Vec<Placement>> {
+        super::compute_placements(template, setup, photo_aspects, &|_, _| 0.0)
+    }
 
     const LANDSCAPE: (u32, u32) = (6000, 4000); // 3:2 landscape
     const PORTRAIT: (u32, u32) = (4000, 6000); // 2:3 portrait
@@ -512,6 +599,16 @@ mod tests {
         assert_eq!(landscape.page_mm(), (297.0, 210.0));
         let (_, _, w, h) = landscape.printable_mm().unwrap();
         assert_eq!((w, h), (277.0, 190.0));
+
+        // Somebody entered the longer side as the width.
+        let mut wide = landscape;
+        wide.paper = PaperSize {
+            width_mm: 200.0,
+            height_mm: 150.0,
+        };
+        assert_eq!(wide.page_mm(), (200.0, 150.0));
+        wide.orientation = Orientation::Portrait;
+        assert_eq!(wide.page_mm(), (150.0, 200.0));
     }
 
     #[test]
@@ -530,6 +627,7 @@ mod tests {
         let template = LayoutTemplate::SingleImage(SingleImageOptions {
             rotate_to_fit: false,
             alignment: Alignment::Center,
+            caption: None,
         });
         let pages = compute_placements(&template, &setup, &[LANDSCAPE]);
         assert_eq!(pages.len(), 1);
@@ -558,6 +656,7 @@ mod tests {
         let template = LayoutTemplate::SingleImage(SingleImageOptions {
             rotate_to_fit: true,
             alignment: Alignment::Center,
+            caption: None,
         });
         // A landscape photo on a portrait page: rotating gives a larger result
         // because the page is taller than wide.
@@ -577,6 +676,7 @@ mod tests {
         let template = LayoutTemplate::SingleImage(SingleImageOptions {
             rotate_to_fit: true,
             alignment: Alignment::Center,
+            caption: None,
         });
         // A portrait photo on a portrait page: no rotation needed.
         let pages = compute_placements(&template, &setup, &[PORTRAIT]);
@@ -590,6 +690,7 @@ mod tests {
         let template = LayoutTemplate::SingleImage(SingleImageOptions {
             rotate_to_fit: false,
             alignment: Alignment::TopLeft,
+            caption: None,
         });
         let pages = compute_placements(&template, &setup, &[LANDSCAPE]);
         let p = pages[0][0];
@@ -766,5 +867,63 @@ mod tests {
         // Larger photo scales down.
         let (w, h) = scale_to_fit(200.0, 100.0, 100.0, 100.0);
         assert_eq!((w, h), (100.0, 50.0));
+    }
+
+    /// One photo on A4 with 20 mm of text, so the printable area is 190 × 277 mm at (10, 10).
+    fn with_caption(photo: (u32, u32), rotate_to_fit: bool, alignment: Alignment) -> Placement {
+        let template = LayoutTemplate::SingleImage(SingleImageOptions {
+            rotate_to_fit,
+            alignment,
+            caption: Some(CaptionOptions::new(CaptionText::Title)),
+        });
+        let pages = super::compute_placements(&template, &a4_portrait(), &[photo], &|_, _| 20.0);
+        pages[0][0]
+    }
+
+    fn assert_near(actual: [f64; 4], expected: [f64; 4]) {
+        let is_near = actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 0.01);
+        assert!(is_near, "{actual:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn test_caption_is_directly_below_the_photo() {
+        let placement = with_caption(LANDSCAPE, false, Alignment::Center);
+        // 190 × 126.67 mm and 20 mm of text, together in the middle of the page.
+        let top = 10.0 + (277.0 - 146.667) / 2.0;
+        assert_near(placement.rect_mm, [10.0, top, 190.0, 126.667]);
+        let caption = placement.caption_mm.unwrap();
+        assert_near(caption, [10.0, top + 126.667, 190.0, 20.0]);
+    }
+
+    #[test]
+    fn test_photo_leaves_room_for_the_caption() {
+        // Without text, this photo has the full height.
+        let placement = with_caption((1000, 4000), true, Alignment::Center);
+        assert_near(placement.rect_mm, [72.875, 10.0, 64.25, 257.0]);
+        assert_near(placement.caption_mm.unwrap(), [10.0, 267.0, 190.0, 20.0]);
+    }
+
+    #[test]
+    fn test_caption_of_a_turned_photo_is_turned_as_well() {
+        // Turned clockwise, the lower edge of the photo is at the left.
+        let placement = with_caption(LANDSCAPE, true, Alignment::Center);
+        assert_eq!(placement.rotation, 1);
+        assert_near(placement.rect_mm, [30.0, 21.0, 170.0, 255.0]);
+        assert_near(placement.caption_mm.unwrap(), [10.0, 10.0, 20.0, 277.0]);
+        let placement = with_caption(LANDSCAPE, true, Alignment::TopLeft);
+        assert_near(placement.rect_mm, [30.0, 10.0, 170.0, 255.0]);
+        assert_near(placement.caption_mm.unwrap(), [10.0, 10.0, 20.0, 277.0]);
+    }
+
+    #[test]
+    fn test_long_captions_leave_most_of_the_page_to_the_photo() {
+        let template = LayoutTemplate::default();
+        let setup = a4_portrait();
+        let pages =
+            super::compute_placements(&template, &setup, &[PORTRAIT], &|_, [_, most]| most * 5.0);
+        assert!((pages[0][0].caption_mm.unwrap()[3] - 277.0 / 3.0).abs() < 0.01);
     }
 }

@@ -392,6 +392,73 @@ impl ToneCurves {
 pub struct ToneCurve {
     /// `[before, after]`, sorted by the first value. At least two.
     points: Vec<[f32; 2]>,
+    /// Bends the curve through the points.
+    #[serde(default)]
+    pub regions: ToneRegions,
+}
+
+/// Brighter or darker parts of a [`ToneCurve`], without points. See [`ADJUSTMENT_RANGE`].
+///
+/// Each one bends a range of tones and leaves black, white, and light above white as they are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ToneRegions {
+    pub highlights: f32,
+    pub lights: f32,
+    pub darks: f32,
+    pub shadows: f32,
+}
+
+impl ToneRegions {
+    /// Change of the tone in the middle of a region at 100. Every step below rises everywhere,
+    /// because this times π/2 is less than the narrowest side of a region, which is 0.2.
+    const STRENGTH: f32 = 0.1;
+    /// Steps of [`before`](Self::before), enough for the precision of the result.
+    const SEARCH_STEPS: usize = 24;
+
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Bend a value from 0 to 1. Brighter values stay brighter with all settings, because the
+    /// regions are applied one after the other and each of them keeps the order.
+    pub fn apply(&self, value: f32) -> f32 {
+        // Where each region starts, is strongest, and ends.
+        [
+            (self.shadows, [0.0, 0.2, 0.5]),
+            (self.darks, [0.1, 0.4, 0.75]),
+            (self.lights, [0.25, 0.6, 0.9]),
+            (self.highlights, [0.5, 0.8, 1.0]),
+        ]
+        .into_iter()
+        .fold(value, |x, (amount, [start, middle, end])| {
+            if amount == 0.0 || x <= start || x >= end {
+                return x;
+            }
+            let side = if x < middle { start } else { end };
+            let along = (x - side) / (middle - side);
+            // Flat at both ends and in the middle, so that the curve has no corners.
+            let share = 0.5 - 0.5 * (std::f32::consts::PI * along).cos();
+            x + Self::STRENGTH * amount / 100.0 * share
+        })
+    }
+
+    /// The value from 0 to 1 that [`apply`](Self::apply) turns into this one.
+    pub fn before(&self, value: f32) -> f32 {
+        if self.is_neutral() || value <= 0.0 || value >= 1.0 {
+            return value;
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..Self::SEARCH_STEPS {
+            let middle = 0.5 * (low + high);
+            if self.apply(middle) < value {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        0.5 * (low + high)
+    }
 }
 
 impl Default for ToneCurve {
@@ -399,6 +466,7 @@ impl Default for ToneCurve {
     fn default() -> Self {
         Self {
             points: vec![[0.0, 0.0], [1.0, 1.0]],
+            regions: ToneRegions::default(),
         }
     }
 }
@@ -412,7 +480,8 @@ impl ToneCurve {
     }
 
     pub fn is_neutral(&self) -> bool {
-        self.points.iter().all(|[before, after]| before == after)
+        self.regions.is_neutral()
+            && self.points.iter().all(|[before, after]| before == after)
             && self.points.first().is_some_and(|first| first[0] <= 0.0)
             && self.points.last().is_some_and(|last| last[0] >= 1.0)
     }
@@ -453,11 +522,20 @@ impl ToneCurve {
         }
     }
 
-    /// The curve at `count` evenly spaced values from 0 to 1.
+    /// The curve at `count` evenly spaced values from 0 to 1, with its regions.
+    pub fn samples(&self, count: usize) -> Vec<f32> {
+        let mut samples = self.point_samples(count);
+        for value in &mut samples {
+            *value = self.regions.apply(*value);
+        }
+        samples
+    }
+
+    /// The curve through the points only.
     ///
     /// Uses monotone cubic interpolation (Fritsch and Butland), which never goes
     /// beyond the points, so that a rising curve cannot fall in between.
-    pub fn samples(&self, count: usize) -> Vec<f32> {
+    fn point_samples(&self, count: usize) -> Vec<f32> {
         let points = &self.points;
         let steps: Vec<f32> = points
             .windows(2)
@@ -542,6 +620,71 @@ mod tests {
         curve.move_point(0, [0.25, 0.25]);
         curve.move_point(1, [0.75, 0.75]);
         assert!(!curve.is_neutral());
+    }
+
+    #[test]
+    fn test_each_region_bends_its_tones() {
+        type Region = fn(&mut ToneRegions) -> &mut f32;
+        let cases: [(Region, [f32; 3]); 4] = [
+            (|r| &mut r.shadows, [0.0, 0.2, 0.5]),
+            (|r| &mut r.darks, [0.1, 0.4, 0.75]),
+            (|r| &mut r.lights, [0.25, 0.6, 0.9]),
+            (|r| &mut r.highlights, [0.5, 0.8, 1.0]),
+        ];
+        for (region, [start, middle, end]) in cases {
+            for amount in [-100.0, 100.0] {
+                let mut curve = ToneCurve::default();
+                *region(&mut curve.regions) = amount;
+                assert!(!curve.is_neutral());
+                let samples = curve.samples(101);
+                for (index, after) in samples.into_iter().enumerate() {
+                    let before = index as f32 / 100.0;
+                    let change = (after - before) * amount.signum();
+                    if before <= start || before >= end {
+                        assert!(change.abs() < 1e-6, "{before} became {after}");
+                    } else {
+                        assert!(change > 0.0, "{before} became {after}");
+                    }
+                }
+                let strongest = curve.regions.apply(middle) - middle;
+                assert!((strongest - amount / 1000.0).abs() < 1e-5);
+            }
+        }
+    }
+
+    #[test]
+    fn test_regions_never_swap_tones() {
+        let extremes = [-100.0, 0.0, 100.0];
+        for case in 0..3_usize.pow(4) {
+            let value = |digit| extremes[case / 3_usize.pow(digit) % 3];
+            let curve = ToneCurve {
+                regions: ToneRegions {
+                    highlights: value(0),
+                    lights: value(1),
+                    darks: value(2),
+                    shadows: value(3),
+                },
+                ..Default::default()
+            };
+            let samples = curve.samples(1025);
+            assert_eq!((samples[0], samples[1024]), (0.0, 1.0));
+            let rises = samples.windows(2).all(|pair| pair[1] > pair[0]);
+            assert!(rises, "{:?}", curve.regions);
+            for after in samples {
+                let again = curve.regions.apply(curve.regions.before(after));
+                assert!((again - after).abs() < 1e-5, "{:?}", curve.regions);
+            }
+        }
+    }
+
+    #[test]
+    fn test_regions_bend_the_curve_through_the_points() {
+        let mut curve = ToneCurve::default();
+        curve.move_point(0, [0.0, 0.2]);
+        curve.regions.shadows = 100.0;
+        // The darkest tone is as bright as the middle of the shadows now.
+        assert!((curve.samples(11)[0] - 0.3).abs() < 1e-5);
+        assert_eq!(curve.points()[0], [0.0, 0.2]);
     }
 
     #[test]
