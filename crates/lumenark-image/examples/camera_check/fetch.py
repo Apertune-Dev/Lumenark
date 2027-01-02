@@ -86,7 +86,10 @@ def main():
     parser.add_argument("--list", type=pathlib.Path, default=LIST)
     options = parser.parse_args()
 
-    files = list(photos(options.list.read_text(encoding="utf-8")))
+    try:
+        files = list(photos(options.list.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     failed = 0
     for number, (checksum, path) in enumerate(files, 1):
         try:

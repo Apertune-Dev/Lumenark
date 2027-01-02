@@ -45,7 +45,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     if let Some(pictures) = &pictures {
         std::fs::create_dir_all(pictures)?;
     }
-    let files = raw_files(&folder)?;
+    let files = raw_files(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if files.is_empty() {
         return Err("The folder has no RAW photos".into());
     }

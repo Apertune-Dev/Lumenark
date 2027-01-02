@@ -134,7 +134,8 @@ with that the check can read.
 ## Known problems
 
 - **Very high ISO values:** dark areas look purple, for example with the Canon EOS M50 at ISO 51200, the EOS R10 at
-  ISO 32000, and the Nikon D5600 at ISO 12800. The RAW library cuts off noise that is darker than black
+  ISO 32000, and the Nikon D5600 at ISO 12800. Thumbnails show it more than the large photo. The RAW
+  library cuts off noise that is darker than black
 - **Lenses:** Lumenark does not know the name of the lens in photos of Pentax and older Samsung cameras, and of some Canon
   cameras. You can still choose the lens in Develop
 - **Compact cameras** rely on a correction of the lens. Without it, straight lines are bent and the corners can be black.
@@ -158,5 +159,5 @@ and the Olympus E-PL9 because of a style that was chosen in the camera. LibRaw, 
 as Lumenark for these three.
 
 The public photos are from [RawDB](https://rawdb.dnglab.org), where they are in the public domain (CC0). Five more are from
-a [collection of test photos](https://github.com/RapidRoom/test-photos), also CC0, and ten were taken by a contributor:
-those of the Apple iPhone 14 Pro and the Sony A6700, A7 V, A7C II, and RX100 VII are not part of the download.
+a [collection of test photos](https://github.com/RapidRoom/test-photos), also CC0, and a contributor took ten
+photos with three cameras. So the Apple iPhone 14 Pro and the Sony A6700, A7 V, A7C II, and RX100 VII are not part of the download.
