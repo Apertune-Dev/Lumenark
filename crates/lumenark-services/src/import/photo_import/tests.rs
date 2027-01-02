@@ -528,6 +528,43 @@ fn test_import_leaves_files_in_place() {
     assert_eq!(setup.import(only_top).duplicates, 1);
 }
 
+/// In a small file, each part of a photo can claim the whole file, and need gigabytes together
+/// (#400). Such a photo can never be opened.
+#[test]
+fn test_photos_with_parts_longer_than_the_file_are_not_imported() {
+    let mut content =
+        include_bytes!("../../../../lumenark-image/src/test_files/phone.heic").to_vec();
+    let length = (content.len() as u32).to_be_bytes();
+    let list = content.windows(4).position(|kind| kind == b"iloc").unwrap() + 4;
+    // After the version and sizes, each of the items has 14 bytes, which end with its start and
+    // length.
+    let count = usize::from(content[list + 7]);
+    let (items, _) = content[list + 8..].as_chunks_mut::<14>();
+    for item in &mut items[..count] {
+        item[6..10].fill(0);
+        item[10..].copy_from_slice(&length);
+    }
+
+    let setup = Setup::new();
+    setup.photo("photos/a.png", 1);
+    setup.photo("photos/z.png", 2);
+    std::fs::write(setup.path("photos/crafted.heic"), &content).unwrap();
+    // The kind of the parts decides how they are compressed.
+    while let Some(kind) = content.windows(4).position(|kind| kind == b"hvc1") {
+        content[kind..kind + 4].copy_from_slice(b"av01");
+    }
+    std::fs::write(setup.path("photos/crafted.avif"), &content).unwrap();
+
+    let report = setup.import(setup.options_to("photos", true));
+    assert_eq!((report.added, report.failed.len()), (2, 2), "{report:?}");
+    for failed in &report.failed {
+        assert!(failed.reason.contains("damaged"), "{failed:?}");
+        // The original stays where it is.
+        assert!(failed.path.exists());
+    }
+    assert_eq!(setup.catalog_paths().len(), 2);
+}
+
 #[test]
 fn test_photos_are_moved_from_a_camera() {
     let setup = Setup::new();
