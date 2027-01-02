@@ -562,6 +562,12 @@ NOT replace the catalog without the consent of the user to repair, restore, or r
 - **WHEN** a new version of the catalog format adds a table that repairing does not know
 - **THEN** an automatic test SHALL fail
 
+#### Scenario: Crafted schema names
+- **WHEN** a catalog contains tables, columns, or indexes whose names have characters that could break out of a quoted
+  name, such as a double quote
+- **THEN** repairing SHALL treat every name only as a name, and SHALL NOT compile any part of it as SQL
+- **THEN** the names SHALL NOT change which rows are saved or what the repair reports
+
 ### Requirement: Grid, Loupe, and Compare Views
 
 The library SHALL provide grid view (thumbnails), loupe view (single image),
