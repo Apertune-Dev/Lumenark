@@ -31,7 +31,7 @@ The network should be a ready-made one whose license fits to Apache-2.0.
 - **Specs:** adds "Erasing Objects" and "Erased Objects Are Saved with the Edits" to `develop`, "Network for Erasing" to
   `ai-integration`, and "Erasing in the Repair Tool" to `ui-framework`. Changes "Copying Repairs" in `develop`, which leaves
   out erased objects, and "Repair Tool" in `ui-framework`, because they cannot be moved.
-  Changes "AI Operations as Layers" there, because an erased object belongs to the repairs, below all layers.
+  Changes "AI Operations as Layers" in `ai-integration`, because an erased object belongs to the repairs, below all layers.
   Changes "AI Tools" in `mcp-server`.
 - **Code:** a new kind of repair in `lumenark-core`, which needs a new version of the edit format. Patches in
   `lumenark-image`, a job in `lumenark-services`, the repair tool in `lumenark-app`, and a tool in `lumenark-mcp`.
