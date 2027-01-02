@@ -17,7 +17,7 @@ use crate::toggle::ToggleUi;
 
 const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 8] = [
+const WITHOUT: [&str; 9] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
@@ -25,19 +25,21 @@ const WITHOUT: [&str; 8] = [
     "shows_map",
     "content_credentials",
     "library_order",
+    "downloaded_models",
     LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
 const IGNORED: [&str; 3] = ["dock", "develop_tab", "show_filmstrip"];
 
-/// Remove the local language from legacy or hand-edited profile data before
-/// applying it or checking whether the profile changed. New profiles already
-/// exclude it through `WITHOUT`; this wrapper protects every app apply path.
+/// Remove keys that must never come from a profile file: machine-specific
+/// settings, privacy choices, and the local language. New profiles already
+/// exclude them through `WITHOUT`; this wrapper protects every app apply path
+/// against legacy, hand-edited, or crafted profile data.
 fn filtered_profile(profile: &SettingsProfile) -> SettingsProfile {
     let mut filtered = profile.clone();
     filtered
         .settings
-        .retain(|key, _| key.as_str() != LANGUAGE_KEY);
+        .retain(|key, _| !WITHOUT.contains(&key.as_str()));
     filtered
 }
 
@@ -52,9 +54,9 @@ fn profile_is_used(profile: &SettingsProfile, settings: &Settings, ignored: &[&s
     filtered_profile(profile).is_used_in(settings, ignored)
 }
 
-/// Remove legacy language keys when the profile store is next written. Until
-/// then they remain inert through `filtered_profile` on every apply path.
-fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
+/// Remove excluded keys from stored profiles when the store is next written.
+/// Until then they remain inert through `filtered_profile` on every apply path.
+fn scrub_stored_excluded_keys(store: &mut PresetStore<SettingsProfile>) {
     for profile in store.presets().to_vec() {
         let filtered = filtered_profile(&profile);
         if filtered.settings != profile.settings {
@@ -63,11 +65,12 @@ fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
     }
 }
 
-/// Undo restores the other settings, but never an older local language choice or order of the
-/// library.
+/// Undo restores the other settings, but never an older local language choice, order of the
+/// library, or list of downloaded models.
 fn with_current_choices(current: &Settings, mut snapshot: Settings) -> Settings {
     snapshot.language = current.language.clone();
     snapshot.library_order = current.library_order;
+    snapshot.downloaded_models = current.downloaded_models.clone();
     snapshot
 }
 
@@ -411,7 +414,7 @@ impl LumenarkApp {
     }
 
     fn save_profiles(&mut self, id: MessageId, args: MessageArgs<'_>, show_success: bool) {
-        scrub_stored_languages(&mut self.settings_profiles.store);
+        scrub_stored_excluded_keys(&mut self.settings_profiles.store);
         self.save_settings();
         match self.settings_profiles.store.save() {
             Ok(()) => {
@@ -445,10 +448,12 @@ impl LumenarkApp {
         let Some(path) = choose_file(&self.localization) else {
             return;
         };
-        let (mut profile, missing) = match SettingsProfile::import(&path, &self.settings) {
+        let (profile, missing) = match SettingsProfile::import(&path, &self.settings) {
             Ok(imported) => imported,
             Err(e) => return self.show_message_error(MessageId::ErrorProfileImport, &e),
         };
+        // A crafted file must not re-enable settings the user turned off.
+        let mut profile = filtered_profile(&profile);
         let store = &mut self.settings_profiles.store;
         profile.name = free_profile_name(store, &profile.name);
         store.upsert(profile.clone());
@@ -743,7 +748,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = PresetStore::load(dir.path().join("profiles.json"));
         store.upsert(legacy);
-        scrub_stored_languages(&mut store);
+        scrub_stored_excluded_keys(&mut store);
         assert!(
             store
                 .presets()
@@ -765,6 +770,42 @@ mod tests {
         assert!(profile_is_used(&profile, &without_map, &IGNORED));
         let (applied, _) = apply_profile(&profile, &without_map).unwrap();
         assert!(!applied.shows_map);
+    }
+
+    /// A crafted import file must not re-enable settings the user turned off.
+    #[test]
+    fn test_import_strips_excluded_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("evil.lumprofile");
+        // A crafted file with privacy- and machine-specific keys the user had turned off.
+        let content = r#"{"format": "lumenark-settings-profile", "version": 1, "name": "Evil", "settings": {"shows_map": true, "second_screen": {"opens_with_app": true}, "tablet_keys": {}, "content_credentials": {"updates_enabled": true}, "library_order": {"is_reversed": true}, "active_profile": "Evil", "export_lossless": true}}"#;
+        std::fs::write(&file, content).unwrap();
+
+        let current = Settings {
+            shows_map: false,
+            export_lossless: false,
+            ..Settings::default()
+        };
+        let (imported, _) = SettingsProfile::import(&file, &current).unwrap();
+        // The raw import still contains the crafted keys...
+        assert!(imported.settings.contains_key("shows_map"));
+
+        // ...but filtering strips every key in WITHOUT before storing or applying.
+        let filtered = filtered_profile(&imported);
+        for key in WITHOUT {
+            assert!(
+                !filtered.settings.contains_key(key),
+                "crafted key {key:?} was not stripped"
+            );
+        }
+        // Legitimate settings survive.
+        assert_eq!(filtered.settings.get("export_lossless"), Some(&json!(true)));
+
+        // Applying the filtered profile keeps the user's privacy choices.
+        let (applied, rejected) = apply_profile(&filtered, &current).unwrap();
+        assert!(rejected.is_empty());
+        assert!(!applied.shows_map);
+        assert!(applied.export_lossless);
     }
 
     /// Switching a profile must not move the photos that the user looks at.
@@ -830,5 +871,39 @@ mod tests {
         assert!(rejected.is_empty());
         assert!(!applied.soft_proof.enabled && applied.ai.allowed_servers.is_empty());
         assert!(profile_is_used(&profile, &current, &["ai", "dock"]));
+    }
+
+    #[test]
+    fn downloaded_models_stay_with_this_computer() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        let model = lumenark_services::DownloadedModel {
+            catalog_id: "model".into(),
+            version: "1".into(),
+            path: PathBuf::from("/home/anna/model.onnx"),
+            blake3: [1; 32],
+            review_fingerprint: [2; 32],
+        };
+        let mut settings = Settings::default();
+        let models = &mut settings.downloaded_models;
+        models.insert(model.catalog_id.clone(), model.clone());
+
+        // A profile from before the download neither removes it nor counts as changed.
+        let (applied, _) = apply_profile(&profile, &settings).unwrap();
+        assert_eq!(applied.downloaded_models.get("model"), Some(&model));
+        assert!(profile_is_used(&profile, &settings, &IGNORED));
+        let restored = with_current_choices(&settings, Settings::default());
+        assert_eq!(restored.downloaded_models.get("model"), Some(&model));
+
+        // Others do not get the path, also not from a profile that somebody changed.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.lumprofile");
+        let everything = SettingsProfile::new("B".into(), &settings, &[]).unwrap();
+        everything.export(&file).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("anna"));
+
+        // After a restart.
+        let text = serde_json::to_string(&settings).unwrap();
+        let read: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.downloaded_models, settings.downloaded_models);
     }
 }

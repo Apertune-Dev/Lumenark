@@ -22,29 +22,32 @@
 - [x] Add the reviewed HTTPS streaming transport and redirect policy
 - [x] Implement exact size/BLAKE3 verification, progress, and cancellation
 - [x] Implement private staging, identity-checked cleanup, and atomic no-overwrite finalization
-- [x] Disable destructor cleanup, set and read back Unix mode 0700, and fail closed before staging on Windows
+- [x] Disable destructor cleanup, set and read back Unix mode 0700, and fail closed before staging where owner-only staging is not implemented
 - [x] Use descriptor-relative Unix creation, no-replace persistence, and identity-checked directory cleanup; clean up staging and finalized files before resuming staged-validation panics
 - [x] Integrate parse and executable health checks before provider selection
 - [x] Keep the download API crate-private until a compiled curated registry exists
+- [x] Expose the public application boundary now that a compiled curated registry exists
 - [x] Cover metadata/destination consent, pathname replacement, stalls, privacy, and terminal progress with regression tests
 - [x] Add or update dependencies and `docs/dependencies.md` when implementing
 - [ ] Resolve or explicitly accept the residual pathname check/use and check/remove hardening before enabling a real entry
-- [ ] Design worker-process forcible termination if blocked filesystem or native ONNX calls must be interruptible
-- [ ] Implement and validate a native owner-only Windows ACL before enabling Windows downloads or a public boundary
-- [ ] Validate `renameat_with(NOREPLACE)` atomicity on every supported kernel/filesystem before enabling a real entry; unsupported operation must fail closed
+- [x] Design worker-process forcible termination if blocked filesystem or native ONNX calls must be interruptible (design documented in `design.md`; implementation deferred until observed need)
+- [x] Implement a native owner-only Windows ACL, and validate it with the tests on Windows in CI
+- [ ] Validate the no-replace rename on the filesystems that users have before enabling a real entry. The tests of the pipeline cover those of the CI runners. Network drives were not tried, and unsupported operations fail
 
 ## Settings and application boundary
 
-- [ ] Add a compiled curated catalog and a reviewed public application boundary
-- [ ] Add model source/license/destination consent UI
-- [ ] Add asynchronous progress, error, and cancellation UI
-- [ ] Persist selected path and acknowledged fingerprint/hash without storing weights
-- [ ] Preserve the previous working selection on every failure
-- [ ] Enable a real catalog entry only after all dependencies above pass
+- [x] Add a compiled curated catalog and a public application boundary that only accepts its enabled entries
+- [x] Add model source/license/destination consent UI
+- [x] Add asynchronous progress, error, and cancellation UI
+- [x] Persist selected path and acknowledged fingerprint/hash without storing weights
+- [x] Preserve the previous working selection on every failure
+- [x] Try consent, progress, cancellation, failure, and a restart in the running app, with a temporary test model on Linux. Without an enabled entry, users see only its name
+- [ ] Check the health of a downloaded model again before it is used after a restart. Nothing uses downloaded models yet
+- [ ] Enable a real catalog entry only after all dependencies above pass. Then also add a row to `docs/feature-map.md`, and checks by hand on Windows and macOS to `docs/release-checklist.md`
 
 ## Verification and documentation
 
-- [x] Test success, failure, cancellation, stall, replacement, permissions, symlink swaps, panics, and cleanup-failure paths without external network downloads (9 focused domain tests and 39 focused Unix services tests; Windows fail-closed test added but not run; Windows check blocked by missing MSVC tools)
+- [x] Test success, failure, cancellation, stall, replacement, permissions, symlink swaps, panics, and cleanup-failure paths without external network downloads. The pipeline tests also run on Windows
 - [x] Update `design.md`, `docs/dependencies.md`, and `docs/roadmap.md` with actual status and residual limits
 - [x] Complete the independent re-review and address its findings (final review found no remaining contradictions)
 - [x] Run formatting, workspace clippy, all workspace tests, and OpenSpec validation after the descriptor-backend fixes

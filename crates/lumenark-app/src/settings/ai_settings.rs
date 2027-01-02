@@ -219,6 +219,8 @@ impl LumenarkApp {
             }
             self.save_settings();
         }
+
+        self.ui_ai_model_downloads(ui);
     }
 
     /// Row with the key, or whether there is one.

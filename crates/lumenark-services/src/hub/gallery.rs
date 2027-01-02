@@ -28,12 +28,12 @@ use crate::error::ServiceError;
 use crate::export::{ExportDestination, ExportRun, OverwritePolicy, Picture};
 use crate::hub::HubConnection;
 
+use super::MAX_BUSY;
+
 /// How often to ask again if the Hub has a problem of its own.
 const MAX_HUB_PROBLEMS: u32 = 5;
 /// Between tries without a connection. Grows up to the last one.
 const RETRY_DELAYS: [u64; 4] = [5, 15, 60, 300];
-/// A Hub could ask for any time.
-const MAX_BUSY: Duration = Duration::from_secs(15 * 60);
 /// Requests of one computer that a new Hub accepts in a minute.
 const REQUESTS_PER_MINUTE: usize = 600;
 

@@ -5711,6 +5711,37 @@ ai-keyword-progress-count = { $done } of { $total }
 ai-keyword-cloud-provider = ☁ { $provider }
 ai-keyword-cloud-hint = Photos are sent to { $server }
 
+# AI model downloads: curated catalog, explicit consent, verified storage.
+ai-models-heading = AI models
+ai-models-explanation = Download verified AI models for local features. Each model is reviewed for license and safety before it is offered here.
+ai-model-downloaded = ✓ Downloaded
+ai-model-capability = For:
+ai-model-size = Size:
+ai-model-license = License:
+ai-model-disabled = Not yet available
+ai-model-download = Download…
+ai-model-consent-title = Download AI model
+ai-model-consent-source = Source:
+ai-model-consent-redirects = This address can forward to another one, but only to an encrypted one.
+ai-model-consent-license = License:
+ai-model-consent-size = Download size:
+ai-model-consent-verified = verified by hash
+ai-model-consent-destination = Save to folder:
+ai-model-consent-needs-folder = Enter the complete path of a folder
+ai-model-consent-privacy = Only the model file is downloaded. No photos or catalog data leave this computer.
+ai-model-consent-confirm = Download
+ai-model-consent-cancel = Cancel
+ai-model-state-validating = Validating…
+ai-model-state-downloading = Downloading…
+ai-model-state-verifying = Verifying hash…
+ai-model-state-checking-health = Checking model…
+ai-model-state-finalizing = Finalizing…
+ai-model-state-complete = Download complete
+ai-model-state-failed = Download failed
+ai-model-state-cancelled = Download cancelled
+ai-model-download-failed = Download failed: { $technical-details }
+ai-model-cancel-download = Cancel
+
 # The assistant audit-log window. Known tool and outcome keys are app-owned;
 # unknown tool names and detail payloads stay raw MCP/audit contract data.
 assistant-log-window-title = Changes by assistants
@@ -5941,6 +5972,7 @@ plugin-error-raw = { $technical-details }
 plugin-error-not-a-plugin = The plugin cannot be used: this is not a plugin for Lumenark
 plugin-error-manifest = The plugin cannot be used: the description of the plugin is wrong: { $technical-details }
 plugin-error-too-new = The plugin cannot be used: the plugin needs a newer version of Lumenark
+plugin-error-too-large = The plugin cannot be used: the plugin file is too large
 plugin-error-access = The plugin cannot be used: the plugin wants access to something that Lumenark does not allow: { $technical-details }
 plugin-error-incomplete = The plugin cannot be used: the plugin is incomplete: { $technical-details }
 plugin-error-damaged = The plugin cannot be used: the plugin is damaged: { $technical-details }
