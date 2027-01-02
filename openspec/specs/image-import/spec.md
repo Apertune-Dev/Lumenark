@@ -493,7 +493,9 @@ their metadata, color profile, and all bits per channel. The original file SHALL
 HEIC SHALL use its existing system provider. AVIF pixels SHALL use dynamically loaded libheif
 with an AV1 decoder, while Lumenark SHALL retain container, metadata, orientation, color,
 alpha, grid, and gain-map handling. Processing time SHALL grow linearly with the number of
-properties, not quadratically.
+properties, not quadratically. An AVIF grid SHALL decode each of its tiles at most once,
+however many cells refer to the same tile, and SHALL refuse a grid with more than 4096 tiles as
+damaged before any tile is decoded.
 
 #### Scenario: Photo of an iPhone
 - **WHEN** a user imports a HEIC photo that was taken upright
@@ -518,6 +520,14 @@ properties, not quadratically.
 - **WHEN** a HEIF file contains many items that share many duplicate properties
 - **THEN** processing SHALL complete in time linear in the number of property references
 - **THEN** no quadratic scan SHALL occur during property deduplication
+
+#### Scenario: Grid with repeated tiles
+- **WHEN** an AVIF grid refers to the same tile from several cells
+- **THEN** the tile SHALL be decoded only once, and every cell SHALL show it
+
+#### Scenario: Grid with too many tiles
+- **WHEN** an AVIF grid has more than 4096 tiles
+- **THEN** the decode SHALL fail with an error before any tile is decoded
 
 ### Requirement: WebP and Standalone JPEG XL Photos
 

@@ -1,5 +1,8 @@
 //! A photo in a HEIC or AVIF file, with everything that belongs to it.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use image::{DynamicImage, GenericImage, GenericImageView, ImageBuffer};
 
 use crate::container::{Container, Kind};
@@ -15,6 +18,9 @@ const TRANSPARENCY: [&[u8]; 2] = [
 
 /// More pixels than any camera has. Damaged files must not use all memory.
 const MOST_PIXELS: u64 = 1 << 28;
+
+/// More tiles than any camera writes. Damaged files must not keep the decoder busy.
+const MOST_TILES: usize = 4096;
 
 /// Colors and curve of a picture, as the codes in ITU-T H.273.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,35 +221,7 @@ impl<'a> HeifPhoto<'a> {
         }
         let grid = self.grid(id).ok_or(HeifError::Damaged)?;
         let tiles = self.container.references_from(id, b"dimg");
-        if tiles.len() != grid.columns as usize * grid.rows as usize {
-            return Err(HeifError::Damaged);
-        }
-        let first = decode(tiles[0])?;
-        let (width, height) = first.image.dimensions();
-        let is_covered = u64::from(width) * u64::from(grid.columns) >= u64::from(grid.width)
-            && u64::from(height) * u64::from(grid.rows) >= u64::from(grid.height);
-        if !is_covered {
-            return Err(HeifError::Damaged);
-        }
-        let mut image = DynamicImage::new(grid.width, grid.height, first.image.color());
-        let cicp = first.cicp;
-        let mut first = Some(first);
-        for (index, tile) in (0..).zip(tiles) {
-            let (x, y) = (index % grid.columns * width, index / grid.columns * height);
-            let tile = match first.take() {
-                Some(first) => first.image,
-                None => decode(tile)?.image,
-            };
-            if tile.dimensions() != (width, height) || tile.color() != image.color() {
-                return Err(HeifError::Damaged);
-            }
-            if x < grid.width && y < grid.height {
-                let visible = (width.min(grid.width - x), height.min(grid.height - y));
-                let tile = tile.crop_imm(0, 0, visible.0, visible.1);
-                paste(&mut image, &tile, x, y);
-            }
-        }
-        Ok(Decoded { image, cicp })
+        assemble_grid(&grid, &tiles, decode)
     }
 
     fn grid(&self, id: u32) -> Option<Grid> {
@@ -384,6 +362,61 @@ impl<'a> HeifPhoto<'a> {
     }
 }
 
+/// Assembles the tiles of a grid into one image. `decode` decodes the item of one tile. A tile
+/// that several cells refer to is decoded only once.
+fn assemble_grid(
+    grid: &Grid,
+    tiles: &[u32],
+    mut decode: impl FnMut(u32) -> Result<Decoded, HeifError>,
+) -> Result<Decoded, HeifError> {
+    if tiles.len() != grid.columns as usize * grid.rows as usize || tiles.len() > MOST_TILES {
+        return Err(HeifError::Damaged);
+    }
+    let first = decode(tiles[0])?;
+    let (width, height) = first.image.dimensions();
+    let is_covered = u64::from(width) * u64::from(grid.columns) >= u64::from(grid.width)
+        && u64::from(height) * u64::from(grid.rows) >= u64::from(grid.height);
+    if !is_covered {
+        return Err(HeifError::Damaged);
+    }
+    let mut image = DynamicImage::new(grid.width, grid.height, first.image.color());
+    let cicp = first.cicp;
+    // The cells of each tile, in the order in which the tiles first appear. Grouping them keeps
+    // only one decoded tile in memory at a time, and decodes a repeated tile only once.
+    let mut groups: Vec<(u32, Vec<u32>)> = Vec::new();
+    let mut numbers: HashMap<u32, usize> = HashMap::new();
+    for (index, tile) in tiles.iter().enumerate() {
+        let group = match numbers.entry(*tile) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                groups.push((*tile, Vec::new()));
+                *entry.insert(groups.len() - 1)
+            }
+        };
+        groups[group].1.push(index as u32);
+    }
+    let mut first = Some(first);
+    // The first group is the tile of the first cell, which is already decoded.
+    for (tile, cells) in groups {
+        let tile = match first.take() {
+            Some(first) => first.image,
+            None => decode(tile)?.image,
+        };
+        if tile.dimensions() != (width, height) || tile.color() != image.color() {
+            return Err(HeifError::Damaged);
+        }
+        for index in cells {
+            let (x, y) = (index % grid.columns * width, index / grid.columns * height);
+            if x < grid.width && y < grid.height {
+                let visible = (width.min(grid.width - x), height.min(grid.height - y));
+                let tile = tile.crop_imm(0, 0, visible.0, visible.1);
+                paste(&mut image, &tile, x, y);
+            }
+        }
+    }
+    Ok(Decoded { image, cicp })
+}
+
 struct Grid {
     columns: u32,
     rows: u32,
@@ -511,6 +544,126 @@ mod tests {
     fn test_pictures_without_content_are_damaged() {
         let file = file(&[]);
         let result = HeifPhoto::open(&file).unwrap().decode();
+        assert_eq!(result.unwrap_err(), HeifError::Damaged);
+    }
+
+    /// A decoded tile of 2×2 pixels, all red with this value.
+    fn tile(red: u8) -> Decoded {
+        Decoded {
+            image: DynamicImage::ImageRgb8(ImageBuffer::from_pixel(2, 2, image::Rgb([red, 0, 0]))),
+            cicp: None,
+        }
+    }
+
+    fn small_grid() -> Grid {
+        Grid {
+            columns: 2,
+            rows: 2,
+            width: 4,
+            height: 4,
+        }
+    }
+
+    #[test]
+    fn test_repeated_tiles_are_decoded_once() {
+        let mut runs = 0;
+        let decode = |id: u32| -> Result<Decoded, HeifError> {
+            runs += 1;
+            Ok(tile(id as u8))
+        };
+        // All four cells refer to the same tile.
+        let result = assemble_grid(&small_grid(), &[7, 7, 7, 7], decode).unwrap();
+        assert_eq!(runs, 1);
+        assert_eq!(result.image.dimensions(), (4, 4));
+        assert_eq!(result.image.get_pixel(0, 0), image::Rgba([7, 0, 0, 255]));
+        assert_eq!(result.image.get_pixel(3, 3), image::Rgba([7, 0, 0, 255]));
+    }
+
+    #[test]
+    fn test_tiles_that_repeat_are_decoded_once_each() {
+        let mut runs = 0;
+        let decode = |id: u32| -> Result<Decoded, HeifError> {
+            runs += 1;
+            Ok(tile(id as u8))
+        };
+        // The cells show the tiles 1 and 2, each twice.
+        let result = assemble_grid(&small_grid(), &[1, 2, 1, 2], decode).unwrap();
+        assert_eq!(runs, 2);
+        assert_eq!(result.image.get_pixel(0, 0), image::Rgba([1, 0, 0, 255]));
+        assert_eq!(result.image.get_pixel(2, 0), image::Rgba([2, 0, 0, 255]));
+        assert_eq!(result.image.get_pixel(0, 2), image::Rgba([1, 0, 0, 255]));
+        assert_eq!(result.image.get_pixel(2, 2), image::Rgba([2, 0, 0, 255]));
+    }
+
+    #[test]
+    fn test_distinct_tiles_are_each_decoded_once() {
+        let mut runs = 0;
+        let decode = |id: u32| -> Result<Decoded, HeifError> {
+            runs += 1;
+            Ok(tile(id as u8))
+        };
+        let result = assemble_grid(&small_grid(), &[1, 2, 3, 4], decode).unwrap();
+        assert_eq!(runs, 4);
+        assert_eq!(result.image.get_pixel(0, 0), image::Rgba([1, 0, 0, 255]));
+        assert_eq!(result.image.get_pixel(3, 3), image::Rgba([4, 0, 0, 255]));
+    }
+
+    #[test]
+    fn test_a_grid_with_too_many_tiles_is_damaged_before_decoding() {
+        // 65 × 65 cells, one row and column more than MOST_TILES allows (64 × 64).
+        let grid = Grid {
+            columns: 65,
+            rows: 65,
+            width: 130,
+            height: 130,
+        };
+        let tiles = vec![1; 65 * 65];
+        assert!(tiles.len() > MOST_TILES);
+        let mut runs = 0;
+        let decode = |_: u32| -> Result<Decoded, HeifError> {
+            runs += 1;
+            Ok(tile(1))
+        };
+        let result = assemble_grid(&grid, &tiles, decode);
+        assert_eq!(result.unwrap_err(), HeifError::Damaged);
+        assert_eq!(runs, 0);
+    }
+
+    #[test]
+    fn test_a_grid_with_the_most_tiles_is_allowed() {
+        // 64 × 64 cells, exactly MOST_TILES, each with its own tile.
+        let grid = Grid {
+            columns: 64,
+            rows: 64,
+            width: 128,
+            height: 128,
+        };
+        let tiles: Vec<u32> = (0..64 * 64).collect();
+        assert_eq!(tiles.len(), MOST_TILES);
+        let mut runs = 0;
+        let decode = |id: u32| -> Result<Decoded, HeifError> {
+            runs += 1;
+            Ok(tile(id as u8))
+        };
+        let result = assemble_grid(&grid, &tiles, decode).unwrap();
+        assert_eq!(runs, MOST_TILES);
+        assert_eq!(result.image.dimensions(), (128, 128));
+    }
+
+    #[test]
+    fn test_a_tile_with_the_wrong_size_is_damaged() {
+        let decode = |id: u32| -> Result<Decoded, HeifError> {
+            let size = if id == 1 { 2 } else { 3 };
+            Ok(Decoded {
+                image: DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
+                    size,
+                    size,
+                    image::Rgb([id as u8, 0, 0]),
+                )),
+                cicp: None,
+            })
+        };
+        let result = assemble_grid(&small_grid(), &[1, 2, 3, 4], decode);
         assert_eq!(result.unwrap_err(), HeifError::Damaged);
     }
 }
