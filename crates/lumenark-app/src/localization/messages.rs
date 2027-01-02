@@ -3700,6 +3700,7 @@ define_messages! {
     PluginErrorNotAPlugin => "plugin-error-not-a-plugin" [],
     PluginErrorManifest => "plugin-error-manifest" [TECHNICAL_DETAILS],
     PluginErrorTooNew => "plugin-error-too-new" [],
+    PluginErrorTooLarge => "plugin-error-too-large" [],
     PluginErrorAccess => "plugin-error-access" [TECHNICAL_DETAILS],
     PluginErrorIncomplete => "plugin-error-incomplete" [TECHNICAL_DETAILS],
     PluginErrorDamaged => "plugin-error-damaged" [TECHNICAL_DETAILS],

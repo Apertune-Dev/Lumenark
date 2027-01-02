@@ -13,6 +13,7 @@ pub enum PluginErrorKind {
     NotAPlugin,
     Manifest,
     TooNew,
+    TooLarge,
     Access,
     Incomplete,
     Damaged,
@@ -27,6 +28,7 @@ impl PluginErrorKind {
             Self::NotAPlugin => "not-a-plugin",
             Self::Manifest => "manifest",
             Self::TooNew => "too-new",
+            Self::TooLarge => "too-large",
             Self::Access => "access",
             Self::Incomplete => "incomplete",
             Self::Damaged => "damaged",
@@ -46,6 +48,9 @@ pub enum PluginError {
 
     #[error("the plugin needs a newer version of Lumenark")]
     TooNew,
+
+    #[error("the plugin file is too large")]
+    TooLarge,
 
     #[error("the plugin wants access to something that Lumenark does not allow: {0}")]
     Access(String),
@@ -70,6 +75,7 @@ impl PluginError {
             Self::NotAPlugin => PluginErrorKind::NotAPlugin,
             Self::Manifest(_) => PluginErrorKind::Manifest,
             Self::TooNew => PluginErrorKind::TooNew,
+            Self::TooLarge => PluginErrorKind::TooLarge,
             Self::Access(_) => PluginErrorKind::Access,
             Self::Incomplete(_) => PluginErrorKind::Incomplete,
             Self::Damaged(_) => PluginErrorKind::Damaged,
@@ -91,7 +97,7 @@ impl PluginError {
             | Self::Incomplete(details)
             | Self::Damaged(details)
             | Self::Stopped(details) => Some(details.as_str()),
-            Self::NotAPlugin | Self::TooNew | Self::TooSlow => None,
+            Self::NotAPlugin | Self::TooNew | Self::TooLarge | Self::TooSlow => None,
         }
     }
 }
@@ -123,6 +129,13 @@ mod tests {
                 "too-new",
                 None,
                 "the plugin needs a newer version of Lumenark",
+            ),
+            (
+                PluginError::TooLarge,
+                PluginErrorKind::TooLarge,
+                "too-large",
+                None,
+                "the plugin file is too large",
             ),
             (
                 PluginError::Access("network".into()),
