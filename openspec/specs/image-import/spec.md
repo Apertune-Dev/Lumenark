@@ -513,8 +513,12 @@ alpha, grid, and gain-map handling.
 - **WHEN** a photo is stored in HDR10 or HLG
 - **THEN** light above white SHALL be kept, and SHALL be recoverable by making the photo darker
 
+#### Scenario: Identical parts
+- **WHEN** identical parts of a HEIC or AVIF photo, such as those of a blue sky, are stored once in the file
+- **THEN** the photo SHALL open, even if its parts would be longer than the file without that
+
 #### Scenario: Damaged HEIC or AVIF file
-- **WHEN** the parts of a photo in a HEIC or AVIF file are together longer than the file, because they share its bytes
+- **WHEN** the different parts of a photo in a HEIC or AVIF file are together longer than the file, because they overlap
 - **THEN** the photo SHALL be refused as damaged before its parts are copied, so that a small file cannot use up the memory
 - **THEN** an import SHALL list it as failed, and SHALL continue
 

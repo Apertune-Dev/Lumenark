@@ -3,7 +3,7 @@
 //! The decoders of the systems differ in what they do with rotation, colors, and other pictures.
 //! With this file, all of them only decode, and this crate does the rest.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::container::{Container, Kind};
 
@@ -12,6 +12,7 @@ use crate::container::{Container, Kind};
 const NEEDED: [&Kind; 2] = [b"ispe", b"pixi"];
 
 /// Whether the item `id` and the parts that it consists of are together not longer than the file.
+/// Identical parts can share their content, which counts once.
 pub fn parts_fit(container: &Container, id: u32) -> bool {
     let mut ids = BTreeSet::from([id]);
     ids.extend(container.references_from(id, b"dimg"));
@@ -41,6 +42,9 @@ pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
     let mut properties: Vec<Vec<u8>> = Vec::new();
     let mut uses = Vec::new();
     let mut contents = Vec::new();
+    // Identical parts share their content in the new file, too.
+    let mut known = HashMap::new();
+    let mut content_of = Vec::new();
     for (number, id) in &items {
         let kind = container.item(*id)?.kind;
         let configuration = match &kind {
@@ -83,7 +87,16 @@ pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
         uses.extend(number.to_be_bytes());
         uses.push(u8::try_from(list.len()).ok()?);
         uses.extend(list.into_iter().flat_map(u16::to_be_bytes));
-        contents.push(container.content(*id)?);
+        let source = container.source(*id)?;
+        let index = match known.get(&source) {
+            Some(index) => *index,
+            None => {
+                contents.push(container.content(*id)?);
+                known.insert(source, contents.len() - 1);
+                contents.len() - 1
+            }
+        };
+        content_of.push(index);
     }
 
     let mut property_uses = vec![0, 0, 0, 1];
@@ -117,12 +130,17 @@ pub fn single_picture(container: &Container, id: u32) -> Option<Vec<u8>> {
         let mut content = vec![0, 0, 0, 0, 0x44, 0];
         content.extend(u16::try_from(items.len()).ok()?.to_be_bytes());
         let mut position = start;
-        for ((number, _), data) in items.iter().zip(&contents) {
+        let mut places = Vec::new();
+        for data in &contents {
+            places.push((position, data.len()));
+            position += data.len();
+        }
+        for ((number, _), index) in items.iter().zip(&content_of) {
+            let (position, length) = places[*index];
             content.extend(number.to_be_bytes());
             content.extend([0, 0, 0, 1]);
             content.extend(u32::try_from(position).ok()?.to_be_bytes());
-            content.extend(u32::try_from(data.len()).ok()?.to_be_bytes());
-            position += data.len();
+            content.extend(u32::try_from(length).ok()?.to_be_bytes());
         }
         Some(boxed(b"iloc", &content))
     };
@@ -215,15 +233,32 @@ mod tests {
     }
 
     #[test]
-    fn test_parts_can_be_as_long_as_the_file_together() {
-        // Both tiles have the same content, which is valid.
+    fn test_different_parts_can_be_as_long_as_the_file_together() {
+        // Both tiles have a half of what the grid leaves.
         let file = |more: u32| {
             grid(2, |index, length| match index {
                 0 => (0, 2 + length % 2 + more),
-                _ => (0, (length / 2).saturating_sub(1)),
+                _ => (index, (length / 2).saturating_sub(1)),
             })
         };
         assert!(single(&file(0)).is_some());
         assert!(single(&file(1)).is_none());
+    }
+
+    #[test]
+    fn test_identical_parts_share_their_content() {
+        // Writers store identical tiles once, so together they can be longer than the file.
+        let file = grid(64, |index, length| match index {
+            0 => (0, 8),
+            _ => (8, length / 2),
+        });
+        let single = single(&file).unwrap();
+        assert!(single.len() < 2 * file.len());
+
+        let original = Container::parse(&file).unwrap();
+        let copy = Container::parse(&single).unwrap();
+        for id in 1..=65 {
+            assert_eq!(copy.content(id), original.content(id), "{id}");
+        }
     }
 }
