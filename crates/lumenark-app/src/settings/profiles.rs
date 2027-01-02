@@ -30,14 +30,15 @@ const WITHOUT: [&str; 8] = [
 /// Changes all the time while working, which is no reason to update a profile.
 const IGNORED: [&str; 3] = ["dock", "develop_tab", "show_filmstrip"];
 
-/// Remove the local language from legacy or hand-edited profile data before
-/// applying it or checking whether the profile changed. New profiles already
-/// exclude it through `WITHOUT`; this wrapper protects every app apply path.
+/// Remove keys that must never come from a profile file: machine-specific
+/// settings, privacy choices, and the local language. New profiles already
+/// exclude them through `WITHOUT`; this wrapper protects every app apply path
+/// against legacy, hand-edited, or crafted profile data.
 fn filtered_profile(profile: &SettingsProfile) -> SettingsProfile {
     let mut filtered = profile.clone();
     filtered
         .settings
-        .retain(|key, _| key.as_str() != LANGUAGE_KEY);
+        .retain(|key, _| !WITHOUT.contains(&key.as_str()));
     filtered
 }
 
@@ -52,9 +53,9 @@ fn profile_is_used(profile: &SettingsProfile, settings: &Settings, ignored: &[&s
     filtered_profile(profile).is_used_in(settings, ignored)
 }
 
-/// Remove legacy language keys when the profile store is next written. Until
-/// then they remain inert through `filtered_profile` on every apply path.
-fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
+/// Remove excluded keys from stored profiles when the store is next written.
+/// Until then they remain inert through `filtered_profile` on every apply path.
+fn scrub_stored_excluded_keys(store: &mut PresetStore<SettingsProfile>) {
     for profile in store.presets().to_vec() {
         let filtered = filtered_profile(&profile);
         if filtered.settings != profile.settings {
@@ -411,7 +412,7 @@ impl LumenarkApp {
     }
 
     fn save_profiles(&mut self, id: MessageId, args: MessageArgs<'_>, show_success: bool) {
-        scrub_stored_languages(&mut self.settings_profiles.store);
+        scrub_stored_excluded_keys(&mut self.settings_profiles.store);
         self.save_settings();
         match self.settings_profiles.store.save() {
             Ok(()) => {
@@ -445,10 +446,12 @@ impl LumenarkApp {
         let Some(path) = choose_file(&self.localization) else {
             return;
         };
-        let (mut profile, missing) = match SettingsProfile::import(&path, &self.settings) {
+        let (profile, missing) = match SettingsProfile::import(&path, &self.settings) {
             Ok(imported) => imported,
             Err(e) => return self.show_message_error(MessageId::ErrorProfileImport, &e),
         };
+        // A crafted file must not re-enable settings the user turned off.
+        let mut profile = filtered_profile(&profile);
         let store = &mut self.settings_profiles.store;
         profile.name = free_profile_name(store, &profile.name);
         store.upsert(profile.clone());
@@ -743,7 +746,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = PresetStore::load(dir.path().join("profiles.json"));
         store.upsert(legacy);
-        scrub_stored_languages(&mut store);
+        scrub_stored_excluded_keys(&mut store);
         assert!(
             store
                 .presets()
@@ -765,6 +768,42 @@ mod tests {
         assert!(profile_is_used(&profile, &without_map, &IGNORED));
         let (applied, _) = apply_profile(&profile, &without_map).unwrap();
         assert!(!applied.shows_map);
+    }
+
+    /// A crafted import file must not re-enable settings the user turned off.
+    #[test]
+    fn test_import_strips_excluded_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("evil.lumprofile");
+        // A crafted file with privacy- and machine-specific keys the user had turned off.
+        let content = r#"{"format": "lumenark-settings-profile", "version": 1, "name": "Evil", "settings": {"shows_map": true, "second_screen": {"opens_with_app": true}, "tablet_keys": {}, "content_credentials": {"updates_enabled": true}, "library_order": {"is_reversed": true}, "active_profile": "Evil", "export_lossless": true}}"#;
+        std::fs::write(&file, content).unwrap();
+
+        let current = Settings {
+            shows_map: false,
+            export_lossless: false,
+            ..Settings::default()
+        };
+        let (imported, _) = SettingsProfile::import(&file, &current).unwrap();
+        // The raw import still contains the crafted keys...
+        assert!(imported.settings.contains_key("shows_map"));
+
+        // ...but filtering strips every key in WITHOUT before storing or applying.
+        let filtered = filtered_profile(&imported);
+        for key in WITHOUT {
+            assert!(
+                !filtered.settings.contains_key(key),
+                "crafted key {key:?} was not stripped"
+            );
+        }
+        // Legitimate settings survive.
+        assert_eq!(filtered.settings.get("export_lossless"), Some(&json!(true)));
+
+        // Applying the filtered profile keeps the user's privacy choices.
+        let (applied, rejected) = apply_profile(&filtered, &current).unwrap();
+        assert!(rejected.is_empty());
+        assert!(!applied.shows_map);
+        assert!(applied.export_lossless);
     }
 
     /// Switching a profile must not move the photos that the user looks at.
