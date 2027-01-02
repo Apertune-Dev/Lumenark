@@ -36,6 +36,10 @@ use crate::view::View;
 /// Renders photos on the GPU if possible, and otherwise on the CPU.
 pub struct Renderer {
     gpu: Option<GpuRenderer>,
+    /// Whether the GPU device is the one that draws the window, so previews
+    /// can be shown as textures without a copy. A device of its own cannot
+    /// hand textures to the window; its renders are read back instead.
+    shares_window_device: bool,
     /// The screen that shows previews.
     display: Mutex<Arc<Display>>,
     /// Optional soft proof transform, applied on the CPU before display conversion.
@@ -181,6 +185,7 @@ impl Renderer {
     pub fn cpu() -> Self {
         Self {
             gpu: None,
+            shares_window_device: false,
             display: Mutex::default(),
             proof: Mutex::new(None),
             proof_gamut_warning: Mutex::new(false),
@@ -189,9 +194,13 @@ impl Renderer {
     }
 
     /// Render on the GPU, with the CPU as fallback.
+    ///
+    /// The device is one of its own, not the window's, so previews are read
+    /// back for display instead of being shown as textures.
     pub fn gpu(gpu: GpuRenderer) -> Self {
         Self {
             gpu: Some(gpu),
+            shares_window_device: false,
             display: Mutex::default(),
             proof: Mutex::new(None),
             proof_gamut_warning: Mutex::new(false),
@@ -216,7 +225,9 @@ impl Renderer {
         match result {
             Ok(gpu) => {
                 info!(adapter = adapter.name, "Rendering on the GPU");
-                Self::gpu(gpu)
+                let mut renderer = Self::gpu(gpu);
+                renderer.shares_window_device = true;
+                renderer
             }
             Err(e) => {
                 let renderer = Self::cpu();
@@ -343,20 +354,32 @@ impl Renderer {
             let image = self.apply_proof(image);
             return Ok(Preview::Image(display.convert(&image)));
         }
+        // A device of its own cannot hand its textures to the window, so its
+        // renders are read back and converted like the CPU path converts them.
         self.on_repaired(photo, plan, patches, |gpu, source| {
-            gpu.render_for_display(source, plan, view, display)
-                .map(Preview::Texture)
+            if self.shares_window_device {
+                gpu.render_for_display(source, plan, view, display)
+                    .map(Preview::Texture)
+            } else {
+                gpu.render_to_image(source, plan, view)
+                    .map(|image| Self::convert_for_display(display, image))
+            }
         })
         .unwrap_or_else(|| {
             let image = cpu::render_plan(&photo.repaired(patches), plan, view)?;
-            Ok(match display.headroom() {
-                Some(headroom) => Preview::Bright {
-                    size: image.dimensions().into(),
-                    pixels: hdr::for_screen(&image, headroom),
-                },
-                None => Preview::Image(display.convert(&image)),
-            })
+            Ok(Self::convert_for_display(display, image))
         })
+    }
+
+    /// Convert a linear render for the screen, like the CPU path does.
+    fn convert_for_display(display: &Display, image: LinearImage) -> Preview {
+        match display.headroom() {
+            Some(headroom) => Preview::Bright {
+                size: image.dimensions().into(),
+                pixels: hdr::for_screen(&image, headroom),
+            },
+            None => Preview::Image(display.convert(&image)),
+        }
     }
 
     /// Render a preview on the CPU, regardless of GPU availability.

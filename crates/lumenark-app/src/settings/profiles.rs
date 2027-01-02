@@ -17,7 +17,7 @@ use crate::toggle::ToggleUi;
 
 const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 9] = [
+const WITHOUT: [&str; 10] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
@@ -26,6 +26,7 @@ const WITHOUT: [&str; 9] = [
     "content_credentials",
     "library_order",
     "downloaded_models",
+    "graphics_card",
     LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
@@ -65,12 +66,13 @@ fn scrub_stored_excluded_keys(store: &mut PresetStore<SettingsProfile>) {
     }
 }
 
-/// Undo restores the other settings, but never an older local language choice, order of the
-/// library, or list of downloaded models.
+/// Undo restores the other settings, but never an older local language choice,
+/// order of the library, list of downloaded models, or graphics card.
 fn with_current_choices(current: &Settings, mut snapshot: Settings) -> Settings {
     snapshot.language = current.language.clone();
     snapshot.library_order = current.library_order;
     snapshot.downloaded_models = current.downloaded_models.clone();
+    snapshot.graphics_card = current.graphics_card.clone();
     snapshot
 }
 
@@ -755,6 +757,57 @@ mod tests {
                 .iter()
                 .all(|profile| !profile.settings.contains_key(LANGUAGE_KEY))
         );
+    }
+
+    /// The graphics card is local even when old or hand-edited profile data contains it.
+    #[test]
+    fn test_graphics_card_is_local_to_this_computer() {
+        let card = |name: &str| {
+            Some(crate::settings::GraphicsCardSettings {
+                name: name.into(),
+                backend: "vulkan".into(),
+                vendor: 0x10de,
+                device: 0x2504,
+                pci_bus_id: "0000:01:00.0".into(),
+            })
+        };
+        let saved = Settings {
+            graphics_card: card("Saved GPU"),
+            ..Settings::default()
+        };
+        let profile = SettingsProfile::new("A".into(), &saved, &WITHOUT).unwrap();
+        assert!(!profile.settings.contains_key("graphics_card"));
+        let mut legacy = profile.clone();
+        legacy.settings.insert(
+            "graphics_card".into(),
+            json!({"name": "Other GPU", "backend": "vulkan", "vendor": 1, "device": 2, "pci_bus_id": ""}),
+        );
+        let current = Settings {
+            graphics_card: card("Current GPU"),
+            ..Settings::default()
+        };
+
+        // Changed-profile checks and apply both ignore the stored value.
+        assert!(profile_is_used(&legacy, &current, &IGNORED));
+        let (applied, rejected) = apply_profile(&legacy, &current).unwrap();
+        assert!(rejected.is_empty());
+        assert_eq!(applied.graphics_card, card("Current GPU"));
+
+        // Even a malformed legacy value is filtered before deserialization.
+        legacy.settings.insert("graphics_card".into(), json!(42));
+        let (applied, rejected) = apply_profile(&legacy, &current).unwrap();
+        assert!(rejected.is_empty());
+        assert_eq!(applied.graphics_card, card("Current GPU"));
+
+        // Undo restores other fields but not an older graphics card.
+        let snapshot = Settings {
+            export_quality: 61,
+            graphics_card: card("Older GPU"),
+            ..Settings::default()
+        };
+        let restored = with_current_choices(&current, snapshot);
+        assert_eq!(restored.export_quality, 61);
+        assert_eq!(restored.graphics_card, card("Current GPU"));
     }
 
     /// A profile must not turn on a connection to the internet that the user turned off.

@@ -98,6 +98,10 @@ pub use enlarge::{add_details, enlarge_smoothly, enlarge_square};
 pub use error::ImageError;
 pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
+pub use gpu::adapter::{
+    AdapterIdentity, GraphicsSelection, backend_from_key, backend_key, enumerate_adapters,
+    same_card, select_graphics,
+};
 pub use grade::{hue_color, wheel_place};
 pub use grey::{GreyProblem, GreySample};
 pub use histogram::Histogram;

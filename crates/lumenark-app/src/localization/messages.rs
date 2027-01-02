@@ -288,6 +288,24 @@ define_messages! {
     SettingsShowFilmstrip => "settings-show-filmstrip" [],
     SettingsReadAhead => "settings-read-ahead" [],
     SettingsReadAheadHint => "settings-read-ahead-hint" [],
+    /// The title of the graphics-card choice in Settings.
+    SettingsGraphicsCardTitle => "settings-graphics-card-title" [],
+    /// The Automatic entry of the graphics-card choice.
+    SettingsGraphicsCardAutomatic => "settings-graphics-card-automatic" [],
+    /// Which adapter computes now, with its label as `name`.
+    SettingsGraphicsCardActive => "settings-graphics-card-active" ["name"],
+    /// That no graphics card computes, only the processor.
+    SettingsGraphicsCardActiveCpu => "settings-graphics-card-active-cpu" [],
+    /// That a new choice applies only after a restart.
+    SettingsGraphicsCardRestartHint => "settings-graphics-card-restart-hint" [],
+    /// That the saved card was not selected at startup, with its name.
+    SettingsGraphicsCardFallback => "settings-graphics-card-fallback" ["name"],
+    /// The status message when the saved card could not be selected.
+    StatusGraphicsCardFallback => "status-graphics-card-fallback" ["name"],
+    /// The device type of a graphics card in the Settings list.
+    GraphicsDeviceTypeDiscrete => "graphics-device-type-discrete" [],
+    GraphicsDeviceTypeIntegrated => "graphics-device-type-integrated" [],
+    GraphicsDeviceTypeOther => "graphics-device-type-other" [],
     SettingsHistogram => "settings-histogram" [],
     HistogramBrightness => "histogram-brightness" [],
     SettingsShowPhotoMap => "settings-show-photo-map" [],

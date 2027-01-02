@@ -12,6 +12,7 @@ mod controls;
 mod credits;
 mod develop;
 mod export;
+mod graphics;
 mod icon;
 mod import;
 mod labeled_progress;

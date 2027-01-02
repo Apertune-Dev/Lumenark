@@ -302,6 +302,18 @@ settings-start-with = Start with
 settings-show-filmstrip = Show the filmstrip below the photo
 settings-read-ahead = Read the next and previous photo in advance
 settings-read-ahead-hint = They open faster, but need up to 1 GB of memory
+# The graphics card that computes. The window keeps its automatic adapter.
+settings-graphics-card-title = Graphics card for image processing
+settings-graphics-card-automatic = Automatic
+settings-graphics-card-active = Computing on: { $name }
+settings-graphics-card-active-cpu = Computing on the processor; no graphics card is active
+settings-graphics-card-restart-hint = The new choice applies after a restart.
+settings-graphics-card-fallback = The saved card “{ $name }” was unavailable or could not be identified uniquely. Computing automatically for now; the choice is kept for the next restart.
+status-graphics-card-fallback = The saved graphics card “{ $name }” could not be selected. Using automatic selection; the choice is kept.
+# The device type in the graphics-card list, after the card name and backend.
+graphics-device-type-discrete = discrete
+graphics-device-type-integrated = integrated
+graphics-device-type-other = other
 settings-histogram = Histogram
 histogram-brightness = Light
 settings-show-photo-map = Show a map for photos with a location

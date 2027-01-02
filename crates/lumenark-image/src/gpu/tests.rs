@@ -249,8 +249,23 @@ fn test_bright_previews() {
     assert!((1.3..1.83).contains(&highest.to_f32()), "{highest}");
     assert!(colors().any(|value| value.to_f32() < -0.01));
     for ((name, renderer), (_, gpu)) in VIEW_RENDERERS.iter().zip(RENDERERS.iter()) {
-        // Both belong to the same adapter, but have a device each.
-        assert!(matches!(preview(renderer), Preview::Texture(_)));
+        // Both belong to the same adapter, but have a device each. A device
+        // of its own reads its previews back instead of showing a texture.
+        let Preview::Bright {
+            pixels: gpu_pixels,
+            size: gpu_size,
+        } = preview(renderer)
+        else {
+            panic!("not bright");
+        };
+        assert_eq!(gpu_size, size);
+        for (actual, expected) in gpu_pixels.iter().zip(&pixels) {
+            for i in 0..4 {
+                let difference = actual[i].to_f32() - expected[i].to_f32();
+                assert!(difference.abs() < 0.006, "{name}: {actual:?}, {expected:?}");
+            }
+        }
+        // The display shader of a shared device gives the same pixels.
         let mut plan = Plan::new(&graph, look.clone().map(Arc::new).as_ref()).unwrap();
         plan.brighten();
         let source = gpu.upload(&image).unwrap();
@@ -853,9 +868,10 @@ fn test_cpu_takes_over_when_a_gpu_render_fails() {
             assert!(matches!(preview, Preview::Image(_)));
             assert_eq!(renderer.take_notice().is_some(), expect_notice);
         }
-        // The next render works on the GPU again.
+        // The next render works on the GPU again, read back for display
+        // because this renderer has a device of its own.
         let preview = renderer.preview(&photo, &graph, View::full([8, 8]), None);
-        assert!(matches!(preview, Ok(Preview::Texture(_))));
+        assert!(matches!(preview, Ok(Preview::Image(_))));
         assert!(!renderer.is_device_lost());
     }
 }

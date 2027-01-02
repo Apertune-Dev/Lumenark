@@ -518,6 +518,12 @@ impl LumenarkApp {
             segmented(ui, &mut self.settings.start_module, &choices);
         });
 
+        next_title(
+            ui,
+            &self.localization.text(MessageId::SettingsGraphicsCardTitle),
+        );
+        self.ui_graphics_card(ui);
+
         next_title(ui, &self.localization.text(MessageId::ModuleDevelop));
         let text = self.localization.text(MessageId::SettingsShowFilmstrip);
         ui.toggle(&mut self.settings.show_filmstrip, text);
@@ -560,6 +566,102 @@ impl LumenarkApp {
             &self.localization.text(MessageId::SettingsInterfaceTitle),
         );
         self.ui_reset_interface(ui);
+    }
+
+    /// The graphics card that computes, with the active adapter and hints.
+    ///
+    /// The window keeps its own adapter; the choice selects only the device
+    /// that renders photos, and applies at the next start.
+    fn ui_graphics_card(&mut self, ui: &mut egui::Ui) {
+        use lumenark_image::GraphicsSelection;
+
+        let saved = self.settings.graphics_card.clone();
+        let saved_identity = saved.as_ref().and_then(|card| card.identity());
+        let automatic = self
+            .localization
+            .text(MessageId::SettingsGraphicsCardAutomatic);
+        let entries: Vec<(lumenark_image::AdapterIdentity, String)> = self
+            .graphics
+            .inventory
+            .iter()
+            .map(|entry| (entry.identity.clone(), entry.label(&self.localization)))
+            .collect();
+
+        // The adapter that computes now, so the result of a restart is visible.
+        match &self.graphics.active {
+            Some(info) => {
+                let name = entries
+                    .iter()
+                    .find(|(identity, _)| {
+                        *identity == lumenark_image::AdapterIdentity::from_info(info)
+                    })
+                    .map(|(_, label)| label.clone())
+                    .unwrap_or_else(|| info.name.clone());
+                let args = MessageArgs::new().with("name", name.as_str());
+                ui.label(
+                    self.localization
+                        .format(MessageId::SettingsGraphicsCardActive, &args),
+                );
+            }
+            None => {
+                ui.label(
+                    self.localization
+                        .text(MessageId::SettingsGraphicsCardActiveCpu),
+                );
+            }
+        }
+
+        let selected_text = match &saved_identity {
+            Some(identity) => entries
+                .iter()
+                .find(|(candidate, _)| candidate == identity)
+                .map(|(_, label)| label.clone())
+                .unwrap_or_else(|| identity.name.clone()),
+            None => automatic.clone(),
+        };
+        let mut choice = None;
+        egui::ComboBox::from_id_salt("graphics-card")
+            .selected_text(selected_text)
+            .wrap_mode(egui::TextWrapMode::Wrap)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(saved_identity.is_none(), automatic.as_str())
+                    .clicked()
+                {
+                    choice = Some(None);
+                }
+                for (identity, label) in &entries {
+                    if ui
+                        .selectable_label(saved_identity.as_ref() == Some(identity), label.as_str())
+                        .clicked()
+                    {
+                        choice = Some(Some(identity.clone()));
+                    }
+                }
+            });
+        if let Some(choice) = choice {
+            self.settings.graphics_card = choice
+                .map(|identity| crate::settings::GraphicsCardSettings::from_identity(&identity));
+            self.save_settings();
+        }
+
+        // A fallback explains itself; any other new choice waits for a restart.
+        if self.graphics.selection == GraphicsSelection::Fallback {
+            let name = saved
+                .as_ref()
+                .map(|card| card.name.as_str())
+                .unwrap_or_default();
+            let args = MessageArgs::new().with("name", name);
+            ui.weak(
+                self.localization
+                    .format(MessageId::SettingsGraphicsCardFallback, &args),
+            );
+        } else if self.graphics.is_pending(saved_identity.as_ref()) {
+            ui.weak(
+                self.localization
+                    .text(MessageId::SettingsGraphicsCardRestartHint),
+            );
+        }
     }
 
     /// Render the button that resets the interface, or the question before it.

@@ -20,7 +20,7 @@ use lumenark_services::{
     read_edits, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
-use tracing::{error, warn};
+use tracing::{error, info, warn};
 
 use crate::app::paths::{
     export_presets_path, import_presets_path, languages_path, lens_profiles_path, looks_path,
@@ -1675,6 +1675,8 @@ pub struct LumenarkApp {
     pub(crate) module: Module,
     /// Renders previews and exports.
     pub(crate) renderer: Arc<Renderer>,
+    /// The graphics card that computes, and what the startup selection did.
+    pub(crate) graphics: crate::graphics::GraphicsState,
     /// Registry of AI providers for routing capabilities.
     pub(crate) api_keys: std::sync::Arc<lumenark_services::ApiKeyStore>,
     pub(crate) keyword_search: Option<crate::ai_tasks::KeywordSearch>,
@@ -1821,6 +1823,14 @@ impl LumenarkApp {
         theme::apply(&cc.egui_ctx, &settings.theme);
         use_fonts(&cc.egui_ctx, &settings.language, &localization);
 
+        // The saved graphics card, applied to the device that computes.
+        let saved_card = settings.graphics_card.clone();
+        let (renderer, graphics) = startup_graphics(
+            &cc.egui_ctx,
+            cc.wgpu_render_state.as_ref(),
+            saved_card.as_ref(),
+        );
+
         crate::pen::install(cc);
         crate::import::file_drop::install(cc);
         let main_screen = WindowScreen::new(cc);
@@ -1854,7 +1864,8 @@ impl LumenarkApp {
                 Module::Export => Module::Library,
                 module => module,
             },
-            renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
+            renderer: Arc::new(renderer),
+            graphics,
             api_keys: Default::default(),
             keyword_search: None,
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
@@ -1950,7 +1961,18 @@ impl LumenarkApp {
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
         use_starting_lens(app.settings.corrects_lens_of_new_raw);
+        app.notify_graphics_fallback(saved_card.as_ref());
         Ok(app)
+    }
+
+    /// Tell the user once when the saved card could not be selected. The
+    /// saved choice is kept, so the next restart tries it again.
+    fn notify_graphics_fallback(&mut self, saved: Option<&crate::settings::GraphicsCardSettings>) {
+        if self.graphics.selection == lumenark_image::GraphicsSelection::Fallback {
+            let name = saved.map(|card| card.name.as_str()).unwrap_or_default();
+            let args = MessageArgs::new().with("name", name);
+            self.show_message(MessageId::StatusGraphicsCardFallback, &args);
+        }
     }
 
     /// Apply or clear the soft proof transform on the renderer.
@@ -2696,10 +2718,52 @@ impl LumenarkApp {
     }
 }
 
-/// Render on the GPU that draws the window.
-fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) -> Renderer {
+/// The renderer and the graphics state at startup: what the selection did
+/// with the saved card, and the adapters the Settings page can offer.
+fn startup_graphics(
+    ctx: &egui::Context,
+    state: Option<&egui_wgpu::RenderState>,
+    saved: Option<&crate::settings::GraphicsCardSettings>,
+) -> (Renderer, crate::graphics::GraphicsState) {
+    let choice = saved.and_then(|card| card.identity());
+    let (renderer, selection, active) = create_renderer(ctx, state, choice.as_ref());
+    let inventory = state
+        .map(|state| {
+            state
+                .available_adapters
+                .iter()
+                .filter_map(|adapter| {
+                    crate::graphics::GraphicsAdapterEntry::from_info(&adapter.get_info())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (
+        renderer,
+        crate::graphics::GraphicsState {
+            inventory,
+            selection,
+            active,
+        },
+    )
+}
+
+/// Render on the graphics card that computes: the window's own device, or a
+/// second device on the saved card. Returns the renderer, what the selection
+/// did with the saved choice, and the adapter that computes now.
+fn create_renderer(
+    ctx: &egui::Context,
+    state: Option<&egui_wgpu::RenderState>,
+    choice: Option<&lumenark_image::AdapterIdentity>,
+) -> (
+    Renderer,
+    lumenark_image::GraphicsSelection,
+    Option<wgpu::AdapterInfo>,
+) {
+    use lumenark_image::{GraphicsSelection, enumerate_adapters, select_graphics};
+
     let Some(state) = state else {
-        return Renderer::cpu();
+        return (Renderer::cpu(), GraphicsSelection::Automatic, None);
     };
     // The default is to panic. After a device loss, that would happen before the
     // app can save edits and inform the user.
@@ -2707,14 +2771,51 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
         .device
         .on_uncaptured_error(Arc::new(|e| error!(error = %e, "Graphics error")));
 
-    let ctx = ctx.clone();
-    Renderer::for_window(
-        &state.adapter.get_info(),
-        state.device.clone(),
-        state.queue.clone(),
-        // Run `ui` soon, which handles the loss.
-        move || ctx.request_repaint(),
-    )
+    let window = state.adapter.get_info();
+    // Render on the window's device, as before.
+    let shared = |ctx: &egui::Context| {
+        let ctx = ctx.clone();
+        Renderer::for_window(
+            &window,
+            state.device.clone(),
+            state.queue.clone(),
+            // Run `ui` soon, which handles the loss.
+            move || ctx.request_repaint(),
+        )
+    };
+
+    let Some(choice) = choice else {
+        return (shared(ctx), GraphicsSelection::Automatic, Some(window));
+    };
+
+    let adapters = enumerate_adapters();
+    let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(|adapter| adapter.get_info()).collect();
+    let selection = select_graphics(Some(choice), &window, &infos);
+    if let GraphicsSelection::Split(identity) = &selection {
+        // The unique match that select_graphics found.
+        let matched = adapters
+            .iter()
+            .find(|adapter| identity.matches(&adapter.get_info()));
+        if let Some(adapter) = matched {
+            let ctx = ctx.clone();
+            match lumenark_image::GpuRenderer::on_adapter(adapter, move || ctx.request_repaint()) {
+                Ok(gpu) => {
+                    info!(
+                        adapter = %adapter.get_info().name,
+                        "Computing on the chosen graphics card"
+                    );
+                    return (Renderer::gpu(gpu), selection, Some(adapter.get_info()));
+                }
+                Err(e) => {
+                    warn!(error = %e, "The chosen graphics card did not work");
+                }
+            }
+        }
+        // No usable device on the chosen card: compute like Automatic and
+        // inform the user. The saved choice is kept for the next restart.
+        return (shared(ctx), GraphicsSelection::Fallback, Some(window));
+    }
+    (shared(ctx), selection, Some(window))
 }
 
 impl eframe::App for LumenarkApp {

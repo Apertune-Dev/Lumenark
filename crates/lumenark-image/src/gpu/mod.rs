@@ -3,6 +3,7 @@
 //! This module knows nothing about the UI. The desktop app passes in the device
 //! that draws its window, so that results can be shown without copying them.
 
+pub mod adapter;
 mod filters;
 mod params;
 mod pipelines;
@@ -100,7 +101,29 @@ impl GpuRenderer {
         Self::from_adapter(&adapter)
     }
 
+    /// Create a device on a chosen adapter, to compute without the window.
+    ///
+    /// Unlike [`headless`](Self::headless), the adapter is the one that the
+    /// saved graphics-card choice identifies, and `on_lost` is called when
+    /// the device stops working, like with the window's renderer.
+    pub fn on_adapter(
+        adapter: &wgpu::Adapter,
+        on_lost: impl Fn() + Send + 'static,
+    ) -> Result<Self, ImageError> {
+        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            return Err(ImageError::Gpu("no graphics card found".to_string()));
+        }
+        Self::from_adapter_with_lost(adapter, on_lost)
+    }
+
     fn from_adapter(adapter: &wgpu::Adapter) -> Result<Self, ImageError> {
+        Self::from_adapter_with_lost(adapter, || {})
+    }
+
+    fn from_adapter_with_lost(
+        adapter: &wgpu::Adapter,
+        on_lost: impl Fn() + Send + 'static,
+    ) -> Result<Self, ImageError> {
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("lumenark"),
             required_limits: adapter.limits(),
@@ -108,7 +131,7 @@ impl GpuRenderer {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| ImageError::Gpu(e.to_string()))?;
-        Self::new(device, queue)
+        Self::with_lost_callback(device, queue, on_lost)
     }
 
     /// Whether the device stopped working. It cannot be used again.

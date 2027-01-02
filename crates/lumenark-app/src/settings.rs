@@ -72,6 +72,48 @@ pub enum LanguagePreference {
     Explicit(String),
 }
 
+/// The graphics card that computes, saved on this computer and excluded from
+/// settings profiles. `None` in [`Settings`] is Automatic.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GraphicsCardSettings {
+    /// The display name, kept for the Settings list.
+    pub name: String,
+    /// The stable backend key, such as "vulkan".
+    pub backend: String,
+    /// The backend-specific vendor ID.
+    pub vendor: u32,
+    /// The backend-specific device ID.
+    pub device: u32,
+    /// The PCI bus ID, empty when the backend does not supply one.
+    pub pci_bus_id: String,
+}
+
+impl GraphicsCardSettings {
+    /// The identity to match adapters with, or `None` if a saved value is
+    /// unusable, such as an unknown backend key.
+    pub fn identity(&self) -> Option<lumenark_image::AdapterIdentity> {
+        Some(lumenark_image::AdapterIdentity {
+            name: self.name.clone(),
+            backend: lumenark_image::backend_from_key(&self.backend)?,
+            vendor: self.vendor,
+            device: self.device,
+            pci_bus_id: self.pci_bus_id.clone(),
+        })
+    }
+
+    /// The saved form of an adapter identity.
+    pub fn from_identity(identity: &lumenark_image::AdapterIdentity) -> Self {
+        Self {
+            name: identity.name.clone(),
+            backend: lumenark_image::backend_key(identity.backend).to_string(),
+            vendor: identity.vendor,
+            device: identity.device,
+            pci_bus_id: identity.pci_bus_id.clone(),
+        }
+    }
+}
+
 /// Everything the user can set up in the app, except for edits.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -80,6 +122,10 @@ pub struct Settings {
     pub active_profile: Option<String>,
     /// The UI language, local to this user and computer and excluded from profiles.
     pub language: LanguagePreference,
+    /// The graphics card that computes. It belongs to this computer, so it is
+    /// not a part of settings profiles. `None` is Automatic.
+    #[serde(default, deserialize_with = "graphics_card_or_default")]
+    pub graphics_card: Option<GraphicsCardSettings>,
     /// What the app shows first.
     pub start_module: Module,
     pub theme: Theme,
@@ -288,6 +334,7 @@ impl Default for Settings {
             corrects_lens_of_new_raw: false,
             active_profile: None,
             language: LanguagePreference::System,
+            graphics_card: None,
             start_module: Module::Library,
             library_order: PhotoOrder::default(),
             downloaded_models: HashMap::new(),
@@ -622,6 +669,15 @@ fn quality<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
 fn collaboration_or_default<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<CollaborationSettings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// A damaged graphics-card section means Automatic, without discarding the
+/// other settings.
+fn graphics_card_or_default<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<GraphicsCardSettings>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -1168,5 +1224,48 @@ mod tests {
             assert_eq!(settings.export_quality, 50);
             assert_eq!(settings.dock.iter_all_tabs().count(), 2);
         }
+    }
+
+    #[test]
+    fn test_graphics_card_settings() {
+        let load = |content: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.json");
+            std::fs::write(&path, content).unwrap();
+            SettingsFile::load(path).1
+        };
+        // Older settings have no graphics card and stay automatic.
+        assert_eq!(load(r#"{"export_quality": 40}"#).graphics_card, None);
+        // A saved card round-trips through the file.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (mut file, mut settings) = SettingsFile::load(path.clone());
+        settings.graphics_card = Some(GraphicsCardSettings {
+            name: "GPU".into(),
+            backend: "vulkan".into(),
+            vendor: 0x10de,
+            device: 0x2504,
+            pci_bus_id: "0000:01:00.0".into(),
+        });
+        file.save(&settings).unwrap();
+        let read = SettingsFile::load(path).1;
+        assert_eq!(read.graphics_card, settings.graphics_card);
+        let identity = read.graphics_card.as_ref().unwrap().identity().unwrap();
+        assert_eq!(lumenark_image::backend_key(identity.backend), "vulkan");
+        assert_eq!(identity.pci_bus_id, "0000:01:00.0");
+        // A damaged section means Automatic and keeps the other settings.
+        for content in [
+            r#"{"export_quality": 40, "graphics_card": 42}"#,
+            r#"{"export_quality": 40, "graphics_card": {"name": "GPU", "backend": 3}}"#,
+        ] {
+            let damaged = load(content);
+            assert_eq!(damaged.export_quality, 40);
+            assert_eq!(damaged.graphics_card, None);
+        }
+        // An unknown backend key is unusable and means Automatic at startup.
+        let unknown = load(
+            r#"{"graphics_card": {"name": "GPU", "backend": "beos", "vendor": 1, "device": 2, "pci_bus_id": ""}}"#,
+        );
+        assert!(unknown.graphics_card.as_ref().unwrap().identity().is_none());
     }
 }

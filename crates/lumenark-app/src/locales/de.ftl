@@ -322,6 +322,18 @@ settings-start-with = Starten mit
 settings-show-filmstrip = Filmstreifen unter dem Foto anzeigen
 settings-read-ahead = Nächstes und vorheriges Foto vorab laden
 settings-read-ahead-hint = Sie öffnen sich schneller, brauchen aber bis zu 1 GB Arbeitsspeicher
+# Die Grafikkarte, die die Bilder berechnet. Das Fenster behält seinen automatisch gewählten Adapter.
+settings-graphics-card-title = Grafikkarte für die Bildberechnung
+settings-graphics-card-automatic = Automatisch
+settings-graphics-card-active = Berechnung auf: { $name }
+settings-graphics-card-active-cpu = Berechnung auf dem Prozessor; keine Grafikkarte ist aktiv
+settings-graphics-card-restart-hint = Die neue Auswahl gilt nach einem Neustart.
+settings-graphics-card-fallback = Die gespeicherte Karte „{ $name }“ war nicht verfügbar oder konnte nicht eindeutig identifiziert werden. Vorerst automatische Berechnung; die Auswahl bleibt für den nächsten Neustart gespeichert.
+status-graphics-card-fallback = Die gespeicherte Grafikkarte „{ $name }“ konnte nicht ausgewählt werden. Automatische Auswahl wird verwendet; die Auswahl bleibt gespeichert.
+# Der Gerätetyp in der Grafikkartenliste, nach Kartenname und Backend.
+graphics-device-type-discrete = dediziert
+graphics-device-type-integrated = integriert
+graphics-device-type-other = sonstig
 settings-histogram = Histogramm
 histogram-brightness = Helligkeit
 settings-show-photo-map = Karte für Fotos mit Standort anzeigen
