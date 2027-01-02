@@ -5713,6 +5713,7 @@ ai-model-consent-license = License:
 ai-model-consent-size = Download size:
 ai-model-consent-verified = verified by hash
 ai-model-consent-destination = Save to folder:
+ai-model-consent-needs-folder = Enter the complete path of a folder
 ai-model-consent-privacy = Only the model file is downloaded. No photos or catalog data leave this computer.
 ai-model-consent-confirm = Download
 ai-model-consent-cancel = Cancel

@@ -24,6 +24,9 @@ use crate::tasks::{TaskError, TaskResult};
 /// How long closing the app waits for the removal of temporary files. A network drive can block it forever.
 const LONGEST_END: Duration = Duration::from_secs(10);
 
+const QUESTION_WIDTH: f32 = 480.0;
+const FOLDER_WIDTH: f32 = 380.0;
+
 /// What the download reports from its own thread.
 type SharedProgress = Arc<Mutex<Option<ModelDownloadProgress>>>;
 
@@ -173,15 +176,8 @@ impl LumenarkApp {
         let Some(model) = model else {
             return;
         };
-        let answer = egui::Window::new(localization.text(MessageId::AiModelConsentTitle))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                ui_question(ui, &model.entry, &mut question.destination, localization)
-            })
-            .and_then(|window| window.inner)
-            .flatten();
+        let destination = &mut question.destination;
+        let answer = show_question(ctx, &model.entry, destination, localization);
         match answer {
             None => self.model_download_ui.question = Some(question),
             Some(Answer::Cancel) => {}
@@ -272,13 +268,29 @@ enum Answer {
     Cancel,
 }
 
+/// A modal, because a window can open behind the settings.
+fn show_question(
+    ctx: &egui::Context,
+    entry: &ModelCatalogEntry,
+    destination: &mut String,
+    localization: &Localizer,
+) -> Option<Answer> {
+    let modal = egui::Modal::new(egui::Id::unique("download AI model")).show(ctx, |ui| {
+        ui.set_width(QUESTION_WIDTH);
+        ui.heading(localization.text(MessageId::AiModelConsentTitle));
+        ui_question(ui, entry, destination, localization)
+    });
+    let is_closed = modal.should_close();
+    modal.inner.or(is_closed.then_some(Answer::Cancel))
+}
+
 fn ui_question(
     ui: &mut egui::Ui,
     entry: &ModelCatalogEntry,
     destination: &mut String,
     localization: &Localizer,
 ) -> Option<Answer> {
-    ui.heading(&entry.name);
+    ui.strong(&entry.name);
     ui.weak(format!(
         "{} · {}",
         entry.version,
@@ -302,7 +314,7 @@ fn ui_question(
     ui.separator();
     ui.label(localization.text(MessageId::AiModelConsentDestination));
     ui.horizontal(|ui| {
-        ui.text_edit_singleline(destination);
+        ui.add(egui::TextEdit::singleline(destination).desired_width(FOLDER_WIDTH));
         if ui
             .button(localization.text(MessageId::BackupFolderButton))
             .clicked()
@@ -316,7 +328,9 @@ fn ui_question(
     ui.horizontal(|ui| {
         let folder = chosen_folder(destination);
         let confirm = egui::Button::new(localization.text(MessageId::AiModelConsentConfirm));
-        if ui.add_enabled(folder.is_some(), confirm).clicked() {
+        let needs_folder = localization.text(MessageId::AiModelConsentNeedsFolder);
+        let confirm = ui.add_enabled(folder.is_some(), confirm);
+        if confirm.on_disabled_hover_text(needs_folder).clicked() {
             return folder.map(Answer::Download);
         }
         let cancel = localization.text(MessageId::AiModelConsentCancel);
@@ -432,5 +446,42 @@ mod tests {
         let folder = std::env::temp_dir();
         let text = format!(" {} ", folder.display());
         assert_eq!(chosen_folder(&text), Some(folder));
+    }
+
+    #[test]
+    fn the_question_opens_in_front_of_the_settings_each_time() {
+        let localization = Localizer::bootstrap();
+        let entry = &available_models()[0].entry;
+        let mut folder = String::new();
+        let ctx = egui::Context::default();
+        let size = egui::vec2(1200.0, 900.0);
+        let mut frame = |is_asking: bool, is_clicked: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut settings = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                let window = egui::Window::new("Settings").fixed_rect(ui.max_rect());
+                let window = window.show(ui.ctx(), |ui| ui.allocate_space(ui.available_size()));
+                settings = window.map(|window| window.response.layer_id);
+                if is_clicked && let Some(layer) = settings {
+                    ui.ctx().move_to_top(layer);
+                }
+                if is_asking {
+                    show_question(ui.ctx(), entry, &mut folder, &localization);
+                }
+            });
+            output.textures_delta.clear();
+            let front = ctx.layer_id_at((size / 2.0).to_pos2());
+            front.is_some() && front != settings
+        };
+        for _ in 0..2 {
+            // The click that opens it also raises the settings.
+            frame(true, true);
+            assert!(frame(true, false));
+            frame(false, true);
+            assert!(!frame(false, false));
+        }
     }
 }

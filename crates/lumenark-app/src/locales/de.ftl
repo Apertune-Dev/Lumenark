@@ -6093,6 +6093,7 @@ ai-model-consent-license = Lizenz:
 ai-model-consent-size = Downloadgröße:
 ai-model-consent-verified = per Hash verifiziert
 ai-model-consent-destination = Speichern in Ordner:
+ai-model-consent-needs-folder = Geben Sie den vollständigen Pfad eines Ordners ein
 ai-model-consent-privacy = Nur die Modelldatei wird heruntergeladen. Keine Fotos oder Katalogdaten verlassen diesen Computer.
 ai-model-consent-confirm = Herunterladen
 ai-model-consent-cancel = Abbrechen

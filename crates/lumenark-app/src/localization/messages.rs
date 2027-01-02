@@ -3499,6 +3499,7 @@ define_messages! {
     AiModelConsentSize => "ai-model-consent-size" [],
     AiModelConsentVerified => "ai-model-consent-verified" [],
     AiModelConsentDestination => "ai-model-consent-destination" [],
+    AiModelConsentNeedsFolder => "ai-model-consent-needs-folder" [],
     AiModelConsentPrivacy => "ai-model-consent-privacy" [],
     AiModelConsentConfirm => "ai-model-consent-confirm" [],
     AiModelConsentCancel => "ai-model-consent-cancel" [],
