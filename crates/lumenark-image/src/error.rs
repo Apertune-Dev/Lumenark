@@ -74,8 +74,8 @@ pub enum ImageError {
     #[error("Lens correction is outside the supported numeric range")]
     LensCorrection,
 
-    #[error("Failed to render the watermark: {0}")]
-    Watermark(String),
+    #[error("Failed to render text: {0}")]
+    Text(String),
 
     #[error("The effect “{name}” cannot be used: {message}")]
     Effect { name: String, message: String },

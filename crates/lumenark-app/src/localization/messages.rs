@@ -857,6 +857,21 @@ define_messages! {
     LibrarySelectedCameras => "library-selected-cameras" ["count"],
     LibrarySelectedLenses => "library-selected-lenses" ["count"],
     LibraryClearFilter => "library-clear-filter" [],
+    LibrarySortChosen => "library-sort-chosen" ["key", "direction"],
+    LibrarySortHint => "library-sort-hint" [],
+    LibrarySortCaptureTime => "library-sort-capture-time" [],
+    LibrarySortImportTime => "library-sort-import-time" [],
+    LibrarySortFileName => "library-sort-file-name" [],
+    LibrarySortRating => "library-sort-rating" [],
+    LibrarySortColorLabel => "library-sort-color-label" [],
+    LibrarySortLatest => "library-sort-latest" [],
+    LibrarySortOldest => "library-sort-oldest" [],
+    LibrarySortAToZ => "library-sort-a-to-z" [],
+    LibrarySortZToA => "library-sort-z-to-a" [],
+    LibrarySortHighest => "library-sort-highest" [],
+    LibrarySortLowest => "library-sort-lowest" [],
+    LibrarySortRed => "library-sort-red" [],
+    LibrarySortMagenta => "library-sort-magenta" [],
     LibraryShownSelected => "library-shown-selected" ["shown", "total", "selected"],
     LibrarySelectAll => "library-select-all" [],
     LibrarySelectNone => "library-select-none" [],
@@ -1822,6 +1837,8 @@ define_messages! {
     DevelopChannelEdited => "develop-channel-edited" ["name"],
     DevelopCurveRemovePoint => "develop-curve-remove-point" [],
     DevelopCurveRemovePointHint => "develop-curve-remove-point-hint" [],
+    /// `region` is a stable select key of a range of tones that bends a curve.
+    DevelopCurveRegionName => "develop-curve-region-name" ["region"],
     DevelopMixerNotUsedBw => "develop-mixer-not-used-bw" [],
     DevelopSharpeningAmount => "develop-sharpening-amount" [],
     DevelopSharpeningRadius => "develop-sharpening-radius" [],
@@ -2341,12 +2358,18 @@ define_messages! {
     DevelopCanvasNoteColorBrush => "develop-canvas-note-color-brush" [],
 
     // The people tool and the retouch menu. The part and retouch names that
-    // are stored as layer names stay raw through parts_name and Retouch::name;
+    // are stored as layer names stay raw through parts_name and Step::name;
     // these selects are the display mapping with stable keys.
     /// `part` is a stable select key of a person part.
     DevelopPersonPartName => "develop-person-part-name" ["part"],
     /// `part` is a stable select key of a person part.
     DevelopPersonPartHint => "develop-person-part-hint" ["part"],
+    DevelopPersonPartUnderEyes => "develop-person-part-under-eyes" [],
+    DevelopPersonPartUnderEyesHint => "develop-person-part-under-eyes-hint" [],
+    DevelopPersonPartFaceHighlights => "develop-person-part-face-highlights" [],
+    DevelopPersonPartFaceHighlightsHint => "develop-person-part-face-highlights-hint" [],
+    DevelopPersonPartFaceShadows => "develop-person-part-face-shadows" [],
+    DevelopPersonPartFaceShadowsHint => "develop-person-part-face-shadows-hint" [],
     /// Also the "People" menu button of the layers panel.
     DevelopPeopleName => "develop-people-name" [],
     DevelopPeopleRetouchLabel => "develop-people-retouch-label" [],
@@ -2354,10 +2377,16 @@ define_messages! {
     DevelopPeopleRemoveBlemishesHint => "develop-people-remove-blemishes-hint" [],
     DevelopPeopleRemoveRedEyes => "develop-people-remove-red-eyes" [],
     DevelopPeopleRemoveRedEyesHint => "develop-people-remove-red-eyes-hint" [],
+    DevelopPeopleRemoveStrayHairs => "develop-people-remove-stray-hairs" [],
+    DevelopPeopleRemoveStrayHairsHint => "develop-people-remove-stray-hairs-hint" [],
     /// `retouch` is a stable select key ("smooth-skin"/"brighten-eyes"/"whiten-teeth").
     DevelopRetouchName => "develop-retouch-name" ["retouch"],
     /// `retouch` is a stable select key, shared with DevelopRetouchName.
     DevelopRetouchHint => "develop-retouch-hint" ["retouch"],
+    DevelopRetouchDarkCircles => "develop-retouch-dark-circles" [],
+    DevelopRetouchDarkCirclesHint => "develop-retouch-dark-circles-hint" [],
+    DevelopRetouchContour => "develop-retouch-contour" [],
+    DevelopRetouchContourHint => "develop-retouch-contour-hint" [],
     DevelopPeopleChoose => "develop-people-choose" [],
     DevelopPeopleChooseHint => "develop-people-choose-hint" [],
     DevelopPeopleEveryone => "develop-people-everyone" [],
@@ -2536,6 +2565,9 @@ define_messages! {
     DevelopRepairSearchEyes => "develop-repair-search-eyes" [],
     DevelopRepairSearchRedEyesHint => "develop-repair-search-red-eyes-hint" [],
     DevelopRepairSearchFindRedEyes => "develop-repair-search-find-red-eyes" [],
+    DevelopRepairSearchHair => "develop-repair-search-hair" [],
+    DevelopRepairSearchStrayHairsHint => "develop-repair-search-stray-hairs-hint" [],
+    DevelopRepairSearchFindStrayHairs => "develop-repair-search-find-stray-hairs" [],
     DevelopRepairSearchAll => "develop-repair-search-all" [],
     DevelopRepairSearchCopy => "develop-repair-search-copy" [],
     DevelopRepairSearchCopyHint => "develop-repair-search-copy-hint" [],
@@ -2544,6 +2576,7 @@ define_messages! {
     DevelopStatusLookingForDust => "develop-status-looking-for-dust" [],
     DevelopStatusLookingForBlemishes => "develop-status-looking-for-blemishes" [],
     DevelopStatusLookingForRedEyes => "develop-status-looking-for-red-eyes" [],
+    DevelopStatusLookingForStrayHairs => "develop-status-looking-for-stray-hairs" [],
     DevelopStatusPastingRepairs => "develop-status-pasting-repairs" [],
     DevelopStatusNoRepairsToCopy => "develop-status-no-repairs-to-copy" [],
     /// `count` is the raw number of copied repairs.
@@ -2659,6 +2692,7 @@ define_messages! {
     PrintNoPhotos => "print-no-photos" [],
     PrintPhotosNotLoaded => "print-photos-not-loaded" [],
     PrintPhotosToPrint => "print-photos-to-print" [],
+    PrintPhotosMissing => "print-photos-missing" ["count"],
     /// `number` is the 1-based position of the photo in the filmstrip.
     PrintPhotoNumber => "print-photo-number" ["number"],
     PrintSaveAsPdf => "print-save-as-pdf" [],
@@ -2689,6 +2723,13 @@ define_messages! {
     PrintAlignment => "print-alignment" [],
     /// Stable keys: center, top-left.
     PrintAlignmentValue => "print-alignment-value" ["alignment"],
+    PrintCaption => "print-caption" [],
+    /// Stable keys: none, title, caption, file-name.
+    PrintCaptionValue => "print-caption-value" ["text"],
+    PrintCaptionSizePrefix => "print-caption-size-prefix" [],
+    PrintCaptionMissing => "print-caption-missing" ["count"],
+    PrintCaptionNoRoom => "print-caption-no-room" ["count"],
+    PrintCaptionUnknownCharacters => "print-caption-unknown-characters" ["count"],
     PrintRowsPrefix => "print-rows-prefix" [],
     PrintColumnsPrefix => "print-columns-prefix" [],
     PrintSpacingPrefix => "print-spacing-prefix" [],
@@ -2699,6 +2740,8 @@ define_messages! {
     PrintPage => "print-page" [],
     PrintPaper => "print-paper" [],
     PrintPaperCustom => "print-paper-custom" [],
+    PrintPaperWidthPrefix => "print-paper-width-prefix" [],
+    PrintPaperHeightPrefix => "print-paper-height-prefix" [],
     PrintOrientation => "print-orientation" [],
     /// Stable keys: portrait, landscape.
     PrintOrientationValue => "print-orientation-value" ["orientation"],
@@ -2708,6 +2751,10 @@ define_messages! {
     PrintMarginSide => "print-margin-side" ["side"],
     PrintOutput => "print-output" [],
     PrintDpiPrefix => "print-dpi-prefix" [],
+    PrintColors => "print-colors" [],
+    PrintColorsHint => "print-colors-hint" [],
+    PrintProfileHint => "print-profile-hint" [],
+    ErrorPrintCmykProfile => "error-print-cmyk-profile" [],
     PrintSharpening => "print-sharpening" [],
     /// Stable keys: none, print-glossy, print-matte, screen.
     PrintSharpeningValue => "print-sharpening-value" ["preset"],
@@ -2821,9 +2868,12 @@ define_messages! {
     /// Stable keys: full, long-edge, width, height, percent. `pixels` and
     /// `percent` are raw numbers; unused ones are 0.
     ExportResizeLabel => "export-resize-label" ["kind", "pixels", "percent"],
+    /// `megapixels` is a formatted number, such as 2.5.
+    ExportResizeMegapixels => "export-resize-megapixels" ["megapixels"],
     ExportOwnSizeLongEdge => "export-own-size-long-edge" [],
     ExportOwnSizeWidth => "export-own-size-width" [],
     ExportOwnSizeHeight => "export-own-size-height" [],
+    ExportOwnSizeMegapixels => "export-own-size-megapixels" [],
     ExportOwnSizePercent => "export-own-size-percent" [],
     ExportResizeDragHintEnlarged => "export-resize-drag-hint-enlarged" [],
     ExportResizeDragHintNotEnlarged => "export-resize-drag-hint-not-enlarged" [],

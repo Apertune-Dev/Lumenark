@@ -45,7 +45,7 @@ impl OutputColor {
     }
 
     /// The ICC profile to store in the file.
-    pub(crate) fn icc_data(&self) -> Option<Vec<u8>> {
+    pub fn icc_data(&self) -> Option<Vec<u8>> {
         match self {
             Self::Standard(color_space) => icc_data(*color_space),
             Self::Profile(profile) => Some(profile.data.clone()),
@@ -98,7 +98,7 @@ impl FileEncoder {
         };
         encoder.ok_or_else(|| ImageError::Profile {
             path: profile.path.clone(),
-            message: "it does not tell how to convert photos to its colors".to_string(),
+            message: "it is not an RGB or CMYK profile that photos can be converted to".to_string(),
         })
     }
 

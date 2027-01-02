@@ -159,12 +159,13 @@ pub use preview::{
     validate_encoded_preview,
 };
 pub use print::{
-    Alignment, ContactSheetOptions, LayoutTemplate, MM_PER_INCH, Orientation, PageSetup, PaperSize,
-    PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintError, PrintJob, PrintPage,
-    PrintPhoto, PrintPreset, PrintProgress, PrintRun, PrintSettings, PrintTarget, PrinterInfo,
-    RenderedPage, SingleImageOptions, builtin_print_presets, compute_placements, find_print_preset,
-    page_to_print_page, photos_to_enlarge, platform_backend, render_pages, render_preview,
-    write_pdf,
+    Alignment, CaptionCheck, CaptionOptions, CaptionText, ContactSheetOptions, LayoutTemplate,
+    MM_PER_INCH, Orientation, PageSetup, PaperSize, PhotoSize, PicturePackageOptions, Placement,
+    PrintBackend, PrintError, PrintJob, PrintPage, PrintPhoto, PrintPreset, PrintProgress,
+    PrintRun, PrintSettings, PrintTarget, PrintTexts, PrinterInfo, RenderedPage,
+    SingleImageOptions, builtin_print_presets, check_captions, find_print_preset,
+    page_to_print_page, photos_to_enlarge, platform_backend, print_placements, render_pages,
+    render_preview, write_pdf,
 };
 pub use problem_report::{
     CrashedSession, ProblemFacts, ProblemLog, ReportedSession, log_graphics_card, log_opened_photo,

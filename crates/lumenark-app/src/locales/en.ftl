@@ -1109,6 +1109,22 @@ library-any-lens = Any lens
 library-selected-cameras = { $count } cameras
 library-selected-lenses = { $count } lenses
 library-clear-filter = Clear filter
+# What photos are sorted by, and in which direction
+library-sort-chosen = { $key } · { $direction }
+library-sort-hint = The order of the photos, also in the filmstrip. Choose it again to sort after changing ratings or labels
+library-sort-capture-time = Capture time
+library-sort-import-time = Import time
+library-sort-file-name = File name
+library-sort-rating = Rating
+library-sort-color-label = Color label
+library-sort-latest = Latest first
+library-sort-oldest = Oldest first
+library-sort-a-to-z = A to Z
+library-sort-z-to-a = Z to A
+library-sort-highest = Highest first
+library-sort-lowest = Lowest first
+library-sort-red = Red first
+library-sort-magenta = Magenta first
 library-shown-selected = { $shown } of { $total } shown, { $selected } selected
 library-select-all = Select all
 library-select-none = Select none
@@ -3167,6 +3183,14 @@ develop-channel-name = { $channel ->
 develop-channel-edited = { $name } •
 develop-curve-remove-point = Remove point
 develop-curve-remove-point-hint = Click the curve to add or select a point
+# { $region } is a stable select key of a range of tones that a slider below the
+# curve makes brighter or darker, not display text. From bright to dark.
+develop-curve-region-name = { $region ->
+    [highlights] Highlights
+    [lights] Lights
+    [darks] Darks
+   *[shadows] Shadows
+}
 develop-mixer-not-used-bw = Not used in black and white
 develop-sharpening-amount = Amount
 develop-sharpening-radius = Radius
@@ -3955,7 +3979,7 @@ develop-canvas-note-edge-brush = Start on what you want to select. Alt erases
 develop-canvas-note-color-brush = Start on the color to select. Alt erases
 
 # The people tool and the retouch menu. The part and retouch names that are
-# stored as layer names stay raw through parts_name and Retouch::name; these
+# stored as layer names stay raw through parts_name and Step::name; these
 # selects are the display mapping with stable keys.
 # { $part } is a stable select key of a person part.
 develop-person-part-name = { $part ->
@@ -3985,6 +4009,12 @@ develop-person-part-hint = { $part ->
     [lips] Without the inside of the mouth
    *[teeth] The inside of an open mouth
 }
+develop-person-part-under-eyes = Below the eyes
+develop-person-part-under-eyes-hint = The skin where dark circles are, without the eyelids
+develop-person-part-face-highlights = Face highlights
+develop-person-part-face-highlights-hint = What stands out: forehead, cheekbones, nose, and chin
+develop-person-part-face-shadows = Face shadows
+develop-person-part-face-shadows-hint = What lies back: temples, hollows of the cheeks, sides of the nose, and jaw
 # Also the "People" menu button of the layers panel.
 develop-people-name = People
 develop-people-retouch-label = Retouch
@@ -3992,8 +4022,10 @@ develop-people-remove-blemishes = Remove blemishes
 develop-people-remove-blemishes-hint = Repair pimples and small spots on faces. Then you can change each repair
 develop-people-remove-red-eyes = Remove red eyes
 develop-people-remove-red-eyes-hint = Make pupils dark that are red from a flash
+develop-people-remove-stray-hairs = Remove stray hairs
+develop-people-remove-stray-hairs-hint = Repair single hairs that stick out from the hair. Then you can change each repair
 # { $retouch } is a stable select key. The English branches are
-# byte-identical to Retouch::name, which stays the stored layer name.
+# byte-identical to Step::name, which stays the stored layer name.
 develop-retouch-name = { $retouch ->
     [smooth-skin] Smooth skin
     [brighten-eyes] Brighten eyes
@@ -4007,6 +4039,10 @@ develop-retouch-hint = { $retouch ->
     [brighten-eyes] Add a layer that makes all eyes brighter and clearer
    *[whiten-teeth] Add a layer that makes teeth brighter and less yellow
 }
+develop-retouch-dark-circles = Remove dark circles
+develop-retouch-dark-circles-hint = Add a layer that makes the skin below all eyes brighter and more even
+develop-retouch-contour = Contour faces
+develop-retouch-contour-hint = Add two layers, one with light and one with shadow, that make the shape of faces clearer. Nothing moves
 develop-people-choose = Choose people…
 develop-people-choose-hint = Find the people in this photo again, to select only some of them
 develop-people-everyone = Everyone
@@ -4255,6 +4291,9 @@ develop-repair-search-find-blemishes = Find blemishes
 develop-repair-search-eyes = Eyes
 develop-repair-search-red-eyes-hint = Make pupils dark that are red from a flash. To correct one by hand, choose Red eye above and click on it
 develop-repair-search-find-red-eyes = Find red eyes
+develop-repair-search-hair = Hair
+develop-repair-search-stray-hairs-hint = Repair single hairs in front of the background around heads. Click on a line to change or delete a repair
+develop-repair-search-find-stray-hairs = Find stray hairs
 develop-repair-search-all = All repairs
 develop-repair-search-copy = Copy
 develop-repair-search-copy-hint = For other photos with the same dust. To paste into several photos, select them in the Library and right-click one of them
@@ -4263,6 +4302,7 @@ develop-repair-search-paste-hint = Repair the same places of the camera sensor i
 develop-status-looking-for-dust = Looking for dust…
 develop-status-looking-for-blemishes = Looking for blemishes…
 develop-status-looking-for-red-eyes = Looking for red eyes…
+develop-status-looking-for-stray-hairs = Looking for stray hairs…
 develop-status-pasting-repairs = Pasting repairs…
 develop-status-no-repairs-to-copy = Nothing to copy. Red eyes are at another place in other photos
 # { $count } is the raw number of copied repairs.
@@ -4449,6 +4489,10 @@ develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
 print-no-photos = Select photos in the Library or open one in Develop to print.
 print-photos-not-loaded = Could not load the selected photos.
 print-photos-to-print = Photos to print:
+print-photos-missing = { $count ->
+    [one] { $count } photo could not be loaded and will not be printed
+   *[other] { $count } photos could not be loaded and will not be printed
+}
 print-photo-number = Photo { $number }
 print-save-as-pdf = Save as PDF…
 print-print = Print
@@ -4477,6 +4521,27 @@ print-layout-template = { $template ->
    *[picture-package] Picture Package
 }
 print-rotate-to-fit = Rotate to fit
+# What is printed below each photo.
+print-caption = Text below
+print-caption-value = { $text ->
+   *[none] None
+    [title] Title
+    [caption] Caption
+    [file-name] File name
+}
+print-caption-size-prefix = { "Size: " }
+print-caption-missing = { $count ->
+    [one] { $count } photo does not have this text
+   *[other] { $count } photos do not have this text
+}
+print-caption-no-room = { $count ->
+    [one] The text of { $count } photo is too large for the page and is left out
+   *[other] The texts of { $count } photos are too large for the page and are left out
+}
+print-caption-unknown-characters = { $count ->
+    [one] The text of { $count } photo has characters that cannot be printed. They are left out.
+   *[other] The texts of { $count } photos have characters that cannot be printed. They are left out.
+}
 print-alignment = Alignment
 print-alignment-value = { $alignment ->
    *[center] Center
@@ -4492,6 +4557,8 @@ print-add-cell = + Add cell
 print-page = Page
 print-paper = Paper
 print-paper-custom = Custom
+print-paper-width-prefix = { "Width: " }
+print-paper-height-prefix = { "Height: " }
 print-orientation = Orientation
 print-orientation-value = { $orientation ->
    *[portrait] Portrait
@@ -4506,6 +4573,10 @@ print-margin-side = { $side ->
 }
 print-output = Output
 print-dpi-prefix = { "DPI: " }
+print-colors = Colors
+print-colors-hint = Keep sRGB if the printer takes care of the colors. With a profile, turn off the color correction of the printer.
+print-profile-hint = Use an ICC file for your printer and paper
+error-print-cmyk-profile = This profile is for CMYK. Printing needs one for RGB
 print-sharpening = Sharpening
 print-sharpening-value = { $preset ->
     [none] None
@@ -4667,9 +4738,11 @@ export-resize-label = { $kind ->
     [height] Height { $pixels } px
    *[percent] { $percent }% of the size
 }
+export-resize-megapixels = { $megapixels } MP
 export-own-size-long-edge = Long edge…
 export-own-size-width = Width…
 export-own-size-height = Height…
+export-own-size-megapixels = Megapixels…
 export-own-size-percent = Percentage…
 export-resize-drag-hint-enlarged = Click to enter a number, or drag. Smaller photos are enlarged with AI
 export-resize-drag-hint-not-enlarged = Click to enter a number, or drag. Smaller photos are not enlarged

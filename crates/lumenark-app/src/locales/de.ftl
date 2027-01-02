@@ -1166,6 +1166,21 @@ library-any-lens = Alle Objektive
 library-selected-cameras = { $count } Kameras
 library-selected-lenses = { $count } Objektive
 library-clear-filter = Filter löschen
+library-sort-chosen = { $key } · { $direction }
+library-sort-hint = Die Reihenfolge der Fotos, auch im Filmstreifen. Nach neuen Bewertungen oder Farben noch einmal wählen, um neu zu sortieren
+library-sort-capture-time = Aufnahmezeit
+library-sort-import-time = Importzeit
+library-sort-file-name = Dateiname
+library-sort-rating = Bewertung
+library-sort-color-label = Farbmarkierung
+library-sort-latest = Neueste zuerst
+library-sort-oldest = Älteste zuerst
+library-sort-a-to-z = A bis Z
+library-sort-z-to-a = Z bis A
+library-sort-highest = Höchste zuerst
+library-sort-lowest = Niedrigste zuerst
+library-sort-red = Rot zuerst
+library-sort-magenta = Magenta zuerst
 library-shown-selected = { $shown } von { $total } angezeigt, { $selected } ausgewählt
 library-select-all = Alle auswählen
 library-select-none = Auswahl aufheben
@@ -3214,6 +3229,15 @@ develop-channel-name =
 develop-channel-edited = { $name } •
 develop-curve-remove-point = Punkt entfernen
 develop-curve-remove-point-hint = Klicken Sie auf die Kurve, um einen Punkt hinzuzufügen oder auszuwählen
+# { $region } is a stable select key of a range of tones that a slider below the
+# curve makes brighter or darker, not display text. From bright to dark.
+develop-curve-region-name =
+    { $region ->
+        [highlights] Lichter
+        [lights] Helle Töne
+        [darks] Dunkle Töne
+       *[shadows] Tiefen
+    }
 develop-mixer-not-used-bw = In Schwarzweiß nicht verwendet
 develop-sharpening-amount = Betrag
 develop-sharpening-radius = Radius
@@ -4124,7 +4148,7 @@ develop-canvas-note-edge-brush = Beginnen Sie auf dem, was Sie auswählen möcht
 develop-canvas-note-color-brush = Beginnen Sie auf der Farbe, die Sie auswählen möchten. Alt radiert
 
 # The people tool and the retouch menu. The part and retouch names that are
-# stored as layer names stay raw through parts_name and Retouch::name; these
+# stored as layer names stay raw through parts_name and Step::name; these
 # selects are the display mapping with stable keys.
 # { $part } is a stable select key of a person part.
 develop-person-part-name =
@@ -4157,6 +4181,12 @@ develop-person-part-hint =
         [lips] Ohne das Innere des Mundes
        *[teeth] Das Innere eines offenen Mundes
     }
+develop-person-part-under-eyes = Unter den Augen
+develop-person-part-under-eyes-hint = Die Haut, auf der Augenringe sind, ohne die Lider
+develop-person-part-face-highlights = Lichter im Gesicht
+develop-person-part-face-highlights-hint = Was hervortritt: Stirn, Wangenknochen, Nase und Kinn
+develop-person-part-face-shadows = Schatten im Gesicht
+develop-person-part-face-shadows-hint = Was zurückliegt: Schläfen, Wangenmulden, Seiten der Nase und Kiefer
 
 # Also the "People" menu button of the layers panel.
 develop-people-name = Personen
@@ -4165,9 +4195,11 @@ develop-people-remove-blemishes = Unreinheiten entfernen
 develop-people-remove-blemishes-hint = Pickel und kleine Flecken in Gesichtern reparieren. Danach können Sie jede Reparatur ändern
 develop-people-remove-red-eyes = Rote Augen entfernen
 develop-people-remove-red-eyes-hint = Durch Blitzlicht rote Pupillen abdunkeln
+develop-people-remove-stray-hairs = Abstehende Haare entfernen
+develop-people-remove-stray-hairs-hint = Einzelne Haare reparieren, die von der Frisur abstehen. Danach können Sie jede Reparatur ändern
 
 # { $retouch } is a stable select key. The English branches are
-# byte-identical to Retouch::name, which stays the stored layer name.
+# byte-identical to Step::name, which stays the stored layer name.
 develop-retouch-name =
     { $retouch ->
         [smooth-skin] Haut glätten
@@ -4184,6 +4216,10 @@ develop-retouch-hint =
         [brighten-eyes] Eine Ebene hinzufügen, die alle Augen heller und klarer macht
        *[whiten-teeth] Eine Ebene hinzufügen, die Zähne heller und weniger gelb macht
     }
+develop-retouch-dark-circles = Augenringe entfernen
+develop-retouch-dark-circles-hint = Eine Ebene hinzufügen, die die Haut unter allen Augen heller und ebenmäßiger macht
+develop-retouch-contour = Gesichter konturieren
+develop-retouch-contour-hint = Zwei Ebenen hinzufügen, eine mit Licht und eine mit Schatten, die die Form der Gesichter betonen. Nichts wird verschoben
 develop-people-choose = Personen wählen…
 develop-people-choose-hint = Die Personen in diesem Foto erneut suchen, um nur einige davon auszuwählen
 develop-people-everyone = Alle
@@ -4471,6 +4507,9 @@ develop-repair-search-find-blemishes = Unreinheiten suchen
 develop-repair-search-eyes = Augen
 develop-repair-search-red-eyes-hint = Durch Blitzlicht rote Pupillen abdunkeln. Um eine von Hand zu korrigieren, wählen Sie oben „Rotes Auge“ und klicken darauf
 develop-repair-search-find-red-eyes = Rote Augen suchen
+develop-repair-search-hair = Haare
+develop-repair-search-stray-hairs-hint = Einzelne Haare vor dem Hintergrund um Köpfe reparieren. Klicken Sie auf eine Linie, um eine Reparatur zu ändern oder zu löschen
+develop-repair-search-find-stray-hairs = Abstehende Haare suchen
 develop-repair-search-all = Alle Reparaturen
 develop-repair-search-copy = Kopieren
 develop-repair-search-copy-hint = Für andere Fotos mit demselben Staub. Um sie in mehrere Fotos einzufügen, wählen Sie diese in der Bibliothek aus und klicken mit der rechten Maustaste auf eines davon
@@ -4479,6 +4518,7 @@ develop-repair-search-paste-hint = Dieselben Stellen des Kamerasensors in diesem
 develop-status-looking-for-dust = Staub wird gesucht…
 develop-status-looking-for-blemishes = Unreinheiten werden gesucht…
 develop-status-looking-for-red-eyes = Rote Augen werden gesucht…
+develop-status-looking-for-stray-hairs = Abstehende Haare werden gesucht…
 develop-status-pasting-repairs = Reparaturen werden eingefügt…
 develop-status-no-repairs-to-copy = Es gibt nichts zu kopieren. Rote Augen sind in anderen Fotos an anderer Stelle
 
@@ -4702,6 +4742,11 @@ develop-tool-mask-help-no-shortcut =
 print-no-photos = Wählen Sie zum Drucken Fotos in der Bibliothek aus, oder öffnen Sie eines unter „Entwickeln“.
 print-photos-not-loaded = Die ausgewählten Fotos konnten nicht geladen werden.
 print-photos-to-print = Zu druckende Fotos:
+print-photos-missing =
+    { $count ->
+        [one] { $count } Foto konnte nicht geladen werden und wird nicht gedruckt
+       *[other] { $count } Fotos konnten nicht geladen werden und werden nicht gedruckt
+    }
 print-photo-number = Foto { $number }
 print-save-as-pdf = Als PDF speichern…
 print-print = Drucken
@@ -4732,6 +4777,31 @@ print-layout-template =
        *[picture-package] Bildpaket
     }
 print-rotate-to-fit = Passend drehen
+# Was unter jedem Foto gedruckt wird.
+print-caption = Text darunter
+print-caption-value =
+    { $text ->
+       *[none] Keiner
+        [title] Titel
+        [caption] Beschreibung
+        [file-name] Dateiname
+    }
+print-caption-size-prefix = { "Größe: " }
+print-caption-missing =
+    { $count ->
+        [one] { $count } Foto hat diesen Text nicht
+       *[other] { $count } Fotos haben diesen Text nicht
+    }
+print-caption-no-room =
+    { $count ->
+        [one] Der Text von { $count } Foto ist zu groß für die Seite und fehlt im Druck
+       *[other] Die Texte von { $count } Fotos sind zu groß für die Seite und fehlen im Druck
+    }
+print-caption-unknown-characters =
+    { $count ->
+        [one] Der Text von { $count } Foto enthält Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+       *[other] Die Texte von { $count } Fotos enthalten Zeichen, die nicht gedruckt werden können. Sie fehlen im Druck.
+    }
 print-alignment = Ausrichtung
 print-alignment-value =
     { $alignment ->
@@ -4749,6 +4819,8 @@ print-add-cell = + Zelle hinzufügen
 print-page = Seite
 print-paper = Papier
 print-paper-custom = Eigenes
+print-paper-width-prefix = { "Breite: " }
+print-paper-height-prefix = { "Höhe: " }
 print-orientation = Seitenformat
 print-orientation-value =
     { $orientation ->
@@ -4765,6 +4837,10 @@ print-margin-side =
     }
 print-output = Ausgabe
 print-dpi-prefix = { "DPI: " }
+print-colors = Farben
+print-colors-hint = Behalten Sie sRGB, wenn sich der Drucker um die Farben kümmert. Schalten Sie mit einem Profil die Farbkorrektur des Druckers aus.
+print-profile-hint = Eine ICC-Datei für Ihren Drucker und Ihr Papier verwenden
+error-print-cmyk-profile = Dieses Profil ist für CMYK. Zum Drucken ist eines für RGB nötig
 print-sharpening = Schärfung
 print-sharpening-value =
     { $preset ->
@@ -4940,9 +5016,11 @@ export-resize-label =
         [height] Höhe { $pixels } px
        *[percent] { $percent } % der Größe
     }
+export-resize-megapixels = { $megapixels } MP
 export-own-size-long-edge = Lange Seite…
 export-own-size-width = Breite…
 export-own-size-height = Höhe…
+export-own-size-megapixels = Megapixel…
 export-own-size-percent = Prozent…
 export-resize-drag-hint-enlarged = Klicken Sie, um eine Zahl einzugeben, oder ziehen Sie. Kleinere Fotos werden mit KI vergrößert
 export-resize-drag-hint-not-enlarged = Klicken Sie, um eine Zahl einzugeben, oder ziehen Sie. Kleinere Fotos werden nicht vergrößert

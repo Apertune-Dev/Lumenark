@@ -322,6 +322,8 @@ pub enum ResizeTarget {
     Height(u32),
     /// Scale by a percentage, e.g. 50 means half size, and 200 twice the size.
     Percent(u16),
+    /// Scale so the photo has this many pixels, e.g. 25 tenths of a megapixel for 2.5 megapixels.
+    Megapixels { tenths: u32 },
 }
 
 impl ResizeTarget {
@@ -333,7 +335,8 @@ impl ResizeTarget {
     /// Returns `None` if no resize is needed (target is larger than source).
     pub fn dimensions(&self, width: u32, height: u32) -> Option<(u32, u32)> {
         let scale = self.scale(width, height)?;
-        (scale < 1.0).then(|| Self::scaled(width, height, scale))
+        let size = (scale < 1.0).then(|| Self::scaled(width, height, scale))?;
+        (size != (width, height)).then_some(size)
     }
 
     /// The dimensions of a source that is smaller than the target, when it is enlarged. At most
@@ -342,19 +345,28 @@ impl ResizeTarget {
     /// Returns `None` if the source is large enough.
     pub fn enlarged(&self, width: u32, height: u32) -> Option<(u32, u32)> {
         let scale = self.scale(width, height)?.min(Self::MOST_ENLARGEMENT);
-        (scale > 1.0).then(|| Self::scaled(width, height, scale))
+        let size = (scale > 1.0).then(|| Self::scaled(width, height, scale))?;
+        // Whole megapixels are rarely whole pixels. Nothing is missing if less than half of one is.
+        (size != (width, height)).then_some(size)
     }
 
     /// `None` if the source or the target is empty.
     fn scale(&self, width: u32, height: u32) -> Option<f64> {
+        if width == 0 || height == 0 {
+            return None;
+        }
         let (target, source) = match self {
             Self::LongEdge(target) => (*target, width.max(height)),
             Self::Width(target) => (*target, width),
             Self::Height(target) => (*target, height),
             Self::Percent(percent) => (u32::from(*percent), 100),
+            Self::Megapixels { tenths } => {
+                let source = f64::from(width) * f64::from(height);
+                let scale = (f64::from(*tenths) * 100_000.0 / source).sqrt();
+                return (*tenths > 0).then_some(scale);
+            }
         };
-        let is_empty = target == 0 || width == 0 || height == 0;
-        (!is_empty).then(|| f64::from(target) / f64::from(source))
+        (target > 0).then(|| f64::from(target) / f64::from(source))
     }
 
     /// Very long photos keep at least one pixel.
@@ -557,6 +569,34 @@ mod tests {
         assert_eq!(target.dimensions(4000, 3000), Some((2000, 1500)));
         assert_eq!(ResizeTarget::Percent(100).dimensions(4000, 3000), None);
         assert_eq!(ResizeTarget::Percent(0).dimensions(4000, 3000), None);
+    }
+
+    #[test]
+    fn test_resize_megapixels() {
+        let target = ResizeTarget::Megapixels { tenths: 30 };
+        assert_eq!(target.dimensions(4000, 3000), Some((2000, 1500)));
+        assert_eq!(target.dimensions(3000, 4000), Some((1500, 2000)));
+        // The same number of pixels, no matter the shape.
+        assert_eq!(target.dimensions(12_000, 1000), Some((6000, 500)));
+        assert_eq!(target.dimensions(2000, 1500), None);
+        assert_eq!(target.dimensions(1000, 800), None);
+        let size = ResizeTarget::Megapixels { tenths: 25 }.dimensions(6000, 4000);
+        assert_eq!(size, Some((1936, 1291)));
+        let empty = ResizeTarget::Megapixels { tenths: 0 };
+        assert_eq!(empty.dimensions(4000, 3000), None);
+        assert_eq!(target.dimensions(0, 3000), None);
+    }
+
+    #[test]
+    fn test_enlarged_megapixels() {
+        let size = |tenths| ResizeTarget::Megapixels { tenths }.enlarged(1000, 500);
+        assert_eq!(size(20), Some((2000, 1000)));
+        assert_eq!(size(5), None);
+        assert_eq!(size(4000), Some((4000, 2000)), "at most four times");
+        // 23,997,999 pixels are as close to 24 megapixels as this shape can be.
+        let target = ResizeTarget::Megapixels { tenths: 240 };
+        assert_eq!(target.enlarged(6001, 3999), None);
+        assert_eq!(target.dimensions(6001, 3999), None);
     }
 
     #[test]

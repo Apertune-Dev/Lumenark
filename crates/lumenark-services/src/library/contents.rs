@@ -239,6 +239,10 @@ impl<'a> Condition<'a> {
             let texts = DescriptionText::ALL.map(|text| image.description.text(text));
             let mut texts = [&[&*image.filename], &texts[..]].concat();
             texts.extend(self.custom_fields.texts(image.id));
+            if let Some(camera) = &image.camera {
+                let names = [&camera.maker, &camera.model, &camera.lens];
+                texts.extend(names.into_iter().flatten().map(String::as_str));
+            }
             // On its own line, so that no word is found in two of them.
             let texts = texts.join("\n").to_lowercase();
             self.words

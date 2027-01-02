@@ -182,6 +182,18 @@ fn validate_curve(curve: &ToneCurve, name: &str) -> Result<(), ServiceError> {
     if points.len() < 2 {
         return Err(invalid(format!("curves.{name} needs at least two points")));
     }
+    for (region, value) in [
+        ("highlights", curve.regions.highlights),
+        ("lights", curve.regions.lights),
+        ("darks", curve.regions.darks),
+        ("shadows", curve.regions.shadows),
+    ] {
+        check(
+            value,
+            ADJUSTMENT_RANGE,
+            &format!("curves.{name}.regions.{region}"),
+        )?;
+    }
     for (index, point) in points.iter().enumerate() {
         validate_unit(&format!("curves.{name}.points[{index}].before"), point[0])?;
         validate_unit(&format!("curves.{name}.points[{index}].after"), point[1])?;
@@ -559,6 +571,11 @@ mod tests {
             "points": [[0.0, 0.0], [0.001, 1.0]]
         }))
         .unwrap();
+        assert!(validate_adjustments(&adjustments).is_err());
+        adjustments = Adjustments::default();
+        adjustments.curves.red.regions.lights = -100.0;
+        assert!(validate_adjustments(&adjustments).is_ok());
+        adjustments.curves.red.regions.lights = -101.0;
         assert!(validate_adjustments(&adjustments).is_err());
         adjustments = Adjustments::default();
         adjustments.color.saturation = f32::NAN;

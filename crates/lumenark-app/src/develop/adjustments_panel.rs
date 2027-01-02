@@ -5,8 +5,8 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_core::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Grain, LayerId, Light,
-    NoiseReduction, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, Vignette,
-    WhiteBalance,
+    NoiseReduction, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, ToneRegions,
+    Vignette, WhiteBalance,
 };
 use lumenark_services::LightSliderKind;
 
@@ -243,14 +243,36 @@ impl AdjustmentTools {
                 self.point = None;
                 changed = true;
             }
-            if let Some([before, after]) = self.point.and_then(|index| curve.points().get(index)) {
+            let point = self.point.and_then(|index| curve.points().get(index));
+            if let Some([before, after]) = point {
                 // A raw numeric readout; the values and the arrow stay verbatim.
-                let percent = |value: &f32| (value * 100.0).round();
-                ui.weak(format!("{} → {}", percent(before), percent(after)));
+                let percent = |value: f32| (value * 100.0).round();
+                let after = curve.regions.apply(*after);
+                ui.weak(format!("{} → {}", percent(*before), percent(after)));
             }
         });
-        changed
+        changed | regions(ui, localization, &mut curve.regions)
     }
+}
+
+/// Sliders that bend the shown curve without points.
+fn regions(ui: &mut egui::Ui, localization: &Localizer, values: &mut ToneRegions) -> bool {
+    let mut changed = false;
+    for (region, value) in [
+        ("highlights", &mut values.highlights),
+        ("lights", &mut values.lights),
+        ("darks", &mut values.darks),
+        ("shadows", &mut values.shadows),
+    ] {
+        changed |= percentage_localized(
+            ui,
+            localization,
+            MessageId::DevelopCurveRegionName,
+            &MessageArgs::new().with("region", region),
+            value,
+        );
+    }
+    changed
 }
 
 fn white_balance(ui: &mut egui::Ui, localization: &Localizer, values: &mut WhiteBalance) -> bool {
@@ -725,6 +747,8 @@ fn slider_impl(
 }
 
 /// Draw a curve and let the user add and move points. Returns whether it changed.
+///
+/// Points are shown where the curve is after its regions bend it, and follow the pointer there.
 fn edit_curve(
     ui: &mut egui::Ui,
     curve: &mut ToneCurve,
@@ -735,12 +759,18 @@ fn edit_curve(
     let (response, painter) = ui.allocate_painter(Vec2::splat(side), Sense::click_and_drag());
     // Leaves room for points at the border.
     let area = response.rect.shrink(6.0);
+    let regions = curve.regions;
+    let to_point = |pointer: Pos2| {
+        let [x, y] = to_curve(area, pointer);
+        [x, regions.before(y)]
+    };
     let to_screen = |[x, y]: [f32; 2]| {
         pos2(
             area.left() + x * area.width(),
             area.bottom() - y * area.height(),
         )
     };
+    let point_to_screen = |[x, y]: [f32; 2]| to_screen([x, regions.apply(y)]);
     let mut changed = false;
 
     // The pointer has moved already when a drag starts.
@@ -752,7 +782,7 @@ fn edit_curve(
             .filter(|_| response.clicked())
     };
     if let Some(pointer) = pressed {
-        let distance = |point: &[f32; 2]| to_screen(*point).distance(pointer);
+        let distance = |point: &[f32; 2]| point_to_screen(*point).distance(pointer);
         let nearest = curve
             .points()
             .iter()
@@ -761,7 +791,7 @@ fn edit_curve(
         *selected = match nearest {
             Some((index, point)) if distance(point) <= POINT_REACH => Some(index),
             _ => {
-                let added = curve.add(to_curve(area, pointer));
+                let added = curve.add(to_point(pointer));
                 changed |= added.is_some();
                 added
             }
@@ -770,7 +800,7 @@ fn edit_curve(
     if response.dragged_by(egui::PointerButton::Primary)
         && let (Some(index), Some(pointer)) = (*selected, response.interact_pointer_pos())
     {
-        curve.move_point(index, to_curve(area, pointer));
+        curve.move_point(index, to_point(pointer));
         changed = true;
     }
 
@@ -793,7 +823,7 @@ fn edit_curve(
         .collect();
     painter.line(line, Stroke::new(1.5_f32, color));
     for (index, point) in curve.points().iter().enumerate() {
-        let center = to_screen(*point);
+        let center = point_to_screen(*point);
         if *selected == Some(index) {
             painter.circle_filled(center, 5.0, color);
         } else {
@@ -889,6 +919,148 @@ mod tests {
             &MessageArgs::new().with("name", name.as_str()),
         );
         assert_eq!(edited, "Red •");
+    }
+
+    /// Show something and use the pointer on it. Returns where it is.
+    fn show(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        mut content: impl FnMut(&mut egui::Ui),
+    ) -> Rect {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(400.0))),
+            events,
+            ..Default::default()
+        };
+        let mut rect = Rect::NOTHING;
+        let mut output = ctx.run_ui(input, |ui| {
+            rect = ui.scope(&mut content).response.rect;
+        });
+        output.textures_delta.clear();
+        rect
+    }
+
+    fn press(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn points_are_on_the_curve_that_regions_bend() {
+        let ctx = egui::Context::default();
+        let mut curve = ToneCurve::default();
+        curve.regions.lights = 100.0;
+        curve.regions.darks = -40.0;
+        let regions = curve.regions;
+        let mut selected = None;
+        let mut edit = |events| {
+            let rect = show(&ctx, events, |ui| {
+                edit_curve(ui, &mut curve, &mut selected, Color32::WHITE);
+            });
+            (rect.shrink(6.0), curve.clone(), selected)
+        };
+        let (area, ..) = edit(Vec::new());
+        let at = |x: f32, y: f32| area.left_bottom() + vec2(x * 168.0, -y * 168.0);
+        let is_at = |curve: &ToneCurve, x: f32, y: f32| {
+            assert!((curve.points()[1][0] - x).abs() < 0.01);
+            let shown = curve.samples(1001)[(curve.points()[1][0] * 1000.0) as usize];
+            assert!((shown - y).abs() < 0.01, "{shown} instead of {y}");
+        };
+
+        // A click beside the curve adds a point there.
+        edit(vec![egui::Event::PointerMoved(at(0.6, 0.5))]);
+        edit(vec![press(at(0.6, 0.5), true)]);
+        let (_, clicked, point) = edit(vec![press(at(0.6, 0.5), false)]);
+        assert_eq!((clicked.points().len(), point), (3, Some(1)));
+        is_at(&clicked, 0.6, 0.5);
+
+        // Dragging it takes the same point along.
+        edit(vec![press(at(0.6, 0.5), true)]);
+        for y in [0.55, 0.6, 0.65] {
+            edit(vec![egui::Event::PointerMoved(at(0.6, y))]);
+        }
+        let (_, dragged, _) = edit(vec![press(at(0.6, 0.65), false)]);
+        assert_eq!(dragged.points().len(), 3);
+        is_at(&dragged, 0.6, 0.65);
+        assert_eq!(dragged.regions, regions);
+    }
+
+    #[test]
+    fn region_sliders_change_only_the_chosen_channel() {
+        let localization = Localizer::bootstrap();
+        let ctx = egui::Context::default();
+        let mut curves = ToneCurves::default();
+        let mut tools = AdjustmentTools {
+            channel: Channel::Blue,
+            ..Default::default()
+        };
+        let mut edit = |events| {
+            let rect = show(&ctx, events, |ui| {
+                tools.curves(ui, &localization, &mut curves);
+            });
+            (rect, curves.clone())
+        };
+        let (rect, _) = edit(Vec::new());
+        // The last slider is the one for the shadows. Its bar is right of the label.
+        let bar = pos2(rect.left() + LABEL_WIDTH + 20.0, rect.bottom() - 8.0);
+        edit(vec![egui::Event::PointerMoved(bar)]);
+        edit(vec![press(bar, true)]);
+        let (_, changed) = edit(vec![press(bar, false)]);
+        assert!(changed.blue.regions.shadows < 0.0, "{changed:?}");
+        let mut expected = ToneCurves::default();
+        expected.blue.regions.shadows = changed.blue.regions.shadows;
+        assert_eq!(changed, expected);
+    }
+
+    #[test]
+    fn the_first_drag_goes_on_when_the_reset_button_appears() {
+        let localization = Localizer::bootstrap();
+        let ctx = egui::Context::default();
+        let mut adjustments = Adjustments::default();
+        let mut tools = AdjustmentTools::default();
+        let mut edit = |events| {
+            let rect = show(&ctx, events, |ui| {
+                tools.ui_localized(
+                    ui,
+                    &localization,
+                    None,
+                    &[AdjustmentKind::Curves],
+                    (&mut adjustments, &Adjustments::default()),
+                    &mut CanvasTool::None,
+                );
+            });
+            (rect, adjustments.curves.rgb.regions.shadows)
+        };
+        let (rect, _) = edit(Vec::new());
+        // Without the space below the content of a section.
+        let at = |x: f32| pos2(rect.left() + LABEL_WIDTH + x, rect.bottom() - 18.0);
+        edit(vec![egui::Event::PointerMoved(at(100.0))]);
+        edit(vec![press(at(100.0), true)]);
+        let (_, first) = edit(vec![egui::Event::PointerMoved(at(60.0))]);
+        let (_, second) = edit(vec![egui::Event::PointerMoved(at(20.0))]);
+        edit(vec![press(at(20.0), false)]);
+        assert!(second < first && first < 0.0, "{first}, then {second}");
+    }
+
+    #[test]
+    fn region_names_are_in_their_order() {
+        let localization = Localizer::bootstrap();
+        for (region, expected) in [
+            ("highlights", "Highlights"),
+            ("lights", "Lights"),
+            ("darks", "Darks"),
+            ("shadows", "Shadows"),
+        ] {
+            let args = MessageArgs::new().with("region", region);
+            assert_eq!(
+                localization.format(MessageId::DevelopCurveRegionName, &args),
+                expected
+            );
+        }
     }
 
     #[test]

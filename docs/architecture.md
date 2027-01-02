@@ -77,7 +77,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-screen` | Asks the system for the color profiles of screens, and whether it converts colors itself (ADR-034, ADR-035) | Exists |
-| `lumenark-people` | Finds people in photos, and their hair, skin, eyes, and other parts, blemishes of skin, red eyes, and also the sky, with small neural networks that are built in (ADR-045, 050) | Exists |
+| `lumenark-people` | Finds people in photos, and their hair, skin, eyes, and other parts, blemishes of skin, red eyes, stray hairs, and also the sky, with small neural networks that are built in (ADR-045, 050) | Exists |
 | `lumenark-pen` | Reads the pens and keys of drawing tablets on Wayland, where pens do not work like a mouse by themselves (ADR-043) | Exists |
 | `lumenark-heif` | Reads HEIC and AVIF files. AVIF pixels, and HEIC on Linux, come from the system libheif (ADR-048) | Exists |
 | `lumenark-hub` | Client for a Lumenark Hub: address, requests, events, and errors (ADR-056) | Exists |
@@ -183,6 +183,9 @@ users. Both show the same data.
   window read while an import or a sync writes (ADR-059).
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.
+- The catalog also stores the version of the edit format that was used with it last, in
+  `PRAGMA user_version`. If `EditGraph::CURRENT_VERSION` is higher, or a migration is pending, the
+  catalog is backed up before it is opened. Increasing the version is enough for that.
 - **XMP sidecars** written alongside originals for portability (opt-in
   in the settings). The catalog wins (ADR-027). Metadata of
   Lightroom/darktable is read from sidecars and photos when importing, but not

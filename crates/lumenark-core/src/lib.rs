@@ -50,7 +50,7 @@ mod watermark;
 
 pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
-    STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, WhiteBalance,
+    STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, ToneRegions, WhiteBalance,
 };
 pub use api_key::ApiKey;
 pub use capture_time::{
@@ -105,8 +105,8 @@ pub use image_ref::{
 pub use import_job_id::ImportJobId;
 pub use lens::{Defringe, Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
-    ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
-    ProjectFolder, ProjectSettings, SmartRule,
+    ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, PhotoOrder,
+    Place, ProjectFolder, ProjectSettings, SmartRule, SortKey,
 };
 pub use look::{CameraProfile, CreativeLook, LookStyle};
 pub use look_list::LookGroup;

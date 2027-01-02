@@ -1725,7 +1725,7 @@ pub struct LumenarkApp {
     /// The photo of the library that the user chose, until it is shown.
     pub(crate) opening: Option<ImageId>,
     /// The photo that the filmstrip has scrolled to.
-    pub(crate) shown_in_filmstrip: Option<ImageId>,
+    pub(crate) shown_in_filmstrip: Option<(ImageId, usize)>,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Cached thumbnails for the layer stack panel.
@@ -1943,6 +1943,7 @@ impl LumenarkApp {
         };
 
         app.library.layer_templates = app.layer_templates.names();
+        app.library.show_in_order(app.settings.library_order);
         app.start_catalog(&cc.egui_ctx);
         app.update_trust_lists_at_startup(&cc.egui_ctx);
         app.apply_screen();
@@ -2551,6 +2552,9 @@ impl LumenarkApp {
         self.settings_window.collaboration.cancel();
         self.ai_check = AiCheck::default();
         self.key_entry = KeyEntry::default();
+        if self.settings.library_order != previous.library_order {
+            self.library.show_in_order(self.settings.library_order);
+        }
         theme::apply(ctx, &self.settings.theme);
         let placeholder = StatusMessage::legacy(&self.localization, String::new(), false);
         let before = std::mem::replace(&mut self.status, placeholder);
@@ -2645,6 +2649,7 @@ impl LumenarkApp {
         self.unsaved_edits = true;
         self.show_before = false;
         self.camera_jpeg.close();
+        self.print_state.reload_photos();
         self.invalidate_open_photo();
         self.histogram.invalidate();
     }
@@ -4431,9 +4436,7 @@ mod tests {
             ServiceError::Image(lumenark_image::ImageError::LensDatabase(
                 "db error".to_string(),
             )),
-            ServiceError::Image(lumenark_image::ImageError::Watermark(
-                "wm error".to_string(),
-            )),
+            ServiceError::Image(lumenark_image::ImageError::Text("wm error".to_string())),
             ServiceError::Image(lumenark_image::ImageError::Effect {
                 name: "blur".to_string(),
                 message: "effect error".to_string(),

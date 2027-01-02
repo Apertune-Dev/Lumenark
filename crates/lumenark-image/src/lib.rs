@@ -66,6 +66,7 @@ mod source;
 mod subject;
 #[cfg(test)]
 mod test_support;
+mod text;
 mod tiff_file;
 mod upright;
 mod video;
@@ -91,7 +92,7 @@ pub use display::Display;
 pub use edge_region::{EdgeLimits, EdgeMap};
 pub use encode::{
     BitDepth, EncodeOptions, copy_file, encode_hdr_image, encode_image, encode_image_to_memory,
-    supports_hdr,
+    encode_rgb_pixels, supports_hdr,
 };
 pub use enlarge::{add_details, enlarge_smoothly, enlarge_square};
 pub use error::ImageError;
@@ -122,5 +123,6 @@ pub use renderer::{HistogramTask, Photo, Preview, RenderNotice, Renderer};
 pub use resize::{resize_image, resize_to};
 pub use sharpness::Sharpness;
 pub use subject::{blur, follow_edges};
+pub use text::{TextBlock, has_unknown_characters};
 pub use view::View;
 pub use watermark::apply_watermark;

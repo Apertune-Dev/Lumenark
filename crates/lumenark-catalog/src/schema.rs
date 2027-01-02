@@ -1,6 +1,8 @@
 //! Database schema definitions and migrations.
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use lumenark_core::EditGraph;
+use rusqlite::{Connection, MAIN_DB, Transaction, TransactionBehavior};
+use tracing::warn;
 
 use crate::error::CatalogError;
 use crate::store::Catalog;
@@ -817,7 +819,8 @@ impl Catalog {
 
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
-    apply(conn, MIGRATIONS, 0)
+    apply(conn, MIGRATIONS, 0)?;
+    remember_edit_format(conn)
 }
 
 /// The version of the current schema.
@@ -830,7 +833,38 @@ pub fn initialize_version(conn: &Connection, version: i64) -> Result<(), Catalog
 
 /// Run any pending migrations to bring the database to the current version.
 pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
-    apply(conn, MIGRATIONS, check_version(conn)?)
+    apply(conn, MIGRATIONS, check_version(conn)?)?;
+    // The catalog can be used without it, and the next start creates a backup again.
+    if let Err(e) = remember_edit_format(conn) {
+        warn!(error = %e, "Failed to store the version of the edit format");
+    }
+    Ok(())
+}
+
+/// Where a catalog stores the version of the format of edits that was used with it last. SQLite
+/// has this number in the header of each file, so older versions of the app can still open it.
+/// Catalogs from before this was stored have 0.
+const EDIT_FORMAT: &str = "user_version";
+
+/// Whether edits are saved in a newer format from now on, which the version of the app that used
+/// the catalog last cannot read. Never if the file is read-only: no edits can be saved in it, and the
+/// version could not be stored, so each start would create a backup and delete an older one.
+pub fn has_older_edit_format(conn: &Connection) -> Result<bool, CatalogError> {
+    if conn.is_readonly(MAIN_DB)? {
+        return Ok(false);
+    }
+    let version: u32 = conn.pragma_query_value(None, EDIT_FORMAT, |row| row.get(0))?;
+    Ok(version < EditGraph::CURRENT_VERSION)
+}
+
+/// Store the version of the format of edits. This can also be an older one than before, so that the
+/// next update creates a backup of what the user did in between.
+fn remember_edit_format(conn: &Connection) -> Result<(), CatalogError> {
+    let version: u32 = conn.pragma_query_value(None, EDIT_FORMAT, |row| row.get(0))?;
+    if version != EditGraph::CURRENT_VERSION && !conn.is_readonly(MAIN_DB)? {
+        conn.pragma_update(None, EDIT_FORMAT, EditGraph::CURRENT_VERSION)?;
+    }
+    Ok(())
 }
 
 /// Fail if an existing database is from a newer version of the app.

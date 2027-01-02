@@ -162,6 +162,7 @@ pub fn builtin_print_presets() -> Vec<PrintPreset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::print::layout::{CaptionOptions, CaptionText};
 
     #[test]
     fn builtin_presets_are_unique() {
@@ -214,5 +215,24 @@ mod tests {
         let back: PrintPreset = serde_json::from_value(json).unwrap();
         assert_eq!(preset, back);
         assert!(!back.settings.enlarges);
+    }
+
+    #[test]
+    fn presets_of_older_versions_have_no_caption() {
+        let mut preset = builtin_print_presets().remove(0);
+        let mut json = serde_json::to_value(&preset).unwrap();
+        let options = &mut json["settings"]["template"]["SingleImage"];
+        options.as_object_mut().unwrap().remove("caption").unwrap();
+        let back: PrintPreset = serde_json::from_value(json).unwrap();
+        assert_eq!(preset, back);
+
+        let options = SingleImageOptions {
+            caption: Some(CaptionOptions::new(CaptionText::Title)),
+            ..SingleImageOptions::default()
+        };
+        preset.settings.template = LayoutTemplate::SingleImage(options);
+        let json = serde_json::to_string(&preset).unwrap();
+        let back: PrintPreset = serde_json::from_str(&json).unwrap();
+        assert_eq!(preset, back);
     }
 }

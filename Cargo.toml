@@ -84,6 +84,8 @@ directories = "6"
 # Only the jpeg feature: page rasters are embedded as JPEG. No default
 # features (avoids the heavy html layout engine).
 printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
+# Adds ICC profiles to PDF files. Same version as in printpdf. MIT, pure Rust.
+lopdf = { version = "0.48", default-features = false }
 # IPP client for printing on Linux/macOS (CUPS). MIT/Apache-2.0, pure Rust.
 # Only the blocking client feature (uses ureq, not reqwest). No default
 # features (avoids the async client and its reqwest 0.13 dependency).

@@ -386,6 +386,20 @@ mod tests {
         assert_eq!(table_at_two(&curves), 0.0);
     }
 
+    #[test]
+    fn test_regions_of_curves() {
+        let after = adjust_grey(|a| a.curves.rgb.regions.lights = 100.0, 0.6);
+        assert!((after - 0.7).abs() < 2e-3, "{after}");
+        assert_close(
+            adjust(|a| a.curves.green.regions.shadows = -100.0, [0.2; 3]),
+            [0.2, 0.1, 0.2],
+        );
+        // Light above white stays.
+        let mut curves = ToneCurves::default();
+        curves.rgb.regions.highlights = -100.0;
+        assert!((table_at_two(&curves) - 2.0).abs() < 0.01);
+    }
+
     fn table_at_two(curves: &ToneCurves) -> f32 {
         tone_table(&Light::default(), curves)[2 * STEPS][0]
     }

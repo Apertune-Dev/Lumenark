@@ -6,6 +6,7 @@
 use lumenark_image::{LinearImage, encode_srgb};
 
 use crate::faces::Face;
+use crate::plane::Plane;
 use crate::{Circle, People};
 
 /// Faces are searched with at most this many pixels for their longer side.
@@ -23,64 +24,6 @@ const STANDS_OUT: f32 = 2.4;
 /// Hardly any face has more, and other things look similar, such as a beard.
 const MOST: usize = 60;
 
-/// Numbers for the pixels around a face.
-#[derive(Clone)]
-struct Plane {
-    width: usize,
-    height: usize,
-    values: Vec<f32>,
-}
-
-impl Plane {
-    fn new(width: usize, height: usize, value: impl Fn(usize, usize) -> f32) -> Self {
-        let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
-        Self {
-            width,
-            height,
-            values: places.map(|(x, y)| value(x, y)).collect(),
-        }
-    }
-
-    fn at(&self, x: usize, y: usize) -> f32 {
-        self.values[y * self.width + x]
-    }
-
-    fn with(&self, other: &Self, change: impl Fn(f32, f32) -> f32) -> Self {
-        let pairs = self.values.iter().zip(&other.values);
-        Self {
-            values: pairs.map(|(a, b)| change(*a, *b)).collect(),
-            ..*self
-        }
-    }
-
-    /// Average with the pixels around, with weights of a normal distribution. Pixels outside count
-    /// as 0.
-    fn blurred(&self, deviation: f32) -> Self {
-        let reach = (3.0 * deviation).ceil() as usize;
-        let weights: Vec<_> = (0..=reach)
-            .map(|at| (-0.5 * (at as f32 / deviation).powi(2)).exp())
-            .collect();
-        let total = weights[0] + 2.0 * weights[1..].iter().sum::<f32>();
-        let average = |at: usize, end: usize, value: &dyn Fn(usize) -> f32| {
-            let mut sum = weights[0] * value(at);
-            for (distance, weight) in weights.iter().enumerate().skip(1) {
-                if at >= distance {
-                    sum += weight * value(at - distance);
-                }
-                if at + distance < end {
-                    sum += weight * value(at + distance);
-                }
-            }
-            sum / total
-        };
-        let (width, height) = (self.width, self.height);
-        let across = Self::new(width, height, |x, y| average(x, width, &|x| self.at(x, y)));
-        Self::new(width, height, |x, y| {
-            average(y, height, &|y| across.at(x, y))
-        })
-    }
-}
-
 /// A spot in pixels of the plane.
 struct Found {
     center: [usize; 2],
@@ -92,13 +35,7 @@ impl People {
     /// How many pixels the longer side of a photo needs to show [`blemishes`](Self::blemishes) on
     /// all faces.
     pub fn blemish_side(&self) -> u32 {
-        /// Enough for groups. More takes long, and needs much memory.
-        const MOST: f32 = 6000.0;
-
-        let sizes = self.faces.iter().map(|face| face.size);
-        let smallest = sizes.fold(f32::INFINITY, f32::min);
-        let longest = self.size[0].max(self.size[1]) as f32;
-        (longest * SIDE / smallest).clamp(longest, MOST.max(longest)) as u32
+        self.side_for(SIDE)
     }
 
     /// Find spots on the skin of all faces. `image` is the same photo, and can be larger than the

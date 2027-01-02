@@ -36,6 +36,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Rate and sort out photos | The grid, with the mouse and with the keyboard | Stars, colors, and flags on the photos, the filter finds them, and undo takes them back | `library`: Star Ratings, Color Labels, Flags (Pick / Reject), Library Filter Bar, Undo Changes in the Library |
 | Order photos | A new folder in the sidebar, then dragging photos onto it | The folder has them, and the files did not move on disk | `library`: Virtual Folders, Assign Photos to Folders and Keywords |
 | Find a photo again | The search field, and **Save as smart folder** while something is searched or filtered | Only photos that fit, and the smart folder finds new ones as well | `library`: Full-Text Search, Smart Folders |
+| Sort the photos | The menu above the grid that says **Capture time**, and the two directions in it | The grid in this order, the same order in the loupe and the filmstrip, and both after a restart | `library`: Order of the Library |
 | See how a photo was taken | Selecting one photo in the grid | Camera, lens, exposure, and place beside the grid, without opening it | `library`: Shot Details of the Selected Photo |
 | Describe photos | The details of one and of several selected photos | The texts after a restart, and in the search | `library`: Editing Descriptions, Search in Descriptions |
 | Clean up similar photos | **Find similar photos…** | Photos side by side, a choice for each, and undo | `library`: Duplicate Photo Detection |
@@ -54,6 +55,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Select a color in one place | **Mask**, the brush, and **Similarity**. Start on a red jacket and paint over the wall behind it, then hold Alt to erase. Change **Tolerance** | Each part of the mask shows its color. Only the jacket below the stroke is selected, and nothing else that is red. The same after a restart | `masking`: Similarity Brush |
 | Work with layers | The layers in Develop | Order, opacity, blend mode, and visibility change the photo | `layers`: Layer Stack, Layer Opacity and Blend Modes, Layer Visibility Toggle |
 | Remove dust and spots | The repair tool, and **Find dust** | The spots are gone, and nothing else changed | `develop`: Spot Removal, Dust Detection |
+| Retouch a portrait | **People**, then **Remove dark circles**, **Contour faces**, and **Remove stray hairs** | One layer, two layers, and repairs along single hairs. Each click is one step of undo, and everything can be changed | `develop`: Retouching Portraits, Dark Circles, Contouring, Stray Hair |
 | Correct a lens | **Lens** | Straight lines are straight, and masks stay where they were | `develop`: Lens Corrections, Masks Follow the Lens Correction |
 | Remove noise | **AI noise removal** in **Detail** | Progress, a clean photo, and an app that stays usable | `develop`: AI Noise Removal |
 | Edit many photos alike | Copying the edits of a photo, then pasting them to a selection | All of them changed, and undo works | `presets`: Copy and Paste Adjustments, Edits of Several Photos |
@@ -66,7 +68,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 |---|---|---|---|
 | Export photos | Selected photos, then **Export** | Files that other programs open with the edits, the chosen size, and the metadata. The originals are unchanged | `export`: Export Formats, Export Resize, Metadata Control, Non-Destructive Export |
 | Close during an export | Closing the window | A question, and the rest after the next start | `export`: Close during an Export, Keep the Export Queue |
-| Print | **Print**, then **Save as PDF…** | A page with the photos as in the preview | `export`: Prints in the Background |
+| Print | **Print**, then **Save as PDF…** | A page with the photos as in the preview, with their latest edits, and the chosen text below them | `export`: Prints in the Background, Print Layouts, Captions in Prints |
 | Publish a gallery | **Export and publish…** with a Lumenark Hub | A link that opens in a browser, and stops working when it ends | `export`: Publish to a Gallery, Permissions of a Gallery |
 
 ## Set up and stay safe
@@ -77,6 +79,7 @@ there may need another word, or nothing. If a text changes, replace it in its ro
 | Use another language | **Language** in the settings | All texts in it, and no cut or missing letters | `ui-framework`: Settings Window |
 | Work with the keyboard | A shortcut from the settings, also while a text field has the focus | The action, or the letter in the text field, but never both | `ui-framework`: Keyboard Shortcut System, Shortcuts and Text Input |
 | Go back to a backup | **Catalog backup…**, then **Restore…** | The library as it was | `library`: Catalog Backup and Restore |
+| Update Lumenark | The first start of a new version, with the library of the version before | The library as it was, and a backup “Before an update” in **Catalog backup…** if the catalog or the format of saved edits changed. None at the second start | `library`: Catalog Backup and Restore |
 | Get keywords from an AI | **Suggest keywords** | Fitting keywords on the photos, and nothing sent to another computer without permission | `ai-integration`: Auto-Tagging UI, Remote Operation Warning |
 | Let an assistant work | The settings from **Assistants**, in an MCP client | The changes in the open app, and in **Changes by assistants…** | `mcp-server`: Simultaneous Use, Changes by Assistants in the Application |
 | Install a plugin | **Plugins…** | A new effect for layers, and a plugin with an error does not stop the app | `plugins`: Managing Plugins, Isolation |

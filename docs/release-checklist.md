@@ -118,8 +118,12 @@ bundle before signing the enclosing app.
 - [ ] **Wheel** in Develop selects the colors that the wheel shows, also in a RAW photo. Its range can be turned, made wider, and limited to strong or pale colors, and a click on the photo moves it
 - [ ] **Dodge and burn** in Develop makes own portraits and landscapes lighter and darker little by little, without visible edges of the strokes, also with the pressure of a pen. Shadows, midtones, and highlights react as expected, also in RAW photos, and painting stays smooth after about a hundred strokes
 - [ ] **AI noise removal** in the Detail tab makes own photos with a high ISO value clean without losing details, for each camera and also for a JPEG. It uses the graphics card on Windows, macOS, and Linux, takes a few seconds, and the app stays usable. Exports, also of several photos that got the edits pasted, look the same
-- [ ] **Enlarge with AI** in Export makes own photos larger with sharp edges and natural skin, leaves, and letters, at 200% and 400%, also from a RAW photo and a strong crop. It uses the graphics card on Windows, macOS, and Linux and takes seconds, the app stays usable, and **Cancel** stops it. A print of the result looks better than one of the normal export
+- [ ] **Enlarge with AI** in Export makes own photos larger with sharp edges and natural skin, leaves, and letters, at 200%, 400%, and 400 megapixels, also from a RAW photo and a strong crop. It uses the graphics card on Windows, macOS, and Linux and takes seconds, the app stays usable, and **Cancel** stops it. A print of the result looks better than one of the normal export
 - [ ] **Enlarge with AI** in Print makes a strong crop on A4 sharper than without it, on paper and in a PDF file. The app stays usable meanwhile, and **Cancel** stops it without a print. Turned and cropped photos keep their shape, and the page has the chosen size on Windows, macOS, and Linux
+- [ ] **Print** on a real printer, on Linux, Windows, and macOS each: the default printer is chosen, a photo on A4 has the margins of the preview on all sides, a page in landscape format fills the paper and is not squeezed, paper of 10 × 15 cm works, two copies of two pages come out as often as chosen, and with two-sided printing turned on in the printer, two copies of one page come out on two sheets
+- [ ] **Print** with the ICC profile of a real printer and paper, and the color correction of the printer turned off, looks like the soft proof
+- [ ] In Print, **Text below** shows a new title after typing one for several photos in the Library and confirming the question. Undo with Ctrl+Z changes the preview
+- [ ] **Text below** in Print is sharp and easy to read on paper, also below a photo that was turned
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why
@@ -188,6 +192,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 **Develop**
 
 - [ ] **People > Retouch** with own portraits: blemishes are repaired and moles stay, smooth skin looks natural at 100%, and eyes and teeth look right, for light and dark skin, a beard, a group, and a RAW photo
+- [ ] **Remove dark circles**, **Contour faces**, and **Remove stray hairs** with own portraits, for light and dark skin, glasses, a beard, a turned head, a group, and a RAW photo: the result looks natural at 100%, no edges or gray spots are visible on the skin, and single hairs are gone without marks in the background
 - [ ] **Remove red eyes** with own photos taken with a flash: pupils look natural, the reflection stays, and normal eyes, also brown ones, do not change. The same by hand with **Red eye** in the repair tool
 - [ ] **Merge to HDR…** with own photos, taken from a tripod and by hand, with people or leaves that move, and with a camera of each manufacturer: edges are sharp, nothing appears twice, and colors are like in the photo with the middle exposure. The DNG file opens in another application
 - [ ] **Merge to Panorama…** with own photos taken by hand, in one row, in two rows, and all around, also with automatic exposure and people who walk: the horizon is level, and no seam is visible at 100%
@@ -233,8 +238,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 ## Closing
 
-- [ ] The first start with a library from the previous release creates a backup "Before an update", and the previous
-      release can open that backup
+- [ ] The first start with a library from the previous release creates a backup "Before an update", also if only the format
+      of saved edits is newer. The previous release can open that backup, and its photos
 - [ ] **Custom fields…** below the metadata of a photo: add a field, fill it in for several photos, find them with the
       search, and undo it
 - [ ] A template for custom fields fills in only fields without a value, with **Fill in** below the metadata and at import

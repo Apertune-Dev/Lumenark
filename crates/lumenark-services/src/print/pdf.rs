@@ -6,6 +6,9 @@
 
 use std::path::Path;
 
+use lumenark_core::ExportColor;
+use lumenark_image::OutputColor;
+
 use printpdf::{
     ImageCompression, ImageOptimizationOptions, Mm, Op, PdfDocument, PdfPage, PdfSaveOptions,
     RawImage, RawImageData, RawImageFormat, XObjectTransform,
@@ -62,21 +65,51 @@ pub(super) fn pdf_bytes(pages: Vec<PrintPage>) -> Vec<u8> {
 /// Write rendered pages to a PDF file at `path`.
 pub fn write_pdf(
     pages: &[RenderedPage],
-    color: &lumenark_core::ExportColor,
+    color: &ExportColor,
     path: &Path,
 ) -> Result<(), ServiceError> {
     let pages: Result<Vec<_>, _> = pages
         .iter()
         .map(|page| page_to_print_page(page, color))
         .collect();
-    std::fs::write(path, pdf_bytes(pages?))?;
+    let mut file = pdf_bytes(pages?);
+    if matches!(color, ExportColor::Profile(_))
+        && let Some(profile) = OutputColor::new(color)?.icc_data()
+    {
+        file = with_profile(&file, profile).map_err(|e| ServiceError::PrintPdf(e.to_string()))?;
+    }
+    std::fs::write(path, file)?;
     Ok(())
+}
+
+/// Store the ICC profile of the pictures, so that other programs show and print the right colors.
+/// `printpdf` cannot do this. Printers do not get it, because the numbers are already theirs.
+fn with_profile(file: &[u8], profile: Vec<u8>) -> Result<Vec<u8>, lopdf::Error> {
+    let mut document = lopdf::Document::load_mem(file)?;
+    let profile = lopdf::Stream::new(lopdf::dictionary! { "N" => 3 }, profile);
+    let profile = document.add_object(profile);
+    for object in document.objects.values_mut() {
+        if let Ok(stream) = object.as_stream_mut()
+            && stream
+                .dict
+                .get(b"Subtype")
+                .and_then(lopdf::Object::as_name)
+                .ok()
+                == Some(b"Image")
+        {
+            let color = vec!["ICCBased".into(), profile.into()];
+            stream.dict.set("ColorSpace", color);
+        }
+    }
+    let mut result = Vec::new();
+    document.save_to(&mut result)?;
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumenark_core::{ColorSpace, ExportColor};
+    use lumenark_core::{ColorSpace, PrinterProfile, RenderingIntent};
     use lumenark_image::LinearImage;
 
     fn test_page(width_mm: f64, height_mm: f64, dpi: f64) -> RenderedPage {
@@ -151,5 +184,60 @@ mod tests {
         let content = String::from_utf8_lossy(&bytes);
         assert!(content.contains("/Width 1240"), "all columns");
         assert!(content.contains("/Height 1753"), "all rows");
+    }
+
+    #[test]
+    fn test_pages_have_the_size_of_the_paper() {
+        let pages = [test_page(210.0, 297.0, 30.0), test_page(150.0, 100.0, 30.0)];
+        let color = ExportColor::Standard(ColorSpace::Srgb);
+        let pages = pages.iter().map(|page| page_to_print_page(page, &color));
+        let pdf = pdf_bytes(pages.map(Result::unwrap).collect());
+        let content = String::from_utf8_lossy(&pdf);
+        let boxes = content.split("/MediaBox").skip(1).map(|rest| {
+            let numbers = rest.trim_start().strip_prefix('[').unwrap();
+            let numbers = numbers.split(']').next().unwrap().split_whitespace();
+            numbers.map(|it| it.parse().unwrap()).collect::<Vec<f64>>()
+        });
+        let boxes: Vec<_> = boxes.collect();
+        assert_eq!(boxes.len(), 2);
+        // In points, of which an inch has 72.
+        for (found, [width, height]) in boxes.iter().zip([[595.3, 841.9], [425.2, 283.5]]) {
+            assert!((found[2] - width).abs() < 0.1, "{found:?}");
+            assert!((found[3] - height).abs() < 0.1, "{found:?}");
+        }
+    }
+
+    #[test]
+    fn test_files_contain_the_profile_of_their_colors() {
+        let folder = tempfile::tempdir().unwrap();
+        let space = ExportColor::Standard(ColorSpace::AdobeRgb);
+        let icc = OutputColor::new(&space).unwrap().icc_data().unwrap();
+        let profile = folder.path().join("Paper.icc");
+        std::fs::write(&profile, &icc).unwrap();
+        let color = ExportColor::Profile(PrinterProfile {
+            path: profile,
+            intent: RenderingIntent::Perceptual,
+            black_point_compensation: true,
+        });
+        let path = folder.path().join("test.pdf");
+        write_pdf(&[test_page(210.0, 297.0, 30.0)], &color, &path).unwrap();
+
+        let document = lopdf::Document::load(&path).unwrap();
+        let streams = document
+            .objects
+            .values()
+            .filter_map(|it| it.as_stream().ok());
+        let is_image = |it: &&lopdf::Stream| it.dict.get(b"Width").is_ok();
+        let images: Vec<_> = streams.filter(is_image).collect();
+        assert_eq!(images.len(), 1);
+        let space = images[0]
+            .dict
+            .get(b"ColorSpace")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert_eq!(space[0].as_name().unwrap(), b"ICCBased");
+        let (_, stored) = document.dereference(&space[1]).unwrap();
+        assert!(stored.as_stream().unwrap().content == icc);
     }
 }

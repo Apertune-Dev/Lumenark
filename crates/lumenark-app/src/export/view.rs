@@ -49,6 +49,7 @@ const RESIZES: [Option<ResizeTarget>; 5] = [
 
 /// What the user can choose as the size in pixels, or percent.
 const EXPORT_PIXELS: std::ops::RangeInclusive<u32> = 16..=65_535;
+const EXPORT_MEGAPIXELS: std::ops::RangeInclusive<f64> = 0.1..=400.0;
 const EXPORT_PERCENT: std::ops::RangeInclusive<u16> = 1..=99;
 /// The same if photos can be enlarged.
 const ENLARGED_PERCENT: std::ops::RangeInclusive<u16> = 1..=400;
@@ -69,13 +70,53 @@ const PHOTO_WIDTH: f32 = 150.0;
 /// Height of the queue below the preview. Shows one row and the start of the next one.
 const QUEUE_HEIGHT: f32 = 210.0;
 
-fn pick_profile(localization: &Localizer) -> Option<PathBuf> {
+pub(crate) fn pick_profile(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter(
             localization.text(MessageId::FileFilterColorProfiles),
             &["icc", "icm", "ICC", "ICM"],
         )
         .pick_file()
+}
+
+/// The colors with another ICC file. Another paper usually needs the same intent.
+pub(crate) fn with_profile(color: &ExportColor, path: PathBuf) -> ExportColor {
+    ExportColor::Profile(match color {
+        ExportColor::Profile(profile) => PrinterProfile {
+            path,
+            ..profile.clone()
+        },
+        ExportColor::Standard(_) => PrinterProfile {
+            path,
+            intent: RenderingIntent::default(),
+            black_point_compensation: true,
+        },
+    })
+}
+
+/// How to convert colors to an ICC profile.
+pub(crate) fn ui_profile_options(
+    ui: &mut egui::Ui,
+    profile: &mut PrinterProfile,
+    localization: &Localizer,
+) {
+    ui.horizontal(|ui| {
+        ui.label(localization.text(MessageId::ExportIntent));
+        egui::ComboBox::from_id_salt("export intent")
+            .selected_text(intent_label(localization, profile.intent))
+            .show_ui(ui, |ui| {
+                for intent in RenderingIntent::ALL {
+                    ui.selectable_value(
+                        &mut profile.intent,
+                        intent,
+                        intent_label(localization, intent),
+                    );
+                }
+            })
+            .response
+            .on_hover_text(localization.text(MessageId::ExportIntentHint));
+    });
+    ui_black_point(ui, &mut profile.black_point_compensation, localization);
 }
 
 impl LumenarkApp {
@@ -610,42 +651,14 @@ impl LumenarkApp {
         let ExportColor::Profile(profile) = &mut self.settings.export_color_space else {
             return;
         };
-        let localization = &self.localization;
-        ui.horizontal(|ui| {
-            ui.label(localization.text(MessageId::ExportIntent));
-            egui::ComboBox::from_id_salt("export intent")
-                .selected_text(intent_label(localization, profile.intent))
-                .show_ui(ui, |ui| {
-                    for intent in RenderingIntent::ALL {
-                        ui.selectable_value(
-                            &mut profile.intent,
-                            intent,
-                            intent_label(localization, intent),
-                        );
-                    }
-                })
-                .response
-                .on_hover_text(localization.text(MessageId::ExportIntentHint));
-        });
-        ui_black_point(ui, &mut profile.black_point_compensation, localization);
+        ui_profile_options(ui, profile, &self.localization);
     }
 
     fn choose_export_profile(&mut self) {
         let Some(path) = pick_profile(&self.localization) else {
             return;
         };
-        // Another paper usually needs the same intent.
-        let color = ExportColor::Profile(match &self.settings.export_color_space {
-            ExportColor::Profile(profile) => PrinterProfile {
-                path,
-                ..profile.clone()
-            },
-            ExportColor::Standard(_) => PrinterProfile {
-                path,
-                intent: RenderingIntent::default(),
-                black_point_compensation: true,
-            },
-        });
+        let color = with_profile(&self.settings.export_color_space, path);
         // Better now than when the export starts.
         match OutputColor::new(&color) {
             Ok(output) => {
@@ -1020,6 +1033,11 @@ fn export_encoder_missing(
 /// wording comes from the catalog.
 pub(crate) fn resize_label(localization: &Localizer, target: Option<ResizeTarget>) -> String {
     let (kind, pixels, percent) = match target {
+        Some(ResizeTarget::Megapixels { tenths }) => {
+            let number = megapixels_text(f64::from(tenths) / 10.0);
+            let args = MessageArgs::new().with("megapixels", number.as_str());
+            return localization.format(MessageId::ExportResizeMegapixels, &args);
+        }
         None => ("full", 0, 0),
         Some(ResizeTarget::LongEdge(pixels)) => ("long-edge", u64::from(pixels), 0),
         Some(ResizeTarget::Width(pixels)) => ("width", u64::from(pixels), 0),
@@ -1033,19 +1051,51 @@ pub(crate) fn resize_label(localization: &Localizer, target: Option<ResizeTarget
     localization.format(MessageId::ExportResizeLabel, &args)
 }
 
+/// Megapixels with one decimal place, or none for whole ones.
+fn megapixels_text(megapixels: f64) -> String {
+    ((megapixels * 10.0).round() / 10.0).to_string()
+}
+
+/// Read megapixels that the user entered, with a decimal point or comma.
+fn read_megapixels(text: &str) -> Option<f64> {
+    let megapixels: f64 = text.trim().replace(',', ".").parse().ok()?;
+    // "nan" and "inf" are numbers for Rust.
+    megapixels.is_finite().then_some(megapixels)
+}
+
+/// A field for tenths of a megapixel that shows megapixels.
+fn megapixels_field(tenths: &mut u32) -> egui::DragValue<'_> {
+    egui::DragValue::from_get_set(|changed| {
+        if let Some(megapixels) = changed {
+            *tenths = (megapixels * 10.0).round() as u32;
+        }
+        f64::from(*tenths) / 10.0
+    })
+    .range(EXPORT_MEGAPIXELS)
+    .speed(0.1)
+    .max_decimals(1)
+    .custom_formatter(|value, _| megapixels_text(value))
+    .custom_parser(read_megapixels)
+    .suffix(" MP")
+}
+
 /// The ways to choose an own size, starting with the one that is chosen now.
 fn own_sizes(
     localization: &Localizer,
     target: Option<ResizeTarget>,
-) -> [(ResizeTarget, String); 4] {
-    use ResizeTarget::{Height, LongEdge, Percent, Width};
+) -> [(ResizeTarget, String); 5] {
+    use ResizeTarget::{Height, LongEdge, Megapixels, Percent, Width};
     let pixels = match target {
         Some(LongEdge(pixels) | Width(pixels) | Height(pixels)) => pixels,
-        Some(Percent(_)) | None => 2048,
+        Some(Percent(_) | Megapixels { .. }) | None => 2048,
     };
     let percent = match target {
         Some(Percent(percent)) => percent,
         _ => 50,
+    };
+    let tenths = match target {
+        Some(Megapixels { tenths }) => tenths,
+        _ => 120,
     };
     [
         (
@@ -1059,6 +1109,10 @@ fn own_sizes(
         (
             Height(pixels),
             localization.text(MessageId::ExportOwnSizeHeight),
+        ),
+        (
+            Megapixels { tenths },
+            localization.text(MessageId::ExportOwnSizeMegapixels),
         ),
         (
             Percent(percent),
@@ -1118,6 +1172,7 @@ fn ui_resize(
         ) => egui::DragValue::new(pixels)
             .range(EXPORT_PIXELS)
             .suffix(" px"),
+        Some(ResizeTarget::Megapixels { tenths }) => megapixels_field(tenths),
         Some(ResizeTarget::Percent(percent)) => egui::DragValue::new(percent)
             .range(if enlarges {
                 ENLARGED_PERCENT
@@ -1252,11 +1307,54 @@ mod tests {
                 "Long edge 1920 px",
                 "Width 1920 px",
                 "Height 1920 px",
+                "12 MP",
                 "50% of the size"
             ]
         );
-        assert_eq!(names(Some(ResizeTarget::Percent(25)))[3], "25% of the size");
+        assert_eq!(names(Some(ResizeTarget::Percent(25)))[4], "25% of the size");
+        let megapixels = names(Some(ResizeTarget::Megapixels { tenths: 25 }));
+        assert_eq!(megapixels[3], "2.5 MP");
+        assert_eq!(megapixels[0], "Long edge 2048 px");
         assert_eq!(names(None)[0], "Long edge 2048 px");
+    }
+
+    #[test]
+    fn megapixels_are_entered_with_a_point_or_a_comma() {
+        // Type into the real field, as a user does after a click on it.
+        let entered = |text: &str| {
+            let context = egui::Context::default();
+            let mut tenths = 120;
+            let mut show = |events| {
+                let input = egui::RawInput {
+                    events,
+                    ..egui::RawInput::default()
+                };
+                let mut output = context.run_ui(input, |ui| {
+                    let field = ui.add(megapixels_field(&mut tenths));
+                    field.request_focus();
+                });
+                output.textures_delta.clear();
+            };
+            show(Vec::new());
+            show(Vec::new());
+            let select_all = egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            };
+            show(vec![select_all, egui::Event::Text(text.into())]);
+            show(Vec::new());
+            tenths
+        };
+        assert_eq!(entered("2.5"), 25);
+        assert_eq!(entered("2,5"), 25);
+        assert_eq!(entered("24"), 240);
+        assert_eq!(entered("0"), 1, "the smallest size");
+        assert_eq!(entered("9000"), 4000, "the largest size");
+        assert_eq!(entered("much"), 120);
+        assert_eq!(entered("nan"), 120);
     }
 
     #[test]

@@ -32,6 +32,20 @@ pub struct ImportJobStore {
     folder: PathBuf,
 }
 
+/// A job that nobody else can change until this is dropped.
+#[derive(Debug)]
+struct JobLock(File);
+
+impl Drop for JobLock {
+    fn drop(&mut self) {
+        // Closing the file is not enough: a program that another thread starts at this moment, such
+        // as for ejecting a card, has a copy of it until it really runs, and would keep the lock.
+        if let Err(e) = self.0.unlock() {
+            warn!(error = %e, "Failed to unlock an import job");
+        }
+    }
+}
+
 /// The jobs in a store.
 #[derive(Debug, Default)]
 pub struct LoadedImportJobs {
@@ -233,8 +247,8 @@ impl ImportJobStore {
         self.folder.join(format!("{id}.{extension}"))
     }
 
-    /// The job is locked until the file is dropped, also if the app crashes.
-    fn lock(&self, id: ImportJobId) -> Result<File, ServiceError> {
+    /// The job is locked until the result is dropped, also if the app crashes.
+    fn lock(&self, id: ImportJobId) -> Result<JobLock, ServiceError> {
         if !self.file(id, "json").exists() {
             return Err(ServiceError::JobMissing);
         }
@@ -245,7 +259,7 @@ impl ImportJobStore {
             .open(self.file(id, "lock"))
             .map_err(ServiceError::JobStore)?;
         match file.try_lock() {
-            Ok(()) => Ok(file),
+            Ok(()) => Ok(JobLock(file)),
             Err(TryLockError::WouldBlock) => Err(ServiceError::JobRunning),
             Err(TryLockError::Error(e)) => Err(ServiceError::JobStore(e)),
         }
@@ -259,7 +273,10 @@ impl ImportJobStore {
             Err(e) => return Err(ServiceError::JobStore(e)),
         };
         match file.try_lock_shared() {
-            Ok(()) => Ok(false),
+            Ok(()) => {
+                drop(JobLock(file));
+                Ok(false)
+            }
             Err(TryLockError::WouldBlock) => Ok(true),
             Err(TryLockError::Error(e)) => Err(ServiceError::JobStore(e)),
         }
@@ -380,7 +397,7 @@ pub(crate) struct ActiveJob {
     journal: File,
     /// The file that is imported now.
     current: usize,
-    _lock: File,
+    _lock: JobLock,
 }
 
 impl ActiveJob {
@@ -505,5 +522,27 @@ impl ActiveJob {
 
     pub fn into_job(self) -> StoredImportJob {
         self.job
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program that starts at this moment has such a copy for a short time.
+    #[test]
+    fn test_a_job_is_free_although_somebody_has_a_copy_of_its_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ImportJobStore {
+            folder: dir.path().to_path_buf(),
+        };
+        let id = ImportJobId::new();
+        std::fs::write(store.file(id, "json"), "").unwrap();
+
+        let lock = store.lock(id).unwrap();
+        let _copy = lock.0.try_clone().unwrap();
+        assert!(matches!(store.lock(id), Err(ServiceError::JobRunning)));
+        drop(lock);
+        store.lock(id).unwrap();
     }
 }
