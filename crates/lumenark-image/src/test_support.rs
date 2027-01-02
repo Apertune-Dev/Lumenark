@@ -90,7 +90,31 @@ pub(crate) fn sample_dng_with_balance(
     mosaic: [u16; 4],
     balance: [u32; 3],
 ) -> Vec<u8> {
-    dng([width, height], orientation, mosaic, balance, Vec::new())
+    let pattern = ([2, 2], vec![0, 1, 1, 2]);
+    let light = |x, y| mosaic[(y % 2 * 2 + x % 2) as usize];
+    dng(
+        [width, height],
+        orientation,
+        pattern,
+        light,
+        balance,
+        Vec::new(),
+    )
+}
+
+/// A DNG file with the sensor pattern of most Fujifilm cameras, where each pixel of a color has the same value.
+pub(crate) fn sample_x_trans_dng(width: u32, height: u32, colors: [u16; 3]) -> Vec<u8> {
+    let pattern = [
+        [1, 2, 1, 1, 0, 1],
+        [0, 1, 0, 2, 1, 2],
+        [1, 2, 1, 1, 0, 1],
+        [1, 0, 1, 1, 2, 1],
+        [2, 1, 2, 0, 1, 0],
+        [1, 0, 1, 1, 2, 1],
+    ];
+    let light = |x: u32, y: u32| colors[pattern[y as usize % 6][x as usize % 6] as usize];
+    let pattern = ([6, 6], pattern.concat());
+    dng([width, height], 1, pattern, light, [1; 3], Vec::new())
 }
 
 /// A grey DNG file that describes its lens. Positions are multiplied by the sum of the factors in
@@ -127,25 +151,28 @@ pub(crate) fn sample_dng_with_lens(
         list.extend(data);
     }
     let entry = (51022, 7, list.len() as u32, list);
-    dng(size, 1, [20000; 4], [1; 3], vec![entry])
+    let pattern = ([2, 2], vec![0, 1, 1, 2]);
+    dng(size, 1, pattern, |_, _| 20000, [1; 3], vec![entry])
 }
 
 /// Tag, type, number of values, and the values.
 type Entry = (u16, u16, u32, Vec<u8>);
 
-/// `more` has entries with higher tags than all others.
+/// `pattern` has the size of the color filter and its colors, and `light` the value at a position. `more` has entries
+/// with higher tags than all others.
 fn dng(
     [width, height]: [u32; 2],
     orientation: u32,
-    mosaic: [u16; 4],
+    (pattern_size, pattern): ([u8; 2], Vec<u8>),
+    light: impl Fn(u32, u32) -> u16,
     [red, green, blue]: [u32; 3],
     more: Vec<Entry>,
 ) -> Vec<u8> {
     const SHORT: u16 = 3;
     const LONG: u16 = 4;
     let pixels: Vec<u8> = (0..height)
-        .flat_map(|y| (0..width).map(move |x| mosaic[(y % 2 * 2 + x % 2) as usize]))
-        .flat_map(u16::to_le_bytes)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| light(x, y).to_le_bytes())
         .collect();
     let numbers = |values: &[u32]| {
         values
@@ -174,8 +201,13 @@ fn dng(
         (278, LONG, 1, numbers(&[height])),
         (279, LONG, 1, numbers(&[pixels.len() as u32])),
         (306, 2, 20, b"2025:03:14 19:12:05\0".to_vec()),
-        (33421, SHORT, 2, vec![2, 0, 2, 0]),
-        (33422, 1, 4, vec![0, 1, 1, 2]),
+        (
+            33421,
+            SHORT,
+            2,
+            vec![pattern_size[0], 0, pattern_size[1], 0],
+        ),
+        (33422, 1, pattern.len() as u32, pattern),
         (50706, 1, 4, vec![1, 4, 0, 0]),
         (50708, 2, 5, b"Test\0".to_vec()),
         (50714, LONG, 1, numbers(&[0])),

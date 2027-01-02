@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use flashraw::{
-    DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame, SensorLayout,
+    DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFormat, RawFrame, SensorLayout,
 };
 use half::f16;
 use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
@@ -22,7 +22,7 @@ use crate::hot_pixels::HotPixels;
 use crate::lens::{Shot, embedded_profile};
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{ExifInfo, Metadata};
+use crate::metadata::{ExifInfo, Metadata, complete_exif};
 use crate::parallel::{both, for_each_part};
 
 /// Develop a RAW file with the white balance that the camera chose. The result is upright
@@ -54,11 +54,13 @@ fn decode_raw_impl(
             }
             result => result.map_err(|e| e.to_string())?,
         };
+        let exif = camera_exif(raw);
+        let focus = raw_size_and_focus(raw, exif.as_deref()).1;
         let metadata = Metadata::new(
-            raw.exif_bytes().map(<[u8]>::to_vec),
+            exif,
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
         )
-        .with_focus(raw_size_and_focus(raw).1);
+        .with_focus(focus);
         let profile = embedded_profile(raw, &metadata.shot()).filter(|_| !is_preview);
         Ok(DecodedImage {
             image,
@@ -91,7 +93,7 @@ pub(crate) fn decode_for_merging(path: &Path) -> Result<SensorPhoto, ImageError>
         look.ok_or(unknown)?;
         let exposure = raw.tone_exposure() as f32;
         let metadata = Metadata::new(
-            raw.exif_bytes().map(<[u8]>::to_vec),
+            camera_exif(raw),
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
         );
         Ok(SensorPhoto {
@@ -117,7 +119,7 @@ pub struct ProfileSupport {
 pub fn raw_profile_support(path: &Path) -> Result<ProfileSupport, ImageError> {
     with_file(path, |raw| {
         let camera = CameraResponse::new(raw.frame_info(), raw.embedded_camera_profile());
-        let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+        let exif = camera_exif(raw);
         let orientation =
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
         Ok(ProfileSupport {
@@ -372,31 +374,33 @@ fn highest_values(frame: &RawFrame, colors: &CameraColors) -> Rgb {
         .map(|value| value.min(1.0))
 }
 
-fn raw_size_and_focus(raw: &FlashRaw) -> ((u32, u32), FocusInfo) {
-    let metadata = raw.metadata();
-    let orientation = crate::metadata::Orientation::new(exif_number(metadata.orientation));
-    let size = (metadata.width, metadata.height);
-    let (upright, focus) = size_and_focus(size, orientation, raw.exif_bytes());
-    if !focus.areas.is_empty() {
-        return (upright, focus);
+/// What the camera wrote about the photo.
+fn camera_exif(raw: &FlashRaw) -> Option<Vec<u8>> {
+    let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+    if raw.format() != RawFormat::Rw2 {
+        return exif;
     }
-    // Panasonic stores its notes only in the preview.
-    let exif = raw.preview().and_then(|preview| {
+    // Panasonic stores the lens, where the camera focused, and sometimes the ISO value only in the preview.
+    let preview = raw.preview().and_then(|preview| {
         let bytes = raw.preview_bytes(preview).ok()?;
         let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
         let mut decoder = reader.ok()?.into_decoder().ok()?;
         decoder.exif_metadata().ok().flatten()
     });
-    match exif {
-        Some(exif) => size_and_focus(size, orientation, Some(&exif)),
-        None => (upright, focus),
-    }
+    let metadata = raw.metadata();
+    complete_exif(exif, preview, [metadata.width, metadata.height])
+}
+
+fn raw_size_and_focus(raw: &FlashRaw, exif: Option<&[u8]>) -> ((u32, u32), FocusInfo) {
+    let metadata = raw.metadata();
+    let orientation = crate::metadata::Orientation::new(exif_number(metadata.orientation));
+    size_and_focus((metadata.width, metadata.height), orientation, exif)
 }
 
 pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |raw| {
-        let (size, focus) = raw_size_and_focus(raw);
-        let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+        let exif = camera_exif(raw);
+        let (size, focus) = raw_size_and_focus(raw, exif.as_deref());
         let orientation =
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
         let shot = Metadata::new(exif.clone(), orientation).shot();
@@ -441,7 +445,7 @@ mod tests {
     use crate::decode::{decode_image, decode_image_strict, decode_reduced, photo_info};
     use crate::encode::{BitDepth, EncodeOptions, encode_image};
     use crate::renderer::Renderer;
-    use crate::test_support::{graph, sample_dng, sample_dng_with_balance};
+    use crate::test_support::{graph, sample_dng, sample_dng_with_balance, sample_x_trans_dng};
     use lumenark_core::{CameraProfile, ColorSpace};
 
     use super::*;
@@ -548,6 +552,26 @@ mod tests {
         assert_eq!(info.size, (64, 48));
         let time = info.exif.captured_at.unwrap().to_string();
         assert_eq!(time, "2025-03-14 19:12:05");
+    }
+
+    #[test]
+    fn test_small_x_trans_photos_have_the_same_colors() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("photo.dng");
+        std::fs::write(&path, sample_x_trans_dng(96, 72, [9000, 12000, 15000])).unwrap();
+
+        let full = decode_image(&path).unwrap();
+        let small = decode_reduced(&path).unwrap();
+        assert_eq!(small.image.dimensions(), (48, 36));
+        let expected = full.image.get(48, 36);
+        for (x, y) in (4..44).flat_map(|x| (4..32).map(move |y| (x, y))) {
+            let color = small.image.get(x, y);
+            let is_same = color
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 0.01);
+            assert!(is_same, "{color:?} instead of {expected:?} at {x}, {y}");
+        }
     }
 
     #[test]
