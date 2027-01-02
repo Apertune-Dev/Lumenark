@@ -213,6 +213,85 @@ fn test_damaged_indexes_are_created_again() {
     assert_eq!(report.photos, PHOTOS);
 }
 
+/// A name from the schema of a crafted catalog must stay a name, and not become SQL. The name of
+/// the crafted index closes the quoting after `decoy`, so that without escaping the rest of it
+/// would be compiled as part of the statement. The decoy makes the unescaped part a valid index,
+/// so that the injected statement can run.
+#[test]
+fn test_crafted_index_name_is_not_sql() {
+    let source = Connection::open_in_memory().unwrap();
+    source
+        .execute_batch(
+            r#"CREATE TABLE images (path TEXT, width INTEGER);
+               INSERT INTO images VALUES ('/a.jpg', 1), ('/b.jpg', 2);
+               CREATE INDEX decoy ON images(width);
+               CREATE INDEX "decoy"" WHERE 0 UNION SELECT '/etc/passwd' --" ON images(path);"#,
+        )
+        .unwrap();
+    let target = Connection::open_in_memory().unwrap();
+    target
+        .execute_batch(
+            "CREATE TABLE images (path TEXT);
+             INSERT INTO images VALUES ('/a.jpg');
+             CREATE INDEX saved ON images(path);",
+        )
+        .unwrap();
+    // Without escaping, the injected SELECT would report a file that is not in the catalog.
+    assert_eq!(
+        lost_files(&source, &target).unwrap(),
+        [PathBuf::from("/b.jpg")]
+    );
+}
+
+/// The same crafted names in a whole catalog, repaired from the file like the app does it. One
+/// name puts a file into the report of lost files, and the other inflates the counted rows, so
+/// that the repair would report a loss that did not happen. The crafted indexes are created last,
+/// and an index that was created later comes first in `pragma_index_list`, so repairing reads
+/// their names before the names of the indexes of the schema.
+#[test]
+fn test_repair_with_crafted_index_name() {
+    let damaged = Damaged::new();
+    damaged.sql(
+        r#"CREATE INDEX decoy ON images(width);
+           CREATE INDEX "decoy"" WHERE 0 UNION SELECT '/etc/passwd' --" ON images(path);
+           CREATE INDEX "decoy"", sqlite_schema --" ON images(filename);"#,
+    );
+    let report = damaged.repair().unwrap();
+    // Without escaping, the injected count would report a loss that did not happen.
+    assert!(report.is_complete(), "{report:?}");
+    assert_eq!(report.photos, PHOTOS);
+    // Without escaping, the injected SELECT would report a file that is not in the catalog.
+    assert!(report.lost_files.is_empty(), "{:?}", report.lost_files);
+}
+
+/// The name of a column can contain a double quote as well. A table without a rowid is read
+/// through its indexes, and the name of the first column of an index goes into the ORDER BY of
+/// the statement. Here it closes the quoting after `folder_id`, so that without escaping the rest
+/// would be compiled as SQL and no row would be read. The table is rebuilt without its key, so
+/// that the crafted index is its only index and the order of the indexes does not matter.
+#[test]
+fn test_repair_with_crafted_column_name() {
+    let damaged = Damaged::new();
+    damaged.sql(
+        r#"CREATE TABLE folder_images_new (
+               folder_id INTEGER, image_id TEXT, "folder_id"" LIMIT 0 --" TEXT);
+           INSERT INTO folder_images_new SELECT folder_id, image_id, NULL FROM folder_images;
+           DROP TABLE folder_images;
+           ALTER TABLE folder_images_new RENAME TO folder_images;
+           CREATE INDEX crafted ON folder_images("folder_id"" LIMIT 0 --");"#,
+    );
+    let report = damaged.repair().unwrap();
+    // Without escaping, no link would be read, and the repair would report all of them lost.
+    assert!(report.is_complete(), "{report:?}");
+    assert_eq!(report.photos, PHOTOS);
+    let catalog = damaged.repaired();
+    let links: i64 = catalog
+        .conn
+        .query_row("SELECT COUNT(*) FROM folder_images", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(links, PHOTOS as i64);
+}
+
 #[test]
 fn test_links_are_read_from_their_index() {
     let damaged = Damaged::new();

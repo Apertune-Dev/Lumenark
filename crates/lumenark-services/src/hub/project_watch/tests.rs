@@ -390,6 +390,29 @@ fn wait_for(what: &str, mut is_done: impl FnMut() -> bool) {
 }
 
 #[test]
+fn test_huge_retry_after_does_not_stop_syncing() {
+    let mut pause = Pause::default();
+    // A malicious Hub asks for a pause that does not fit into an Instant.
+    pause.extend(&FAST, &HubError::Busy(Duration::from_secs(u64::MAX)));
+    let until = pause.until.expect("the pause is set");
+    let left = until.saturating_duration_since(Instant::now());
+    assert!(left <= MAX_BUSY, "a huge Retry-After pauses for {left:?}");
+}
+
+#[test]
+fn test_retry_after_is_clamped_to_the_maximum() {
+    // Above the maximum, the wait is as long as the maximum.
+    let asked = Duration::from_secs(60 * 60);
+    assert_eq!(wait_after(&FAST, 0, &HubError::Busy(asked)), MAX_BUSY);
+    // Below it, the Hub gets the pause it asks for.
+    let asked = Duration::from_secs(60);
+    assert_eq!(wait_after(&FAST, 0, &HubError::Busy(asked)), asked);
+    // Without a Busy error, the wait grows with the failures as before.
+    assert_eq!(wait_after(&FAST, 0, &HubError::NotFound), FAST.retry[0]);
+    assert_eq!(wait_after(&FAST, 3, &HubError::NotFound), FAST.retry[1]);
+}
+
+#[test]
 fn test_changes_appear_on_the_other_computer() {
     let setup = Setup::new();
     let a = Computer::new(&setup, true);

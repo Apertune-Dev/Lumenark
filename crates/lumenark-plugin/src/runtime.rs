@@ -1,6 +1,7 @@
 //! Compiles and runs plugins.
 
 use std::collections::BTreeMap;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -15,12 +16,18 @@ use crate::section::custom_section;
 
 /// The custom section that contains the manifest.
 const MANIFEST: &str = "lumenark-plugin";
+/// The largest file of a plugin. Real plugins are much smaller; the bound keeps
+/// the compiler from being given unbounded input, which nothing else limits.
+const MAX_WASM_SIZE: usize = 8 << 20;
 /// Enough for several copies of the largest part that is processed at once.
 const MAX_MEMORY: usize = 1 << 30;
 /// How often the running time is checked.
 const TICK: Duration = Duration::from_millis(250);
 /// The longest running time, in ticks. Plugins usually need less than one.
 const MAX_TICKS: u64 = 40;
+/// The longest time compiling a plugin may take, as long as the longest run.
+/// Compiling cannot be interrupted, so it runs on a thread of its own.
+const COMPILE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const ALLOCATE: &str = "lumenark_allocate";
 const RUN: &str = "lumenark_run";
@@ -49,6 +56,9 @@ type RunFunction = TypedFunc<(u32, u32, u32, u32, u32, u32), u32>;
 impl Plugin {
     /// Read the manifest of a plugin. Does not run or compile anything.
     pub fn new(wasm: Vec<u8>) -> Result<Self, PluginError> {
+        if wasm.len() > MAX_WASM_SIZE {
+            return Err(PluginError::TooLarge);
+        }
         let manifest = custom_section(&wasm, MANIFEST).ok_or(PluginError::NotAPlugin)?;
         Ok(Self {
             manifest: Manifest::parse(manifest)?,
@@ -102,7 +112,9 @@ impl Plugin {
             return Err(PluginError::Stopped("wrong number of pixels".into()));
         }
         let engine = engine()?;
-        let module = self.module.get_or_init(|| compile(engine, &self.wasm));
+        let module = self
+            .module
+            .get_or_init(|| compile_limited(engine, &self.wasm, COMPILE_TIMEOUT));
         let module = module.as_ref().map_err(Clone::clone)?;
 
         let limits = StoreLimitsBuilder::new()
@@ -193,6 +205,29 @@ fn compile(engine: &Engine, wasm: &[u8]) -> Result<Module, PluginError> {
         Ok(module)
     } else {
         Err(PluginError::Access(imports.join(", ")))
+    }
+}
+
+/// Compile with a deadline. Compiling cannot be interrupted, so it runs on a
+/// thread of its own, and the caller waits only up to `timeout`. A result that
+/// comes too late is dropped; the caller has already stopped waiting, and the
+/// error is kept by the plugin, so that later uses fail at once.
+fn compile_limited(engine: &Engine, wasm: &[u8], timeout: Duration) -> Result<Module, PluginError> {
+    let (send, receive) = mpsc::channel();
+    let engine = engine.clone();
+    let wasm = wasm.to_vec();
+    std::thread::Builder::new()
+        .name("plugin compiler".into())
+        .spawn(move || {
+            let _ = send.send(compile(&engine, &wasm));
+        })
+        .map_err(|e| PluginError::Stopped(format!("plugins cannot run here: {e}")))?;
+    match receive.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => Err(PluginError::TooSlow),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err(PluginError::Stopped("the compiler stopped".into()))
+        }
     }
 }
 
@@ -345,6 +380,31 @@ mod tests {
         let mut pixels = vec![[0.0; 4]; 10_000];
         let result = plugin.run(&mut pixels, part, &BTreeMap::new());
         assert_eq!(result, Err(wrong_memory()));
+    }
+
+    #[test]
+    fn test_too_large() {
+        // One byte more than the limit is refused before anything is compiled.
+        let wasm = vec![0; MAX_WASM_SIZE + 1];
+        assert!(matches!(Plugin::new(wasm), Err(PluginError::TooLarge)));
+        // The limit itself is still read as a file, not refused for its size.
+        let wasm = vec![0; MAX_WASM_SIZE];
+        assert!(matches!(Plugin::new(wasm), Err(PluginError::NotAPlugin)));
+    }
+
+    #[test]
+    fn test_compiling_takes_too_long() {
+        let engine = engine().unwrap();
+        let wasm = wat::parse_str("(module (func (export \"f\")))").unwrap();
+        // A zero deadline is not met in practice: the worker needs
+        // microseconds to start and compile, while the wait on the channel
+        // follows the spawn within nanoseconds. A caller preempted exactly
+        // there could theoretically lose the race.
+        let result = compile_limited(engine, &wasm, Duration::ZERO);
+        assert!(matches!(result, Err(PluginError::TooSlow)));
+        // A generous deadline lets the same module compile.
+        let result = compile_limited(engine, &wasm, Duration::from_secs(60));
+        assert!(result.is_ok());
     }
 
     #[test]

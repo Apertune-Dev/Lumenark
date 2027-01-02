@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use flashraw::{
-    DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame, SensorLayout,
+    DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFormat, RawFrame, SensorLayout,
 };
 use half::f16;
 use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
@@ -22,7 +22,7 @@ use crate::hot_pixels::HotPixels;
 use crate::lens::{Shot, embedded_profile};
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{ExifInfo, Metadata};
+use crate::metadata::{ExifInfo, Metadata, complete_exif, replace_size};
 use crate::parallel::{both, for_each_part};
 
 /// Develop a RAW file with the white balance that the camera chose. The result is upright
@@ -54,11 +54,12 @@ fn decode_raw_impl(
             }
             result => result.map_err(|e| e.to_string())?,
         };
+        let (exif, _, focus) = read_camera_data(raw);
         let metadata = Metadata::new(
-            raw.exif_bytes().map(<[u8]>::to_vec),
+            exif,
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
         )
-        .with_focus(raw_size_and_focus(raw).1);
+        .with_focus(focus);
         let profile = embedded_profile(raw, &metadata.shot()).filter(|_| !is_preview);
         Ok(DecodedImage {
             image,
@@ -91,7 +92,7 @@ pub(crate) fn decode_for_merging(path: &Path) -> Result<SensorPhoto, ImageError>
         look.ok_or(unknown)?;
         let exposure = raw.tone_exposure() as f32;
         let metadata = Metadata::new(
-            raw.exif_bytes().map(<[u8]>::to_vec),
+            camera_exif(raw),
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
         );
         Ok(SensorPhoto {
@@ -117,7 +118,7 @@ pub struct ProfileSupport {
 pub fn raw_profile_support(path: &Path) -> Result<ProfileSupport, ImageError> {
     with_file(path, |raw| {
         let camera = CameraResponse::new(raw.frame_info(), raw.embedded_camera_profile());
-        let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+        let exif = camera_exif(raw);
         let orientation =
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
         Ok(ProfileSupport {
@@ -143,9 +144,29 @@ fn exif_number(orientation: Orientation) -> u8 {
 
 fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, Option<Look>)> {
     let mut options = DecodeOptions::new(OutputFormat::LinearRgbF16);
+    // Half the size takes the colors from blocks of 2 x 2 pixels. Those of X-Trans sensors do not all have red and blue,
+    // and the decoder then uses black for them, so the photo would be too green.
+    let has_small_blocks = raw
+        .frame_info()
+        .cfa
+        .is_none_or(|pattern| (pattern.width(), pattern.height()) == (2, 2));
     if is_reduced {
-        options.demosaic = Demosaic::HalfSize;
+        options.demosaic = if has_small_blocks {
+            Demosaic::HalfSize
+        } else {
+            Demosaic::Bilinear
+        };
     }
+    let halve = |(image, look): (LinearImage, Option<Look>)| {
+        if !is_reduced || has_small_blocks {
+            return (image, look);
+        }
+        let (width, height) = image.dimensions();
+        (
+            image.reduced_to((width / 2).max(1), (height / 2).max(1)),
+            look,
+        )
+    };
     let has_gain_map = raw
         .metadata()
         .dng
@@ -167,15 +188,15 @@ fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, O
             hot_pixels?.repair(&mut frame);
             frame
         };
-        return Ok(finish(raw, &frame, None, |color, _| color));
+        return Ok(halve(finish(raw, &frame, None, |color, _| color)));
     };
     if is_reduced {
-        // Without interpolation, the white balance makes no difference for decoding.
+        // Without interpolation, or with a simple one, the white balance makes no difference for decoding.
         let frame = raw.decode(unbalanced_options)?;
         let limits = highest_values(&frame, &colors);
-        return Ok(finish(raw, &frame, None, |color, _| {
+        return Ok(halve(finish(raw, &frame, None, |color, _| {
             colors.balance(color, limits)
-        }));
+        })));
     }
     // Interpolation is better with a white balance, but cuts off highlights. Almost every photo
     // has some, so decode without it at the same time. A decoder cannot use all cores.
@@ -352,31 +373,44 @@ fn highest_values(frame: &RawFrame, colors: &CameraColors) -> Rgb {
         .map(|value| value.min(1.0))
 }
 
-fn raw_size_and_focus(raw: &FlashRaw) -> ((u32, u32), FocusInfo) {
+/// What the camera wrote about the photo.
+fn camera_exif(raw: &FlashRaw) -> Option<Vec<u8>> {
+    read_camera_data(raw).0
+}
+
+/// What the camera wrote about the photo, the size of the upright photo, and where the camera focused.
+fn read_camera_data(raw: &FlashRaw) -> (Option<Vec<u8>>, (u32, u32), FocusInfo) {
     let metadata = raw.metadata();
     let orientation = crate::metadata::Orientation::new(exif_number(metadata.orientation));
-    let size = (metadata.width, metadata.height);
-    let (upright, focus) = size_and_focus(size, orientation, raw.exif_bytes());
-    if !focus.areas.is_empty() {
-        return (upright, focus);
+    let mut exif = raw.exif_bytes().map(<[u8]>::to_vec);
+    let mut in_preview = None;
+    let is_panasonic = raw.format() == RawFormat::Rw2;
+    if is_panasonic {
+        // Panasonic stores the lens, where the camera focused, and sometimes the ISO value only in the preview.
+        let preview = raw.preview().and_then(|preview| {
+            let bytes = raw.preview_bytes(preview).ok()?;
+            let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+            let mut decoder = reader.ok()?.into_decoder().ok()?;
+            decoder.exif_metadata().ok().flatten()
+        });
+        exif = complete_exif(exif, preview.clone());
+        in_preview = preview;
     }
-    // Panasonic stores its notes only in the preview.
-    let exif = raw.preview().and_then(|preview| {
-        let bytes = raw.preview_bytes(preview).ok()?;
-        let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
-        let mut decoder = reader.ok()?.into_decoder().ok()?;
-        decoder.exif_metadata().ok().flatten()
-    });
-    match exif {
-        Some(exif) => size_and_focus(size, orientation, Some(&exif)),
-        None => (upright, focus),
+    // Needs the size that the camera stored, because a preview can have another shape.
+    let (width, height) = (metadata.width, metadata.height);
+    let (size, mut focus) = size_and_focus((width, height), orientation, exif.as_deref());
+    if focus.areas.is_empty() && in_preview.is_some() {
+        focus = size_and_focus((width, height), orientation, in_preview.as_deref()).1;
     }
+    if is_panasonic && let Some(exif) = &mut exif {
+        replace_size(exif, [width, height]);
+    }
+    (exif, size, focus)
 }
 
 pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |raw| {
-        let (size, focus) = raw_size_and_focus(raw);
-        let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+        let (exif, size, focus) = read_camera_data(raw);
         let orientation =
             crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
         let shot = Metadata::new(exif.clone(), orientation).shot();
@@ -421,7 +455,7 @@ mod tests {
     use crate::decode::{decode_image, decode_image_strict, decode_reduced, photo_info};
     use crate::encode::{BitDepth, EncodeOptions, encode_image};
     use crate::renderer::Renderer;
-    use crate::test_support::{graph, sample_dng, sample_dng_with_balance};
+    use crate::test_support::{graph, sample_dng, sample_dng_with_balance, sample_x_trans_dng};
     use lumenark_core::{CameraProfile, ColorSpace};
 
     use super::*;
@@ -528,6 +562,26 @@ mod tests {
         assert_eq!(info.size, (64, 48));
         let time = info.exif.captured_at.unwrap().to_string();
         assert_eq!(time, "2025-03-14 19:12:05");
+    }
+
+    #[test]
+    fn test_small_x_trans_photos_have_the_same_colors() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("photo.dng");
+        std::fs::write(&path, sample_x_trans_dng(96, 72, [9000, 12000, 15000])).unwrap();
+
+        let full = decode_image(&path).unwrap();
+        let small = decode_reduced(&path).unwrap();
+        assert_eq!(small.image.dimensions(), (48, 36));
+        let expected = full.image.get(48, 36);
+        for (x, y) in (4..44).flat_map(|x| (4..32).map(move |y| (x, y))) {
+            let color = small.image.get(x, y);
+            let is_same = color
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 0.01);
+            assert!(is_same, "{color:?} instead of {expected:?} at {x}, {y}");
+        }
     }
 
     #[test]

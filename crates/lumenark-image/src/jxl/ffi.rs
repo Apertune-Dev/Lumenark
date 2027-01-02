@@ -57,6 +57,10 @@ const NATIVE_ENDIAN: u32 = 0;
 // JxlColorProfileTarget from jxl/decode.h: the profile that describes the decoded pixels.
 const TARGET_DATA: c_int = 1;
 
+/// The most memory the decoder may allocate for the output buffer, in bytes. This prevents a
+/// crafted file from exhausting system memory even if the dimension check is bypassed.
+const MAX_MEMORY: usize = 1 << 30; // 1 GiB
+
 #[derive(Debug)]
 pub(crate) enum FfiError {
     Missing(&'static str),
@@ -192,7 +196,7 @@ impl ProfileFunctions {
                     (api.JxlDecoderGetICCProfileSize)(decoder, format, TARGET_DATA, &mut size)
                 }
             };
-            if status != SUCCESS || size == 0 {
+            if status != SUCCESS || size == 0 || size > MAX_MEMORY {
                 return None;
             }
             let mut profile = vec![0_u8; size];
@@ -395,6 +399,12 @@ pub(crate) fn decode(file: &[u8], num_channels: u32) -> Result<Decoded> {
                     decoder.call((api.JxlDecoderImageOutBufferSize)(
                         decoder.0, &format, &mut size,
                     ))?;
+                    if size > MAX_MEMORY {
+                        return Err(failure(format!(
+                            "the JPEG XL photo needs {size} bytes to decode, more than the \
+                             {MAX_MEMORY} byte limit"
+                        )));
+                    }
                     let mut buffer = vec![0_u8; size];
                     decoder.call((api.JxlDecoderSetImageOutBuffer)(
                         decoder.0,
