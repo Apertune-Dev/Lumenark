@@ -539,7 +539,8 @@ fn test_photos_with_parts_longer_than_the_file_are_not_imported() {
     // After the version and sizes, each of the items has 14 bytes, which end with its start and
     // length.
     let count = usize::from(content[list + 7]);
-    for item in content[list + 8..].chunks_exact_mut(14).take(count) {
+    let (items, _) = content[list + 8..].as_chunks_mut::<14>();
+    for item in &mut items[..count] {
         item[6..10].fill(0);
         item[10..].copy_from_slice(&length);
     }
